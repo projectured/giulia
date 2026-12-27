@@ -581,6 +581,26 @@ function measure_open_builds()
     end
 end
 
+"The functions that `measure_open_checks` checks in each run."
+const OPEN_CALLER_COUNT = 200
+
+"""
+Set functions that call each function of `make_selecting_program` with a value of an open type. Each function has the number of the run in its text, so each run checks them all. The compiler must not
+compare the types of each call with each method again.
+"""
+function measure_open_checks()
+    make_callers(run) = join("function add_shape_$index(value)::Int\n    sum = $run\n" * join("    sum = sum + measure_$called(value)::Int\n" for called in 1:BUILD_FUNCTION_COUNT) *
+                             "    return sum\nend\n" for index in 1:OPEN_CALLER_COUNT)
+    with_counted_server(; program = make_selecting_program()) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            measure_run!(() -> send_edit(server.folder, "set"; input = make_callers(index)), samples, server, index, warm_count)
+        end
+        return make_request_results("the check of $OPEN_CALLER_COUNT functions with $BUILD_FUNCTION_COUNT open calls each, $BUILD_METHOD_COUNT methods", samples)
+    end
+end
+
 "The functions of a ring."
 const RING_SIZE = 300
 
@@ -1208,7 +1228,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

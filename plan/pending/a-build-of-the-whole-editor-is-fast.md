@@ -46,7 +46,13 @@ A program with many methods behind open calls shows the growth. These are the in
   - [x] The whole editor: both ways give the same list for 129,774 functions, and the file has the same bytes. The build with both ways needed 62 minutes.
 - [ ] **Step 4: the first build** in a new store, with 8 processors and 14 GB. It shows how much time the check, the text for LLVM, LLVM and the list need. A first run with one processor and 8 GB is done
   ([section 4](#4-the-first-build-with-one-processor)).
-- [ ] **Step 5: the check is fast.** 53 % of the check of the bodies is `find_possible_methods`. The branch `possible-methods-kept` keeps its answer in the store, and the check needs about half the time.
+- [ ] **Step 5: the check is fast.** 53 % of the check of the bodies is `find_possible_methods`, and 53 % of a build without a change too. The branch `possible-methods-kept` keeps its answer in the store
+  ([decision 284](../../documentation/design/architecture-decisions.md#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store)).
+  - [x] The question `ASK_POSSIBLE_METHODS`, the search for the callers through it, the documents and the tests.
+  - [x] A guard: the row "the check of 200 functions with 10 open calls each, 2000 methods" of the exact measures, in the group `open-builds`.
+  - [ ] The near tests and the random comparisons.
+  - [ ] The proof for the whole editor: each answer of the check is equal with and without the stored list.
+  - [ ] The numbers of the first check, of the small edits and of a build ([section 5](#5-the-stored-list-of-the-methods)).
 - [ ] **Step 6: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
 - [ ] **Step 7: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
 
@@ -55,6 +61,7 @@ A later table compares the whole editor in both languages, when the editor runs 
 ## 4. The first build with one processor
 
 The commit a465eb3ff, a new store, a job with 8 GB, code for x86-64, on 2026-12-27. The text has 473,299 lines with 45 tests. The parts come from samples, so they have an error of about 5 %.
+The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because another program used the common power of the chip. So the times are too long, perhaps two times. The table needs one more run at the full clock.
 
 | The step | The time | What it does |
 | --- | --- | --- |
@@ -69,3 +76,12 @@ The commit a465eb3ff, a new store, a job with 8 GB, code for x86-64, on 2026-12-
 
 - **The text of the program counts most.** An older text of the editor with 22,401 definitions in place of 31,554 needs 307 s for the complete `load` in the same job.
 - **8 GB are too small** for the first `set` of a text with tests. Without the tests, the peak was 6.4 GB.
+
+## 5. The stored list of the methods
+
+- **The first probe,** on 2026-12-27 at 2.2 GHz, with one processor and 8 GB, for the newer text without its tests: the check of the bodies needs 286 s in place of 605 s, and the complete `set` 397 s in place of about 800 s. The largest
+  memory was 6.2 GB.
+- **What the store holds:** 34,565 lists with 13,756 different texts, 1.8 MB together. The store is still 22 MB smaller, because the bodies read fewer questions: 6.63 million rows for the readers in place of 8.51 million.
+- **A fault of the probe:** the search for the callers of a function did not go through the lists, so it did not find `draw(value; size = 2)` as a call of `draw`. A test now has this case.
+- **The states of the first pair of branches** (decision 281 and the repair of fault 177) are 577,366 for the older text of the editor, and those of `main` 3c4f28fe9 are 448,786. All of the difference comes from the repair of fault 177: the check asks for the code of each
+  slot that the compiler makes itself. About 73 % of the codes of the check are in the executable. The own `convert` methods add 2 questions. A small edit costs 0 to 0.45 s more.
