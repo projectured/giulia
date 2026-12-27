@@ -304,7 +304,7 @@ How much work B and C are, a design of each must say.
 
 ### 10.3 The new measurement
 
-**When:** after the folder of the JSON editor is on `main`, and after a word of the owner. **What:** the check of the whole editor with one process, as in [the probe of the processors](the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures). All hooks are on a branch and never come to `main` as code.
+**When:** after the folder of the JSON editor is on `main`, and after a word of the owner. Both came on 2026-12-27. **What:** the check of the whole editor with one process, as in [the probe of the processors](the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures). All hooks are on a branch and never come to `main` as code. The program is larger now, so [some points of this section changed before the first run](#what-changed-before-the-first-run).
 
 | | The number | How | Counters in the run process |
 | --- | --- | --- | --- |
@@ -351,3 +351,19 @@ So the quiet time is about 8 minutes, with the starts of the servers. These time
 3. When more hold, the assistant calculates the time of the check for each one, with one thread and with 8. The shortest time with one thread is the proposal when it is at least 10 % shorter than that of A. Else A is the proposal, because it alone needs less memory, and the threads need it later.
 
 The owner decides in each case.
+
+#### What changed before the first run
+
+Written on 2026-12-27, before the first count of the whole program. The three limits stay as they are.
+
+| What | Before | Now | Why |
+| --- | --- | --- | --- |
+| the program | the converted text of the whole editor of 2026-12-26: 36,022 definitions, and 2,259 errors stop many of its methods | the text that the converter of ProjecturEd gives on this day. It is a program that starts and draws a picture | A method with an error asks no more questions, so the old text hides a part of the work. The largest process needed 3.7 GB for a program of 13,763 definitions that starts, and 2.0 GB for the old text (measured by other sessions). |
+| the server | `main` | `main` with the branch `server-memory` | A process of the server on `main` stops at 4 GB, and the program comes near to it. With the branch, the limit is 8 GB. |
+| the delay of the searches | no setting, so the limit of the job decides | `GIULIA_SEARCH_RESERVE` is 0 in the main runs: each search that is due waits, up to 1 GB of new bytes. One more run has no delay | A computer with more than 8 GB free does the same. The result then does not depend on the job. A late search is also the harder case for each way, because fewer searches leave less to gain. |
+| the marks by age | in the three runs for the times | in a run of its own | The walk in two parts has another order, so it can change the time of the marks. |
+| the trial of the marks | our form with 1, 2, 4 and 8 threads | the walk of today is a row of its own, and our form also runs with a fetch of the next values before their use | A gain must be against the walk of today, and not against our form on one thread. A fetch before the use helps on one thread too, without a new design. |
+| a sixth number | not there | the largest memory of the process, and what lives at each search | The program comes near to its limit of memory. A search starts after as many new bytes as live, so the largest memory can be two times what lives. The numbers show which way changes it. |
+| the old values that a quick search reads again | their bytes | also the bytes in parts of 512 bytes | One write into an array with 100,000 elements must not count as a read of the whole array, because a build of C would keep a list of parts. The limit of C uses the whole values, as before. |
+
+A block **joins** when it puts a value that can change into an older value, at a place that does not use `make_beside`. A text, or a value with at most 64 bytes that can not change, is copied, as the model says. The free bytes of a block that joins count as nothing in the limit of A. The report also says how many of them the block around it frees.
