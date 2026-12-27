@@ -49,8 +49,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
 | | `lastindex` | a tuple |
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char` |
-| | `eachindex(items)` | each list |
+| | `eachindex(items)` | each list and each tuple |
 | | `items[range]` | each list, a text, and a part of a text |
+| | `items[places]` | each list, with a list of places of the type `Int` |
 | | `checkbounds` | each list or a text, and a place or a list of places; with `Bool` before them it gives an answer and throws nothing |
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names |
@@ -266,10 +267,11 @@ end
 - **The types above them are those of Julia:** `AbstractRange{T}`, `OrdinalRange{T,S}` and `AbstractUnitRange{T}`, below `AbstractVector{T}`. So a range has [the functions for each list](#the-functions-for-each-list).
 - **`items[2:end]` makes a new array** with the items at these places, `text[2:end]` a new text, and a part of a range is a range. A place that the list does not have throws a `BoundsError` with the range. For an array and a range with
   a step, the error has the first place outside, as in Julia. An empty range fits each list.
+- **`items[[1, 3, 3]]` makes a new array** with the items at these places, which can stand there two times and in each order. It first looks at all places, and a place outside of the list throws a `BoundsError` with the list of the places, as in Julia.
 - **`text[end:-1:1]` and `(1, "a", 2.5)[2:end]`** read each place of the range. The tuple with these parts has the type `Tuple`, because only the run knows how many parts it has.
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
-- **What is missing:** ranges of other numbers, such as `0x01:0x03` and `1.0:0.5:3.0`, `eachindex` of a tuple and of a text, `range(first, last; length = 5)`,
-  `items[range] = others`, an array or an own list as the index of a tuple or of a text, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
+- **What is missing:** ranges of other numbers, such as `0x01:0x03` and `1.0:0.5:3.0`, `eachindex` of a text, `range(first, last; length = 5)`,
+  `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The sum, the smallest item and the places
 
@@ -290,9 +292,10 @@ places = sortperm(sizes; rev = true)
 insert!(sizes, searchsortedfirst(sizes, size), size)
 ```
 
-- **`comes_before(a, b)` is the order of `sort` and of the others,** where Julia has `isless`. The language has no `isless` for two texts, two symbols, two pairs, two tuples or two lists, and a program can not write one. So `comes_before` has a method for each of them, and calls
-  `isless` for each other value. It gives what the `isless` of Julia gives.
-- **An own type** gets its order by its own `Base.isless`. `sort(items; lt = isless)` is the order of the language, without texts.
+- **`isless` is the order of `sort` and of the others,** as in Julia. The language computes it for numbers and characters, and the library has
+  [the methods](../compiler/language.md#the-own-methods-of-an-operation) for two texts, two symbols, two pairs, two tuples and two lists. The first parts that differ decide, and a list that is the start of the other one stands before it.
+- **`a < b` of two tuples** compares the parts with `==` and `<`, and `isless` with `isequal` and `isless`. So `isless((1.0,), (NaN,))` is `true`, and `(1.0,) < (NaN,)` is `false`. For two texts, two symbols, two pairs and two lists, `<` is `isless`.
+- **An own type** gets its order by its own `Base.isless`, also as a part of a tuple.
 - **A list with a wrong order** gives the same place in `searchsortedfirst` and `searchsortedlast` as in Julia, because both look at the same items.
 - **`sort` of a range gives the range,** as in Julia. `alg` and `order` are no keywords here: `sort` always keeps the places of two items that are equal in the order, as `MergeSort` does.
 
@@ -636,7 +639,7 @@ that only the run knows. Both compare each text with stock Julia.
 [SmallFunctionTest.jl](../../../test/SmallFunctionTest.jl) makes random calls of the groups `library/trim.gl`, `library/search.gl` and `library/sum.gl` and of the functions of their kind in other groups, with known and with open types. It has 300 calls of each
 function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 10,000. It also compares `isspace` and `titlecase` of each character with stock Julia, and the sum of long lists with a model of the order.
 
-[OrderFunctionTest.jl](../../../test/OrderFunctionTest.jl) does the same for the functions that order, join and change lists, for the short forms such as `!test`, and for `isuppercase` and `islowercase` of each character.
+[OrderFunctionTest.jl](../../../test/OrderFunctionTest.jl) does the same for the functions that order, join and change lists, for `isless` and `<` of texts, symbols, lists and tuples, for `items[places]`, for the short forms such as `!test`, and for `isuppercase` and `islowercase` of each character.
 [PartFunctionTest.jl](../../../test/PartFunctionTest.jl) calls the functions for texts, for the names of files and for files with parts of texts. The parts start and end at each character of a random text, also of one that is not UTF-8.
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
