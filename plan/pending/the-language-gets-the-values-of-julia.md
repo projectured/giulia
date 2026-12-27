@@ -1039,6 +1039,52 @@ the branch of the type parameters, as its session says.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
+#### What is known before step 2 of part 6.2b
+
+Written on 2026-12-27 on `main` 1d0a18d77, after a trial of the whole editor as an executable. Nothing of step 2 is built. The rules are those of [part 6.2b](#the-design-of-part-62). How the run finds the type is a proposal of the assistant.
+
+**The smallest programs,** with `hide(value::Any)::Any`, which gives its value back:
+
+| Call | Stock Julia | Giulia |
+|---|---|---|
+| `typeof(hide((1, 2)))` | `Tuple{Int64, Int64}` | the run ends, `TUPLE_TYPE_LIMIT` of `compiler/LlvmTuple.gl` |
+| `make_box(hide((1, 2)))` with `make_box(value::T) where {T} = Box{T}(value)` | `Box{Tuple{Int64, Int64}}` | the run ends, `read_form` of `runtime/MadeType.h` |
+| `make_list(hide((left = 1,)))` with `make_list(value::T) where {T} = [value]` | `Vector{@NamedTuple{left::Int64}}` | the run ends, `find_names_part` of `runtime/MadeType.h` |
+| `make_list(hide((Val(:a), 1)))` | `Vector{Tuple{Val{:a}, Int64}}` | `Vector{Tuple{Val, Int64}}`, a wrong result (fault 246) |
+
+**Where the editor needs it,** found by the session of the trial: `group => rectangle` makes a `Pair{A,B}` with a tuple with names, `(x = 0.0, y = 0.0, w = 1.0, h = 1.0)`, at each click that no inner part takes. `collect(bounds)` of the library asks
+`typeof(item)`, where an item is a tuple of two numbers or `nothing`. Nobody checked if the editor comes to another stop behind these two.
+
+**The way:**
+
+- **`typeof` calls `find_value_type`** in the branch where the run stops today. `[value]` uses this function already. For 24 kinds of tuples, `[value]` gives the type of stock Julia, except for the third and the fourth row of the table and for the name
+  of a closure.
+- **A general code that uses `T` as a type tests one bit of its list of types at its start.** The selection sets the bit when `T` stands for a tuple in the place of an open type. The code then gives the values of its arguments to the run process, which makes the type
+  and a list with it. So a closure, a method with keywords and `new{T}` need no change, because they read this list. A code that does not use `T` as a type has no test and makes no type.
+- **A use of `T` compares the address of the list.** The run process compares its 8 types today, and equal lists have one address already.
+- **The type of a tuple with names** takes the names from the value. Today it takes them from a type of the program with the same names.
+
+**What it costs:**
+
+| | Instructions or bytes |
+|---|---|
+| a call of a method without type parameters, or of one that does not use `T` as a type, and `typeof` of another value | nothing |
+| a call of a general code that uses `T` as a type | 2 instructions more at the start |
+| each use of `T` there | 22 in place of 138 instructions, in a small C program with both forms of the comparison. `Box{T}(value)` needs about 390 today. |
+| the type of a tuple | at most about 1,350 instructions for 2 parts and 4,350 for 8 parts, measured with `[value]`, which also does other work |
+| a new type | it stays until the process ends, as in Julia: about 2.4 kB for a tuple type with 15 parts together with the type of its list |
+
+A run can make 65,536 types. Then it ends, and no `catch` takes this end. The size of the step is an estimate: about 100 lines in `compiler/`, 130 in `runtime/`, 200 for tests and documents, and one new seed.
+
+**What stays a stop:** a selection by the parts of a tuple, such as `same(first::T, second::T)` with two tuples, which is step 1; and in `giulia run` and in an instance a tuple type that no text of the program names
+([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)).
+
+**Rejected:**
+
+- **The type in the list of each selection.** The selection knows only the number of `Tuple`, and one list for each tuple type would break decision 11 for a call that only passes the tuple.
+- **A second small code for each method, which only a call with a tuple enters.** It needs no test in the other calls. But each general code gets one more function, and the test costs 2 instructions beside the 190 of the selection.
+- **The number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type ([decision 151](../../documentation/design/architecture-decisions.md#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)).
+
 #### The design of part 6.4
 
 **The owner, 2026-12-25:** "yes, build both forms on a local branch", to the question about `map` over a tuple with names, and `haskey(cells, name)` with `cells[name]`. The land needs its own answer. Two functions of the thin chain of the
