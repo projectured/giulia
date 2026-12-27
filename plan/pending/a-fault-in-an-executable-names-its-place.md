@@ -90,4 +90,6 @@ Each word more costs 2 instructions. Five words gave +2.1 % and +2.2 % in the fi
   The script takes some instructions for a push that are none, so its number is the upper one.
 - **The sizes are exact.** The script `compare-third.py` compared them for the compiler with all rows of the table: at each of 2,242,863 places that a call can have, and at the 19,750 instructions where a size changes. No place had another size.
 
-The tests and the random comparison come with the runs 4 to 6.
+**The tests** (run 4, one process): `FaultPlaceTest` 94 checks, `ExecutableSlotsTest` 368, `WaitingCallsTest` 6,031, `ExecutableTaskTest` 9, `PrintTest` 124, `DocumentationTest` 311 and `NamesTest` 23. All pass.
+
+`BuildTest` and `CloneTest` (run 5) and the random comparison `executables` (run 6) did not run yet.
