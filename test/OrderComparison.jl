@@ -25,6 +25,12 @@ end
 
 const ORDER_ARGUMENTS = ("", "héllo")
 
+# The signs of stock Julia that the language writes with a number.
+const NUMBERED_SIGNS = Dict("\\a" => "\\x07", "\\b" => "\\x08", "\\v" => "\\x0b", "\\f" => "\\x0c", "\\e" => "\\x1b")
+
+"The text of a value in the form of the language."
+write_text_literal(value) = replace(repr(value), r"\\." => sign -> get(NUMBERED_SIGNS, sign, sign))
+
 """
 A random program of the whole language with a test for each call of its `run_<k>`, one edit of it, and the program after the edit. A test compares the text of the call with the one that
 stock Julia gave before the edit, and with "" when the call stopped there.
@@ -44,7 +50,7 @@ function make_language_order(random)
         return outcome == Giulia.stack_full ? "stack full" : "stopped", exception, found
     end
     outcomes(program_module) = Dict(test => describe_test(call, program_module) for (test, call) in tests)
-    test_texts = ["function $test\n    return $run($(repr(argument))) == $(repr(answer))\nend" for (test, (run, argument, answer)) in sort!(collect(tests); by = first)]
+    test_texts = ["function $test\n    return $run($(repr(argument))) == $(write_text_literal(answer))\nend" for (test, (run, argument, answer)) in sort!(collect(tests); by = first)]
     definitions, slots = read_ordered_definitions(join([text; test_texts], "\n\n"))
     before = OrderedProgram(definitions, slots, outcomes(program_module), program_module)
     place, edit = make_language_edit(random, before, text)

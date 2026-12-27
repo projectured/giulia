@@ -153,6 +153,28 @@ this block and no caller. The run looks into the block at the next call ([decisi
 The two programs with an error gave two answers: another method in `error_in`, and another member of a circle. Both are cases of the plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md). So no step
 here can prove rule 1 for programs with errors before step 2 of that plan is on `main`.
 
+### What the comparison `orders` found about the rules
+
+**Rule 3 has two exceptions, and both are by design.**
+
+- *A use of a field keeps the number of its field* (decisions 21 and 200). An edit can give the use another type later, and the use is then an error until its text comes again. One step with the whole text gives a program without this error. The comparison counts it as `old_fields`.
+- *A definition that goes away leaves an error in each use,* until the text of the use or of the definition comes again. The same text in a new store has the same error.
+
+**Two faults of `main` break rule 3.** Step 2 needs neither of them, so they stay for a repair of their own.
+
+- **Fault 195: a step that brings a missing type and sends its method again is refused.** The first step gives only the method, so its type is a name that is missing:
+
+  ```julia
+  function f(x::S3)
+      return 1
+  end
+  ```
+
+  The second step gives `struct S3 end` and the same method, and the answer is "the function has another method f₁(S3) already". The method of the first step gets its type in this step, and it is then equal to the new one. `check_methods!` of [Binder.gl](../../compiler/Binder.gl) finds the two after `bind_open_names!`.
+  One step with the struct alone works. The comparison counts it as `refused_groups`.
+- **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
+  stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
+
 ## 4. Constants
 
 ### The alternatives: when is the value computed?
@@ -482,6 +504,32 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *What the library can not have without a change of the compiler:* `parse` with a base, because `parse` takes no keyword; `items[places]` with a list of places and `eachindex` of a tuple, because the compiler asks for no method there; and the signs `≈` and `⊆`, for which the converter writes the names.
   - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
     `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
+  - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
+
+    | Function | Tests of the platform that stop because of it, of 1,474 |
+    |---|---:|
+    | `length(text, first, last)` | 137 |
+    | `eachindex(tuple)` | 118 |
+    | `iszero` | 86 |
+    | `sizeof(text)` | 73 |
+    | `append!(list, item)` and `append!(list, a, b)` | 64 and 53 |
+    | `foreach(f, tuple)` | 59 |
+    | `Base.shell_split`, `Base.isidentifier` | 56, 37 |
+    | `nonmissingtype(T)`, a part of step 4 | 38 |
+    | `codeunits(text)`, `eachsplit(text, mark)`, `Iterators.flatten` | 32, 24, 22 |
+    | `clamp(1.5, 0, 1)` and `mod(5.5, 2)` | 19 |
+    | a range of floats as a value, such as `0.0:0.5:1.0`, and `range(a, b; length = n)` | 17 and 5 |
+    | `first(values(dictionary))` | 15 |
+    | `isvalid(text, place)` | 11 |
+    | `'a' in "abc"` | 8 |
+    | `parse` and `tryparse` with `base` | 6 each |
+    | `map(f, a, b, c)`, `atan(y, x)` and `rad2deg` | 4 each |
+    | `cbrt`, `chomp` | 3 each |
+    | `Iterators.take` | 2 |
+
+    The whole editor with the tests of the platform has 24,752 definitions, and 810 of them stop. These functions stop the most of them: `Libc.strftime(format, time)` 21, `sizeof` of a text or a list 6, `falses(count)` 4, `view(list, range)` 3, `parse` and `tryparse` with a base 3, `atan(y, x)`, `rad2deg`, `TOML.parsefile` and
+    `TOML.print` 2 each. One definition each waits for `cbrt`, `log`, `abs2`, `iszero`, `isprint`, `symdiff`, `allequal`, `escape_string`, `escape_raw_string`, `deepcopy`, `Iterators.countfrom`, `Iterators.drop` and `Iterators.product`. 41 methods wait only for regular expressions.
+    The support files of the converter have `codeunits`, `eachsplit`, `isidentifier`, `Base.shell_split`, `chomp`, `isvalid`, `Iterators.take`, `Iterators.flatten`, and `parse` and `tryparse` with a base. The converter drops each one when the library has it.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
 - [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of
