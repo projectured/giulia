@@ -35,6 +35,69 @@ function test_own_list()
     return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
 end
 """
+"An own dictionary and an own set. Only the run knows the types of the values, so each call can take each method of the library."
+const OWN_COLLECTIONS = """
+struct Table{K,V} <: AbstractDict{K,V}
+    entries::Dict{K,V}
+end
+
+function Base.length(table::Table)
+    return length(table.entries)
+end
+
+function Base.iterate(table::Table)
+    return iterate(table.entries)
+end
+
+function Base.iterate(table::Table, state)
+    return iterate(table.entries, state)
+end
+
+function get(table::Table, key, default)
+    return get(table.entries, key, default)
+end
+
+struct Names <: AbstractSet{Symbol}
+    items::Set{Symbol}
+end
+
+function Base.length(names::Names)
+    return length(names.items)
+end
+
+function Base.iterate(names::Names)
+    return iterate(names.items)
+end
+
+function Base.iterate(names::Names, state)
+    return iterate(names.items, state)
+end
+
+function Base.in(item, names::Names)
+    return item in names.items
+end
+
+function make_collections()::Vector{Any}
+    entries = Dict(:a => 1, :b => 2)
+    return Any[Table{Symbol,Int}(entries), entries, Names(Set([:a, :b])), Set([:a, :b]), 3, "a"]
+end
+
+function test_own_equality()
+    values = make_collections()
+    for first in 1:6
+        for second in 1:6
+            same = first == second || first <= 2 && second <= 2 || first in (3, 4) && second in (3, 4)
+            if (values[first] == values[second]) != same || isequal(values[first], values[second]) != same
+                return false
+            end
+            if same && hash(values[first]) != hash(values[second])
+                return false
+            end
+        end
+    end
+    return true
+end
+"""
 "Loops that add `step` for each item. Only the run knows the type of the value of the first one, so it can take each `iterate` of the library. The second one takes that for the matches of a pattern."
 make_loops(step) = """
 @noinline function hide_type(value)::Any
@@ -351,6 +414,7 @@ const KEEPER_SOURCE = """
                         @test contains(ask("set", "main"; input = make_loops(step)), "\"tests\": {\"passed\": 7, \"problems\": [], \"blocked\": []")
                     end
                     @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 9, \"problems\": [], \"blocked\": []")
                 end
             end
         end

@@ -619,6 +619,8 @@ end
   In a function with `pairs::Pair...`, write `Dict(pairs)` and not `Dict(pairs...)`, which is an error of the edit when only the run knows the count of the pairs. `Dict(pairs)` takes an array of pairs or of tuples with two parts, a tuple of pairs, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
   From a dictionary of the same type it makes a copy and hashes no key again, also when only the run knows the type. The sets have the same rule.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
+- **A program can write its own dictionary,** a struct below `AbstractDict{K,V}` with own methods of `length`, `iterate` and `get(dictionary, key, default)`. It equals each other dictionary with the same entries, also a `Dict`, and it has the same hash.
+  An own set, a struct below `AbstractSet{T}`, needs `length`, `iterate` and `in` for this. As in Julia, `==` looks up each entry of the first dictionary with the `get` of the second one, and `isequal` is `true` at once for two values that are `===`.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
   A key and a value can be tuples there too, as in `sizes[("a", 14)] = value` with `value::Any`. An own function such as `find_place(items::Vector{T}, item::T)` takes no tuple of an open type yet, because its
   header compares the tuple with `T`.
@@ -937,6 +939,8 @@ cells, and searches of the memory at each new value. It also compares the machin
 [DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the
 order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
 that all have one hash has a limit of time.
+
+[OwnCollectionTest.jl](../../../test/OwnCollectionTest.jl) compares a dictionary and a set of the program with stock Julia: `==`, `isequal` and `hash` in both orders, with a `Dict`, with an `IdDict`, in another dictionary, as a key, with a NaN and with open values.
 
 [PairTest.jl](../../../test/PairTest.jl) compares the values, the order and the prints of pairs with stock Julia, with exact code and with general code, and with a search of the memory at each new value.
 

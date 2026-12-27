@@ -561,6 +561,35 @@ function Base.isequal(first::IdDict{K,V}, second::IdDict{L,W})::Bool where {K, V
     return has_same_entries(first, second, true)
 end
 
+# The default for `get` that no entry has.
+struct NoValue₈₉₅₂
+end
+
+# A dictionary of the program, and a dictionary beside one of another type. An `IdDict` equals only an `IdDict`. A dictionary of the program has only the methods that the
+# program writes: `iterate`, `length` and `get` are enough here, as in Julia.
+function Base.:(==)(first::D, second::E)::Bool where {D<:AbstractDict, E<:AbstractDict}
+    return has_equal_entries(first, second, false)
+end
+
+function Base.isequal(first::D, second::E)::Bool where {D<:AbstractDict, E<:AbstractDict}
+    return first === second || has_equal_entries(first, second, true)
+end
+
+function has_equal_entries₈₉₅₃(first::D, second::E,
+                               asks_isequal::Bool)::Bool where {D<:AbstractDict, E<:AbstractDict}
+    if (first isa IdDict) != (second isa IdDict) || length(first) != length(second)
+        return false
+    end
+    for entry in first
+        value = get(second, entry.first, NoValue())
+        if value isa NoValue || asks_isequal && !isequal(value, entry.second) ||
+           !asks_isequal && !(value == entry.second)
+            return false
+        end
+    end
+    return true
+end
+
 # Whether each entry of the first dictionary stands in the second one, with a value that `isequal` or `==` finds equal.
 function has_same_entries₇₁₅₈(first::D, second::E, asks_isequal::Bool)::Bool where {D<:StoredDict,
         E<:StoredDict}
@@ -588,6 +617,14 @@ function Base.hash(dictionary::D, seed::UInt64)::UInt64 where {D<:StoredDict}
     while number != 0
         joined = xor(joined, hash(dictionary.keys[number], hash(dictionary.values[number])))
         number = find_next_key(dictionary.index, number, added)
+    end
+    return hash(joined, seed)
+end
+
+function Base.hash(dictionary::D, seed::UInt64)::UInt64 where {D<:AbstractDict}
+    joined = UInt64(7820923874837453129)
+    for entry in dictionary
+        joined = xor(joined, hash(entry.first, hash(entry.second)))
     end
     return hash(joined, seed)
 end

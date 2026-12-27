@@ -584,7 +584,20 @@ function Base.:(==)(first::U, second::W)::Bool where {U<:IndexedSet, W<:IndexedS
     return length(first) == length(second) && issubset(first, second)
 end
 
-function Base.isequal(first::U, second::W)::Bool where {U<:IndexedSet, W<:IndexedSet}
+# Sets of the program, which have only `iterate`, `length` and `in`.
+function Base.:(==)(first::U, second::W)::Bool where {U<:AbstractSet, W<:AbstractSet}
+    if length(first) != length(second)
+        return false
+    end
+    for item in first
+        if !(item in second)
+            return false
+        end
+    end
+    return true
+end
+
+function Base.isequal(first::U, second::W)::Bool where {U<:AbstractSet, W<:AbstractSet}
     return first == second
 end
 
@@ -597,6 +610,14 @@ function Base.hash(set::U, seed::UInt64)::UInt64 where {U<:IndexedSet}
     while number != 0
         joined = xor(joined, hash(get_keys(set)[number]))
         number = find_next_key(index, number, added)
+    end
+    return hash(joined, seed)
+end
+
+function Base.hash(set::U, seed::UInt64)::UInt64 where {U<:AbstractSet}
+    joined = UInt64(7046029254386353131)
+    for item in set
+        joined = xor(joined, hash(item))
     end
     return hash(joined, seed)
 end

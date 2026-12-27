@@ -14,8 +14,10 @@
 <(Any) tsvvtbfp2u
 <(Tuple, Tuple) ohjsyjvkdy
 <=(Any) rso91k4qhq
+==(7070, 7070) b69xc33qpx
 ==(7083, 7083) rt20nlokl9
 ==(7089, 7089) ww8yov81ra
+==(7139, 7139) vk0tnvs71l
 ==(7141, 7141) lw7gtce19f
 ==(7142, 7142) gch9fxbc0s
 ==(7195{String}, 7195{String}) md8fdt7adb
@@ -78,8 +80,10 @@ getindex(AbstractVector, AbstractVector{Int}) rsiywc4mxk
 getindex(Number) qo4tumwl40
 getindex(Tuple, 7205{Int}) bhk5rjwc7n
 getindex(Vector, 7209{Int,Int}) p8aj7ubqtc
+hash(7070, UInt64) on35iqszpi
 hash(7083, UInt64) m58jilbxrh
 hash(7089, UInt64) nhm4aprx6d
+hash(7139, UInt64) ge6ninr6cn
 hash(7140, UInt64) dwb99je8q2
 hash(7195{String}, UInt64) t8dah8ykhg
 hash(8572, UInt64) qm35txik11
@@ -91,8 +95,9 @@ in(Any, 7152{<:7139}) rkzmnqav39
 in(Any, AbstractVector) no1g0tk02s
 in(Any, Union{NamedTuple,Tuple}) vv52jhb7qs
 in(Int, 7207{Int}) kdmz08xzxx
+isequal(7070, 7070) qx9n55jow9
 isequal(7083, 7083) t8grbir56e
-isequal(7089, 7089) c8ncm2yv0x
+isequal(7139, 7139) ckgstuh0i3
 isequal(7141, 7141) e8yvur2vyy
 isequal(7142, 7142) oxw0sfl3y9
 isequal(7195{String}, 7195{String}) aggd93x11c
@@ -2622,3 +2627,6 @@ write(Union{8493,8349}, Char) v26wzjgs4g
 8950(String) ztvpfiueh5
 8951 jfxer9x5zs
 8951(Symbol) ifcnvch526
+8952 j0drz0dxw6
+8953 k18f1ku35l
+8953(7139, 7139, Bool) ph0v4u92pe
