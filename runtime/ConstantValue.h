@@ -88,7 +88,10 @@ static char *copy_into_constant(char **table, ConstantValues *constants, char *v
     clear_c_address_bit(copy);
     *row = (CopiedValue){value, copy};
     copying.row_count++;
-    if (copying.work_count == copying.work_room) copying.work = reallocate(copying.work, (copying.work_room = 2 * copying.work_room + FIRST_COPY_ROOM) * sizeof *copying.work);
+    if (copying.work_count == copying.work_room) {
+        copying.work_room = 2 * copying.work_room + FIRST_COPY_ROOM;
+        copying.work = reallocate(copying.work, copying.work_room * sizeof *copying.work);
+    }
     copying.work[copying.work_count++] = copy;
     return copy;
 }

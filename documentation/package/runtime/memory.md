@@ -113,6 +113,22 @@ The marks are one bit for each 8 bytes of the region, beside it. A walk over the
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
+## The values of the constants
+
+The value of a [computed constant](../compiler/language.md#constants) lies outside of the region, in memory that belongs to the constants alone
+([ConstantValue.h](../../../runtime/ConstantValue.h)). Its computation makes it in the region as each other value. At the end, the run process copies all that the value reaches:
+
+- **The copies lie one after the other,** in the order of the computations. An array gets a block with the room of its elements, so each growth of it is a write into the array. A list says where the
+  copies of each constant end, so an address says which constant it belongs to.
+- **The memory is read-only after the copy.** A write into it is a fault of the processor. The signal handler finds the constant of the address and ends the run. So a write costs no test in the code,
+  and the run finds it at each safety level.
+- **A search reads no constant,** because no copy has a pointer into the region. A program with large tables in constants has no longer searches.
+- **A part of another constant and a symbol** stay where they are, so `const FIRST_BOX = BOXES[1]` is the same object as the element.
+- **`objectid`** of a constant that can change writes its number into the word before the value. This is no change of the constant, so the run process opens the page for this write.
+- **A task that did not end** can not be a part of a value, because its stack is no value that a copy can hold. The run ends with a reason that names the constant.
+
+A copy of the process, such as the backup of an instance, has the constants too. A process that runs a test forgets them before the next test, so each test computes the constants that it uses.
+
 ## An array that drops its first elements
 
 An array is the address of its elements, their number and their room. The elements lie in a block of their own, after the type of the array and the

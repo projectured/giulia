@@ -27,7 +27,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia test <branch> [--safety <level>] [--all]` | Print the result of every test, with what was compiled and run. |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | Run all tests, or the given ones, even if they have a result, and list every outcome that changed ([details](#a-test-runs-again)). |
 | `giulia explain <branch> <test> [--safety <level>]` | Explain why a test does not pass, and show what it printed. |
-| `giulia explain <branch> <method> --facts` | List the facts about a method, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
+| `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
 | `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments ([details](#the-profile-of-a-function)). |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |

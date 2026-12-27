@@ -71,8 +71,8 @@ static void stop_at_time_limit(int number) {
     end_run(TIME_OVER);
 }
 
-// Handles a place without access. A write into the value of a computed constant ends the run. When the place is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
-// does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
+// Handles a place without access. A write into the value of a computed constant ends the run. When the place is the end of the stack, the run goes on at the
+// last `try` that waits, as `jump_to_handler` of `Machine.c` does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
 // middle of its work, so it ends the run.
 static void handle_full_stack(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;

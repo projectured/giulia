@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 180 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 194 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -189,6 +189,10 @@
 # The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 184 to 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
+# The use of a computed constant uses the next one, and the method that computes the value the two others:
+#   192    the list of the values: one address for each slot, which is null before the first use
+#   193    start_constant(table, slot, record)           starts the computation of a constant, or ends the run when the same one did not end yet
+#   194    keep_constant(table, slot, value)             puts the value into read-only memory and into the list, and gives the value there
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,

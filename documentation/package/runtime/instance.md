@@ -175,6 +175,11 @@ branch, and the instance belongs to this branch from then on. An update changes 
 
 Steps 3 and 4 are one request, so no other one makes a value between them.
 
+**The value of a computed constant** goes away at an update when its computation can reach changed code: a function, another constant, a method that a call of the run can select now, or the shown name of a
+type. The next use computes it again. The instance says in step 1 which constants have a value, and the server names those to forget in step 3
+(`list_old_constants` of [InstanceUpdate.gl](../../../server/InstanceUpdate.gl)). An object of the old value that a variable holds stays as it is, so `names === NAMES` can be `false` after an update. A type inside of
+such an object counts as each other value of a variable, also in the answer of a refused update.
+
 **These values can not stay:**
 
 - a value of a struct that is gone, or whose fields or word `mutable` changed;
