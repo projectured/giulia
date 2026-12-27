@@ -5205,7 +5205,7 @@ function find_question_types!(checker::FunctionChecker, node::Node)
     for member in node.children[2].children
         type = 0
         if member.kind == NODE_CALL
-            type = check_known_type!(checker, member.children[1], "typeof")
+            type = find_questioned_type!(checker, member.children[1])
         elseif node.name == NAME_HASMETHOD && is_val_in_braces(checker.program.names, member.name)
             type = find_val_type!(checker, member)
         else

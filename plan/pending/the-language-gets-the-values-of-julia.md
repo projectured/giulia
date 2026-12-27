@@ -949,7 +949,8 @@ with `where {T}` needs the type parameters.
 - **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
 - **A type parameter whose value is such a tuple** gets the same type when the code uses it as a type, such as `T[]` for `value::T`. Part 3 stops the run there with "not in the language yet". A call that only passes the
-  tuple makes no type, so decision 11 holds.
+  tuple makes no type, so decision 11 holds. This rule was not in the text that the owner approved on 2026-12-23. A session added it on 2026-12-24 (5d35cd54d) without a question. The owner approved it on 2026-12-27, with the
+  build of [step 2](#how-step-2-of-part-62b-is-built).
 
 **Not in this part:** `N` as a value in the body, or at two places of a method. The editor has no method with `NTuple{N,T}`. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
 
@@ -1039,9 +1040,33 @@ the branch of the type parameters, as its session says.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
+#### How step 2 of part 6.2b is built
+
+**The owner, 2026-12-27, 20:39:** "Yes", to the question "Can "Giulia executable" build the exact type of a tuple now, both halves, on a branch of Giulia with one new seed?" The two halves are `typeof` of a tuple that only the run
+knows, and a type parameter whose value is such a tuple. This is a word for a branch and for one seed, and not for a land or a push. The points below are decisions of the assistant inside this answer.
+
+- **The way is that of [the next section](#what-is-known-before-step-2-of-part-62b),** with [decision 283](../../documentation/design/architecture-decisions.md#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it).
+- **The compiler can know a part of the type.** In `pair = (1, value)` with `value::Any`, it knows only `Tuple{Int,Any}`. `typeof(pair)` and `make_box(pair)` were errors of the edit. Both give the exact type now, such as
+  `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The assistant reads this as a part of the answer, because it is the same question.
+- **The test of the bit is a function of its own,** `y$0_types`, which LLVM copies into the code. It stands behind the code in the text, because the count of the calls takes the first function of a text as the code itself. Its call stands
+  behind all memory of the code on the stack, because it has branches, and memory that comes after a branch needs a frame pointer.
+- **A made type has the names of its fields,** so `fieldnames(typeof(value))` finds the names of a tuple type that only the run knows.
+- **A `FieldError` for a tuple** comes only when the program of the run can not change. `giulia run` and an instance end the run as before, because they make no new type.
+- **The facts of a `typeof`.** `typeof(value)` of a value that can be such a tuple asks the run process, so it breaks `exact_types`. `typeof((1, value))` puts the tuple into a box, so it breaks `makes_nothing` too.
+- **`get_type_without_braces` of a tuple type** gives `Tuple` or `NamedTuple`, as `Base.typename(T).wrapper` in Julia. It was refused before.
+- **`hasmethod` and `invoke` with `typeof(pair)`** stay errors of the edit when a part has an open type, because a call selects no method by the types in a tuple. Their text says this now.
+
+**What still stops:**
+
+- **A selection by the parts of a tuple,** such as `same(first::T, second::T)` with two tuples. This is step 1 of part 6.2b.
+- **A tuple type that no text of the program names, in `giulia run` and in an instance**
+  ([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)).
+- **A tuple with a `Val` whose value only the run knows** (fault 246). `make_list(hide((Val(:a), 1)))` gave `Vector{Tuple{Val, Int64}}`, which is wrong. Now the run ends with "the type of a tuple with a `Val` whose value only the run knows is not
+  in the language yet". Stock Julia gives `Vector{Tuple{Val{:a}, Int64}}`. The language has no `typeof` of a `Val` at all, so **this form is open, for a later question to the owner.**
+
 #### What is known before step 2 of part 6.2b
 
-Written on 2026-12-27 on `main` 1d0a18d77, after a trial of the whole editor as an executable. Nothing of step 2 is built. The rules are those of [part 6.2b](#the-design-of-part-62). How the run finds the type is a proposal of the assistant.
+Written on 2026-12-27 on `main` 1d0a18d77, after a trial of the whole editor as an executable, before the build of step 2. The rules are those of [part 6.2b](#the-design-of-part-62). How the run finds the type is a proposal of the assistant.
 
 **The smallest programs,** with `hide(value::Any)::Any`, which gives its value back:
 

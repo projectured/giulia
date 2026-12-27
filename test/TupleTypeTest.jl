@@ -2,7 +2,7 @@
 # open type has only the types of the parts of its tuple, so the run process makes the type. Each call is compared with stock Julia. In a run whose program can change, only a type
 # that a text of the program names has a number.
 
-load_helpers("CallComparison", "LanguageRun", "LanguageText", "NewServerUse")
+load_helpers("CallComparison", "KeptObjects", "LanguageRun", "LanguageText", "NewServerUse", "OpenStep")
 using Random: Xoshiro, shuffle
 
 const TUPLE_TYPES = """
@@ -65,6 +65,40 @@ const TUPLE_TYPES = """
     function name_kind(kind::Type{T}) where {T}
         return T
     end
+    struct Caller{T}
+        kept::T
+    end
+    function (caller::Caller{T})(value::S) where {T,S}
+        return (T[], S[value])
+    end
+    function take_rest(first::T, others...; more = 1) where {T}
+        return (T[first], more, length(others))
+    end
+    function take_after(pair::Tuple, value::T) where {T}
+        return T[value]
+    end
+    function take_box(box::Box{T}, value) where {T}
+        return (T[], Box{T}(box.value))
+    end
+    function take_tuple(value::T) where {T<:Tuple}
+        return T[value]
+    end
+    function take_other(value::T, other = value, last = T) where {T}
+        return (T[value], other, last)
+    end
+    function wrap_often(value::T, depth::Int)::Any where {T}
+        if depth == 0
+            return T[value]
+        end
+        return wrap_often(hide((value, depth)), depth - 1)
+    end
+    function name_boxes(values)
+        text = ""
+        for value in values
+            text = string(text, typeof(Box(value)), ";")
+        end
+        return text
+    end
     function make_pair(value)::Tuple{Int,Any}
         return (1, value)
     end
@@ -113,7 +147,9 @@ const VALUE_FORMS = ["typeof(V)", "typeof(V) === typeof(V)", "typeof(make_box(V)
                      "typeof(make_duo(V, V))", "typeof(make_mixed([1], 3, V))", "make_reader(V)()", "make_reader(V) === make_reader(V)", "typeof(make_with_words(V)[1])", "typeof(make_with_words(V; more = V)[1])",
                      "typeof(make_rest(V))", "typeof(make_rest(V, 1, 2))", "typeof(make_default(V))", "typeof(make_default(V, 3))", "typeof(pass(V))", "test_type(V, V)", "test_type(V, hide((3, 4)))",
                      "name_kind(typeof(V))", "make_box(V) === make_box(V)", "make_box(V)", "isbitstype(typeof(V))", "typeof(V) <: Tuple", "typeof(V) == Tuple{Int,Int}", "catch_text(() -> read_name(V))",
-                     "nameof(typeof(V))", "typeof(make_box(make_box(V)))", "fieldcount(typeof(V))", "hasfield(typeof(V), :a)", "typeof(Any[V])", "typeof((V, 1))", "typeof((c = V,))"]
+                     "nameof(typeof(V))", "typeof(make_box(make_box(V)))", "fieldcount(typeof(V))", "hasfield(typeof(V), :a)", "typeof(Any[V])", "typeof((V, 1))", "typeof((c = V,))",
+                     "Caller(V)(V)", "hide(Caller(V))(V)", "take_rest(V, V, 1, V)", "take_rest(V, V; more = V)", "take_after((1, 2), V)", "take_after(hide((1, \"x\")), V)", "take_box(hide(Box(V)), V)", "take_tuple(V)",
+                     "take_other(V)", "take_other(V, 1, V)", "wrap_often(V, 2)", "name_boxes(Any[V, 1, V])"]
 const OPEN_TUPLE_VALUES = ["(1, 2)", "(left = 1,)", "(1, \"x\")", "((1, 2), 'c')", "(a = (1, 2.0), b = nothing)", "()", "NamedTuple()", "([1], Dot(1))", "(:a, true, UInt8(1), 1.0f0)", "(Dot, Int)", "(Any[1], nothing)",
                            "(x = 0.0, y = 0.0, w = 1.0, h = 1.0)", "(hide, 1)", "Dot(1)", "3"]
 const PART_FORMS = ["typeof(S)", "typeof(S) === typeof(S)", "typeof(make_box(S))", "typeof(make_list(S))", "make_box(S)", "fieldcount(typeof(S))", "isbitstype(typeof(S))", "isconcretetype(typeof(S))", "typeof(S) <: Tuple",
@@ -136,6 +172,50 @@ end
     @test find_call_differences(TUPLE_TYPES, calls) == []
     # The run process searches for free memory at each new value, and it moves each value that can move.
     @test withenv(() -> find_call_differences(TUPLE_TYPES, calls[1:3:end]), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1") == []
+end
+
+# A tuple with a part of an open type goes into memory for its type. The run process then finds the type from the parts of the tuple, so the cost follows a type that only the run knows.
+const TYPE_FACTS = """
+    function type_part(value)
+        pair = (1, value)
+        return typeof(pair)
+    end
+    function type_nested(value)
+        return typeof(((1, value), 2))
+    end
+    function has_type(value, count::Int)::Bool
+        return typeof((count, value)) === Tuple{Int,Int}
+    end
+    function box_part(value)
+        return make_box((1, value))
+    end
+    function type_open(value)
+        return typeof(value)
+    end
+    function type_steps(steps::Tuple)
+        return typeof(steps)
+    end
+    function type_union(value::Union{Nothing,Tuple{Int,Int}})
+        return typeof(value)
+    end
+    function type_number(value::Union{Nothing,Int})
+        return typeof(value)
+    end
+    function type_exact(count::Int)
+        return typeof((count, 1))
+    end
+    """
+
+@testset "the facts of a question about the type of a tuple" begin
+    program = ask_about(TUPLE_TYPES * TYPE_FACTS)
+    @test find_errors(program) == []
+    @test find_memory_differences(program) == []
+    slots = ["type_part(Any)", "type_nested(Any)", "has_type(Any, Int)", "box_part(Any)", "type_open(Any)", "type_steps(Tuple)", "type_union(Union{Nothing,Tuple{Int,Int}})", "type_number(Union{Nothing,Int})", "type_exact(Int)"]
+    makes_nothing(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).values[Compiler.FACT_MAKES_NOTHING] == Compiler.FACT_YES
+    @test makes_nothing.(slots) == [false, false, false, false, true, true, true, true, true]
+    @test check_exact_types.(Ref(program), slots) == [(kind, true) for kind in [fill(:open, 7); :exact; :exact]]
+    calls = ["string($(replace(form, "V" => "hide((1, 2))")))" for form in VALUE_FORMS]
+    @test find_missing_facts(TUPLE_TYPES, calls) == []
 end
 
 "The text of a random tuple, whose parts can be tuples."

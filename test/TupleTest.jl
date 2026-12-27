@@ -1293,7 +1293,7 @@ const WRONG_BODIES = [
         ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
          "test value 1 with `isa Tuple{Any,Any}` first"],
     "pair = (1, get_open(1))\nreturn invoke(wide, Tuple{typeof(pair)}, pair)" =>
-        ["typeof needs a tuple whose parts have exact types, pair gives Tuple{Int,Any}; the type of such a tuple is not in the language yet"],
+        ["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, pair gives Tuple{Int,Any}; a call selects no method by the types in a tuple yet"],
     "return invoke(use, Tuple{Tuple{Int,Int}}, (1, \"a\"))" => ["the `invoke` needs Tuple{Int,Int} here, the value gives Tuple{Int,String}"],
     "g = use\nreturn g((1, 2))" =>
         ["use has methods that differ only in the types of tuples, so the call of it as a value is not in the language yet; write a closure that " *

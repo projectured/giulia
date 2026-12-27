@@ -528,7 +528,7 @@ function names_tuple(names::TextTable, type::Int)
     return false
 end
 
-# Whether a value of a type can be a tuple whose type only the run knows. `typeof` gives no type for it.
+# Whether a value of a type can be a tuple whose type only the run knows.
 function can_be_open_tuple(program::Program, type::Int)
     return is_open_type(program, type) && can_hold_tuple(program.names, type)
 end
@@ -663,19 +663,15 @@ function find_tuple_method(program::Program, name::Int)::Int
     return 0
 end
 
-# `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows. In the question of a `hasmethod` and
-# in an `invoke`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does, and gives no type.
-function check_known_type!(checker::FunctionChecker, node::Node, user::String)
+# The type of `value` in a `typeof(value)` of a `hasmethod` or of an `invoke`, which selects as a call with this value does. The run process selects no method by the types in a
+# tuple, so a tuple with a part of an open type is an error. For `options::NamedTuple`, it selects by the type `NamedTuple`.
+function find_questioned_type!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node)
     names = checker.program.names
     if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
-        add_unknown_type_error!(checker, node, user, type)
+        add_check_error!(checker, node, combine_texts(["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
+            get_text(names, type), "; a call selects no method by the types in a tuple yet"]))
         return 0
     end
     return type
-end
-
-function add_unknown_type_error!(checker::FunctionChecker, node::Node, user::String, type::Int)
-    add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
-        get_text(checker.program.names, type), "; the type of such a tuple is not in the language yet"]))
 end
