@@ -424,6 +424,88 @@ I checked each form at 3e5588f5c. *List* is the count of the 209 definitions of 
 - *Edits:* a place whose types the compiler knows has an error today when it needs a conversion without a method. So a new method changes only places with an error, and the record of their question finds them. A value of an open type is different: its place compiles, and
   throws a `MethodError` in the run. So the run must find the new method, and the record of a test must have this question. A new method that wins a written call compiles the callers of this call again, as each method does.
 
+#### How step 5 is built
+
+Written on 2026-12-27, before the code. These points are proposals of the assistant, inside P12. The facts come from the code of `main` 10a525f4c, and no program ran for them.
+
+**What happens today.** `find_placed_type` in [Subtype.gl](../../compiler/Subtype.gl) knows one conversion: a number, a `Bool` or a `Char` becomes another one. `fits_place` refuses each other value of an exact type, as an error of the edit. For a value of an
+open type, `convert_value` in [OpenOperation.h](../../runtime/OpenOperation.h) does the same in the run. It throws a `MethodError`, or it ends the run when Julia has a conversion that Giulia lacks.
+
+**The idea: a place that needs a conversion is a call.** The compiler writes `placed(Vector{Float64}, items)` for such a place. This is a method of the language with a tree, as `isless(a, b)` is the tree of `a < b`:
+
+```julia
+function placed(::Type{T}, value)::T where {T}      # a made method; no program can call it
+    if value isa T
+        return value
+    end
+    return convert(T, value)::T
+end
+```
+
+- **Each analysis of the compiler sees a call:** the effects, the exceptions, the record of a test, the methods that an executable needs, and the callers. A conversion that only the code writer knows would need a special case in each of them.
+- **`convert` is a function of the language** with one meaning: a value that fits comes back, and a number changes. Each other call asks for a method ([decision 264](../../documentation/design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method)).
+- **The library has the methods of Julia** for a list, a dictionary, a set, a pair, a tuple and a text, such as `convert(::Type{Vector{T}}, items::AbstractVector) where {T}`. So the compiler learns no list.
+- **For a place with `nothing`,** such as `Union{Nothing,Radius}`, the call asks for `Radius`, as Julia does. A place with another union asks for the union itself: `convert(::Type{CollectionDocument}, items::AbstractVector)` of the editor is such a method.
+- **A place of today keeps its code.** A value that fits, and a number, need no call. So the machine code of a program without an own conversion does not change, and the exact measures show it.
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | **A made method for the type of the place** | one rule for all places; exact and open values have the same tree | one function more for each pair of a place and a value that does not fit |
+| B | The code writer adds the call at each place | no made function | about ten places write a value, and each analysis must learn the hidden call |
+| C | The reader writes `convert(T, x)` at each place | the tree shows it | the reader does not know the types, so each place of each program gets a call |
+
+**The parts.** Each one is a commit with its tests, and the step lands as a whole.
+
+- [x] **5.1: the written call `convert(T, x)`,** and methods of `convert` in a program. `T` is a type in the text, a type parameter, or a type that only the run knows. A method between two types of the language is refused when the language computes a call that it takes.
+- [x] **5.2: the places whose type the compiler knows:** a field, an element, `push!`, an assignment of both, a written result type, and `new`. For `with(SCOPED => x)`, the call is `convert` itself, because Julia always asks there.
+- [x] **5.3: the places that only the run finds:** `items[1] = x`, `push!(items, x)` and `object.name = x` for an open `items` or `object`, and a struct or a list whose type the run makes. The run process writes nothing for a value that needs a
+  method: it names the type of the place and returns. The code then calls the slot `language %placed(Type, Any)` with this type and the value, and asks the run process again with the result.
+  - *Decided on 2026-12-27:* a call from the run process to the code of the program is rejected. The walk of the calls that wait goes from code to code ([WaitingCalls.c](../../runtime/WaitingCalls.c)), so it can not pass a function of the run process
+    in the middle. A stop, an exception or a search for free memory in the method of the program would then see a wrong chain.
+  - The question and the second try cost code only at a place whose type the run finds. A place whose type the compiler knows calls `%placed` directly.
+  - A part of a list such as `Item[first, rest...]` that needs a method ends the run with a limit of the language. The run process puts these parts together itself.
+- [x] **5.4: the methods of the library,** with random values of 12 types beside stock Julia, at places and in written calls.
+- [ ] **5.5: the documents, a decision, and the word to the two sessions of the converter,** so that `convert_value` of the converter goes.
+
+**The land:** the branch lands as a pair with `computed-constants`, with one seed. **The owner** approved this rule for the waiting branches of the compiler on 2026-12-27. The pair needs its own word for the land.
+
+**What the code of 5.1 and 5.2 decided.** These points are decisions of the assistant, on 2026-12-27:
+
+- **`convert(T, x)` of the language is a listed method,** `language convert(T, X)`, and no operation of the run process. So the selection of a method in the run chooses between it and the methods of the program, as for each other call.
+- **A method such as `convert(::Type{Radius}, value)` takes also a `Radius`,** and so does the method of Julia for a value that has the type. None of the two accepts fewer types, so `convert(Radius, Radius(1.0))` is an error in Julia and here. A
+  second listed method, `language convert(Type{#1}, #1)`, stands for that method of Julia. The selection never calls it alone.
+- **`convert(Union{Nothing,Radius}, 1)` calls `convert(Radius, 1)`,** and the function `%needed_type` gives the type without `Nothing` for a type that only the run knows.
+- **The check puts the call around the value.** The place `disc.radius = 1` becomes `disc.radius = %placed(Radius, 1)`. Each pass of the check takes the call away and decides again, because the type of the value can grow.
+- **The code writes the value first and the call at the place.** Julia computes all values of an array and of a struct before it changes the first one. `new(a, b)`, `push!` and `return` change each value where it is.
+- **A scoped value has its own function,** `%converted`, without the test whether the value fits, because `with` of Julia asks `convert` for each value.
+- **A part of a tuple changes by no method yet:** `disc.radius, count = (1, 2)` is an error of the edit with this reason. The two assignments `radius, count = (1, 2)` and `disc.radius = radius` do the same.
+
+**What the code of 5.3 decided.** These points are decisions of the assistant, on 2026-12-27:
+
+- **The question is a loop.** The code asks the run process to write the value. When the run process names a type, the code calls `%placed` with this type and the value, and asks again with the result. A struct whose type the run makes can name a type for each field, one after the other.
+- **The loop is in the code only when a method of `convert` can run at a place,** and the call of `%placed` is a caller of the selection. So a new method of `convert` compiles the open places again. After 5.4 the library has such methods, so each open place has the loop.
+- **The widest type of `Type{Box{T}}` is `Type{<:Box}`,** and that of `Type{Tuple{A,B}}` is `Type{<:Tuple}`. The type `Type` was too wide: `convert(Type{Float64}, Real)` then counted `convert(::Type{Box{T}}, value)` as a method that can run, although no `Box` is a `Float64`.
+- **`convert(T, value)` with a type parameter `T` needs the type of the run,** so a general code of a function with this call gets the type parameter as a value, as for `T[]`.
+
+**What 5.4 decided.** These points are decisions of the assistant, on 2026-12-27:
+
+- **Each method has a second one for the exact type,** such as `convert(::Type{Vector{T}}, items::Vector{T})`, which gives the value back. Without it, the written call `convert(Vector{Int}, items)` makes a copy of an array that has the type.
+  Julia has one method with the test `value isa T` for both.
+- **The types of a place are those that the code of the editor and of the tests have:** arrays, ranges, dictionaries, sets, pairs, `Some`, tuples of two and three parts, and the two kinds of texts. A tuple with more parts waits for a method that
+  takes each number of parts.
+- **The method for a tuple takes `Tuple` and tests the count of the parts itself.** The run selects no method by the parts of a tuple that only the run knows. So one method of the library with the argument `Tuple{A,B}` refused each call
+  `convert(T, value)` with an open value, in each program with the library.
+- **`convert(Vector, 1:3)`,** with a type that has a free part, has no method. No code of the editor writes it.
+
+**What can go wrong:**
+
+| Risk | What shows it | What then |
+|---|---|---|
+| An open value at a place, such as `x::Vector{Int}` for `x::Any`, now selects a method of the library, so each such place gets more code | the size of the executable of the JSON editor, before and after 5.4 | the call of `placed` stands once for each type, outside of the usual way |
+| The result of an own method does not fit the place | a test for each place | Julia throws a `TypeError`, and so does the `::T` of the tree |
+| A new method of `convert` changes an old answer | the edit tests of `OperationServerTest` | the record has the question about `convert`, as each call of a method |
+| The check runs more than one time over one tree, and the type of the value grows | a loop that first gives an `Int` and then a `Vector` to a place | the check decides again in each pass, from the value and not from the call of the last pass |
+
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
 

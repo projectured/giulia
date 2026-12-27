@@ -478,12 +478,44 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 
 - A place with the type `Union{Nothing,Float64}` changes a number into a `Float64`. A place with more than one type of numbers, such as `Union{Int,Float64}`, changes none.
 - A number that does not fit throws an `InexactError`, such as 1.5 for a field `Int`. A whole number that a float can not hold gets the nearest float.
-- **A variable, an argument and a keyword change nothing,** as in Julia: `f(1)` finds no method `f(::Float64)`. An array, a tuple and a struct do not change either,
-  so `Row([1])` with a field `Vector{Float64}` is refused, and so is `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}`.
+- **A variable, an argument and a keyword change nothing,** as in Julia: `f(1)` finds no method `f(::Float64)`.
+- **An array, a dictionary, a set, a pair, a part of a text and a tuple of two or three parts** change by [a method of the library](../library/library.md#the-methods-of-convert), so a program that takes the library has `Row([1])` with a
+  field `Vector{Float64}`. A struct changes only by [an own method](#an-own-method-of-convert), and `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}` is refused.
 - The default constructor changes a number only when no method of the struct takes the values, because in Julia it is a method for each type of values.
 - **A struct below `AbstractChar` or `Number` with one field** changes fewer values, because Julia has a method of its own there: `Letter(Int8(1))` for a `Letter <: AbstractChar` with
   a field `Int`, and `Money('a')` for a `Money <: Number`. Julia finds no winner between the two methods, so the compiler refuses the call. `Letter(1)` is right.
 - **A wrong type can hide.** An `Int` that meets a `UInt64` gives a `UInt64`, so `UInt64(1) - 2` is a large number and no error.
+
+### An own method of `convert`
+
+A program can say how a value changes into a type of its own:
+
+```julia
+struct Radius
+    size::Float64
+end
+mutable struct Disc
+    radius::Radius
+    limit::Union{Nothing,Radius}
+end
+function Base.convert(::Type{Radius}, value::Real)
+    return Radius(value)
+end
+```
+
+The call `convert(Radius, 2)` then gives `Radius(2.0)`. A place with a type calls `convert` for a value that has not this type, as in Julia. So `disc.radius = 2` and `Disc(1, nothing)` are right, and so are
+`push!(radii, 2)`, `Radius[1, 2]` and `return 2` in a method with the result type `Radius`.
+
+- **`convert(T, value)` gives back a value that has the type `T`,** and changes a number or a character. The type can be a type parameter or a value that only the run knows, as in `convert(T, 1)` and `convert(typeof(x), y)`. A call that no method takes is an error of the edit, or throws the `MethodError` of Julia when only the run knows the types.
+- **An abstract type of numbers changes nothing yet.** `convert(Integer, 2.0)` and `convert(Number, 'a')` are errors of the edit. For a type or a value that only the run knows, they end the run. Julia gives `2` and `0x00000061`.
+- **A place with the type `Union{Nothing,Radius}`** calls the method for `Radius`, and never one for `nothing`.
+- **A value that fits calls no method.** Only a scoped value in a `with` asks `convert` for each value, as in Julia.
+- **The result must fit in the place.** For another value, the place throws the `TypeError` of Julia.
+- **A method `convert(::Type{Radius}, value)` with an open value also takes a `Radius`.** The method of Julia for a value that has the type takes it too, and none of the two is more exact. So `convert(Radius, Radius(1.0))` is
+  an ambiguous call, in Julia and here. Write `value::Real`, or another type without `Radius`.
+- **A method between two types of the language is refused,** such as `convert(::Type{Int}, value::String)`, when the language computes a call that it takes.
+- **The order is that of Julia.** An array and a call of a struct compute all their values before they change the first one. `new(a, b)` changes `a` before it computes `b`.
+- **Two forms are not in the language yet.** `disc.radius, count = (1, 2)` is an error of the edit, and `radius, count = (1, 2)` with `disc.radius = radius` does the same. An array with `...`, such as `Radius[first, rest...]`, ends the run at a part that needs a method. No `catch` takes this end.
 
 ## A text from values
 
@@ -1104,7 +1136,7 @@ end
   ([more](#the-last-index-of-a-value-of-the-program)). For a value without one, such as a symbol, it throws the `MethodError` of `lastindex`.
 - **A condition** with an open type, such as `if x`, `while x` and the left value of `&&`, tests for a `Bool`. Another value throws a `TypeError`. `a && b` with an open `b` gives the value of `b`
   without a test, as in Julia.
-- **A place with a type** takes a value of an open type and changes a number, as for exact types. A value that does not fit throws the `MethodError` of `convert`, and a result of a method too.
+- **A place with a type** takes a value of an open type and changes a number, as for exact types. It calls [an own method of `convert`](#an-own-method-of-convert) when one takes the value. A value that does not fit throws the `MethodError` of `convert`, and a result of a method too.
 - **The default constructor** changes the numbers in values of open types. A struct with own methods calls it when no own method takes the values.
 - **An own method of `==` whose body compares values of open types, or that uses `==` as a value,** needs a written result type, because each of the two results needs the other one: `function Base.:(==)(a::Node, b::Node)::Bool`.
 - **An error of `==(Any, Any)` or of `isless(Any, Any)`,** such as an own `==` without a `return`, is also an error of each comparison that can reach it: of `a != b`, `a <= b`, `isequal(a, b)`, and of two arrays or tuples.
@@ -1245,7 +1277,7 @@ A tuple is a list of values that can not change, and each part has its own type.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
 - **Not in the language yet:** `...` on the left side of `=`, names in names on the left side, and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
   tuple type at this place. With a keyword, as in `use(value; size = 2)`, only the methods that have a keyword count. `typeof` of such a tuple is refused too, and `typeof` of a value of an open
-  type ends the run when the value is a tuple. No `catch` takes this end.
+  type ends the run when the value is a tuple. No `catch` takes this end. A method with the type `Tuple` takes each tuple and can look at `length(parts)` itself, as [the `convert` of the library](../library/library.md#the-methods-of-convert) does.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value.
 - **A loop over `()` runs zero times.** The compiler knows this from the type, so the body gets no check and no code, as each other [code that never runs](#the-types).
@@ -1771,7 +1803,7 @@ end
 - **A value without the field** gives a `FieldError`, as in Julia.
 - **A new name of the field does not change the use.** `giulia uses main Label.size` lists the open uses that can mean the field ([command-reference.md](../../guide/command-reference.md#the-queries)).
 - **`item.size = 3`** writes the field, and changes a number into the type of the field, as in each other place. A value without the field gives its `FieldError` before this change, and a value
-  that does not fit gives the `MethodError` of `convert`. A struct that can not change ends the run.
+  that does not fit gives the `MethodError` of `convert`. [An own method of `convert`](#an-own-method-of-convert) changes a value here too. A struct that can not change ends the run.
 - **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType`, `body` of a `UnionAll`, or a variable from outside that a closure uses, ends the run. No `catch` takes these ends.
 - **A `Task`** gives its `state`, `result` and `exception`, as when the compiler knows the type. A write into one of them ends the run.
 - **A tuple** without names has no field with a name, so the run ends there too. Julia throws a `FieldError` with the type of the tuple, and the language has no
@@ -2276,7 +2308,10 @@ end
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
-| ``this array needs Int, "a" gives String`` | a value in `T[…]` that Julia does not convert to `T` |
+| ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
+| ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |
+| `` `convert` needs a type and a value, …``, ``the first value of `convert` is a type, …`` | another form of the call |
+| ``…, and a part of a tuple changes by no method of `convert` yet; give the part to a variable first, …`` | `disc.radius, count = (1, 2)` with a method for the first part |
 | ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
 | ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)`, `:(a)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
@@ -2552,9 +2587,8 @@ Each of them has a plan:
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values), such as one with methods that differ only in the types of tuples.
 - The two ends of a range and a text with values need values of exact types.
-- A value that Julia changes in a place and that is no number, no `Bool` and no `Char` is refused: a `Vector{Int}` for a field `Vector{Float64}`, a tuple of an `Int` for
-  a field `Tuple{Float64}`, `Tuple{UInt8,Int}[(1, 2)]`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a
-  `Vector{Any}` in Julia.
+- A value that Julia changes in a place is refused when it is no number, no `Bool` and no `Char`, and when neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert` for it: a tuple of
+  an `Int` for a field `Tuple{Float64}`, `(a = 1,)` for a field `@NamedTuple{a::Float64}`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a `Vector{Any}` in Julia.
 - `[a, b]` with a value of an open type needs values of one type, or numbers, also in the run. For `1` and `"a"`, the run stops and no `catch` takes this end, where Julia makes a `Vector{Any}`. In an
   instance, the run also stops when no code that ran names the type of the array, so write `Any[a, b]` there.
 - `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`, and `log10` and `exp10` of a `Float64` or an `Int`.

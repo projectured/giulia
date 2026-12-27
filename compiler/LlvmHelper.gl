@@ -147,7 +147,7 @@
 #   145    seed_numbers(table, seed)                     starts the numbers of the task again
 # `call_system` uses the next one:
 #   146    call_system(table, call, first, second, number, other)   calls a function of Linux for files, whose number is the place in `list_system_calls`
-# `write` into an `IOBuffer` uses the next one. The entries 142, 147 to 152, 154 and 158 are empty.
+# `write` into an `IOBuffer` uses the next one. The entries 148 to 152, 154 and 158 are empty, and `PlacedValue.gl` has 142 and 147.
 #   153    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
 # The print of a value of an open type uses the next three. `runtime/ShownValue.h` has the questions.
 #   155    read_part(table, value, index)                gives the field of a struct at a place, as a value of an open type

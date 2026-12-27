@@ -769,3 +769,19 @@ function symdiff₈₈₅₉(first::U, items::I) where {U<:IndexedSet, I}
     end
     return result
 end
+
+function Base.convert(::Type{Set{T}}, items::S)::Set{T} where {T, S<:AbstractSet}
+    return Set{T}(items)
+end
+
+function Base.convert(::Type{Set{T}}, items::Set{T})::Set{T} where {T}
+    return items
+end
+
+function Base.convert(::Type{IdSet{T}}, items::S)::IdSet{T} where {T, S<:AbstractSet}
+    return IdSet{T}(items)
+end
+
+function Base.convert(::Type{IdSet{T}}, items::IdSet{T})::IdSet{T} where {T}
+    return items
+end

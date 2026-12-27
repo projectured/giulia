@@ -2658,6 +2658,13 @@ static bool lacks_winner(const int64_t *rows, int64_t method_count, int64_t row_
     return true;
 }
 
+// Ends the run when a method for which only the types in the value of a tuple say whether it fits could change the winner. It can not when the winner accepts fewer types, or when both have
+// the same code, as the two methods of the language for `convert`. `winner` is -1 when no method wins.
+static void check_tuple_selection(char **table, const int64_t *rows, int64_t row_size, int64_t method_count, const bool *needs_parts, const int64_t *entries, int64_t winner) {
+    for (int64_t method = 0; method < method_count; method++)
+        if (needs_parts[method] && (winner < 0 || (!has_method_bit(rows, row_size, winner, method) && entries[winner] != entries[method]))) stop_tuple_match(table);
+}
+
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
 // gives -1 when no method fits, and -2 with the text of the reason when two fit and none of them wins. The text then names the first two methods that fit
 // and that no other method that fits beats, as the compiler names them for exact types. When Julia can have a winner there, the run ends, and no `catch` takes
@@ -2666,15 +2673,16 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
     int64_t row_size = (method_count + 63) / 64;
-    bool fits[method_count > 0 ? method_count : 1];
+    bool fits[method_count > 0 ? method_count : 1], needs_parts[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
     const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
+        needs_parts[method] = false;
         if (methods[0] & FORMS_MARK) {
-            fits[method] = fits_method(table, word, types, count, &selection_reads, NULL);
+            fits[method] = fits_method(table, word, types, count, &selection_reads, NULL, &needs_parts[method]) && !needs_parts[method];
             word = skip_method(word, count);
             continue;
         }
@@ -2696,6 +2704,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
             if (has_method_bit(rows, row_size, other, method)) loses = true;
         }
         if (wins) {
+            check_tuple_selection(table, rows, row_size, method_count, needs_parts, entries, method);
             *entry = entries[method];
             *winner = words[method];
             return method;
@@ -2709,6 +2718,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
             second = method;
         }
     }
+    check_tuple_selection(table, rows, row_size, method_count, needs_parts, entries, -1);
     if (first < 0) return -1;
     // Another method beats each of the others, but not the first one.
     for (int64_t method = 0; second < 0 && method < method_count; method++)
@@ -3277,7 +3287,7 @@ static void write_open_value(char **table, int64_t type, char *place, char *valu
 
 static char *convert_value(char **table, int64_t type, char *value, const int64_t *types);
 
-// As Julia, converts the new value to the type of the field. Gives the value that the field then has.
+// As Julia, converts the new value to the type of the field. Gives the value that the field then has, or NULL as `convert_value` does.
 static char *write_found_field(char **table, const int64_t *field, const char *field_name, char *value, char *new_value, const int64_t *types) {
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
@@ -3287,6 +3297,7 @@ static char *write_found_field(char **table, const int64_t *field, const char *f
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);
     new_value = convert_value(table, field[1], new_value, types);
+    if (!new_value) return NULL;
     write_open_value(table, field[1], value + field[0], new_value);
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
     if (note_write) note_write(table, value, (field - part->fields) / 2 + 1, type);

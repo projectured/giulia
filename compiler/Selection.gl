@@ -987,13 +987,17 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     end
     for method in find_possible_methods(program, call)
         add_number!(slots, find_call_code(program, method, call))
-        if !is_method_code(names, method)
+        if !is_method_code(names, method) && !is_same_type_convert(names, method)
             add_number!(slots, method)
         end
     end
     equality = find_called_equality(program, call)
     if equality != 0
         add_possible_slots!(slots, program, get_inner_slot(names, equality))
+    end
+    change = find_open_change(program, call)
+    if change != 0
+        add_number!(slots, change)
     end
     tree = find_open_tree(program, call)
     if tree != 0
@@ -1109,7 +1113,8 @@ const MEET_LIST_LIMIT = 64
 # accepts fewer types than the others, or 0. The lists are the meets of the call with each pair of methods that can fit it and of which none
 # accepts fewer types. When a list of exact types has no winner, two methods that fit it are such a pair, and their meets are above it and
 # have no winner either. So the search misses no such list, as `Test.detect_ambiguities` of Julia; but the meets can have a third method that
-# wins for each list of exact types below them.
+# wins for each list of exact types below them. The method `convert(::Type{T}, value::T)` of the language is in no pair: most own methods of `convert` have no order with it, and
+# the run throws the `MethodError` of Julia for a value that has the type already.
 function find_slot_without_winner(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
@@ -1129,7 +1134,7 @@ function find_slot_without_winner(program::Program, call::Int)
     asked = Int[]
     for index in 1:length(methods)
         for later in (index + 1):length(methods)
-            if find_apart_place(chains[index], chains[later]) != 0
+            if find_apart_place(chains[index], chains[later]) != 0 || is_same_type_convert(names, methods[index]) || is_same_type_convert(names, methods[later])
                 continue                     # no value has a type below both, so the two have no list
             elseif wins_against(program, signatures[index], signatures[later]) == wins_against(program, signatures[later], signatures[index])
                 for list in list_meet_lists(program, types, method_types[index], method_types[later])

@@ -640,8 +640,10 @@ typedef struct {
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // The test of a value of an open type for a type such as `Box{<:Item}` uses this one. It says whether the first type is below the second one.
     bool (*is_subtype)(char **table, int64_t type, int64_t other);
-    // The entry 142 is empty.
-    void *first_empty_entry;
+    // A place needs a value of another type than the one that the code gives, and a method of `convert` can change it. The function that writes the place then changes nothing and gives NULL, and
+    // `needed_type` is the type of the place. The code calls the method of the language `%placed` with this type and the value, and then the function again. `needed_value` is the index of
+    // the value in the list of values of `make_struct` and `collect_values`.
+    const TypeDescription *needed_type;
     // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
@@ -649,8 +651,9 @@ typedef struct {
     void (*seed_numbers)(char **table, int64_t seed);
     // `call_system` uses the next one. `call` is the number of a function of Linux for files. The result is its number, or that of its error below 0.
     int64_t (*call_system)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
-    // The entries 147 to 152 are empty.
-    void *other_empty_entries[6];
+    int64_t needed_value;
+    // The entries 148 to 152 are empty.
+    void *other_empty_entries[5];
     // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
     void (*append_text)(char **table, Array *array, const Text *text);
     // The entry 154 is empty.

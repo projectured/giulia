@@ -37,6 +37,28 @@ Symbol(7195{String}) g1lasikg9d
 ^(Int, Float64) zen5oumzjg
 cmd_gen(Tuple) i8rcuen2e9
 codeunit(7195{String}, Int) m6ll47vlm5
+convert(Type{7077{#1}}, 7070) llokl998gr
+convert(Type{7077{#1}}, 7077{#1}) zir56ek58j
+convert(Type{7083{#1,#2}}, 7083) h6b75n3edw
+convert(Type{7083{#1,#2}}, 7083{#1,#2}) p22p1wsl6z
+convert(Type{7107{#1}}, 7070) rztd84mqu2
+convert(Type{7107{#1}}, 7107{#1}) ymzw51bt20
+convert(Type{7141{#1,#2}}, 7139) clbxrhhkeh
+convert(Type{7141{#1,#2}}, 7141{#1,#2}) lg4jjrvfz0
+convert(Type{7142{#1,#2}}, 7139) anxwj1wd05
+convert(Type{7142{#1,#2}}, 7142{#1,#2}) hoh6ge5dxh
+convert(Type{7185{#1}}, 7185) sc5ms2chmf
+convert(Type{7185{#1}}, 7185{#1}) jlbf2dcro4
+convert(Type{7195{String}}, String) quwyoa2b72
+convert(Type{7208{Int}}, 7210{Int}) shjnrvdwyh
+convert(Type{7209{Int,Int}}, 7207{Int}) qdi61jsmap
+convert(Type{AbstractVector{#1}}, AbstractVector) o7863dnzh0
+convert(Type{AbstractVector{#1}}, AbstractVector{#1}) es7si0dfy2
+convert(Type{String}, 7195{String}) lxsa8cr21r
+convert(Type{Tuple{#1,#2,#3}}, Tuple) q4541zyyn1
+convert(Type{Tuple{#1,#2}}, Tuple) ryk0qps1v2
+convert(Type{Vector{#1}}, AbstractVector) taayk35oy3
+convert(Type{Vector{#1}}, Vector{#1}) fay1vf7i3p
 copy(7077) dy3ex14133
 copy(7107) rsrf4wn5xw
 copy(7141) jka8ixuzjl
@@ -2473,3 +2495,5 @@ write(String, Vector{UInt8}) bppop5584i
 8897(AbstractVector, AbstractVector{Int}) z3g5heo6nl
 8898 jt2xg0u715
 8899 awwvctafn5
+8900 vxnltpapru
+8900(7139, 7139) qfwzjfvrbz
