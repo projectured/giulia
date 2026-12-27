@@ -283,7 +283,13 @@ are right. Giulia reads the text as `x in '≤' + 1`, and the printer always wri
 **Faults of `main` that the comparison found,** and that this step corrects: `try break catch` and `2._1` are errors in Julia; `(a == b...,)` is `a == (b...)` there; and a task with a block in an index has no
 text that Julia can read, because a `begin` is the first index there.
 
-**What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. The content of the definition has the form, so the history shows the edit and a merge keeps it.
+**Two of these faults stand in the side parts of a method.** They have the numbers 225 (a condition with the character `'"'` stops the join) and 226 (the mark of an argument stays in a text such as `"$x"`), and tests of their own in
+[PrinterTest.gl](../../test/PrinterTest.gl).
+
+**The constants change with another branch.** On `computed-constants`, a constant can have a call as its value, so `const MASK = 0xff` is right after the merge with it. The document of the language and the row of the messages change there.
+
+**What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. This holds when the value that stands two times in the long form is a name or a literal. For another value, no long text
+has the same tree. The content of the definition has the form, so the history shows the edit and a merge keeps it.
 
 **The tests of step 1**
 
@@ -309,7 +315,12 @@ report of the tests of Julia belong to each step.
 - For 10,000 random texts with the forms, the reader and the parser of Julia give the same tree, and the print gives the same text again.
 - `run-measures.jl exact` ends with 0. A program without the forms gives the same machine code as before, but for the results of step 2.
 
-- [ ] **Step 1: another spelling** (section 4.1, decision 241).
+- [ ] **Step 1: another spelling** (section 4.1, decision 241). The state on 2026-12-27:
+  - [x] the parser, the notes, the printer, the side parts of a method and the messages
+  - [x] the documents: the language, the guide of the agent, decision 241, and the lists of the report of the tests of Julia
+  - [x] the forms in the random programs of the comparison `language` ([RandomShortForm.jl](../../test/RandomShortForm.jl)). They found that the printer lost a mark in a chain and in the place of an update, which is corrected.
+  - [ ] the runs that need a build of the package: `ReaderTest`, `PrinterTest`, `SimpleFormTest`, `ShortFormServerTest`, the comparisons and the near test files
+  - [ ] the merges with the branches that land before, the seed, and `run-measures.jl exact`
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
 - [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
