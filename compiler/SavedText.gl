@@ -298,7 +298,7 @@ function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
                 append_text!(bytes, find_file_name(groups, index))
             end
             append_byte!(bytes, 10)
-            if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+            if can_have_methods(thing)
                 append_methods!(bytes, bound, index)
             end
         end
