@@ -120,10 +120,13 @@ proposal is to leave it out until a program needs it.
 
 ## 6. The steps
 
-- [ ] **Step 1: `Union{}` in the compiler and in the run process** (E1 to E4). *Done when* each line of the first part of section 2 gives the answer of Julia, with `Union{}` in the text and as a value that only the run knows.
-- [ ] **Step 2: `Missing` in the compiler and in the run process** (M1 to M3). *Done when* each line of the second part gives the answer of Julia or ends the run, and the code of an open `==` is the same as before.
+- [x] **Step 1: `Union{}` in the compiler and in the run process** (E1 to E4). *Done when* each line of the first part of section 2 gives the answer of Julia, with `Union{}` in the text and as a value that only the run knows.
+- [x] **Step 2: `Missing` in the compiler and in the run process** (M1 to M3). *Done when* each line of the second part gives the answer of Julia or ends the run, and the code of an open `==` is the same as before.
   - `isequal` of an open value and `missing` needs one more test in the code of an open `isequal`, and only in a program that has own methods of `==` or `isequal`: the run process answers it itself, and does not call the `==` of the program.
-- [ ] **Step 3: the functions of the library** (M4). *Done when* each one gives the results of stock Julia for random lists.
+- [x] **Step 3: the functions of the library** (M4). *Done when* each one gives the results of stock Julia for random lists.
+  - The state of a loop over `skipmissing(items)` is the place of the next item, as in a loop over a vector.
+  - `coalesce` of a value of a union has an open result, because the run selects its method, as for `something`. `collect(skipmissing(sizes))` has the type `Vector`, because the run finds the type of the items.
+  - Left out, because the editor does not need them: `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
 - [ ] **Step 4: the documents, the random programs and the measures.** *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
 
 The seed and the land come after the land of `computed-constants`. The land needs a word of the owner of its own.

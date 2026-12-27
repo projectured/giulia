@@ -1,0 +1,107 @@
+# `missing`, a value that says that a value is not known, and the functions that ask for it.
+
+const missing₈₅₅₈ = Missing()
+
+function ismissing₈₅₅₉(value)::Bool
+    return value === missing
+end
+
+# The type without `Missing`, such as `Int` for `Union{Missing,Int}`.
+function nonmissingtype₈₅₆₀(::Type{T}) where {T}
+    return T
+end
+
+function nonmissingtype₈₅₆₀(::Type{Union{Missing,T}}) where {T}
+    return T
+end
+
+function nonmissingtype₈₅₆₀(::Type{Missing})
+    return Union{}
+end
+
+# The first value that is not `missing`.
+function coalesce₈₅₆₁()
+    return missing
+end
+
+function coalesce₈₅₆₁(value::T) where {T}
+    return value
+end
+
+function coalesce₈₅₆₁(value::A, other::B) where {A, B}
+    if value === missing
+        return other
+    end
+    return value
+end
+
+function coalesce₈₅₆₁(value::A, other::B, last::C) where {A, B, C}
+    if value === missing
+        return coalesce(other, last)
+    end
+    return value
+end
+
+function coalesce₈₅₆₁(value::A, other::B, third::C, last::D) where {A, B, C, D}
+    if value === missing
+        return coalesce(other, third, last)
+    end
+    return value
+end
+
+# The items of a list without each `missing`. A loop over it makes no new list.
+struct SkipMissing₈₅₆₂{A<:AbstractVector}
+    x₈₅₆₅::A
+end
+
+function skipmissing₈₅₆₃(items::A)::SkipMissing{A} where {A<:AbstractVector}
+    return SkipMissing{A}(items)
+end
+
+# The state is the place of the next item in the list, as in a loop over a vector.
+function Base.iterate(items::SkipMissing{A}, place::Int = 1) where {A<:AbstractVector}
+    list = items.x
+    next = place
+    while next <= length(list)
+        item = list[next]
+        next = next + 1
+        if item !== missing
+            return (item, next)
+        end
+    end
+    return nothing
+end
+
+function eltype₇₁₉₃(::Type{SkipMissing{A}}) where {T, A<:AbstractVector{T}}
+    return nonmissingtype(T)
+end
+
+function eltype₇₁₉₃(items::SkipMissing{A}) where {T, A<:AbstractVector{T}}
+    return nonmissingtype(T)
+end
+
+# Whether each item is `missing`.
+function isempty₆(items::SkipMissing{A})::Bool where {A<:AbstractVector}
+    return iterate(items) === nothing
+end
+
+function collect₇₁₂₅(items::SkipMissing{A}) where {T, A<:AbstractVector{T}}
+    return collect_present(nonmissingtype(T), items.x)
+end
+
+function collect_present₈₅₆₄(::Type{T}, items::A)::Vector{T} where {T, A<:AbstractVector}
+    present = T[]
+    for item in items
+        if item !== missing
+            push!(present, item)
+        end
+    end
+    return present
+end
+
+function Base.show(io::IO, items::SkipMissing{A})::Nothing where {A<:AbstractVector}
+    print(io, "skipmissing(")
+    show(io, items.x)
+    print(io, ")")
+    return nothing
+end

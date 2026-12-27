@@ -57,6 +57,8 @@ function floor₂₈(::Type{Int}, number::Int)::Int
     return number
 end
 
+function eltype₇₁₉₃ end
+
 # The type that a type gives its items. A type without items has `Any`, as in Julia.
 function eltype₇₁₉₃(::Type{T}) where {T}
     return Any

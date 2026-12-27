@@ -139,8 +139,8 @@ end
         "const WRONG = Pen(Box{Int}(1), 2, \"\")" => ["field color needs Color, Box{Int} gives Box{Int}"],
         "const WRONG = Shape()" => ["there is no function or struct Shape"],
         "const WRONG = Pen(Color(1, 2), 2, \"\")" => ["Color has 3 fields, it gets 2 values"],
-        "const WRONG = Pen(Missing(1), 2, 3)" => ["there is no function or struct Missing", "field name needs String, the value gives Int"],
-        "const WRONG = Missing()" => ["there is no function or struct Missing"],
+        "const WRONG = Pen(Absent(1), 2, 3)" => ["there is no function or struct Absent", "field name needs String, the value gives Int"],
+        "const WRONG = Absent()" => ["there is no function or struct Absent"],
         "const WRONG = Holder(Circle(1.0, :a, 'b'), Color(1, 2, 3), 1)" => ["field next needs Union{Nothing,Holder}, Color gives Color"],
         # The value can come from each call: of a function, of a struct without its types in braces, of one that can change, and of one with a method of its own. A constant can be called.
         "const WRONG = get_red()" => [],

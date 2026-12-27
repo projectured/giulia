@@ -266,7 +266,7 @@ const COMPARED = """
 
 @testset "`===` with the only value of a type tells the type" begin
     calls = ["leave_missing(missing)", "leave_missing(3)", "leave_left(missing)", "leave_left(3)", "leave_own(ABSENT)", "leave_own(Absent())", "leave_own(\"a\")", "leave_made(ABSENT)", "leave_made(\"a\")", "leave_variable(missing, missing)",
-             "leave_variable(3, missing)", "call_function(leave_missing)", "call_function(leave_left)", "call_function(3)", "leave_item([missing, 3, 4])", "leave_item([missing])", "leave_item([1.5])", "leave_two(missing)", "leave_two(nothing)", "leave_two(3)",
+             "leave_variable(3, missing)", "call_function(leave_missing)", "call_function(leave_left)", "call_function(3)", "leave_item(Union{Missing,Int}[missing, 3, 4])", "leave_item([missing])", "leave_item([1.5])", "leave_two(missing)", "leave_two(nothing)", "leave_two(3)",
              "leave_token(TOKEN)", "leave_token(Token())", "leave_token(3)", "give_missing(missing)", "give_missing(3)", "never_missing(3)"]
     @test find_call_differences(COMPARED, ["string($call)" for call in calls]) == []
     program = ask_about(COMPARED)
