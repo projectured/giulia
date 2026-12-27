@@ -3,7 +3,7 @@
 
 load_helpers("LanguageRun", "SmallFunctionUse")
 
-const PATTERN_LIBRARY = string(SMALL_LIBRARY, "\n", join(map(read_library_group, ["pattern.gl", "match.gl"]), "\n"))
+const PATTERN_LIBRARY = string(SMALL_LIBRARY, "\n", join(map(read_library_group, ["eachsplit.gl", "pattern.gl", "match.gl", "replacement.gl"]), "\n"))
 
 # A call has a pattern, its flags and its texts with a `\1` between them. The result has a `\2` between the results of the texts. A text with
 # bytes that belong to no character has a `-` before it, and each other one a `+`: after an empty match, `eachmatch` of Julia goes on behind the next wrong byte and loses the matches before it, and the one of
@@ -86,9 +86,74 @@ const MAKE_EXACT_EXPRESSION = """
     end
     """
 
+# The functions for texts that take a pattern. A call has a pattern, its flags, a second pattern, a text that names groups, a limit and the texts, with a `\1` between them. An answer has more than one result, with a `\3` between them.
+const PATTERN_TEXT_PROGRAM = """
+    function describe_call(call::F)::String where {F}
+        try
+            return string(call())
+        catch exception
+            if exception isa ErrorException
+                return string("error: ", exception.msg)
+            elseif exception isa ArgumentError
+                return string("argument: ", exception.msg)
+            end
+            rethrow()
+        end
+    end
+    function describe_parts(parts::Vector{SubString{String}})::String
+        texts = String[]
+        for part in parts
+            push!(texts, string("<", part, ">"))
+        end
+        return join_texts(texts, "")
+    end
+    function run_text_functions(pattern::Regex, text::S, limit::Int)::String where {S}
+        size = ncodeunits(text)
+        middle = thisind(text, 1 + div(size, 2))
+        results = String[
+            describe_call(() -> string(findfirst(pattern, text), " ", findnext(pattern, text, middle), " ", findnext(pattern, text, size + 1))),
+            describe_call(() -> string(findall(pattern, text), " ", findall(pattern, text; overlap = true))),
+            describe_call(() -> string(count(pattern, text), " ", count(pattern, text; overlap = true))),
+            describe_call(() -> string(startswith(text, pattern), " <", chopprefix(text, pattern), ">")),
+            describe_call(() -> string(endswith(text, pattern), " <", chopsuffix(text, pattern), ">")),
+            describe_call(() -> string(describe_parts(split(text, pattern)), " ", describe_parts(split(text, pattern; limit, keepempty = false)))),
+            describe_call(() -> string(describe_parts(collect(eachsplit(text, pattern))), " ", describe_parts(collect(eachsplit(text, pattern; limit, keepempty = false))))),
+            describe_call(() -> replace(text, pattern => "<->")),
+            describe_call(() -> replace(text, pattern => '#'; count = limit)),
+            describe_call(() -> replace(text, pattern => part -> string("[", length(part), "]")))]
+        return join_texts(results, "\\x03")
+    end
+    function run_replacements(pattern::Regex, other::Regex, change::SubstitutionString{String}, text::S, limit::Int)::String where {S}
+        results = String[
+            describe_call(() -> replace(text, pattern => change)),
+            describe_call(() -> replace(text, "a" => change)),
+            describe_call(() -> replace(text, pattern => change, 'a' => "_", other => SubstitutionString("<\\\\0>"); count = 2 * limit + 1))]
+        return join_texts(results, "\\x03")
+    end
+    function run_pattern(text::String)::String
+        parts = split(text, '\\x01')
+        pattern = make_expression(String(parts[1]), String(parts[2]))
+        other = make_expression(String(parts[3]), "")
+        change = SubstitutionString(String(parts[4]))
+        limit = parse(Int, String(parts[5]))
+        results = String[string(repr(change), " ", change, " ", length(change), " ", ncodeunits(change))]
+        for part in parts[6:end]
+            content = String(part)
+            first = thisind(content, 1 + div(ncodeunits(content), 4))
+            last = thisind(content, ncodeunits(content) - div(ncodeunits(content), 5))
+            push!(results, run_text_functions(pattern, content, limit))
+            push!(results, run_replacements(pattern, other, change, content, limit))
+            push!(results, string(run_text_functions(pattern, SubString(content, first, last), limit), "\\x03", run_replacements(pattern, other, change, SubString(content, first, last), limit)))
+        end
+        return join_texts(results, "\\x02")
+    end
+    """
+
 compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM); settings...)
+compile_pattern_texts(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_TEXT_PROGRAM); settings...)
 const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM))
 const EXACT_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_PROGRAM))
+const EXACT_PATTERN_TEXTS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_TEXT_PROGRAM))
 
 "The text of a search that has too many ways."
 const LIMIT_TEXT = "error: PCRE.exec error: match limit exceeded"
@@ -168,16 +233,35 @@ function draw_pattern_call(random, text_count)
     return make_pattern_call(text, flags, [draw_pattern_text(random, item) for _ in 1:text_count])
 end
 
+"Texts of `replace` that name groups. Some of them are wrong."
+const CHANGES = [raw"<\0>", raw"\1", raw"\2|", raw"\g<n>!", raw"\g<1>-\g<0>", raw"\\ \n\x41\u00e9", "é", "a\"\n", raw"a\0b\1c", raw"\\0", raw"\U1f600", raw"\g0", raw"\g<", raw"\g<>", raw"\g<n", raw"\g<x>", raw"\9", raw"\101", raw"\x", raw"\u", raw"\q", "\\"]
+
+"A call of the functions for texts, with a random pattern. All texts are right: with a byte that belongs to no character, a search of Julia can start behind this byte, also when it must start at the start of the text."
+function draw_pattern_text_call(random, text_count)
+    item, other = draw_item(random, 3), draw_item(random, 1)
+    texts = filter(isvalid, [draw_pattern_text(random, item) for _ in 1:text_count])
+    return join([item.text; rand(random, ("", "", "", "i", "m", "s", "x")); other.text; rand(random, CHANGES[1:(rand(random) < 0.8 ? 11 : end)]); string(rand(random, 0:3)); texts], "\1")
+end
+
 """
-Compare the calls with stock Julia. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
-a form that the library does not have, of the searches that stop at the limit of the steps in Giulia, and of the differences. The first differences are in the output. A pattern with two faults is refused with
+Whether an answer of the library has the results of stock Julia. A result can be the limit of the steps in only one of the two, because each engine counts its own steps: PCRE2
+stops where the library finds in fewer steps that there is no match, and the other way round. All other results of such an answer are still equal.
+"""
+function has_equal_results(stock, own)
+    stock_results, own_results = split(stock, '\3'), split(own, '\3')
+    return length(stock_results) == length(own_results) && all(((first, second),) -> first == second || LIMIT_TEXT in (first, second), zip(stock_results, own_results))
+end
+
+"""
+Compare the calls with stock Julia. `first_text` is the place of the first text in a call, and each text has `answers_of_text` answers. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
+a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two, and of the differences. The first differences are in the output. A pattern with two faults is refused with
 different texts, because the library can name the other one.
 """
-function compare_pattern_calls(program, program_module, calls)
+function compare_pattern_calls(program, program_module, calls; first_text = 3, answers_of_text = 2)
     patterns, answers, found, wrong, other_texts, missing, limited, different = 0, 0, 0, 0, 0, 0, 0, 0
     function report(call, stock, own)
         different += 1
-        different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", stock, "\n  Giulia:      ", own)
+        different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", replace(stock, '\3' => " | "), "\n  Giulia:      ", replace(own, '\3' => " | "))
     end
     for (call, result) in zip(calls, run_calls(program, ["run_pattern" => call for call in calls]; time_limit = 60.0))
         outcome, stock_text, exception = run_in_julia(program_module, "run_pattern", call)
@@ -188,12 +272,12 @@ function compare_pattern_calls(program, program_module, calls)
             is_wrong_in_both = outcome == result.outcome && all(startswith("PCRE compilation error: "), (stock_text, result.text))
             is_wrong_in_both ? (wrong += 1; other_texts += stock_text != result.text) : report(call, stock_text, result.text)
         else
-            texts = [""; split(call, '\1')[3:end]]
+            parts = split(call, '\1')
             for (place, (stock, own)) in enumerate(zip(split(stock_text, '\2'), split(result.text, '\2')))
                 answers += 1
                 found += contains(stock, '<')
-                own == LIMIT_TEXT && stock != own && (limited += 1; continue)
-                stock == own || report(call, repr(texts[place ÷ 2 + 1]) * " " * stock, own)
+                stock != own && has_equal_results(stock, own) && (limited += 1; continue)
+                stock == own || report(call, string(repr(place == 1 ? parts[3:(first_text - 1)] : parts[first_text + (place - 2) ÷ answers_of_text]), " ", stock), own)
             end
         end
     end
@@ -201,4 +285,9 @@ function compare_pattern_calls(program, program_module, calls)
 end
 
 const COMPILED_PATTERNS = compile_patterns()
+const COMPILED_PATTERN_TEXTS = compile_pattern_texts()
+compare_pattern_texts(random, count) = compare_pattern_calls(COMPILED_PATTERN_TEXTS, EXACT_PATTERN_TEXTS, [draw_pattern_text_call(random, 6) for _ in 1:count]; first_text = 6, answers_of_text = 3)
 compare_patterns(random, count) = compare_pattern_calls(COMPILED_PATTERNS, EXACT_PATTERNS, [draw_pattern_call(random, 8) for _ in 1:count])
+
+"A round of the kind `patterns`: the searches with some random patterns, and the functions for texts with some others."
+compare_pattern_round(random, search_count, text_count) = map(+, compare_patterns(random, search_count), compare_pattern_texts(random, text_count))

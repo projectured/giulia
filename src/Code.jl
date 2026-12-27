@@ -122,7 +122,9 @@ function make_code_exception(checked::CheckedProgram, use::CodeUse, sources::Vec
     name = source isa SignatureInput ? "the code that calls a test" : show_names(checked, source isa String ? source : source.slot)
     others = length(failed) == 1 ? "" : "; the machine code of $(length(failed) - 1) more could not be made"
     compiled = filter(slot -> !haskey(failed, checked.keys[slot]), use.compiled)
-    return MachineCodeException(string("the machine code of ", name, ": ", sprint(showerror, failed[key]), others), Set(keys(failed)), compiled)
+    reason = sprint(showerror, failed[key])
+    start = startswith(reason, SECTION_REASON) ? NO_BLOCK_START : "the machine code of "
+    return MachineCodeException(string(start, name, ": ", reason, others), Set(keys(failed)), compiled)
 end
 
 add_offset!(use::CodeUse, slot::String, offset::Int) = use.offsets[slot] = offset

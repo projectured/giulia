@@ -65,6 +65,42 @@ function test_match_loop()
     return measure_matches("ab cd") == $(4 * step)
 end
 """
+"""
+Writes into a list whose type only the run knows, so each write can take each `setindex!`: that of the program for its own list, and that of the library for a view. The list of a view can be a view too.
+"""
+const OPEN_WRITES = """
+struct Row <: AbstractVector{Int}
+    cells::Vector{Int}
+end
+
+function size(row::Row)
+    return (length(row.cells),)
+end
+
+function Base.getindex(row::Row, place::Int)::Int
+    return row.cells[place]
+end
+
+function Base.setindex!(row::Row, value::Int, place::Int)
+    row.cells[place] = value
+    return row
+end
+
+function write_open(items, value, place::Int)
+    hide_type(items)[place] = value
+    return nothing
+end
+
+function test_open_write()
+    cells = [1, 2, 3, 4]
+    row = Row(cells)
+    part = view(row, 2:4)
+    write_open(row, 9, 1)
+    write_open(part, 7, 1)
+    write_open(view(part, 2:3), 8, 2)
+    return cells == [9, 7, 3, 8] && part == [7, 3, 8]
+end
+"""
 "An edit that calls the function `max` of the program, that of the library, and other functions of the library."
 make_mixed_test(own, other) = """
 function test_mixed()
@@ -314,6 +350,7 @@ const KEEPER_SOURCE = """
                     @testset "loops with the step $step" for step in (1, 10)
                         @test contains(ask("set", "main"; input = make_loops(step)), "\"tests\": {\"passed\": 7, \"problems\": [], \"blocked\": []")
                     end
+                    @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
                 end
             end
         end

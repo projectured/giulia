@@ -15,7 +15,7 @@ database. The server in the language keeps all that somebody made in a store of 
 | `store.sqlite-wal`, `store.sqlite-shm` | in the language | the log of SQLite and its index. The keeper brings the log into the database. |
 | `code` | in Julia | the code file |
 | `code-1`, `code-2`, … | in the language | the code file with its number |
-| `giulia` | both | the command of this store, which is a copy of the program in C. `giulia.new` is the copy before it gets its name. |
+| `giulia` | both | the command of this store, which is a copy of the program in C. `giulia.new` is the copy before it gets its name. A store with a folder `server/` runs its server with this file ([seed.md](seed.md#the-program-giulia-of-a-store)). |
 | `socket` | both | the socket file of the server |
 | `lock` | in the language | the lock file of the server. One server at a time can open a store. |
 | `news` | in the language | a file that gets one byte after each commit that adds or moves a branch. A program that runs waits for it. |
@@ -23,7 +23,8 @@ database. The server in the language keeps all that somebody made in a store of 
 | `moves/` | in the language | a file for each branch that a git branch follows, with the number of the branch as its name. Its lock lets one request at a time move the branch. |
 | `runs/` | in the language | a file for each branch with a program that runs, with the hash of the name of the branch as its name |
 | `instances/` | in the language | the socket file of each instance |
-| `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)) |
+| `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)), and `runtime-version` with the version of `giulia` that it needs |
+| `tools/` | in the language | the tools of an agent from the clone that made the store. The first instance makes the branch `tools` of them. |
 
 ## What both forms share
 
