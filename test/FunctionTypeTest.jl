@@ -296,6 +296,66 @@ const PLACE_TEXTS = [
         function run(text::String)
             return string(double ∘ 3, length(half), length(hide(half)))
         end
+        """,
+    "an own method of `convert`" => """
+        struct Action
+            verb::Function
+            size::Int
+        end
+        mutable struct Button
+            action::Action
+            verb::Union{Nothing,typeof(double)}
+        end
+        function Base.convert(::Type{Action}, ::typeof(double))
+            return Action(double, 2)
+        end
+        function Base.convert(::Type{Action}, verb::Function)
+            return Action(verb, 1)
+        end
+        function Base.convert(::Type{typeof(double)}, value::Int)
+            return double
+        end
+        function change_known()
+            button = Button(double, nothing)
+            first = button.action.size
+            button.action = half
+            button.verb = 3
+            actions = Action[double, half]
+            push!(actions, hide(double))
+            push!(actions, hide(half))
+            return string(first, button.action.size, button.verb(4), " ", actions[1].size, actions[2].size, actions[3].size, actions[4].size)
+        end
+        function change_open()
+            button = hide(Button(half, double))
+            button.action = double
+            button.verb = 7
+            actions = hide(Action[])
+            push!(actions, double)
+            verbs = hide(Vector{typeof(double)}(undef, 0))
+            push!(verbs, 5)
+            return string(button.action.size, button.verb(3), actions[1].size, verbs[1](5))
+        end
+        function run(text::String)
+            written = string(convert(Action, hide(double)).size, convert(typeof(double), 1)(4), convert(typeof(hide(double)), 1)(4), convert(typeof(double), double)(1), convert(Function, double)(3))
+            return string(change_known(), " ", change_open(), " ", written)
+        end
+        """,
+    "a constant with a function" => """
+        const HELD::typeof(double) = double
+        const VERBS = Function[double, half]
+        const PAIR = (double, 4)
+        function name_it(::typeof(double))
+            return "double"
+        end
+        function name_it(::typeof(half))
+            return "half"
+        end
+        function read_pair(pair::Tuple{typeof(double),Int})
+            return pair[1](pair[2])
+        end
+        function run(text::String)
+            return string(HELD(3), name_it(HELD), name_it(VERBS[1]), name_it(VERBS[2]), read_pair(PAIR))
+        end
         """]
 
 @testset "`typeof(f)` as $name" for (name, text) in PLACE_TEXTS
