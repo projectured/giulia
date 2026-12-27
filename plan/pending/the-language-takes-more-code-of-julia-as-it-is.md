@@ -560,9 +560,14 @@ Four more methods stand in the same group of the list of causes. They use `time`
 
 Only the text is missing: the reader refuses `typeof(f)` at each place of a type, also in the `Tuple{…}` of `hasmethod` and `invoke`. So this design adds no rule for the selection.
 
+**The branch `line-codes` (3a74078c0) builds the form at one place,** the list of a `precompile`, as in `precompile(apply, (typeof(increase), Cell{Int}))`. The owner agreed to it on 2026-12-27. The branch is not on `main` yet. It has four parts that
+this design needs too: the slot with `Typeof {n}`, the name `typeof(increase)` in a command, the use of the function, and the check that the name is a function that is a value. There, `typeof(increase)` stays a call in the tree of
+the line. In the braces of a type, as in `Vector{typeof(double)}`, the name must stand in the text of the type. So step 10 brings both to one form, and the sentence "the form stands only in the list of a `precompile`" goes away.
+
 ### The proposals
 
 **P13. `typeof(f)` is a type at each place where a type can stand.** `f` is the name of a function of the program, of the library, or of the language when it is a value there, such as `+` and `length`.
+This is the rule of `line-codes` for the list of a `precompile`.
 A function without a method, `function f end`, has a type too, as in Julia.
 
 ```julia
@@ -573,7 +578,7 @@ struct Held
 end
 verbs = Vector{typeof(double)}()                  # in braces
 value isa typeof(double)                          # behind `isa` and `::`
-precompile(change, (typeof(double), Int))         # a limit of decision 263 goes away
+precompile(change, (typeof(double), Int))         # the branch `line-codes` has this place already
 hasmethod(change, Tuple{typeof(double),Int})      # refused today, because `double` is no variable
 ```
 
@@ -600,7 +605,8 @@ hasmethod(change, Tuple{typeof(double),Int})      # refused today, because `doub
 - The space before the brace stays the mark of a type that has another text ([decision 150](../../documentation/design/architecture-decisions.md#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name)).
 - *Rejected:* `make_change(insert_elements!, Any, Integer, Any)`. It reads as a type with this name.
 
-**P15. The name in `typeof(f)` is a use of the function,** as `Point` in `f(point::Point)` is a use of the struct. So the rules for edits exist already:
+**P15. The name in `typeof(f)` is a use of the function,** as `Point` in `f(point::Point)` is a use of the struct. This holds for a function of the program or of the library. A function of the language, such as `+`, has no rename
+and no delete, so its name is no use. The rules for edits exist already:
 
 | Edit | What occurs |
 |---|---|
@@ -637,19 +643,24 @@ hasmethod(change, Tuple{typeof(double),Int})      # refused today, because `doub
 - **The files that can name a function:** the editor finds them in the methods of `is_pred_constructible`. `list_argument_types(is_pred_constructible, 1)` then gives `typeof(is_task_search_field)` among
   the types. The way from this type to its function is still missing. In Julia it is `T.instance`. This design does not add it, because one function of the editor needs it, and this function also asks for modules.
 - **The library** can have a special method for a known function, such as `reduce(::typeof(+), items)`, with no rule in the compiler. No program needs one today.
-- **[Decision 263](../../documentation/design/architecture-decisions.md#263-a-line-of-the-text-names-the-types-for-which-a-method-has-a-code-of-its-own)** loses its last limit.
+- **A line `precompile`** ([decision 263](../../documentation/design/architecture-decisions.md#263-a-line-of-the-text-names-the-types-for-which-a-method-has-a-code-of-its-own)) can name the types of a call that selects by a function, as in
+  `precompile(change, (typeof(double), Cell{Int}))` for `change(::typeof(double), cell::Cell{T}) where {T}`. Such a line gives an exact code only to a method with type parameters. The methods of `make_change` have none: each one is written for one
+  function and has one code already, so a line for them is right and changes nothing.
+  - *A line belongs to the method that wins for its types.* With `apply(::typeof(increase), …)` beside `apply(::Function, …)`, the line `precompile(apply, (typeof(increase), Cell{Int}))` is one for the first method. So the
+    advice for `Function` in a list, and the same sentence in [language.md](../../documentation/package/compiler/language.md#the-line-precompile), must say that they hold for a method that declares `::Function`.
 - **The converter** writes the text `::typeof(f)` already, and marks it as refused. Only the mark goes away.
 
 ### What it costs
 
-- **The compiler:** the reader, the printer, the uses, the check of a type, the names in a command, and the messages. I estimate 100 to 200 lines. The run process needs no change, as far as I read. The build proves or changes both.
+- **The compiler:** the reader, the printer, the uses, the check of a type, the names in a command, and the messages. I estimate 100 to 200 lines from `main`, and fewer
+  after `line-codes`, which has four of these parts. The run process needs no change, as far as I read. The build proves or changes both.
 - **A program without the form** keeps its machine code, because the reader refuses each such text today.
 - **A function as a value reaches all its methods.** So each function that a call gives to `make_change` gets a small entry for each count of its values, also when nobody calls it as a value. In the editor these are 21
   functions, and most of them call `make_change` themselves. The build measures the size. An error in such a function also reaches the caller, as for each function as a value.
 
 ### The step
 
-- [ ] **Step 10: `typeof(f)` as a type** (P13 to P17). It needs no other step of this plan.
+- [ ] **Step 10: `typeof(f)` as a type** (P13 to P17). It needs no other step of this plan. Its branch stands on `line-codes`, uses its four parts, and lands after it.
   - Part 1: the form at each place, its messages, the slot, and the names: `show`, `uses`, `rename`, `delete`, `bind` and a merge.
   - Part 2: the converter takes its mark away, and counts the methods that are free.
   - *Done when* the tests below pass, no method of the editor stops because of `typeof(f)` in a head, and the measures of section 11 are in their limits.
@@ -659,10 +670,14 @@ hasmethod(change, Tuple{typeof(double),Int})      # refused today, because `doub
 - *With stock Julia:* the random comparison of selections gets the types of functions among its types: known functions, functions that only the run knows, unions, and pairs without a winner. Each place of P13 has a program, with the same result in both languages.
 - *With both kinds of edits:* each row of the table of P15 has a test in the store, with the count of the functions that compile and of the tests that run.
 - *The text:* what the printer writes, the reader reads as the same definition. Each refused text has its message.
+- *Operators in the text of a type:* `typeof(<)`, `typeof(<=)`, `typeof(>)`, `typeof(-)`, `typeof(!)` and `typeof(==)`, alone, in braces as in `Vector{typeof(<)}`, in a union, and behind a `<:`. The sign `<` also starts a limit, so a
+  function that looks for a limit in a text must not stop at such a name.
+- *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in GeneralCodeTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
 
 ### The questions for the owner
 
 1. **Does Giulia take `::typeof(f)`** (way A)? I recommend yes.
 2. **Does the type stand at each place of a type,** and not only in the head of a method (P13)? I recommend yes.
 3. **Does a delete of the function leave the method with an error** (P15)? I recommend yes, as for a struct.
-4. **When does step 10 start?** This plan lets its steps wait for the JSON editor. I recommend to start now, because the goal is the whole ProjecturEd. It starts after `call-without-a-meaning` is on `main`, which changes the same files.
+4. **When does step 10 start?** This plan lets its steps wait for the JSON editor. I recommend to start now, because the goal is the whole ProjecturEd. The branch starts when
+   `call-without-a-meaning` is on `main`, because both change the same files. It stands on `line-codes`, which has parts of this step, and lands after it.
