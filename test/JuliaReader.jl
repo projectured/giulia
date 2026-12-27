@@ -89,6 +89,9 @@ end
 
 is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(value)
 
+# The names of the values of the language, such as `nothing` and `Inf`. A constant with another name as its value can be a name for a type.
+const LANGUAGE_VALUES = (:nothing, :Inf, :NaN, :Inf32, :NaN32, :C_NULL)
+
 "Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)` with a literal or `nothing`."
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue) &&
                          (is_literal(value.args[2]) || value.args[2] === :nothing)
@@ -108,8 +111,10 @@ function describe_definition(expression)
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
         name, type = Meta.isexpr(name, :(::), 2) ? name.args : (name, nothing)
-        is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
-        if type !== nothing || !(is_type || is_literal(value) || is_scoped_value(value))
+        is_type = value isa Symbol && !(value in LANGUAGE_VALUES) || Meta.isexpr(value, :curly) || is_condition_type(value)
+        if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || is_scoped_value(value))
+            # These two calls have forms of their own, and a constant can not have another call of them as its value.
+            check(!(Meta.isexpr(value, :call) && (value.args[1] in (:ScopedValue, :restrictions) || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)))
             declared = [join_parts("declares", word) for word in ("no_outside_effect", "same_result")]
             return join_parts("const", describe_name(name), join_parts(), type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
         end
@@ -792,6 +797,7 @@ function describe_node(names, node)
     kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts(name == "" ? "tuple" : name, parts...)
     kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
+    kind == Compiler.NODE_DECLARES && return join_parts("declares", name)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
 end
