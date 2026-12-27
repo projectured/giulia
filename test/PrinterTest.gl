@@ -773,7 +773,9 @@ function test_printer_keeps_the_mark_of_a_value()
         FormPair("z = -M(x[1])", "z = -x[1]"), FormPair("return M x[1]", "return x[1]"), FormPair("f(M(x[1]), M x[1])", "f(x[1], x[1])"), FormPair("z = x[M f(x, y)]", "z = x[f(x, y)]"),
         FormPair("z = [M(x[1]), 2]", "z = [x[1], 2]"), FormPair("z = M(f(x, y))[1]", "z = f(x, y)[1]"), FormPair("z = map((z -> M z[1]), x)", "z = map(z -> z[1], x)"), FormPair("g(z) = M return z[1]", "g(z) = z[1]"),
         FormPair("x[1] == 1 && M x[1] += 2", "x[1] == 1 && (x[1] += 2)"), FormPair("x[1] == 1 || M return", "x[1] == 1 || return"), FormPair("@async M x[1] = 2", "@async (x[1] = 2)"),
-        FormPair("@async M return x[1]", "@async x[1]"), FormPair("for i in M(f(x, y)), j = M f(x, y)\n    end", "for i in f(x, y), j in f(x, y)\n    end")]
+        FormPair("@async M return x[1]", "@async x[1]"), FormPair("for i in M(f(x, y)), j = M f(x, y)\n    end", "for i in f(x, y), j in f(x, y)\n    end"),
+        FormPair("z = 1 < M(f(x, y)) < 3", "z = 1 < f(x, y) < 3"), FormPair("z = M(x[1]) < M(x[2]) in M(f(x, y))", "z = x[1] < x[2] in f(x, y)"), FormPair("x[M f(x, y)] += 1", "x[f(x, y)] += 1"),
+        FormPair("x[M(f(x, y)), 1 + M(x[1])] += M x[2]", "x[f(x, y), 1 + x[1]] += x[2]")]
     pairs = FormPair[]
     for mark in ["@inline", "@inbounds"]
         for form in forms

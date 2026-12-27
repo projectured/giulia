@@ -1,0 +1,190 @@
+# The part of the random programs of `RandomLanguageProgram.jl` with the short forms of Julia: updates, chains of comparisons, loops with more than one variable, products without a sign,
+# numbers with another base and marks. Many values write a number into a log, so the text of a run shows the order of the steps and how often each one ran.
+
+const SHORT_FORM_DEFINITIONS = """
+    "The numbers of the steps that ran, in their order."
+    mutable struct FormLog
+        text::String
+    end
+
+    mutable struct FormBox
+        "A number that the updates change."
+        count::Int
+        open
+    end
+
+    struct FormShelf
+        items::Vector{Int}
+        log::FormLog
+    end
+
+    Base.getindex(shelf::FormShelf, place::Int) = shelf.items[note_form!(shelf.log, 91, place)]
+
+    @inline function Base.setindex!(shelf::FormShelf, value::Int, place::Int)
+        shelf.items[note_form!(shelf.log, 92, place)] = value
+        return shelf
+    end
+
+    Base.lastindex(shelf::FormShelf) = note_form!(shelf.log, 93, length(shelf.items))
+
+    "The value, after its number is in the log."
+    function note_form!(log::FormLog, step::Int, value)
+        log.text *= string(step, " ")
+        return value
+    end
+
+    "The value, or an error for a large one."
+    function check_form!(log::FormLog, step::Int, value::Int)
+        log.text *= string(step, "! ")
+        9 < value % 16 && error("large")
+        return value
+    end
+    """
+
+const FORM_UPDATES = ["+", "+", "-", "*", "&", "|", "<<", ">>", ">>>", "÷", "%"]
+const FORM_COMPARISONS = ["<", "<=", ">", ">=", "==", "!=", "≤", "≥", "≠", "===", "!=="]
+
+"What the text at a place of a program can use: the variables that a statement can change, those that it can only read, and whether a loop is around it."
+struct FormPlace
+    variables::Vector{String}
+    others::Vector{String}
+    in_loop::Bool
+end
+
+mutable struct FormWriter
+    const random::MersenneTwister
+    step::Int                                # the last number for the log
+    loop_count::Int                          # the variables of the loops of this program, so each one has its own name
+end
+
+form_chance(writer, part) = rand(writer.random) < part
+next_step!(writer) = writer.step += 1
+
+"A whole number. An operation has brackets around it, so each text can be the part of another one."
+function write_form_number(writer, place, depth)
+    random = writer.random
+    kind = depth == 0 ? rand(random, 1:3) : rand(random, 1:12)
+    kind == 1 && return string(rand(random, 0:9))
+    kind == 2 && return rand(random, [place.variables; place.others])
+    kind == 3 && return "box.count"
+    deeper() = write_form_number(writer, place, depth - 1)
+    kind <= 6 && return "note_form!(log, $(next_step!(writer)), $(deeper()))"
+    kind == 7 && return "$(rand(random, ("items", "shelf")))[$(write_form_index(writer, place, depth - 1))]"
+    kind == 8 && return "($(write_based_number(random)) $(rand(random, ("+", "&", "|"))) $(deeper()))"
+    kind == 9 && return "($(deeper()) $(rand(random, ("+", "-", "*"))) $(write_form_product(writer, place, depth - 1)))"
+    kind == 10 && return "($(write_form_product(writer, place, depth - 1)) - $(deeper()))"
+    kind == 11 && return rand(random, ("@inline(", "@inbounds(")) * "note_form!(log, $(next_step!(writer)), $(deeper())))"
+    return "check_form!(log, $(next_step!(writer)), $(deeper()))"
+end
+
+"A number directly before a name, a bracket or a read, as in `2x`, `3(x + 1)` and `2items[1]`."
+function write_form_product(writer, place, depth)
+    value = write_form_number(writer, place, depth)
+    return string(rand(writer.random, 2:9), isdigit(first(value)) || startswith(value, '@') ? "($value)" : value)
+end
+
+"A whole number with the base 16, 2 or 8. It has at most 32 bits, so a sum with an `Int` is an `Int`."
+function write_based_number(random)
+    base, sign, longest = rand(random, ((16, "0x", 8), (2, "0b", 32), (8, "0o", 10)))
+    return sign * string(rand(random, 0:255); base, pad = rand(random, 1:longest))
+end
+
+"The place of an element. Each of the lists has four elements."
+function write_form_index(writer, place, depth)
+    kind = rand(writer.random, 1:(depth == 0 ? 2 : 5))
+    kind == 1 && return string(rand(writer.random, 1:4))
+    kind == 2 && return rand(writer.random, ("end", "end - 1"))
+    kind == 3 && return "note_form!(log, $(next_step!(writer)), $(write_form_index(writer, place, depth - 1)))"
+    return "1 + $(write_form_number(writer, place, depth - 1)) & 3"
+end
+
+"A chain of two to four comparisons, or two chains with `&&` or `||` between them."
+function write_form_condition(writer, place, depth)
+    random = writer.random
+    depth > 0 && form_chance(writer, 0.3) &&
+        return "$(rand(random, ("", "!")))($(write_form_condition(writer, place, depth - 1))) $(rand(random, ("&&", "||"))) $(write_form_condition(writer, place, depth - 1))"
+    values = [write_form_number(writer, place, depth) for _ in 1:rand(random, 2:5)]
+    text = first(values)
+    for value in values[2:end]
+        text *= " $(rand(random, FORM_COMPARISONS)) $value"
+    end
+    # Behind the last value, a chain can ask for a list or for a type.
+    return text * rand(random, ("", "", "", " in items", " isa Int"))
+end
+
+"The place that an update changes. A closed one has a known type, and only the run knows the type of an open one."
+function write_form_target(writer, place, depth)
+    kind = rand(writer.random, 1:9)
+    kind <= 2 && return rand(writer.random, place.variables)
+    kind == 3 && return "box.count"
+    kind == 4 && return "note_form!(log, $(next_step!(writer)), box).count"
+    kind == 5 && return "box.open.items[$(write_form_index(writer, place, depth))]"
+    kind == 6 && return "box.open[$(rand(writer.random, 1:4))]"
+    list = rand(writer.random, ("items", "shelf", "note_form!(log, $(next_step!(writer)), items)", "note_form!(log, $(next_step!(writer)), shelf)"))
+    return "$list[$(write_form_index(writer, place, depth))]"
+end
+
+"The heads of a loop: one to three, where a later one can use the variables before it. It gives the text and the place for the statements of the loop."
+function write_form_heads(writer, place, count)
+    heads, names = String[], String[]
+    for _ in 1:count
+        name = "i$(writer.loop_count += 1)"
+        inner = FormPlace(place.variables, [place.others; names], true)
+        kind = rand(writer.random, 1:4)
+        sign = rand(writer.random, (" in ", " = "))
+        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "$(write_form_number(writer, inner, 1)) & 3:2:5"
+        push!(heads, "$name$sign$list")
+        push!(names, name)
+    end
+    # A statement can change the variable of the last head, and no other one.
+    return join(heads, ", "), FormPlace([place.variables; last(names)], [place.others; names[1:end-1]], true)
+end
+
+"Some statements, each one in lines of its own. `heads` is the count of the loops that can still stand in each other."
+function write_form_block(writer, place, depth, heads, count = rand(writer.random, 1:3))
+    lines = String[]
+    for _ in 1:count
+        kind = rand(writer.random, 1:12)
+        if kind <= 5
+            sign = rand(writer.random, FORM_UPDATES)
+            value = write_form_number(writer, place, 2)
+            # No division by 0, and no shift by a large number.
+            value = sign in ("÷", "%") ? "$value | 1" : sign in ("<<", ">>", ">>>") ? "$value & 7" : value
+            push!(lines, "$(rand(writer.random, ("", "", "", "@inbounds ", "@inline ")))$(write_form_target(writer, place, 2)) $sign= $value")
+        elseif kind <= 7 && heads > 0
+            head_count = rand(writer.random, 1:heads)
+            text, inner = write_form_heads(writer, place, head_count)
+            push!(lines, "for $text", write_form_block(writer, inner, max(depth - 1, 0), heads - head_count), "end")
+        elseif kind == 8 && depth > 0
+            push!(lines, "if $(write_form_condition(writer, place, 1))", write_form_block(writer, place, depth - 1, heads), "elseif $(write_form_condition(writer, place, 1))",
+                  write_form_block(writer, place, depth - 1, heads), "end")
+        elseif kind == 9 && depth > 0
+            push!(lines, "try", write_form_block(writer, place, depth - 1, heads), "catch", write_form_block(writer, place, 0, 0), "end")
+        elseif kind == 10 && place.in_loop
+            push!(lines, "$(write_form_condition(writer, place, 1)) && $(rand(writer.random, ("break", "continue")))")
+        else
+            push!(lines, "x += Int($(write_form_condition(writer, place, 1)))")
+        end
+    end
+    return join(lines, "\n")
+end
+
+"The definitions with the short forms, and the run `name`, which gives the log and the last values."
+function make_short_forms(random, name)
+    writer = FormWriter(random, 0, 0)
+    block = write_form_block(writer, FormPlace(["x", "y"], ["z"], false), 2, 3, rand(random, 3:8))
+    return SHORT_FORM_DEFINITIONS * """
+
+        function $name(text::String)
+            log = FormLog("")
+            z = ncodeunits(text)
+            x = 0
+            y = 1
+            items = [z, 3, 0b101 + 0x02, 2z]
+            shelf = FormShelf([4, 5, 6, 7], log)
+            box = FormBox(2, shelf)
+            $block
+            return string(log.text, "| ", x, " ", y, " ", box.count, " ", items, " ", shelf.items)
+        end
+        """
+end

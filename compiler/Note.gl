@@ -102,7 +102,8 @@ function can_have_mark(reader::NoteReader, node::Node)
     return has_mark(reader.text, node)
 end
 
-# Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value.
+# Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value. A value that
+# runs one time has its mark in the place where it runs.
 function has_mark(text::String, node::Node)
     if !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
         return false
@@ -112,7 +113,7 @@ function has_mark(text::String, node::Node)
             return false
         end
     end
-    return node.kind != NODE_NAME
+    return node.kind != NODE_NAME && node.kind != NODE_KEPT
 end
 
 # Whether a word starts at a place of a text and ends there.

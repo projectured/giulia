@@ -552,7 +552,7 @@ const PIECES = [
     " == x == 1", "0 <= f(x) < 3", "x < y == 1 < 2", "!(x < y < 1)", "for y = x f(y) end", ", z = 1:2", "for y in x, z = 1:2 f(y, z) end", "0x1f",
     "0x001f", "0b101", "0o17", "0x", "0b2", "-0x1", "0xffffffffffffffff", "0x1ffffffffffffffff", "2x", "2(x + 1)", " 2x.y", "1.5x", "2f(x)", "x^2y",
     "-2x", "2x^2", "x ≤ y", " ≤ 1", "≥", " ≠ x", "≤(x, y)", "x ≤ y < 1", ":(<=)", ":≤", ":if", ":!", "f(:+, :end)", "\"a\"\n", "\"a\" ", "\"a\"\n\n",
-    "\"\"\"\na\n\"\"\"\n", "\"a \$x\"\n", "\"a\"\n\"b\"\n", "@inline x", "@inline f(x)", "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2",
+    "\"\"\"\na\n\"\"\"\n", "\"a \$x\"\n", "\"a\"\n\"b\"\n", "@inline x", "@inline f(x)", "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2", "1 < @inline(f(x)) < 3", "x[@inline f(x)] += 1",
     "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x", "@inline @inbounds ", "@simd for y in x f(y) end",
     "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x", "@nospecialize(y::Int)", ", @nospecialize(y::Int)",
     "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ", "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]",

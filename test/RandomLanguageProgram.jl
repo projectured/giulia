@@ -1,7 +1,7 @@
 # Makes random programs that use each part of the language. The programs are correct, and most of their runs end without an error.
 # Each function calls only functions before it, and each loop counts its passes, so each run ends.
 
-load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomListCall")
+load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomListCall", "RandomShortForm")
 
 const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
 const FLOAT_TYPES = ["Float64", "Float32"]
@@ -247,6 +247,12 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     if rand(list_random) < 0.35
         push!(runs, "run_list_calls")
         push!(parts, make_list_calls(list_random, last(runs)))
+    end
+    # So do the short forms, such as `items[f(x)] += 1`.
+    form_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(3)) % UInt32)
+    if rand(form_random) < 0.35
+        push!(runs, "run_short_forms")
+        push!(parts, make_short_forms(form_random, last(runs)))
     end
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
