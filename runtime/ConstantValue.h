@@ -9,6 +9,9 @@
 // constant, because a copy has no pointer into the memory of the run.
 //
 // A run without pages has its values in one region, and a traced run in two (`ConstantValues`).
+//
+// An instance can forget a value, because an update changed the code of its computation. The next use computes it again, and the old copies stay where they are: a
+// variable of the instance can hold a part of them.
 
 // A value of the run and its copy. The rows are a table with free places, whose size is a power of 2.
 typedef struct {
@@ -139,6 +142,7 @@ static char *copy_constant(char **table, ConstantValues *constants, int64_t slot
         constants->memory = constants->next = map_memory(constants->size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE);
     }
     clear_copy_rows();                  // a run can end in the middle of a copy
+    constants->next = constants->count ? (char *)constants->entries[constants->count - 1].end : constants->memory;
     constants->open_start = constants->open_end = round_to_system_page(constants->next, false);
     char *copy = copy_into_constant(table, constants, value);
     while (copying.work_count > 0) copy_kept_parts(table, constants, slot, copying.work[--copying.work_count]);
@@ -153,6 +157,7 @@ static char *keep_constant(char **table, int64_t slot, char *value) {
     ConstantValues *constants = run->constant_values;
     const ConstantRecord *record = run->active_constants;
     if (!constants->values[slot]) {
+        if (constants->count == SCOPED_ROOM) stop(table, FAULT_MEMORY, 0, 0);
         char *copy = copy_constant(table, constants, slot, value);
         constants->entries[constants->count++] = (ConstantEntry){slot, constants->next};
         constants->values[slot] = copy;
@@ -199,6 +204,11 @@ void clear_constants(ConstantValues *constants) {
     madvise(constants->memory, end - constants->memory, MADV_DONTNEED);
     constants->next = constants->open_start = constants->open_end = constants->memory;
 }
+
+bool has_constant_value(int64_t slot) { return main_constant_values.values[slot] != NULL; }
+
+// Forgets the value of one constant, so that the next use computes it again.
+void forget_constant_value(int64_t slot) { main_constant_values.values[slot] = NULL; }
 
 // Writes the fault of a write into a constant, or gives false when no constant lies at the address. `instruction` wrote, and `stack` is the stack pointer there. The
 // function of the machine that wrote was called last, so its caller is known too.

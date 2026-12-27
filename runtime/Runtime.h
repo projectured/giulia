@@ -913,6 +913,8 @@ void clear_touched_values(TouchedValues *touched);
 void map_constants(ConstantValues *constants);
 void clear_constants(ConstantValues *constants);
 int64_t find_constant_slot(const ConstantValues *constants, const char *address);
+bool has_constant_value(int64_t slot);
+void forget_constant_value(int64_t slot);
 bool write_constant_fault(const Program *program, const char *address, const char *instruction, const char *const *stack);
 TouchedList make_touched_list(TouchedList old);
 void free_touched_list(TouchedList *list);
