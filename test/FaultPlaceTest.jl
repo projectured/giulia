@@ -34,6 +34,10 @@ const FAULT_PLACES = """
         value = fill_stack(number + 1)
         return value + number * fill_stack(value)
     end
+    @noinline function fill_wide_stack(a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int, i::Int, j::Int)::Int
+        value = fill_wide_stack(b, c, d, e, f, g, h, i, j, a + 1)
+        return value + a * fill_wide_stack(value, a, b, c, d, e, f, g, h, i)
+    end
     @noinline function note_end(items::Vector{Int})
         push!(items, length(items))
         return nothing
@@ -120,6 +124,8 @@ const FAULT_PLACES = """
             return read_deep(items, 60)
         elseif kind == "stack"
             return fill_stack(1)
+        elseif kind == "wide"
+            return fill_wide_stack(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
         end
         return 0
     end

@@ -2,40 +2,56 @@
 # come from the tables of the calls, which the store keeps behind each block (`CallTable.gl`). The file has no other part of these tables, so it has no name and
 # no expression.
 #
-# The sizes of a block are numbers in the form of `append_packed_number!`. A size is one more than the words between the stack pointer and the return address of the function, as
-# in the table.
-#   2 * size               each call of the block has this size. The function starts with the instructions that push registers, and then one subtraction makes its frame.
-#   1 + 2 * count          each other block: `count` rows follow, each one with the bytes from the place of the row before it, and the size from this place on
+# A size is one more than the words between the stack pointer and the return address of the function, as in the table, or 0 when nobody knows them. A block has one
+# or more sizes, and each one holds from its place up to the place of the next one. The first one holds from the start of the block. A size is a number in the form
+# of `append_packed_number!`:
+#   4 * size + 2 * starts + more
+# `starts` is 1 when a function starts at this place, and then the size is that of its whole frame. The run process reads the instructions that push registers
+# from the code. `more` is 1 when the block has a next size, and then the bytes up to its place follow as a number of their own. LLVM can put small functions
+# behind the function of a block, so a block can have more than one start.
+#
+# The part leaves out the size 1 behind an instruction that returns. No call has this size, and such code writes nothing to the stack.
 
-const LARGEST_COMMON_SIZE = 513              # a larger frame touches its pages one after the other, so its size changes with each of them
-const PUSH_SIZE = 2                          # the most bytes of an instruction that pushes a register
-const SUBTRACTION_SIZE = 7                   # the most bytes of the instruction that takes the rest of the frame
+const RETURN_SIZE = 1                        # at the first instruction of a function, and at an instruction that returns
+const PUSH_MASK = 248                        # an instruction that pushes a register is one byte: these bits have the value `PUSH_BITS`
+const PUSH_BITS = 80
+const HIGH_REGISTER_PREFIX = 65              # the byte before it for the registers from `r8` on
+const WIDE_PREFIX = 72                       # the three bytes of an instruction that subtracts from the stack pointer: this one, then one of the next
+const SUBTRACT_BYTE = 131                    # two, and then the last. The number follows in one byte
+const SUBTRACT_NUMBER = 129                  # or in four bytes.
+const FROM_STACK_POINTER = 236
 
 # The sizes of the frames of each block of an image, in the order of the blocks.
 function make_frame_sizes(store::Store, image::CodeImage)
     file = find_code_file(store, image.stored_file)
     bytes = UInt8[]
-    for place in image.stored_places
-        append_frame_sizes!(bytes, read_call_table(store, file, place))
+    for index in 1:length(image.stored_places)
+        if index <= length(image.offsets)
+            block = image.offsets[index]
+        else
+            block = image.callers[index - length(image.offsets)]
+        end
+        reader = DebugReader(read_call_table(store, file, image.stored_places[index]), 0)
+        rows = take_table_rows!(reader)
+        append_frame_sizes!(bytes, list_frame_sizes(rows, take_start_places!(reader), image.code, block))
     end
     return bytes
 end
 
-# Add the sizes of the frames of a block. `table` is the table of its calls.
-function append_frame_sizes!(bytes::Vector{UInt8}, table::Vector{UInt8})
-    reader = DebugReader(table, 0)
-    rows = take_table_rows!(reader)
-    size = find_common_size(rows)
-    if size >= 0 && !has_inner_function(reader)
-        append_packed_number!(bytes, 2 * size)
-        return
+# Add the sizes of the frames of a block. Each value of a row is `2 * size + starts`.
+function append_frame_sizes!(bytes::Vector{UInt8}, sizes::TableRows)
+    requires(length(sizes.places) == 0 || sizes.places[1] == 0)
+    count = length(sizes.places)
+    if count == 0
+        append_packed_number!(bytes, 0)
     end
-    append_packed_number!(bytes, 1 + 2 * length(rows.places))
-    place = 0
-    for index in 1:length(rows.places)
-        append_packed_number!(bytes, rows.places[index] - place)
-        append_packed_number!(bytes, rows.values[index])
-        place = rows.places[index]
+    for index in 1:count
+        if index < count
+            append_packed_number!(bytes, 2 * sizes.values[index] + 1)
+            append_packed_number!(bytes, sizes.places[index + 1] - sizes.places[index])
+        else
+            append_packed_number!(bytes, 2 * sizes.values[index])
+        end
     end
 end
 
@@ -51,36 +67,9 @@ function take_table_rows!(reader::DebugReader)
     return rows
 end
 
-# The one size that each call of a block has, or -1. A call needs the stack at a multiple of 16 bytes, so an odd size is that of an instruction at the end of
-# the function, such as its return. A block without a function has the size 0.
-function find_common_size(rows::TableRows)
-    count = length(rows.places)
-    if count == 0
-        return 0
-    end
-    index = 1
-    while index < count && rows.values[index + 1] == rows.values[index] + 1 && rows.places[index + 1] <= rows.places[index] + PUSH_SIZE
-        index = index + 1
-    end
-    if index < count && rows.values[index + 1] > rows.values[index] && rows.places[index + 1] <= rows.places[index] + SUBTRACTION_SIZE
-        index = index + 1
-    end
-    size = rows.values[index]
-    if rows.places[1] != 0 || size > LARGEST_COMMON_SIZE
-        return 0 - 1
-    end
-    for later in index + 1:count
-        value = rows.values[later]
-        if value != size && (value > size || rem(value, 2) == 0)
-            return 0 - 1
-        end
-    end
-    return size
-end
-
-# Whether a block can have a function behind its first one, such as the copy of a small function that calls itself. `reader` is at the second part of the table, where
-# each such function starts with a row without a call.
-function has_inner_function(reader::DebugReader)
+# Read the places where a function can start from the second part of a table: the start of the block, and each row without a call.
+function take_start_places!(reader::DebugReader)
+    starts = [0]
     place = 0
     for index in 1:take_packed_number!(reader)
         place = place + take_packed_number!(reader)
@@ -89,8 +78,82 @@ function has_inner_function(reader::DebugReader)
             take_packed_number!(reader)
         end
         if take_packed_number!(reader) == 0 && copies == 0 && place > 0
-            return true
+            push!(starts, place)
         end
     end
-    return false
+    return starts
+end
+
+# The sizes of the frames of a block in the form that `append_frame_sizes!` takes. `block` is the place of the block in `code`. A place of `starts` where the size is
+# not 1 is a call and no start.
+function list_frame_sizes(rows::TableRows, starts::Vector{Int}, code::Vector{UInt8}, block::Int)
+    sizes = TableRows(Int[], Int[])
+    size = 0 - 1
+    next = 1
+    index = 1
+    while index <= length(rows.places)
+        row = index
+        while next <= length(starts) && (row == length(rows.places) || starts[next] < rows.places[row + 1])
+            if rows.values[row] == RETURN_SIZE && starts[next] >= rows.places[row]
+                index = find_frame_row(rows, row, code, block, starts[next])
+                size = rows.values[index]
+                add_row!(sizes, starts[next], 2 * size + 1)
+            end
+            next = next + 1
+        end
+        if index == row && rows.values[row] != RETURN_SIZE && rows.values[row] != size
+            size = rows.values[row]
+            add_row!(sizes, rows.places[row], 2 * size)
+        end
+        index = index + 1
+    end
+    return sizes
+end
+
+# The row with the whole frame of the function that starts at `start`, in the stretch of the row `row`: it is behind the instructions that push registers and the
+# one subtraction from the stack pointer. A function without a frame has the row `row` itself.
+function find_frame_row(rows::TableRows, row::Int, code::Vector{UInt8}, block::Int, start::Int)
+    last = row
+    place = start
+    size = get_push_size(code, block + place)
+    while size > 0 && last < length(rows.places) && rows.places[last + 1] == place + size
+        last = last + 1
+        place = place + size
+        size = get_push_size(code, block + place)
+    end
+    size = get_subtraction_size(code, block + place)
+    if size > 0 && last < length(rows.places) && rows.places[last + 1] == place + size
+        last = last + 1
+    end
+    return last
+end
+
+# The bytes of an instruction that pushes a register, or 0 for another instruction. `find_running_size` of `runtime/FrameSizes.h` has the same rule.
+function get_push_size(code::Vector{UInt8}, place::Int)
+    if is_byte(code, place, HIGH_REGISTER_PREFIX) && is_push_code(code, place + 1)
+        return 2
+    elseif is_push_code(code, place)
+        return 1
+    end
+    return 0
+end
+
+function is_push_code(code::Vector{UInt8}, place::Int)
+    return place < length(code) && Int(code[place + 1]) & PUSH_MASK == PUSH_BITS
+end
+
+# The bytes of an instruction that subtracts a number from the stack pointer, or 0 for another instruction.
+function get_subtraction_size(code::Vector{UInt8}, place::Int)
+    if !is_byte(code, place, WIDE_PREFIX) || !is_byte(code, place + 2, FROM_STACK_POINTER)
+        return 0
+    elseif is_byte(code, place + 1, SUBTRACT_BYTE)
+        return 4
+    elseif is_byte(code, place + 1, SUBTRACT_NUMBER)
+        return 7
+    end
+    return 0
+end
+
+function is_byte(code::Vector{UInt8}, place::Int, byte::Int)
+    return place < length(code) && Int(code[place + 1]) == byte
 end

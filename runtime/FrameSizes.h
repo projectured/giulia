@@ -9,7 +9,7 @@ typedef struct {
     int32_t place, block;               // from the start of the code: this place, and the start of the block
     int32_t slot;                       // 0 for the code that calls the start function
     int32_t size : 31;
-    bool is_common : 1;                 // each call of the block has this size, and the function starts with the instructions that push registers
+    bool is_start : 1;                  // a function starts at this place, with the instructions that push registers
 } FrameRow;
 
 static struct {
@@ -25,22 +25,19 @@ static struct {
 static inline void read_frame_sizes(void) {
     unsigned char *sizes = allocate(frames.size + 1, 1);
     read_at(executable.file, sizes, frames.size, frames.place);
-    frames.rows = allocate(frames.size + 1, sizeof *frames.rows);           // a row has at least one byte
+    frames.rows = allocate(frames.size + 1, sizeof *frames.rows);           // a size has at least one byte
     const unsigned char *next = sizes;
     for (int64_t index = 0; index <= frames.block_count; index++) {
         bool is_start = index == frames.block_count;
         FrameRow row = {.slot = is_start ? 0 : (int32_t)frames.blocks[2 * index], .block = (int32_t)(is_start ? frames.start_caller : frames.blocks[2 * index + 1])};
         row.place = row.block;
-        int64_t number = read_packed_number(&next);
-        if (number % 2 == 0) {
-            row.size = (int32_t)(number / 2);
-            row.is_common = true;
+        for (bool has_more = true; has_more;) {
+            int64_t number = read_packed_number(&next);
+            row.size = (int32_t)(number >> 2);
+            row.is_start = number & 2;
             frames.rows[frames.row_count++] = row;
-        }
-        for (int64_t count = number % 2 ? number / 2 : 0; count > 0; count--) {
-            row.place += (int32_t)read_packed_number(&next);
-            row.size = (int32_t)read_packed_number(&next);
-            frames.rows[frames.row_count++] = row;
+            has_more = number & 1;
+            if (has_more) row.place += (int32_t)read_packed_number(&next);
         }
     }
     free(sizes);
@@ -60,11 +57,11 @@ static const FrameRow *find_row(const char *instruction) {
 // The size of the frame at an instruction that is no call. In the instructions that push registers, the frame is not complete.
 static int64_t find_running_size(const FrameRow *row, const char *instruction) {
     int64_t size = 1;
-    for (const char *code = frames.code + row->place; row->is_common && code < instruction; code++, size++) {
+    for (const char *code = frames.code + row->place; row->is_start && code < instruction; code++, size++) {
         if (*code == 0x41) code++;                      // the registers from `r8` on
         if ((*code & 0xf8) != 0x50) return row->size;
     }
-    return row->is_common ? size : row->size;
+    return row->is_start ? size : row->size;
 }
 
 // Adds the calls that wait for an instruction. The parameters are those of `add_waiting_calls`.
