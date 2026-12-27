@@ -5109,6 +5109,21 @@ function test_checker_refuses_a_struct_that_holds_itself()
         make_valid_case("struct A\n list::Vector{Vector{A}}\nend")]) == ""
 end
 
+# A struct in the braces of another struct belongs to the definition that names it. So `Group` does not need `A`, and a group of no values can be the first value of the field.
+function test_checker_takes_a_struct_in_the_braces_of_the_type_of_its_field()
+    group = "struct Group{T}\n items::Vector{T}\nend\nmutable struct Box{T}\n x::T\nend\n"
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([group, "struct A\n group::Group{A}\nend"])),
+        make_valid_case(combine_texts([group, "struct A\n group::Group{Tuple{Int,Group{A}}}\n box::Box{Union{Nothing,A}}\nend"])),
+        make_valid_case(combine_texts([group, "struct A\n b::Group{B}\nend\nstruct B\n b::Group{B}\nend"])),
+        # Each value of the field needs a value of the struct.
+        CheckCase(combine_texts([group, "struct A\n box::Box{A}\nend"]), [SlotError("A", 1, "A holds itself")]),
+        CheckCase(combine_texts([group, "struct A\n pair::Tuple{Int,Box{Box{A}}}\nend"]), [SlotError("A", 1, "A holds itself")]),
+        # Julia needs each of the two structs before the other one.
+        CheckCase(combine_texts([group, "struct A\n b::Group{B}\nend\nstruct B\n a::Group{A}\nend"]), [SlotError("A", 1, "A holds itself"), SlotError("B", 1, "B holds itself")]),
+        CheckCase("struct Two{T}\n x::T\n ones::Vector{One}\nend\nstruct One\n two::Two{Int}\nend", [SlotError("Two", 1, "Two holds itself"), SlotError("One", 1, "One holds itself")])]) == ""
+end
+
 function test_checker_refuses_a_function_with_the_name_of_a_constant()
     return find_first_wrong_case([make_error_case("const f = 1\nfunction f()\n return 1\nend", "f()", 1, "f is also the name of a constant")]) == ""
 end

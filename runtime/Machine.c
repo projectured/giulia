@@ -2710,6 +2710,9 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         }
     }
     if (first < 0) return -1;
+    // Another method beats each of the others, but not the first one.
+    for (int64_t method = 0; second < 0 && method < method_count; method++)
+        if (method != first && fits[method] && !has_method_bit(rows, row_size, first, method)) second = method;
     write_selection_reason(table, methods_slot, types, count, first, second);
     if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, fits)) {
         size_t size = strlen(fault_text);

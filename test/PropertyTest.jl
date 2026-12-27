@@ -1,7 +1,7 @@
 # The functions that find the properties of a value: `getproperty`, `setproperty!`, `hasproperty` and `propertynames`. Each run is compared with stock Julia, with a symbol
 # in the text and with a name that is a value, for a struct that the compiler knows and for one that only the run knows.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep")
+load_helpers("CallComparison", "LanguageRun", "LanguageText", "OpenStep")
 
 const PROPERTY_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -367,6 +367,35 @@ const PROPERTY_QUESTIONS = PROPERTY_PROGRAM * """
     @test find_differences(compile_program(PROPERTY_QUESTIONS), PROPERTY_QUESTIONS, calls) == []
 end
 
+const OPEN_PART_PROGRAM = """
+    function hide(value::Any)::Any
+        return value
+    end
+    function make_options()
+        return (size = hide(1), text = "a", make = x -> x + 1)
+    end
+    function show_names(options)
+        shown = ""
+        for name in propertynames(options)
+            shown = string(shown, name, " ")
+        end
+        return shown
+    end
+    function count_names(options::T) where {T<:NamedTuple}
+        return string(length(propertynames(options)), propertynames(options)[1], length(options))
+    end
+    """
+
+@testset "the names and the count of the parts of a tuple are known when a part has an open type" begin
+    calls = ["show_names(make_options())", "show_names(hide(make_options()))", "count_names(make_options())", "string(propertynames((size = hide(1), pair = (1, hide(2)))))"]
+    for options in ("make_options()", "hide(make_options())", "(size = hide(nothing),)")
+        append!(calls, ["string($question($options, $name))" for question in ("hasproperty", "isdefined") for name in (":size", ":text", ":other", "Symbol(\"size\")", "Symbol(\"other\")")])
+    end
+    append!(calls, ["string(isdefined($options, $place))" for options in ("make_options()", "(hide(1), 2)") for place in 0:4])
+    push!(calls, "string(hasproperty((hide(1), 2), :size))")
+    @test find_call_differences(OPEN_PART_PROGRAM, calls) == []
+end
+
 # The four functions in methods with type parameters, where each exact code knows the struct.
 const PROPERTY_PARAMETER_PROGRAM = PROPERTY_PROGRAM * """
     struct Box{T}
@@ -511,6 +540,8 @@ const PROPERTY_BODIES = [
     "setproperty!((a = 1,), :a, 5)\nreturn 0" => ["the parts of a tuple can not change; make a new tuple"],
     "return hasproperty(label, 1)" => ["`hasproperty` finds a field by its name; only `getfield` and `isdefined` find it by its number"],
     "return hasproperty(current_task(), :state)" => ["`hasproperty` takes no Task, because Julia has other fields there than the language"],
+    "return propertynames((a = value, b = 2))" => "Tuple{Symbol,Symbol}",
+    "return propertynames((1, value))" => ["the parts of Tuple{Int,Any} have numbers and no names"],
     "return propertynames((1, 2))" => ["the parts of Tuple{Int,Int} have numbers and no names"]]
 
 const PROPERTY_COUNTS = [
