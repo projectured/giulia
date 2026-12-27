@@ -11,7 +11,7 @@
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
 > Parts 4.2 and 4.3 have a design since 2026-12-25, with four answers of the owner, and they are in work on the branch `ranges-and-lists` ([the design](#the-design-of-parts-42-and-43)).
-> The regular expressions of part 4.5 have a design since 2026-12-27, with [four questions for the owner](#the-questions-for-the-owner).
+> The regular expressions of part 4.5 have a design since 2026-12-27. The owner decided on this day: an own engine, with machine code for the literals. [Two questions](#the-questions-for-the-owner) are open.
 
 ## 1. The goal
 
@@ -38,7 +38,7 @@ threads.
 | | Decision | Source |
 |---|---|---|
 | 1 | Our own simple code is the normal case for the library. A function comes in when the code of a program needs it, and only for the kinds of values that the program gives it. A kind that is missing is an error, and not a wrong result. | the owner, 2026-12-17 |
-| 2 | A hard and stable part is a copy from Julia, with its notice: the print and the read of floats, functions such as `sin`, and the rules of dates. Regular expressions use the C library that Julia uses. | the owner, 2026-12-17 |
+| 2 | A hard and stable part is a copy from Julia, with its notice: the print and the read of floats, functions such as `sin`, and the rules of dates. Regular expressions have an own engine in the library, and a literal such as `r"[a-z]+"` has machine code of its own. | the owner, 2026-12-17; the regular expressions 2026-12-27 |
 | 3 | Each function of the library has a test against stock Julia with many random arguments, also with arguments that give an error. | the owner, 2026-12-17 |
 | 4 | Floats give the same bits as in Julia. | a proposal that the owner saw before the plan was written |
 | 5 | A symbol is a number for its text in each process. | the same |
@@ -302,8 +302,8 @@ each function has such a test.
 | `sin`, `cos`, `exp`, `log` and `^` | `base/special/`, `base/math.jl` | MIT. Parts of `trig.jl`, `cbrt.jl`, `hyperbolic.jl`, `rem_pio2.jl` and `math.jl` come from FDLIBM, which is free when its notice stays. |
 | dates | `stdlib/Dates/` | MIT |
 
-Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. Regular expressions come from
-PCRE2. The classes of characters, such as "is a letter", are
+Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. Regular expressions have
+an own engine ([decision 270](../../documentation/design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)). The classes of characters, such as "is a letter", are
 tables of our own, because the C library utf8proc of a system can not give the results of Julia ([what part 5.1 found](#what-part-51-found)).
 
 **The test of a function** runs it with 10,000 random arguments in Giulia and in stock Julia. The random arguments include empty lists, the smallest and the largest numbers, `NaN`, texts with characters of more
@@ -1610,8 +1610,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 4.4: print.** *(done, on `main` since 37738e65, 2026-12-24)* *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
   2026-12-23, and the owner approved it on this day.
-- [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
-  The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27, with four questions for the owner.
+- [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
+  The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27.
 
 **Step 5: the library**
 
@@ -2196,11 +2196,10 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
 
 ### The design of the regular expressions (part 4.5)
 
-Written on 2026-12-27, before the code, because the goal is now the program `projectured` as an executable. **Each point is a proposal of the assistant.** One of them changes decision 2 of
-[section 2](#2-what-is-decided), so it needs the word of the owner. The branch has only this text and three probes, and no part of the language or of the library.
+Written on 2026-12-27, before the code, because the goal is now the program `projectured` as an executable. The branch has only this text and four probes, and no part of the language or of the library.
 
-**The proposal: an own engine in the library, and not PCRE2.** A probe of about 900 lines gives the result of stock Julia for each pattern of the editor. PCRE2 is 1.0 to 9 times as fast, and it has more forms. But it makes each
-executable with a pattern 0.66 MB larger, its source is not on this computer, and it needs new parts in the run process.
+**The owner decided on 2026-12-27: an own engine, with machine code for the literals.** This changed decision 2 of [section 2](#2-what-is-decided), and
+[decision 270](../../documentation/design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own) has the reasons. Each other point is a proposal of the assistant.
 
 #### What the editor uses
 
@@ -2251,19 +2250,23 @@ match(r"(?<year>\d+)-(\d+)?", "in 2026-")                   # RegexMatch("2026-"
 **The measures.** [regular-expressions-against-julia.jl](../../probe/regular-expressions-against-julia.jl) runs the engine of [regular-expression-in-own-code.jl](../../probe/regular-expression-in-own-code.jl) in stock Julia, with the checks of the indexes. Julia
 v1.14.0-beta2 with PCRE2 10.49, an AMD Ryzen AI Max+ 395, and other sessions beside it. Each time is the least of the rounds in 0.4 s.
 
-| Case | PCRE2, µs | Own engine, µs | Own / PCRE2 |
-| --- | --- | --- | --- |
-| `occursin(r"^[A-Za-z_][A-Za-z0-9_]*$", "customer_name")` | 0.026 | 0.037 | 1.4 |
-| `match` of a heading of Markdown | 0.14 | 0.72 | 5.1 |
-| `match` of a date and a time, with 8 groups | 0.13 | 0.30 | 2.3 |
-| `match` of an address, with 5 groups | 0.12 | 0.26 | 2.3 |
-| the words of a line of Julia code with 74 bytes | 0.90 | 1.95 | 2.2 |
-| the escape sequences in 100 kB of a terminal, 5,400 matches | 200 | 268 | 1.3 |
-| `r"sleeps"i` in 100 kB, 1,500 matches | 95 | 117 | 1.2 |
-| `\s+` in 100 kB, 21,000 matches | 1,000 | 971 | 1.0 |
-| `zebra`, which is not in the 100 kB | 1.60 | 14.3 | 9.0 |
-| `the.*zebra`, which is not in the 100 kB | 33 | 146 | 4.4 |
-| the first use of a pattern: `\s+`; the pattern with seven groups | 2.6; 16 | 0.24; 5.0 | 0.1; 0.3 |
+| Case | PCRE2, µs | The engine, µs | Machine code, µs | Machine code / PCRE2 |
+| --- | --- | --- | --- | --- |
+| `occursin(r"^[A-Za-z_][A-Za-z0-9_]*$", "customer_name")` | 0.025 | 0.038 | 0.018 | 0.7 |
+| `match` of a heading of Markdown | 0.13 | 0.73 | 0.20 | 1.6 |
+| `match` of a date and a time, with 8 groups | 0.14 | 0.32 | 0.19 | 1.4 |
+| `match` of an address, with 5 groups | 0.12 | 0.29 | 0.17 | 1.5 |
+| the words of a line of Julia code with 74 bytes | 0.91 | 2.3 | 1.2 | 1.3 |
+| the escape sequences in 100 kB of a terminal, 5,400 matches | 202 | 287 | 203 | 1.0 |
+| `r"sleeps"i` in 100 kB, 1,500 matches | 94 | 115 | 86 | 0.9 |
+| `\s+` in 100 kB, 21,000 matches | 1,000 | 1,050 | 791 | 0.8 |
+| `zebra`, which is not in the 100 kB | 1.5 | 6.8 | 6.8 | 4.4 |
+| `the.*zebra`, which is not in the 100 kB | 37 | 6.8 | 6.8 | 0.2 |
+| the first use of a pattern: `\s+`; the pattern with seven groups | 2.6; 16 | 0.24; 5.0 | none | |
+
+The column of the machine code comes from [regular-expressions-as-machine-code.jl](../../probe/regular-expressions-as-machine-code.jl): each pattern becomes functions of Julia. It gave the result of Julia for 69,000 texts with 115 patterns of the editor, and for `eachmatch` in
+20,877 texts. **The price is the machine code of each literal:** 268 kB for the 115 patterns, 1.7 kB for the middle one, and 12 kB for the largest, a date with 8 groups. Both columns first ask `memmem` whether a long text contains the fixed text that each match has. Before this,
+`zebra` needed 14.3 µs.
 
 PCRE2 makes machine code for each pattern (its JIT), and Julia uses it. **PCRE2 without this machine code is no way as Julia calls it:** each call of `match` tests all bytes behind its place. So `eachmatch` over the 100 kB of a terminal took 69 ms, and 0.20 ms with
 the machine code.
@@ -2277,17 +2280,16 @@ the machine code.
 | the memory | arrays of the program | `malloc` for each pattern, a table in each process that finds it again, and a rule when to free it |
 | the end of a run by its time limit | as for each other code | can come in the middle of a `malloc`, so the run process must close this moment |
 | `explain`, a profile, the facts `no_outside_effect` and `ends` | work, because the engine is a program. The limit of its steps is a measure for `ends`. | stop at the C function |
-| the work | about 900 lines for the engine, and the tables from a script | the calls in C, the build of the 30 files, and a second small run process, or each executable grows |
+| the work | about 2,000 lines of the library for the engine, where the probe has 900, and the table from a script | the calls in C, the build of the 30 files, and a second small run process, or each executable grows |
 | the work for both ways | the literal in the compiler, and the functions `match`, `eachmatch`, `replace` and the others: about 300 lines, an estimate | the same |
 
-**Three other ways, rejected:**
+**Two other ways, rejected:**
 
 - **The file `libpcre2-8.so` of the system.** Ubuntu 26.04 has the version 10.46, and Julia has 10.49. So a result depends on the machine. The owner rejected utf8proc for this reason
   ([decision 56](../../documentation/design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)).
 - **The file `libpcre2-8.a` of Julia,** which is on this computer. The linker refuses it: `relocation R_X86_64_32S against .rodata can not be used when making a PIE object`. `giulia` is such an object.
-- **Machine code from the pattern at the edit.** A literal could be a function of its own. It is fast, but `Regex(text)` needs the engine in any case, so the system would have two ways to match.
 
-#### The answers for the own engine
+#### The answers
 
 **1. A literal is a constant without a name.** The program computes `r"[a-z]+"i` at its first use, one time in each process, as
 [the computed constants](the-language-takes-more-code-of-julia-as-it-is.md#4-constants) (decision 266, on the branch `computed-constants`). Its method is `Regex("[a-z]+", "i")`. The value has only texts, numbers and arrays, so it can lie in read-only memory. A
@@ -2301,27 +2303,58 @@ read_name(String): the pattern r"[a-z" is wrong: missing terminating ] for chara
 
 | When | How | |
 | --- | --- | --- |
-| in the edit | The edit computes each new literal one time in the process of the tests, with the limits of a test. It keeps the outcome as the result of a test. `giulia build` refuses a program with a wrong literal. | **proposed** |
+| in the edit | The edit computes each new literal one time in the process of the tests, with the limits of a test. It keeps the outcome as the result of a test. `giulia build` refuses a program with a wrong literal. | **proposed**; the machine code of point 3 needs this computation in any case |
 | in the edit | A function of the compiler reads the pattern. `compiler/` can not use `library/`, so the system then has two readers of patterns. | rejected |
 | in the run | The first use throws. An agent then finds the fault only with a test that reaches it. | rejected |
 
 The computation in the edit reads only the literal, so it runs no other code of the program. `Regex(text)` throws in the run, as in Julia.
 
-**3. All is code of the library.** Only `memchr` is a call of C, as in `findfirst` of today.
+**3. The library writes a function from the pattern of a literal, and the compiler compiles it as each other function.** The computation of point 2 reads the pattern into its tree. For a right pattern it also gives the text of a method:
+
+```julia
+# written from r"^[a-z]+$", by a function of the library
+function search_text(text::String, place::Int, state::SearchState)::Int
+    place == 1 || return 0
+    after = place
+    while after <= ncodeunits(text) && 0x61 <= codeunit(text, after) <= 0x7a
+        after += 1
+    end
+    after == place && return 0
+    return is_text_end(text, after) ? after : 0
+end
+```
+
+- **One reader of patterns.** The same function of the library reads a literal at the edit and a `Regex(text)` in the run. `compiler/` knows only that a literal has a method that the program itself writes.
+- **One path for the functions.** A `Regex` holds its search as a function. For a literal this is the written method, and for `Regex(text)` it is the engine, which goes through the steps. So `match`, `replace`, `split` and the
+  others ask nothing about the origin of a pattern.
+- **The interpreter decides at each limit.** A written method counts its steps, and the depth of its calls in a repeat of a group such as `(a|b)+`. At a limit it gives up, and the engine repeats the search from its start. So a long text
+  needs no deep stack, and the error text of the step limit has one source. A pattern whose method is too large, such as `(ab|c){1000}`, has no written method.
+- **The key of a written method** is the text of the pattern, its flags, and the versions of the library functions that wrote it. So a change of these functions writes and compiles the methods again, and no other edit does.
+- **What each literal costs:** 1.7 kB of machine code for the middle pattern of the editor, and 268 kB for all 115. An executable has only the literals of its own methods.
+- **Both ways must give one result, and a test checks it.** The comparisons run each random pattern and text with the engine and with the written method. Each difference between the two is a fault, also when one of them is equal to Julia.
+- **The functions that read a pattern and write a method use no literal themselves,** because its method needs them. The edit reports such a circle.
+- **It fits to [decision 11](../../documentation/design/architecture-decisions.md#11-no-global-state-and-no-macros-for-now).** That decision has no macros in the program that uses them, because a macro that calls a function must wait for each macro that can add a method to it. Here
+  the order is known: only the functions of the library that read a pattern run at the edit, and they use no literal.
+- **Rejected: wait for the macros.** In Julia, `r"…"` is a macro. The plan [the macros are a program of their own](the-macros-are-a-program-of-their-own.md) has only its probe. When the macros exist, `r"…"` can be one of them, and the function that writes the method stays.
+- **Rejected: a reader of patterns in the compiler.** `compiler/` can not use `library/`, so the system then has two readers.
+
+**4. All is code of the library.** Only `memchr` and `memmem` are calls of C, as in `occursin` of today. They say whether a text contains the characters that each match needs. They can not give the place, because a program can not
+give C the address of a place in a text. So the engine finds a place with a loop over the bytes.
 
 | Part | What it has |
 | --- | --- |
 | the compiler | the literals `r"…"` with their flags and `s"…"` in the reader and in the printer, and the constant |
 | `library/pattern.gl` | `Regex(text, flags)`, which reads the text into a tree and writes the steps of the search into an array of numbers |
 | `library/match.gl` | the search, which keeps the ways that are left in an array, so a long text needs no deep stack; `match`, `eachmatch`, `occursin`, `RegexMatch` with `m[1]`, `m["name"]` and `keys`, and the print of both types |
+| `library/search.gl` | the function that writes the method of a literal from the tree of its pattern |
 | the groups of today | the pattern as one more kind of argument of `replace`, `split`, `findfirst`, `findnext`, `findall`, `count`, `startswith` and `endswith` |
 | the run process | nothing |
 
 A search in a `SubString` reads the bytes in their place, and the match gives parts of the first text, as in Julia. `replace` makes no `RegexMatch` for a pair without `\1`.
 
-**4. An executable has the engine only when its program uses it,** as each other function of the library. It needs no file beside it.
+**5. An executable has the engine only when its program uses it,** as each other function of the library. It needs no file beside it.
 
-**5. What is equal to stock Julia.**
+**6. What is equal to stock Julia.**
 
 - **Equal:** the match, the groups, the places, the text of a wrong pattern with its offset, the type `ErrorException`, the print, and the flags `i`, `m`, `s` and `x`. Two places of the editor show the text of the error to a person.
 - **The classes of characters come from the answers of `r"\w"` and `r"\d"` in stock Julia.** A script writes the two tables with 10 kB. *Found:* `isletter` of Julia knows 12,500 letters more than `\w`, because PCRE2 10.49 has an older
@@ -2333,15 +2366,8 @@ A search in a `SubString` reads the bytes in their place, and the match gives pa
   character back. The engine copies this rule, so its result is that of Julia. No pattern of the editor has this form.
 - **Texts with bytes that are no character** gave the result of Julia for the patterns of the editor. For random patterns some places of an empty match differ. The library must repair them, or name the forms.
 
-**6. A test needs nothing new.** The engine reads only its arguments and its tables, and it has no clock, no address and no file. So the store keeps the result of a test, and it holds on each machine. The step limit counts steps and no time,
+**7. A test needs nothing new.** The engine reads only its arguments and its tables, and it has no clock, no address and no file. So the store keeps the result of a test, and it holds on each machine. The step limit counts steps and no time,
 so a test that reaches it always ends in the same way.
-
-#### The answers for PCRE2, when the owner keeps decision 2
-
-- **The value** `Regex` holds only the text and the options. The run process keeps a table from them to the code of PCRE2. So no address comes into a constant, a result or the store.
-- **The search** is an entry of the run process, as `strtod_l` in the read of a number, and no `ccall` of the library. The version of the run process is a part of the key of each kept result, so a new PCRE2 computes the tests again.
-- **The errors of the edit** come in the same way as above.
-- **Two small run processes** lie in `giulia`, one with PCRE2 and one without it, and the build takes the smaller one when it can.
 
 #### What the probe showed, and what it did not show
 
@@ -2352,6 +2378,8 @@ so a test that reaches it always ends in the same way.
 
 - **The 73 other results** have four causes: 26 come from the fault of PCRE2 with `\R`, 25 have bytes that are no character, 13 come from the limit of the steps, and 9 from one pattern form with a reference inside of its own group.
 - **Of the 4,032 wrong patterns that both refuse,** 3,978 have the same text and the same offset in both. The others are forms that the engine does not have, such as `(?[a-z])`.
+- **A fault of the probe in `eachmatch`,** found on 2026-12-27 after this table: PCRE2 looks for another way when an empty match is not allowed, and the probe gave up. So `eachmatch(r"a*?", "aaa")` lost the matches `"a"`. The comparison above has only `match`.
+  In 20,877 texts for the patterns of the editor, `eachmatch` gave the result of Julia. The library asks at the end of the pattern whether the match can be empty.
 - **A second run with the option `NO_AUTO_POSSESS`** of PCRE2 has no other result with `\R`, but for texts with wrong bytes. This shows the cause of the first group.
 
 - **Not shown:** the times and the size in Giulia. The probe is code of Julia, and it uses a `Dict`, `parse` and three small regular expressions of Julia to read a pattern. The library needs own loops for them.
@@ -2367,6 +2395,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. **If a case of the table above needs more than 10 times the
   time of PCRE2, or the engine more than 150 kB in an executable, the plan stops for a decision of the owner.**
 
+- [ ] **Part 4.5.4: the machine code of the literals.** `library/search.gl`, the written method of a literal, and its limits. *Done when* the comparisons of part 4.5.1 run each pattern a second time with its written method and give the same
+  results, an edit of a method without a new literal writes nothing, and this plan has the times of the table and the bytes for each literal in Giulia. *Needs* part 4.5.3, because the editor needs the results before the speed.
+
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
 place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements.gl` on the branch `whole-executable` of projectured-julia). Part 4.5.3 takes away these functions.
 
@@ -2376,10 +2407,8 @@ place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements
 
 #### The questions for the owner
 
-1. **An own engine, or PCRE2?** *Proposed:* the own engine. This changes decision 2 of 2026-12-17, "Regular expressions use the C library that Julia uses".
-2. **Is an error with a clear text enough for the rare forms that a person can type,** such as a recursion or `\p{Greek}`? *Proposed:* yes. A form comes in when a program needs it.
-3. **Does the edit compute each new literal one time, to report a wrong pattern?** *Proposed:* yes.
-4. **Only for PCRE2: can the assistant download its source,** the version 10.49 from its page at GitHub? This computer has only the compiled files.
+1. **Is an error with a clear text enough for the rare forms that a person can type,** such as a recursion or `\p{Greek}`? *Proposed:* yes. A form comes in when a program needs it.
+2. **Does the edit compute each new literal one time?** *Proposed:* yes. It reports a wrong pattern, and it writes the method for the machine code.
 
 ### How part 4.1 is built
 
