@@ -53,13 +53,13 @@ const PLAN_FILES = Dict(
 # The plan that brings what a message of Giulia names, or that decided against it. The first pattern that fits `"<kind>: <name>"` counts, and a reason with an empty text or without a
 # pattern has no plan.
 const PLANS = [
-    r"^form: write `@noinline` right before" => "simple forms, step 1",
-    r"@(inline|inbounds|simd|propagate_inbounds|nospecialize|noinline)\b" => "simple forms, step 1",
+    r"^form: a mark before a block" => "simple forms, step 3",
+    r"@(inline|inbounds|simd|propagate_inbounds|nospecialize|noinline)\b" => "simple forms decided against it",
     r"@(atomic\w*|spawn|threads)\b|an `@atomic`" => "tasks, step 5",
     r"@(isdefined|goto|label|__MODULE__|enum|generated)\b" => "",
     r"^form: (the macro @|a definition of a macro|a default value of a field)|^function: @|`@(lock|sync)`" => "macros, step 2",
-    r"^form: (write the function with `function`|write the whole assignment|compare two values at a time|write a loop as|write the text about a definition)" => "simple forms, step 1",
-    r"^form: (write a number with decimal digits|a symbol has the form|write `\*` between)" => "simple forms, step 1",
+    r"^form: (write a number with decimal digits|write `\*` between|a loop with more than one variable|`≤`, `≥` and `≠` stand|a text stands only above|Julia takes a `where` behind)" =>
+        "simple forms decided against it",
     r"^form: (a path through|nothing uses this value)" => "simple forms, step 2",
     r"^form: (let$|an `if` is a statement|a `try` is a statement|an assignment is a statement|a block with a value|`local`|a value is missing before `local`)" => "simple forms, step 3",
     r"^form: a `const` field" => "simple forms, step 4",

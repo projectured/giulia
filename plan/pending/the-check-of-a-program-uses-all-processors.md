@@ -1,7 +1,10 @@
 # The check of a program uses all processors
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. Section 2 says which decisions are the owner's, and which
-> are proposals of the assistant that the owner approved with the plan.
+> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. The owner approved the start of step 2
+> on 2026-12-24, and on 2026-12-25 also while the queue of the lands has entries. **Step 2 ended at its first point on 2026-12-25: a check that is 4 times faster is not possible with copies.** Section 5.6
+> has the result. The owner then approved part R1 of section 5.7 on 2026-12-25, which makes one check of two smaller. It is built, and the owner approved its land on 2026-12-25. **The measure on the program of the editor for one key press, on 2026-12-26, shows no gain,** so the land stopped before the seed and waits for the owner. Section 5.8 has the parts
+> of this `set`, and two repairs of the largest ones. The four repairs of the memory (section 5.11) and the shared list of step 4 (section 5.10) are on `main` since 2026-12-26 (101245b2a), with the word of the owner. Section 2 says which decisions are the owner's, and
+> which are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
 
@@ -165,6 +168,355 @@ Two things exist already and carry this way. The compiler takes a known answer w
 
 The probe measures all three, and step 3 builds the best one.
 
+### 5.5 The design of the probe
+
+Written on 2026-12-24 from the code of 73fa2588, and compared with 5d3e31b6 on 2026-12-25, before any code of the probe. No measure stands behind it yet. All choices here are proposals of the assistant for the probe, and the numbers with "calculated" come from section 3.
+
+**Three facts of the code change the way of section 5.1.**
+
+1. **A copy can not answer all of its share alone.** The cycles of calls (`ASK_CYCLES`) read the calls of all methods of the program. The answer about a method with a condition, a `keeps` or a `declares`, and that about a test, read facts that
+   need the cycles. So does the code of a function that gives an array of a struct with a condition to a method. When the share of a copy has one of these, the copy checks the bodies of the whole program.
+2. **The late search and measure 5 do not fit together.** The check of 9,200 functions takes about 18 GB, so that of 18,400 takes about 36 GB, and each of 16 copies takes more than 2 GB (calculated). With a search after 1 GB, 16 copies can hold
+   16 GB, and measure 5 allows 8 GB. So the sentence "with section 4 most copies need no search" in section 5.3 is wrong for this size.
+3. **A copy needs a connection of its own to the store,** because a process must not use the connection of another one (`connect_again!`). This connection can see texts that another request stored later. So a copy gives back the text of each answer whose number
+   is above the last text that the process of the request saw, and not the number. When a `collect` ended between the two states of the store (`is_program_current`), the copy gives nothing back, and the process of the request checks its share itself, as in P6.
+
+**What a copy has.** The `fork` gives it all of the memory: the names, the inputs, the questions, the known answers and the marks of the compiler. It opens its connection and a file in memory, and nothing else changes. The search for free memory writes its marks into a table of
+its own, so it does not copy the pages that the processes share.
+
+**What a copy gives back:** the new names, the new questions as kind and name, the texts of the new answers, and one record for each question that it computed: the question, its answer and its reads. An answer from a circle is not in it. The process of the request
+gives each of them its own number. It puts each record into `question.records` with the number 0. `load_records!` keeps such a record, so `update_program!` compares it as each other known answer, and the compiler needs no other change.
+
+**Where the copies start.** In `finish_edit!`, before `update_program!`: only there are the groups of the functions known. The probe does this only for `set`.
+
+**The questions that need the cycles.** Two forms are possible, and the first measure selects one:
+
+| | Form | When |
+|---|---|---|
+| E1 | One round. A copy leaves each question that needs the cycles, and the process of the request answers these questions after the join. | They take at most 5 % of the time of one process. |
+| E2 | Two rounds. The first one gives `ASK_BODY` and `ASK_CALLS`. After the join, the process of the request finds the cycles. New copies, which have all joined answers from the `fork`, then answer `ASK_FUNCTION` and `ASK_CODE`. | Otherwise. |
+
+**How the shares are made,** for the three ways of section 5.4:
+
+- *A, in turns:* function `n` goes to copy `n` modulo the number of copies.
+- *B, by group:* the group with the longest text goes first, and each group goes to the copy with the shortest text until then. In the compiler, the longest of the 74 files has 9 % of the text, so with 16 copies the program needs several parts for equal shares.
+- *C, in two rounds:* first the functions that at least 8 others use, in turns, then a join, then the rest in turns.
+
+**The memory of a copy.** A copy searches when it took `8 GB / copies`, less its part of what the process of the request holds: about 400 MB for 16 copies. Each search costs up to 0.2 s with the live values of 9,200 functions (calculated: 3.0 s for 17 searches). The best way also runs one time
+with a search after 1 GB, so the plan has the price of the limit.
+
+**The settings.** The changed server reads the number of copies and the way from its environment. With one copy, it is the server of today. It writes the time of each part into its error output.
+
+**The order of the work, with the points where the probe ends:**
+
+1. *The parts of the check in one process,* for 18,400 functions: the read and the bind, the bodies and the calls, the cycles, what needs the cycles, and the store. Everything that must stay on one processor, together with a sixteenth of the rest, must be at most a quarter of the whole time.
+   **If it is more, the goal of P8 is not possible, and the probe ends here** with a report. This needs only a clock in the server, and no copies.
+2. *One way, A, with 2 copies,* for 2,300 functions, until the store is right: `texts`, `states`, `records` and `readers` have the same rows as after a check in one process. A measure of a wrong check says nothing.
+3. *The two other ways,* with the same comparison of the stores.
+4. *The first block of measures:* 18,400 functions with the three ways and 2, 4, 8 and 16 copies. Before and after them runs one process, which shows how much the machine changed meanwhile. The best way runs three times.
+5. *The second block:* the best way with fewer and fewer functions until copies save no time, the memory of all processes together, and two large checks at the same time.
+
+If the join takes more than a tenth of the whole time, one change of it is allowed: a copy also gives the hash of each text, because the process of the request now computes it three times for each new answer. After that, the numbers count as they are.
+
+**The measures of each run:** the whole time; the time of the read and the bind, of the `fork`, of the shortest and the longest copy, of the join, of the cycles, of the questions that the process answered itself, and of the store; for each kind of question, how many answers more than one copy computed;
+the bytes that the copies gave back; the largest memory of all processes together. A page that they share counts one time.
+
+**The program of the measures.** `large-check-times.jl` gets the second form of section 6: the files of the compiler from `Text.gl` to `Type.gl` exist one time, and the other files exist in each part and call them. Both forms run, because the first one shows the best case.
+
+**What the machine gives:** the code needs small jobs with 2 processors and 4 GB. The two blocks need 16 processors and 12 GB for about 30 minutes each, with no other large job.
+
+### 5.6 The result of the probe
+
+Measured on 2026-12-25 at 5d3e31b6 with a changed compiler, which does not land: it has a clock for each part of the `set`, and for each question. One run for each size, on 2 processors of a machine with other work. The search for free memory was
+always late (`GIULIA_SEARCH_RESERVE=0`). The program is the second form of section 6 with 6 parts: 18,153 functions. No copy was made. A script of the probe, which is not on `main`, calculates the work of each copy from the time of each question and from what it read.
+
+**The parts of the `set` in one process:**
+
+| Part | Time | Share | With copies |
+|---|---|---|---|
+| read the text and bind the names | 2.5 s | 8 % | no |
+| the first check | 11.1 s | 33 % | yes |
+| bind the fields | 2.0 s | 6 % | no |
+| the second check | 9.7 s | 29 % | yes |
+| write the store | 7.9 s | 24 % | no |
+| all | 33.2 s | | |
+
+**The goal is not possible.** The parts without copies need 12.5 s, which is 37.5 %. For a `set` that is 4 times faster, all parts together can have 8.3 s. With any number of copies, the `set` gets at most 2.7 times faster. The program with 3,198 functions
+has the same share: 2.05 of 5.46 s.
+
+**The three ways,** each with the better one of its two forms. The numbers are calculated and a lower limit for the time: the `fork`, the bytes that the copies give back, and the join are not in them.
+
+| Copies | A, in turns | B, by group | C, in two rounds |
+|---|---|---|---|
+| 2 | 1.24 times faster | 1.29 | 1.20 |
+| 4 | 1.44 | 1.57 | 1.46 |
+| 8 | 1.63 | 1.80 | 1.75 |
+| 16 | 1.82 | 1.94 | 1.92 |
+| 32 | 1.97 | 2.10 | 1.99 |
+
+- **B is the best way.** With 16 copies, all copies together do 9.6 s of work two times, and A does 21.9 s, for 20.5 s of work in one process.
+- **The copies give back much:** about 0.9 GB of answers with 16 copies in way B. So the join would cost more time than the plan thought.
+- **The cycles of calls cost little.** The search for them takes 0.08 s, and the answers that need them 0.2 s. So the form E1 with one round is enough.
+
+**A `set` checks a new text two times.** This was not known in section 3. The first check finds which field each `x.name` means. Then the binder writes the numbers of these fields into the definitions. This changes the text of 13,148 of the 18,153 functions, so the compiler checks them again.
+
+**What could make the `set` faster instead.** These are calculated limits, and nobody studied yet if they are possible:
+
+| | Change | The whole `set` | Times faster |
+|---|---|---|---|
+| 1 | no second check, in one process | 23.6 s | 1.4 |
+| 2 | 1, and 16 copies for the first check | 14.8 s | 2.2 |
+| 3 | 2, and the write of the store in half of its time | 10.8 s | 3.1 |
+
+The first change needs no copies and no more processors, and it also helps each edit of a function that uses a field. [Section 5.7](#57-one-check-in-place-of-two) says what it needs.
+
+**Not measured,** because the probe ended before: the time of the `fork` and of the join, the memory of all copies together, and the smallest number of functions for which copies save time.
+
+### 5.7 One check in place of two
+
+A proposal of the assistant from 2026-12-25. It comes from the code of 5d3e31b6. The times of the proposal are calculated from section 5.6. The owner approved R1 on 2026-12-25, and its result is at the end of this section. R2 is not approved.
+
+**The way of today,** in `finish_edit!` of [Binder.gl](../../compiler/Binder.gl):
+
+```
+text with x.name ─> update_program!: body, facts, code ─> bind_open_fields!: writes the numbers of the fields ─> update_program!: body, facts, code
+```
+
+The binder needs only one thing from the first check: the field that each use means. This stands in the answer about the body (`ASK_BODY`). The facts, the answer about the function and its text for LLVM do not help the binder, and the second check computes
+them again, because the answer about the body changed: it does not list the open uses any more.
+
+| | Part | Files | Gain | Risk |
+|---|---|---|---|---|
+| R1 | **The binder runs before the facts and the code.** The first check answers only the first layer of the questions, which has the bodies. The questions of the later layers wait, as `answer_layer!` lets them wait today. After the last bind, one complete `update_program!` answers the rest. | `Question.gl`, and in `Binder.gl` the functions `finish_edit!`, `list_changed_field_users` and `read_method_answer`, which then read `ASK_BODY`. `Merge.gl` calls `update_program!` too. | about 3 of 33.2 s | low |
+| R2 | **The body is not checked again.** After the bind, the compiler gives the question about the body a known answer: the one of the first check without the open uses, with a record that names the new tree. | `Question.gl`, `Checker.gl`, `Binder.gl` | at most 5 to 6 more seconds | medium |
+
+**The risk of R1.** The last check is the same one as today, so its answers can not differ. An error in the use of a field must come with the same message, and a merge must find the same open uses. The tests of the binder and of the merge guard both, and the comparisons `servers` and `store` find a difference in the answers or in the rows.
+
+**The risk of R2.** Today each answer comes from a computation for its own text. With R2, an answer of one text counts for another text. This is right only if the checker does the same for `x.name` and for `x` with the number of this field, in each case.
+A use of a name also reads the names of the other fields of the struct, and a use of a number does not. So the record has more reads than one from a new check. Such a record is safe, but the rows of the store differ from those of a new check, and
+[GAR-KEPT-EQUALS-NEW](../../documentation/rule/architecture-invariants.md#gar-kept-equals-new) needs a new comparison that checks both forms of each body.
+
+**What stays after R1 and R2:** about 25 s. Then the write of the store is the largest part on one processor, with 7.9 s.
+
+**Three ways to go on:**
+
+| | Way | What the first `set` of 18,153 functions gets |
+|---|---|---|
+| 1 | R1, then a measure, and then a decision about R2 | about 1.1 times faster with R1, about 1.3 times with both |
+| 2 | step 3 with a smaller goal | at most 1.9 times with 16 copies and 2.1 times with 32, without the cost of the copies |
+| 3 | the plan ends here, and step 4 moves to another plan | nothing |
+
+**The assistant recommends way 1, and first only R1.** R1 is small, needs no more processors and no more memory, and also makes an edit of one function shorter when its text uses a field without a number. Way 2 gives more for a first `set` on a free machine, but it needs 16 processors, about 0.9 GB of
+answers between the processes, and the same work on the store afterwards. R1 and R2 also make the check smaller that the copies would divide, so way 2 stays possible later.
+
+**The result of R1,** built on 2026-12-25 on the local branch `binder-before-code`, which is not on `main`. `finish_edit!` calls the new function `update_bodies!` until no definition gets a number any more, and then `update_program!` one time. `update_bodies!` answers the first layer, with `ASK_BODY` for each slot that changed.
+[questions.md](../../documentation/package/compiler/questions.md) describes it. `read_method_answer` stays as it was, because `ShownText.gl` uses it, and the binder has `read_body_answer`.
+
+One run for each server on ac1e2e513, with one processor and a late search, of the second form of section 6 with 6 parts. The compiler has more functions than for section 5.6, so the program has 18,620:
+
+| | Before | With R1 | Difference |
+|---|---|---|---|
+| the first `set`, instructions | 330.4 billion | 289.8 billion | -12.3 % |
+| the first `set`, time, on a machine with other work | 36.3 s | 31.1 s | -14 % |
+| 21 edits of one function, instructions | 187.4 billion | 175.0 billion | -6.6 % |
+
+- **The gain is a little larger than calculated:** 12 % in place of 9 %.
+- **The answers are equal.** `binder`, `merges`, `texts` and `loads` found no difference in 56 rounds, and `questions` none in 8 rounds. `questions` did not reach `update_bodies!`, so it now asks for the bodies alone, two times and with a change of definitions between, for each second edit.
+- **Not done before the land:** `servers` and `store`, which compare the rows of the store. The commit of the land must name them.
+- **An edit costs more than on 2026-12-24, and R1 is not the cause.** The server before R1 needs 2.3 s and about 10 billion instructions for an edit of one function in the first form of the program with 26,233 functions, which is 89 µs for each function
+  of the program. The measure of step 1 on 2026-12-24 gave 22 µs, on 4 processors. The instructions were not counted then, and the cause is not known.
+
+**On a real program R1 gives no gain.** Measured on 2026-12-26, on main 34d4f2231 and on the merge b9223467c: the first `set` of the program of the editor for one key press, which the converter makes, 5,515 definitions without an error. Two runs for each
+server in turns, 8 processors, a late search, a machine with other work (load 9 to 12):
+
+| | main | With R1 | Difference |
+|---|---|---|---|
+| time | 43.4 and 44.4 s | 43.6 and 44.1 s | none |
+| processor time | 85.7 and 89.5 s | 86.8 and 88.2 s | none |
+| instructions | 824.3 and 823.9 billion | 820.8 and 820.2 billion | -0.4 % |
+
+The two servers give the same answer, 1.5 MB. This program needs about 150 million instructions for each definition, and the artificial one about 17 million for each function. So most of its work is not in the artificial program, and the shares of section 5.6 do not hold for it.
+[Section 5.8](#58-the-parts-of-the-real-program) has the parts of this `set`.
+
+On the branch, `julia --project probe/large-check-times.jl --shared --count 6` counts the instructions of the artificial program again.
+
+### 5.8 The parts of the real program
+
+Measured on 2026-12-26 on main 34d4f2231, with clocks in a server that does not land. It is the program of section 5.7 for one key press: 5,515 definitions, which give 20,707 codes. One run with 4 processors, 48.95 s, 824 billion instructions:
+
+| Part | Time | Processors |
+|---|---|---|
+| read the text and give the names their numbers | 0.9 s | 1 |
+| the first check | 17.9 s | 1 |
+| the second check, after the binder gave the fields their numbers | 2.0 s | 1 |
+| the store | 6.7 s | 1 |
+| the plan of the tests, which makes 17,365 of the codes | 5.3 s | 1 |
+| the texts for LLVM | 0.9 s | 1 |
+| LLVM, 48.7 s of the processor | 14.2 s | 4 |
+| the rest | 1.0 s | 1 |
+
+So 35 of 49 s use one processor, and R1 gives nothing because the second check is only 2.0 s. The compiler did two things there more than one time for the same input:
+
+- **Computations that start again,** 8.9 s. 37,600 computations stopped at a missing answer and started again later, one of them 77 times. [Decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)
+  repairs this: the check of a body finds the missing answer inside itself. The same `set` needs 707 billion instructions with it.
+- **The order of two methods,** 8.4 s. Each call with values of open types compared each pair of the methods of its function again, 515,000 pairs in all, and only 12 of the pairs that the search for a call without a winner reached had a common type. The compiler now looks first at the
+  names of the types, which decide almost each pair. The same `set` needs 697 billion instructions with this change alone.
+
+Both change no answer and no rule of the language. The other parts stay: the store, the plan of the tests, and the small codes, of which 9,590 have a text of less than 1,000 bytes and need 6.8 s of the processor in LLVM.
+
+**What shows that decision 256 is right, and what does not.** One fault was put into the compiler on purpose: a question stays open when a search inside a computation gives up. 20 tests in Giulia find it. Five rounds of the random comparison `questions` do not find it, so the
+comparison alone is not enough for a change of these loops. The third one of this list is in [CheckedProgramTest.gl](../../test/CheckedProgramTest.gl) and the others are in [CheckerTest.gl](../../test/CheckerTest.gl). Each name starts with `test_`:
+
+- `checker_gives_the_same_answers_in_each_order_for_the_programs_of_start_1` to `_8`,
+- `checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_1` to `_4`,
+- `checked_program_gives_no_type_to_functions_that_begin_to_call_each_other`,
+- `checker_finds_the_errors_of_a_condition_that_reaches_its_method`,
+- `checker_gives_no_other_error_after_a_recursion_without_a_result_type`,
+- `checker_gives_only_the_errors_of_an_operation_after_a_recursion_without_a_result_type`,
+- `checker_gives_the_error_of_a_cycle_through_operators_to_the_definition`,
+- `checker_gives_the_error_of_a_recursion_whose_method_the_run_selects`,
+- `checker_needs_a_result_type_of_a_function_that_calls_itself`,
+- `checker_needs_a_result_type_of_a_recursive_method_with_keywords`.
+
+**Not tested:** an exception inside a computation. The code says that it ends the process of the server, and that the next process reads the store, so no question can stay open. No test makes such an exception.
+
+**The longest code** limits step 4: the constructor of a struct with many fields of open types needs 2.6 s of LLVM alone, and all others at most 0.6 s. With many processors, LLVM can not end before it.
+
+### 5.9 The parts after the two repairs, and what LLVM does
+
+Measured on 2026-12-26 on cf8b0b2e8, which has both repairs, with clocks in a server that does not land. The same `set` as in section 5.8, one run with 8 processors, on a machine with other work (load about 8): **28.3 s, 70.4 s of the processor, 582 billion instructions,** and at most 3.0 GB. The answer has
+the same bytes as before the repairs.
+
+| Part | Time | Processors |
+|---|---|---|
+| read the text and give the names their numbers | 0.9 s | 1 |
+| the first check | 6.4 s | 1 |
+| the second check | 0.8 s | 1 |
+| the store | 6.9 s | 1 |
+| the plan of the tests | 2.3 s | 1 |
+| the texts for LLVM | 0.6 s | 1 |
+| LLVM, 51.5 s of the processor | 9.4 s | 8 |
+| the rest | 1.0 s | 1 |
+
+**Most of the codes never run.** A trap in the first byte of each function wrote down its first call, while the 130 tests ran:
+
+| Codes | Count | LLVM, processor |
+|---|---|---|
+| functions that ran | 1,119 | 4.9 s |
+| functions that did not run | 12,192 | 42.5 s |
+| data without a function | 6,549 | 2.8 s |
+| small functions that the probe did not watch | 846 | 0.9 s |
+
+So 83 % of the time of LLVM is for functions that no test calls. The server makes them because a call with values of open types can reach them. By calculation, LLVM needs 8.5 s of the processor without them, and the `set` about 20 s. That is the best case, because the server does not know before the run which functions
+it calls. A server that compiles a function when a run needs it is another design, and this plan does not decide it.
+
+**Inside LLVM,** measured with a program that makes the same calls on the same 20,707 texts: the machine code 60 %, the optimizer 36 %, the parser 3 %, and the start of a process about 1 ms. No pass costs an unusual part: the instruction selection needs 13.6 % and InstCombine 6.5 %. But each code has a fixed cost. LLVM
+builds its list of the passes for machine code again for each one, which is 11.7 % of all, and an empty function needs about 0.66 ms.
+
+- **The fixed shares of the processes** cost more than expected here. The processes ended after 5.1 to 9.2 s. By calculation from the times of the codes, one shared list with the largest text first ends after 6.4 s with 8 processors, and after 3.2 s with 16 in place of 6.1 s. So step 4 must also sort the list.
+- **The data needs no optimizer.** With the pass `verify` alone and level 0 of the code generator, all 6,549 objects have the same bytes, and LLVM needs 0.9 s of the processor for them in place of 2.1 s. That is about 0.15 s of the `set`.
+- **Rejected: level 0 for functions.** It saves about two thirds of the time for the machine code, but the programs become slower.
+
+### 5.10 Step 4: one shared list, the largest text first
+
+A proposal of the assistant from 2026-12-26, which the owner approved on the same day. Before, each compile process got a fixed share of the codes: with 8 processors, the first one got the codes 1, 9, 17 and so on. When a share had a few large codes, its process worked alone at the end. In the `set` of section 5.9, the
+first process ended after 5.1 s and the last one after 9.2 s. With one shared list, each process takes the next code when it is ready, and the list starts with the largest text. By calculation from the measured times of the codes, LLVM then ends after 6.4 s, so this `set` needs about 2.8 of 28.3 s less, which is
+10 %. The time of the processor stays the same. No machine code changes, and the blocks go into the code file in the order of today, so its bytes stay the same too. A small edit with one or two codes gains nothing. The codes without a function can come with it: level 0 of the
+code generator gives them the same bytes, and saves 1.2 s of the processor.
+
+**On `main` since 2026-12-26,** together with the four repairs of section 5.11. [Decision 258](../../documentation/design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list) has the design and all numbers. The first `set` of the program for one key press:
+
+- **8 processors:** 27.8 s in place of 31.6 s. In one server that has both ways, 27.4 to 29.8 s in place of 29.5 to 32.6 s, so the gain is about 2 s.
+- **4 processors:** 33.0 s in place of 35.6 s.
+- **The memory:** the largest memory of all processes together is 1,780 MB in place of 1,565 MB.
+- **The bytes:** the code file is the same with 1, 4 and 8 processors, and with both ways in one server.
+- **With the late searches of step 1** in the same server: 24.5 and 24.6 s with a peak of 2,820 MB, against 29.8 and 28.9 s with 1,733 and 1,795 MB. The numbers above are all without them, because the jobs had less than 8 GB.
+
+- **16 processors,** measured later on the same day: 23.5 s in place of 25.8 s, with a peak of 1,877 MB in place of 1,674 MB. The code file has the same bytes. The step from 8 to 16 processors saves only 4 to 6 s, because the check runs on one processor.
+- **The shares,** calculated from the measured times of the 21,207 codes: with 16 processes, the longest share is as long as the mean. With 32, it is 1.26 times the mean, because one code alone needs 2.3 s. The limit of measure 7 is 1.3.
+
+The codes without a function are not in this change. A measure with 32 processors is still open. The computer of the measures has 16 cores with two threads each.
+
+### 5.11 The memory of the check
+
+Measured on 2026-12-26 on 21791fbb0, with a count of the live values in a server that does not land. The first `set` of the whole editor, 36,022 definitions, stopped with "the run used 4294967296 bytes of memory". 2,026 MB of the 4 GB were live. 1.55 GB were free, but an array of 129 pages found no 129 free pages in a
+row. The longest row had 90. Four parts of the live memory held nothing that the check needed:
+
+| | Part | In the whole editor |
+|---|---|---|
+| A | the old texts of the inputs, such as the 1,300 lists of the methods of one name, one longer than the other. These lists alone have 186 MB. | 200 MB |
+| B | a table with a place for each name and each kind of question, almost empty | 268 MB |
+| C | room for 8 records in each question, while most questions have one | 79 MB |
+| D | room for more reads in each record that is complete | 84 MB |
+
+The owner approved the build of these four repairs on 2026-12-26. They are on `main`, and [decision 257](../../documentation/design/architecture-decisions.md#257-the-memory-of-a-check-has-no-replaced-texts-and-no-spare-room) has the design and the numbers before and after. In short:
+
+- **The whole editor ends,** after 509 s with 4 processors. Before, it stopped after 377 s. Its answer has 2,156 errors, which are those of the program.
+- **The live memory is 32 % smaller** at the same place of the check, and 21 % smaller in the program for one key press. The answers are the same.
+- **The room that remains is small.** The largest process uses 3.8 of the 4 GB, and the largest live memory is 1,581 MB. A program that is half as large again stops, and also a smaller one with fewer errors, as the end of this section shows.
+
+**What can make it smaller again.** Nobody approved these, and nothing of them is built:
+
+- *The reads of the questions about possible slots.* The server asks 30,007 of them for the answer to the agent, with 17.8 million reads, about 285 MB. Only this answer uses them, so a question of this kind could keep no reads. A holder then asks them again after each edit, and nobody measured that.
+- *The texts for LLVM go to the store early.* They have 199 MB, and the store gets them anyway at the end.
+- *Small values move when a large array finds no row of pages.* Then the free memory counts whole.
+
+**A smaller program reaches the limit too.** Two facts of 2026-12-27, from the port of the editor. They are the memory of the process, which also has the store and the tables, and not only the pages of the values:
+
+| Program | What happened |
+|---|---|
+| the platform of the editor with its tests: 28,223 definitions, 0 errors, on 80c05cd08 | Each request of three rounds used 4.2 GB. Then one request for the values of all constants stopped at the limit. |
+| the whole editor: 36,022 definitions with errors, many questions to one server | The server stopped at question 27 to 29. A new start on the same store brought it from 4,178 to 2,951 MB, and it answered 13 more questions. The cause of the growth is not known. |
+
+- **Fewer errors need more memory.** The whole editor with 2,156 errors had 3.8 GB. In a form with 51 errors, its first question alone needed 4,160 MB. The probable reason, which nobody measured: the check and the machine code reach more of a
+  program without errors.
+- **The first point of the list above does not help a program without errors.** The server asks the questions about possible slots only to say which functions an error stops.
+
+**Three ways to more room.** *Proposals of the assistant from a reading of the code, not approved, not built and not measured:*
+
+| | Way | What it gives | What it costs |
+|---|---|---|---|
+| 1 | The processes of the server get 8 GB in place of 4 GB. Tests, instances and `giulia run` keep 4 GB, because the limit is a part of what a test gives. | about 2.2 times the live memory of today: a request needs about two times its live memory, because the next search starts after as many bytes as live | A small request needs more addresses, and no more memory. A request that runs away takes 8 GB before it stops. |
+| 2 | Before a run stops, one more search moves all small values, and not only those of the pages that are less than half full. | the free pages of the stop: 1.55 GB in the one stop that was measured | Nothing for a run that does not come to the limit. Near the limit, each large array can start such a search. |
+| 3 | A holder starts again from the store ([its plan](a-holder-starts-again-from-the-store.md)). | room for many requests in a row, and none for one request that needs more than the limit alone | The next large `set` took 151 s in place of 81 s. |
+
+- **The recommendation is way 1 now, and then way 2.** The limit is only a number: the tables of the pages take their size from it, and an executable already has a region as large as the memory of the machine.
+- **Way 1 changes decision 257,** which rejects a larger limit because the next larger program stops again. This stays true, so way 1 only gives time for a smaller memory of the check.
+- **The late search keeps its 1 GB.** Today it is a quarter of the region, so without a change it would become 2 GB.
+- **A job or a container with less memory than the limit** ends a request without a message. A repair can use what exists: a late search already reads how much memory the process can still take, also from the limit of its group. Above 4 GB, a request reads this
+  number each time it took 256 MB more, and it stops with a message when less than 512 MB are left. On a machine with enough memory, nothing changes.
+- **The proof of way 1:** the platform of the editor with the values of all constants ends; a request that runs away in a job with 6 GB stops with a message; and a small request needs the same instructions as before.
+
+### 5.12 The facts of a large cycle of calls
+
+In the compiler as a program, 1,244 methods call each other in one cycle. A small edit of one of them solves the facts of all of them again. Of 100 edits, 61 needed 3.1 to 6.1 s, and most of this time went into this one question. On 2026-12-26 the owner approved a repair on a
+branch, and a probe of an own idea.
+
+**The repair,** built on the branch `facts-without-order` ([decision 261](../../documentation/design/architecture-decisions.md#261-the-facts-of-a-cycle-of-calls-do-not-depend-on-the-names-of-its-methods)). The objects of all methods come first, then the values and their reasons, then
+the promises. Called methods come first, and a method is solved again only when a summary that it reads changed. The facts no longer depend on the names of the methods, which was fault 184. On `main` since 2026-12-26 (7e2a2de20), with the word of the owner.
+
+- **An edit of a method of the cycle:** 1.19 s in place of 2.69 s, the mean of 11 edits, and 21.9 G in place of 63.7 G instructions.
+- **The first `set` of the compiler as a program with ten tests:** 14.0 and 14.8 s in place of 15.5 and 17.1 s, 14 % less instructions, and 967 MB in place of 952 MB.
+- **The program for one key press:** no gain and no loss, neither for its first `set` nor for 11 small edits. Its largest cycle has 6 methods.
+- **The facts:** 5 facts of 4 of the 3,596 functions of the compiler differ. All 4 functions have more than 63 objects. In the program for one key press, no fact and no reason of its 4,826 functions differs.
+
+**The idea of the owner:** start from the old solution, because it often still fits. The probe ran 95 edits of the compiler as a program: 10 that change nothing, 30 that add an exception or a write, 30 that take one away, 15 that remove a call, and 10 that change an operator. Each time, a changed server also
+compared the old solution with the exact one:
+
+| | Edits |
+|---|---|
+| the edit does not reach the large cycle | 17 |
+| the edit takes a method out of the cycle | 1 |
+| the old solution is right for all 1,244 methods; at most the reasons of the edited method have other places | 76 |
+| the old solution is too large, for one method. A start from it came to the exact one after 4 solutions of a method in place of about 2,800 | 1 |
+| the old solution is too small | 0 |
+
+- **What it could save:** the solution of the cycle, about 0.9 s of each of these 78 edits. The read of the local facts of all methods stays.
+- **What these numbers do not say.** Nearly all methods of this cycle write and can throw, so one reason more or less changes little. In a program with many small cycles, an edit can change more, but then its solution is short anyway.
+- **The open proof.** An old solution that still fits every step can be too large: two methods can each have a fact only because the other one has it. An edit that only adds steps can not cause this. After an edit that takes a step away, a proof is necessary. *A proposal of the assistant, not built and not measured:*
+  keep the order in which the facts came into the solution, and check for the edited method that it still gives each of its facts at its place in this order. When it does, the old solution is exact. When it does not, the cycle is solved from the start.
+- **The next step.** Nothing is built. It saves time only in programs with a large cycle of calls, and today this is the compiler. The recommendation is to build it after the JSON editor.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
@@ -172,12 +524,20 @@ Each step lands alone, after its own word of the owner.
 - [x] **Step 1: the later search.** *Built on 2026-12-23. Measures 1 to 3 hold. The owner approved the land on 2026-12-24.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
   check with 36,800 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
   stops for a decision of the owner about the region.
-- [ ] **Step 2: the probe of the divided check.** A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
+- [x] **Step 2: the probe of the divided check.** *Its design is in [section 5.5](#55-the-design-of-the-probe). It ended on 2026-12-25 with the result of [section 5.6](#56-the-result-of-the-probe): the goal is not possible. The owner decided on 2026-12-25 to build R1.* A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
   part calls them. The probe measures the three ways of section 5.4 with 2, 4, 8 and 16 copies: the whole time, the time of the join, how many bodies more than one copy checked, and the memory of all copies together. It also finds the smallest
   number of functions for which copies save time. *Done when* the plan has these numbers, and measure 4 holds or the owner decided.
+- [ ] **R1: the binder runs before the facts and the code.** Section 5.7. *Built and measured on 2026-12-25: the first `set` of the artificial program needs 12 % less instructions, and that of the program for one key press only 0.4 % less.* The owner approved the land on 2026-12-25, before the second number.
+  **It stays off `main`.** Its branch `binder-before-code` changes the order of the layers of a check, which each later change of the check must know. A real program gains 0.4 % for it. The branch is kept, because a program with many uses of fields without a type can gain more. *Done when* it is on `main`, or the owner decides against it.
+- [x] **The two repairs of section 5.8.** *Built on 2026-12-26: decision 256, and the names of the types before the order of two methods.* The owner approved repairs of this kind, which change no result and no rule, for the night of 2026-12-26.
+  *A repair of the second one, built on 2026-12-26:* rings of 100 to 600 functions needed 1.6 to 2.4 times as many instructions, because each inner loop gave up its open questions at a circle. Now a loop hands them to the loop
+  around it ([decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)). Each program that was slower has errors, so only the error messages came later. The
+  `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
+- [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
-- [ ] **Step 4: one list for the compile processes.** P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each `read` of 8 bytes gives the next number
-  to one process. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
+  **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
+- [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). That section has the measure with 16 processors, and one with 32 is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
+  and gets the place of its next function. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
 - [ ] **Step 5: projectured and the simulation IDE.** The program comes from the converter of
   [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md).
   1. *A first sample,* when step 3 is done: the methods of projectured that Giulia accepts at that time. The plan map of 2026-12-23 has 3,657 of 15,812. It shows if the time for each function is near that of the artificial program.
@@ -200,7 +560,7 @@ In some rounds a copy ends with a signal in the middle of its work. The rounds h
 | 4 | `set` of 18,400 functions with 16 copies, against one process after step 1 | 1.0, which is 31.0 s | at least 4 times faster |
 | 5 | the largest memory of all copies together during measure 4 | – | 8 GB |
 | 6 | an edit of one function in the program of 18,400 functions | 404 ms | no slower than before step 3 |
-| 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated | 1.3 |
+| 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated; with 8 processes for the program of section 5.9, the list has 1.0 by calculation | 1.3 |
 
 Measures 4 and 5 need 16 free processors and 8 GB for some minutes. They run in the evening, in the place that the coordinator of the lands gives.
 

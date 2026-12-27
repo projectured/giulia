@@ -354,6 +354,9 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
     output_size = take_instance_number!(reader)
     output_start = take_instance_text!(reader)
     output = ProgramOutput(output_size, output_start, take_instance_text!(reader))
+    error_size = take_instance_number!(reader)
+    error_start = take_instance_text!(reader)
+    error_output = ProgramOutput(error_size, error_start, take_instance_text!(reader))
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
@@ -381,7 +384,8 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
         close_file(connection)
     end
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
-    write_output_field!(writer, output)
+    write_output_field!(writer, "output", output)
+    write_output_field!(writer, "error_output", error_output)
     if outcome != OUTCOME_PASSED
         fault = RunFault(kind, 0, 0, text)
         if has_fault_slot(kind)

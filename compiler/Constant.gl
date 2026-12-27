@@ -1,0 +1,122 @@
+# The constants that hold a struct, such as `const stderr = StandardStream(2)`.
+#
+# The struct can not change, and each value in it is a literal, `nothing` or another such struct. So each use of the name can make the value: no program sees
+# a difference, because `===` compares two such values by their fields. The checker puts the call of the struct in the place of the name, as it does with
+# a literal, and the code makes the value there. So no value of a constant is stored, and an update finds no old one.
+#
+# The layout of the constant holds the errors of its definition, and each use of a constant with an error waits for it.
+
+# Whether a value of a constant is a call of a struct whose values a constant can have. The name of the call is no function and no type of the language. The
+# parser gives `Box{Int}(1)` as a call of the value `Box{Int}`, and the reader makes a call of a type from it.
+function is_struct_call(node::Node)::Bool
+    name = node.name
+    first = 1
+    if node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS
+        name = node.children[1].name
+        first = 2
+    elseif node.kind != NODE_CALL
+        return false
+    end
+    if is_language_name(name)
+        return false
+    end
+    for index in first:length(node.children)
+        value = node.children[index]
+        if !is_literal(value) && !is_nothing_name(value) && !is_struct_call(value)
+            return false
+        end
+    end
+    return true
+end
+
+function is_nothing_name(node::Node)
+    return node.kind == NODE_NAME && node.name == NAME_NOTHING
+end
+
+# Whether a definition is a constant that holds a struct.
+function is_struct_constant(tree::Node)
+    return tree.kind == NODE_CONSTANT && is_struct_call(tree.children[1])
+end
+
+# The layout of a constant that holds a struct has only the errors of its definition.
+function make_constant_layout(program::Program, tree::Node)
+    requires(tree.kind == NODE_CONSTANT)
+    layout = make_layout(false)
+    layout.is_abstract = true
+    find_constant_type!(program, layout, tree.children[1])
+    return layout
+end
+
+# The type of a value in the definition of a constant, or 0 after an error, which goes into the layout.
+function find_constant_type!(program::Program, layout::Layout, node::Node)::Int
+    if node.kind != NODE_CALL
+        return get_literal_type(program.names, node)
+    end
+    types = Int[]
+    for value in node.children
+        push!(types, find_constant_type!(program, layout, value))
+    end
+    add_field_type!(program, layout, node, node.name)
+    if !is_layout_valid(layout)
+        return 0
+    end
+    fault = describe_constant_fault(program, node, types)
+    if fault != ""
+        add_layout_error!(layout, node, fault)
+        return 0
+    end
+    return node.name
+end
+
+# Why a constant can not hold the value of a call of a struct, or "". `types` are those of the values of the call.
+function describe_constant_fault(program::Program, node::Node, types::Vector{Int})
+    names = program.names
+    type = node.name
+    name = get_text(names, type)
+    family = type
+    if has_braces(names, type)
+        family = get_type_family(names, type)
+    end
+    kind = ask_tree(program, family).kind
+    if kind == NODE_MUTABLE_STRUCT
+        return combine_texts([name, " can change, and a constant holds a value that can not; write a function that makes the value"])
+    elseif kind != NODE_STRUCT
+        return combine_texts([name, " is no struct, so a constant can not hold a value of it"])
+    elseif leaves_part_open(program, type)
+        return combine_texts(["write the types of ", name, " in braces, as in `const NAME = Box{Int}(1)`"])
+    end
+    layout = ask_layout(program, type)
+    if length(types) != length(layout.field_names)
+        return combine_texts([name, " has ", make_number_text(length(layout.field_names)), " fields, it gets ", make_number_text(length(types)), " values"])
+    elseif !uses_default_constructor(program, type, types)
+        return combine_texts([name, " has a method of its own for these values, and a constant needs the call that gives a value to each field"])
+    end
+    for index in 1:length(types)
+        field_type = layout.field_types[index]
+        if !fits_place(program, types[index], field_type)
+            return combine_texts(["field ", get_text(names, layout.field_names[index]), " needs ", get_text(names, field_type), ", the value gives ", get_text(names, types[index])])
+        end
+    end
+    return ""
+end
+
+# Put the value of a constant in the place of its name, and find its type. Each part has the number of the name, from which a report finds the place in the text.
+function find_constant_value_type!(checker::FunctionChecker, node::Node, constant::Node)::Int
+    if !is_layout_valid(ask_layout(checker.program, node.name))
+        set_obstacle!(checker, node.name, node)
+        return 0
+    end
+    value = constant.children[1]
+    place_constant_parts!(value, node)
+    node.kind = value.kind
+    node.name = value.name
+    node.children = value.children
+    return find_value_type!(checker, node)
+end
+
+function place_constant_parts!(value::Node, use::Node)
+    for part in value.children
+        part.number = use.number
+        place_constant_parts!(part, use)
+    end
+end

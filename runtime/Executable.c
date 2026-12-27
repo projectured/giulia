@@ -140,26 +140,38 @@ _Noreturn static void stop_run(const char *reason, int reason_size) {
     exit(1);
 }
 
+// The code in each empty place of the table. The build leaves a method out when the program can make no value for it, and the code of an open call still names its slot. So a run that
+// comes here shows a fault of the build, and it must end with a clear reason, and not with a jump to a wrong address.
+_Noreturn static void stop_at_missing_method(void) {
+    const char *reason = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.";
+    stop_run(reason, (int)strlen(reason));
+}
+
+static void fill_empty_places(Program *program) {
+    for (int64_t slot = 1; slot <= program->slot_count; slot++)
+        if (!program->table[slot]) program->table[slot] = (char *)stop_at_missing_method;
+}
+
 // The output of the program.
 //
 // The buffer is that of `stdout` of the C library, so the texts of the program and of a C library that uses `printf` come in the order of their calls. This
 // process gives the memory of the buffer and also empties it: the C library loses text when a pipe does not wait, and it gives no reason at a full disk.
 static char output_buffer[64 << 10];
 static bool is_output_buffered;
-static volatile bool is_writing;                             // a write of the output is in work, so nobody knows how much of its text is out
+static volatile bool is_writing;                             // a write of the file 1 is in work, so nobody knows how much of its text is out
 enum { SAFE_PIECE_SIZE = 4096, SIGNAL_PATIENCE = 100 };      // a pipe with room takes this many bytes without a wait; milliseconds
 
-// Writes all bytes, and gives false at an error. The signal `SIGPIPE` ends the process when nobody reads a pipe any more.
-static bool write_all(const char *bytes, int64_t size) {
-    is_writing = true;
+// Writes all bytes into the file 1 or 2, and gives false at an error. The signal `SIGPIPE` ends the process when nobody reads a pipe any more.
+static bool write_all(int file, const char *bytes, int64_t size) {
+    is_writing = file == STDOUT_FILENO;
     while (size > 0) {
-        ssize_t count = write(STDOUT_FILENO, bytes, size);
+        ssize_t count = write(file, bytes, size);
         if (count >= 0) {
             bytes += count;
             size -= count;
         } else if (errno == EAGAIN) {
             // The process that started this one made the output a file without a wait.
-            poll(&(struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT}, 1, -1);
+            poll(&(struct pollfd){.fd = file, .events = POLLOUT}, 1, -1);
         } else if (errno != EINTR) {
             break;
         }
@@ -173,7 +185,7 @@ static bool empty_output_buffer(void) {
     if (__fbufsize(stdout) != sizeof output_buffer) return fflush(stdout) == 0;
     size_t size = __fpending(stdout);
     if (size == 0) return true;
-    bool is_written = write_all(output_buffer, size);
+    bool is_written = write_all(STDOUT_FILENO, output_buffer, size);
     int error = errno;
     __fpurge(stdout);
     errno = error;
@@ -184,6 +196,7 @@ static bool empty_output_buffer(void) {
 _Noreturn static void stop_at_output_error(void) {
     char reason[120];
     int size = snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno));
+    if (errno == EPIPE) end_at_closed_pipe();
     __fpurge(stdout);
     stop_run(reason, size);
 }
@@ -213,7 +226,12 @@ static void write_output(const char *bytes, int64_t size) {
     size_t room = __fbufsize(stdout);
     if (!is_output_buffered || size > (int64_t)(room - __fpending(stdout))) finish_program_output(false);
     if (is_output_buffered && size < (int64_t)room) fwrite_unlocked(bytes, 1, size, stdout);
-    else if (!write_all(bytes, size)) stop_at_output_error();
+    else if (!write_all(STDOUT_FILENO, bytes, size)) stop_at_output_error();
+}
+
+// Takes a text for `stderr`, which goes out at once. Nobody can read a text that the system does not take.
+static void write_error_output(const char *bytes, int64_t size) {
+    if (!write_all(STDERR_FILENO, bytes, size) && errno == EPIPE) end_at_closed_pipe();
 }
 
 static void end_at_signal(int number) {
@@ -225,7 +243,7 @@ static void end_at_signal(int number) {
 static void prepare_output(void) {
     is_output_buffered = !isatty(STDOUT_FILENO);
     if (is_output_buffered) setvbuf(stdout, output_buffer, _IOFBF, sizeof output_buffer);
-    set_output(write_output, finish_program_output);
+    set_output(write_output, write_error_output, finish_program_output);
     static const int signals[] = {SIGTERM, SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
     for (size_t index = 0; is_output_buffered && index < sizeof signals / sizeof *signals; index++) {
         struct sigaction before, end = {.sa_handler = end_at_signal, .sa_flags = SA_ONSTACK};
@@ -284,6 +302,14 @@ static char *describe_method_fault(int file, int64_t place, int64_t size, int64_
     return NULL;
 }
 
+// The reason of a fault that names no condition. The text of a thrown tuple starts with the name of its type, and the reason leaves this name out.
+static const char *get_end_reason(int64_t *size) {
+    const char *reason = get_fault_reason(size);
+    const int64_t name_size = get_fault()->kind == FAULT_THROWN ? get_fault()->first / CONDITION_PLACE_UNIT : 0;
+    *size -= name_size;
+    return reason + name_size;
+}
+
 // Ends the process when the code of the file can use an instruction that this processor does not have.
 static void check_processor(int64_t needed) {
     int64_t missing = needed & ~read_instruction_sets();
@@ -316,6 +342,7 @@ void run_executable(int argument_count, char **arguments) {
         program.table[slot] = (char *)program.code + place;
     }
     free(entries);
+    fill_empty_places(&program);
     int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * 2 * (int64_t)sizeof(int64_t);
     executable.end_text_count = header.end_text_count;
     executable.end_texts = allocate(header.end_text_count + 1, sizeof(EndText));
@@ -341,7 +368,7 @@ void run_executable(int argument_count, char **arguments) {
     if (outcome != COMPLETE) {
         int64_t size;
         const char *reason = describe_method_fault(file, executable.source_place + header.source_size, header.condition_size, &size);
-        if (!reason) reason = get_fault_reason(&size);
+        if (!reason) reason = get_end_reason(&size);
         stop_run(reason, (int)size);
     }
     finish_program_output(false);

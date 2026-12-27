@@ -344,11 +344,12 @@ function set_sharing_struct!(bound::BoundProgram, index::Int, other::Int, field:
     set_input!(program, ASK_SHARED_FIELDS, number, join_texts(entries, "\n"))
 end
 
-# A struct has a field now.
+# A struct has a field now. The field itself changed, also when no other part of it did: a field that comes back while a use has its number has its name already.
 function add_field_owner!(bound::BoundProgram, field::Int, index::Int)
     thing = load_thing!(bound, field)
     if thing.owner == 0
         thing.owner = index
+        mark_changed!(bound, field)
     elseif thing.owner != index
         for other in list_sharing_structs(bound, thing.owner, field)
             if other != index
@@ -371,6 +372,7 @@ function remove_field_owner!(bound::BoundProgram, field::Int, index::Int)
         if length(others) > 0
             thing.owner = others[1]
         end
+        mark_changed!(bound, field)
     end
 end
 
@@ -459,9 +461,14 @@ function set_kind!(bound::BoundProgram, index::Int, kind::Int)
         if thing.name != 0
             get_named_things!(bound, thing.name)
         end
+        was_field = is_field(thing)
         thing.kind = kind
         add_to_names!(bound, index)
         give_name!(bound, index)
+        # `give_name!` does it for each thing that is a field or can be one.
+        if was_field && thing.name != 0 && has_global_name(thing)
+            update_field_structs!(bound, thing.name)
+        end
     end
 end
 
@@ -570,11 +577,13 @@ function remove_links!(bound::BoundProgram, index::Int)
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
         methods = Int[]
         for member in thing.members
-            # The next program can have a function in the place of the struct, with its methods here already.
+            # The next program can have a function or a group in the place of the struct, with its methods or its things here already. A field can have a definition
+            # of its own already.
             other = load_thing!(bound, member)
-            if is_field(other)
+            if other.kind != NODE_FUNCTION
                 remove_field_owner!(bound, member, index)
-            elseif other.owner == index
+            end
+            if (other.kind == NODE_FUNCTION && other.owner == index || other.group == index) && !has_number(methods, member)
                 push!(methods, member)
             end
         end
@@ -582,7 +591,8 @@ function remove_links!(bound::BoundProgram, index::Int)
     elseif thing.kind == NODE_FUNCTION
         owner = thing.owner
         remove_member!(bound, owner, index)
-        thing.owner = 0
+        # A struct can have the thing as its field already, and then this struct is the owner.
+        remove_field_owner!(bound, index, owner)
         # Another method can have the same types for a moment, while more than one thing changes.
         for other in list_thing_methods(bound, owner)
             method = load_thing!(bound, other)
@@ -615,7 +625,8 @@ function add_open_field!(bound::BoundProgram, index::Int, name::Int)
 end
 
 function has_field_name_value(node::Node)::Bool
-    if node.kind == NODE_CALL && (node.name == NAME_FIELDNAMES || takes_field_name(node.name) && node.children[2].kind != NODE_FIELD_NAME)
+    if node.kind == NODE_CALL && (node.name == NAME_FIELDNAMES || node.name == NAME_PROPERTYNAMES || takes_field_name(node.name) && node.children[2].kind != NODE_FIELD_NAME &&
+       node.children[2].kind != NODE_INTEGER)
         return true
     end
     for child in node.children
@@ -689,13 +700,15 @@ function set_thing!(bound::BoundProgram, number::String, name::String, place::St
     else
         set_name!(bound, index, get_number!(names, name))
     end
-    if place == ""
+    # The old group can be the function of a method now, or the other way round, and the members of both stand in one list. So the thing leaves its old place first.
+    if place != get_place(bound, index)
         set_place!(bound, index, 0, "")
-    else
+    end
+    set_definition_parts!(bound, index, DefinitionParts(content, requires_part, provides_part, declares_part, keeps_part))
+    if place != ""
         group = get_thing!(bound, get_number!(names, get_text_part(place, 1, THING_NUMBER_SIZE)))
         set_place!(bound, index, group, get_text_part(place, THING_NUMBER_SIZE + 2, ncodeunits(place)))
     end
-    set_definition_parts!(bound, index, DefinitionParts(content, requires_part, provides_part, declares_part, keeps_part))
     set_short_number!(bound, index, read_number_text(short_number))
 end
 

@@ -39,7 +39,7 @@ a test. When the system uses a kept one, a new computation must give the same.
 
 - **Stands on:** [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse), which no other requirement is traded against.
 - **A change that keeps a new kind of answer** needs a test with random edits, against an empty store or stock Julia.
-- **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl),
+- **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), [KeptBoundTest.jl](../../test/KeptBoundTest.jl),
   [QuestionTest.jl](../../test/QuestionTest.jl), and the random comparisons `proof`,
   `questions`, `store` and `builds` ([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).
 
@@ -57,12 +57,13 @@ questions is not in the record, so an edit of that input leaves a stale answer.
 
 ### GAR-NO-GLOBAL-STATE
 
-**The compiler and each program keep no state outside their arguments.** The language has no global variable. A constant has a literal value.
+**The compiler and each program keep no state outside their arguments.** The language has no global variable. A constant has a literal value,
+or a struct that can not change ([decision 219](../design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)).
 
 - **Stands on:** [decision 11](../design/architecture-decisions.md#11-no-global-state-and-no-macros-for-now),
   [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state).
 - **Why it matters:** a copy of a process, a holder and a kept result are all correct only because a function depends on its arguments alone.
-- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps` ``
+- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` ``
   ([Parser.gl](../../compiler/Parser.gl), [language.md](../package/compiler/language.md)).
 
 ### GAR-COMPILER-IN-ITS-LANGUAGE

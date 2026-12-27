@@ -13,6 +13,7 @@ const KIND_TUPLE = 23                        # a struct with the parts of a tupl
 const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type, and a type such as `Tuple{Vararg{Int}}`
 const KIND_NAMED_TUPLE = 25                  # a struct with the parts of a tuple with names
 const KIND_OPEN_NAMED_TUPLE = 26             # `NamedTuple`, the type of each tuple with names in a place of an open type
+const KIND_VAL = 27
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
@@ -77,7 +78,8 @@ end
 function end_explanation(writer::JsonWriter, shown::String, report::RunReport)
     writer.bytes = UInt8[]
     append_text!(writer.bytes, shown)
-    write_output_field!(writer, report.output)
+    write_output_field!(writer, "output", report.output)
+    write_output_field!(writer, "error_output", report.error_output)
     close_object!(writer)
     return make_shown_answer(make_text(writer.bytes))
 end
@@ -155,10 +157,8 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
 end
 
 function is_data_slot(names::TextTable, slot::Int)
-    return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) ||
-        has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) ||
-        is_type_list_slot(names, slot) ||
-        get_text(names, slot) == CALL_NAMES_SLOT
+    return is_type_slot(names, slot) || is_block_slot(names, slot) || has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) ||
+        has_slot_start(names, slot, ENDED_SLOT_START) || is_type_list_slot(names, slot) || get_text(names, slot) == CALL_NAMES_SLOT
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
@@ -329,6 +329,7 @@ struct RunReport
     fault_calls::CallList
     last_calls::CallList
     output::ProgramOutput                    # what the test printed in the new program
+    error_output::ProgramOutput              # its text for `stderr`
 end
 
 # Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
@@ -451,10 +452,14 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     difference_calls = read_calls!(reader, new_program.bound.program)
     fault_calls = read_calls!(reader, new_program.bound.program)
     last_calls = read_calls!(reader, new_program.bound.program)
-    output_size = read_answer_word!(reader)
-    output_start = read_answer_text!(reader)
-    output = ProgramOutput(output_size, output_start, read_answer_text!(reader))
-    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output)
+    output = read_program_output!(reader)
+    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output, read_program_output!(reader))
+end
+
+function read_program_output!(reader::AnswerReader)
+    size = read_answer_word!(reader)
+    start = read_answer_text!(reader)
+    return ProgramOutput(size, start, read_answer_text!(reader))
 end
 
 function has_one_value(values::Vector{Int})
@@ -466,7 +471,7 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
-# The slots `type X` of `list_moved_supertypes`, the slots `methods f(T)` and `has f(T)` whose block is another one in one of the programs or names such a
+# The slots `type X` of `list_moved_supertypes`, the slots `methods f(T)`, `has f(T)` and `properties f(T)` whose block is another one in one of the programs or names such a
 # type, and the slots `field X` whose use finds another field there in one of the types that all runs can have. Only a request that writes can call this.
 function list_changed_data(programs::Vector{TracedProgram})
     moved = list_moved_supertypes(programs)
@@ -502,8 +507,22 @@ function list_changed_data(programs::Vector{TracedProgram})
             has_same_types = has_same_types && has_same_code(programs, ASK_CODE, slot)
         end
     end
+    # A run of the whole editor has hundreds of names of fields and thousands of types. So a name with one text of now is looked up only in the types with other fields. The one slot
+    # for a name that is a value stands for all names, so it is looked up in each type.
+    changed_types = String[]
+    if has_same_types
+        for slot in types
+            if !has_same_field_list(programs, slot)
+                push!(changed_types, slot)
+            end
+        end
+    end
     for field in fields
-        if !has_same_types || !finds_same_field(programs, field, types)
+        searched = types
+        if field != VALUE_FIELD_SLOT && has_same_shown_name(programs, field)
+            searched = changed_types
+        end
+        if !has_same_types || !finds_same_field(programs, field, searched)
             push!(changed, field)
         end
     end
@@ -546,7 +565,7 @@ function add_missing_texts!(found::Vector{String}, texts::Vector{String}, others
 end
 
 # Whether a slot does the same work in each program: its code of a kind is the same, and it reads nothing of `changed_data`, the list of `list_changed_data`.
-# A slot `select f(T)` reads its block `methods f(T)`, and code that reads the supertypes of a value names the abstract type that it looks for. The normal
+# A slot `select f(T)` reads what `list_selection_data` gives, and code that reads the supertypes of a value names the abstract type that it looks for. The normal
 # code of a function also names the data of the functions whose copies it holds. Without changed data no code is read, and else only that of one program,
 # because the others have the same. Only a request that writes can call this.
 function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, changed_data::Vector{String})
@@ -555,11 +574,67 @@ function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String,
     elseif length(changed_data) == 0
         return true
     elseif starts_with(slot, SELECT_SLOT_START)
-        return !has_text(changed_data, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
+        selecting = programs[1].bound.program
+        for data in list_selection_data(selecting, get_slot_name(programs[1], slot))
+            if has_text(changed_data, get_text(selecting.names, data))
+                return false
+            end
+        end
+        return true
     end
     program = programs[1].bound.program
     for called in read_code_slots(program, find_question_text!(program, kind, get_slot_name(programs[1], slot)))
         if has_text(changed_data, get_text(program.names, called))
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a slot `type X` stands for a type with the same fields in all programs. Then each name with one text of now finds the same in a value of the type (`compute_field`).
+function has_same_field_list(programs::Vector{TracedProgram}, slot::String)
+    first = ""
+    for index in 1:length(programs)
+        program = programs[index].bound.program
+        fields = describe_fields(program, get_slot_type(program.names, get_slot_name(programs[index], slot)))
+        if index == 1
+            first = fields
+        elseif fields != first
+            return false
+        end
+    end
+    return true
+end
+
+# The fields of a type with their types and their names of now, and the own methods of the struct for its properties. No value has an open type itself, so such a type has none.
+function describe_fields(program::Program, type::Int)
+    names = program.names
+    bytes = UInt8[]
+    if is_open_type(program, type) || is_plain_or_address(names, type) || is_vector_type(names, type) || !has_layout(program, type)
+        return ""
+    end
+    layout = ask_fields(program, type)
+    append_flag!(bytes, is_layout_valid(layout))
+    for index in 1:length(layout.field_names)
+        append_name_field!(bytes, program, layout.field_names[index])
+        append_name_field!(bytes, program, layout.field_types[index])
+        append_field!(bytes, ask_shown_name(program, layout.field_names[index]))
+    end
+    for method in list_property_methods(program, type)
+        append_field!(bytes, method)
+    end
+    return make_text(bytes)
+end
+
+# Whether the name in a slot `field X` has the same text of now in all programs.
+function has_same_shown_name(programs::Vector{TracedProgram}, field::String)
+    first = ""
+    for index in 1:length(programs)
+        program = programs[index].bound.program
+        shown = ask_shown_name(program, get_inner_slot(program.names, get_slot_name(programs[index], field)))
+        if index == 1
+            first = shown
+        elseif shown != first
             return false
         end
     end
@@ -697,7 +772,8 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, KIND_OPEN_TUPLE)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
-        elseif is_open_type(program, type) && type != NAME_NAMED_TUPLE
+        elseif type == NAME_TYPE || is_open_type(program, type) && type != NAME_NAMED_TUPLE
+            # A place of the type `Type` holds a box too, whose value is the address of the description.
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
@@ -724,6 +800,9 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
                 end
                 append_sized_text!(bytes, name)
                 append_word!(bytes, get_type_slot_number!(program, layout.field_types[index]))
+            end
+            for field in list_memory_order(layout)
+                append_word!(bytes, field)
             end
         else
             append_word!(bytes, get_type_kind(text))
@@ -785,7 +864,7 @@ end
 
 # Whether a type is a struct, the type of a function, or a tuple type.
 function has_fields(program::Program, type::Int)
-    return is_function_type(program.names, type) || is_tuple_type(program.names, type) || has_layout(program, type)
+    return type != NAME_VAL && (is_function_type(program.names, type) || is_tuple_type(program.names, type) || has_layout(program, type))
 end
 
 # Add a type, and each type that a value of it can hold.
@@ -813,10 +892,12 @@ end
 function get_type_kind(type::String)
     if type == "Nothing"
         return 1
-    elseif type == "DataType" || type == "UnionAll"
+    elseif type == "DataType" || type == "UnionAll" || type == "Union"
         return KIND_DATA_TYPE
     elseif type == "NamedTuple"
         return KIND_OPEN_NAMED_TUPLE
+    elseif type == "Val"
+        return KIND_VAL
     end
     kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
              "String", "Ptr{"]

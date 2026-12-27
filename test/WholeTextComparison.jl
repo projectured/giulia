@@ -44,6 +44,7 @@ const DEFINED_NAME = r"^(?:mutable struct |struct |abstract type |const |functio
 function find_head(block)
     line = match(r"^(?!#).*"m, block).match
     startswith(line, "maintains") && return String(split(line, ',')[1]) * ")"
+    startswith(line, "precompile(") && return replace(line, ", ()" => "", ", (" => ", ", ",))" => ")", "))" => ")")
     startswith(line, "keeps(") && return chopprefix(split(line, ',')[1], "keeps(") * " end"
     startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")

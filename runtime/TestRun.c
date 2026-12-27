@@ -56,6 +56,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     close(answer_file);
+    if (has_outside_effect) end_programs_with_process();
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
         fail("cannot move the marks");
     record_selections(copy->selections, SELECTION_LIMIT);
@@ -63,7 +64,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types();
+    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types() || has_unnamed_selection();
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
@@ -90,8 +91,7 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
     memset(copy->fault, 0, sizeof *copy->fault);
     copy->selections[0] = copy->inputs[0] = 0;
     copy->slot = slot;
-    copy->process = fork();
-    if (copy->process < 0) fail("cannot make a copy of the process");
+    copy->process = make_copy();
     if (copy->process == 0) run_copy(copy, test->has_outside_effect);
 }
 

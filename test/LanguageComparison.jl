@@ -8,13 +8,14 @@ const LANGUAGE_RULES = r"before it has a value|give the variable another name|ca
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
+# A command has no pipe, no file, no folder of the user, no new line in a word and no byte that nobody sees.
 # A condition has one value and its level, and a declaration has the name of a fact and its values. `a:b:<(c)` is an error as `a:<(c)`, though Julia
 # accepts it with its old parser after an error in the new one.
-const FORM_RULES = r"write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop (as|in a loop)|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|can not stand in an index|stand only between two values|the name of a field is no keyword|a text stands only above|right before a method|stands only right before a `for`|only at an argument of a method|write each field as|whole number of up to 64 bits as|each part of a tuple with names has a name|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as"
+const FORM_RULES = r"no shell reads a command|(in|of|before a backtick in) a command|a command (has|can)|write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop (as|in a loop)|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|can not stand in an index|stand only between two values|the name of a field is no keyword|a text stands only above|right before a method|stands only right before a `for`|only at an argument of a method|write each field as|whole number of up to 64 bits as|each part of a tuple with names has a name|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|have no argument with|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` and the `-` of one value stand in the line of the value, `!` stands before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
-# a number with a `-` has no index, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
-const STRICTER_TEXTS = r"\b(in|isa)\b|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b"
+# the parser of Julia loses the `@` of `@name...`, a number with a `-` has no index, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
+const STRICTER_TEXTS = r"(\b|\d)(in|isa)\b|@\w+\.\.\.|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b"
 # A condition or a declaration is a statement of its own, so nothing follows it in its last line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)(\(.*\)|(\(([^()]|(?3))*\)))[^\n;#]*[^\s;#)]"
 # After the comma of a condition stands its level.
@@ -41,9 +42,6 @@ function has_misread_method(text)
     end
 end
 
-# In the same way, a pair such as `DEPTH => 2` is no value of a variable with the name `with`.
-const HIDDEN_WITH = r"\bwith\b(?!\()"
-
 # Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
 const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
 
@@ -54,7 +52,6 @@ is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> o
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               any(message -> occursin(ENCLOSED_DEFINITION, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
-                              occursin(HIDDEN_WITH, text) && any(contains("=> "), messages) && any(contains("the operators are"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
@@ -100,7 +97,7 @@ const JULIA_TOKENS = [
     "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string(";
     "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)";
     "@async"; "@async f(x)"; "@async(x)"; "@async begin\n"; "@async x, y"; "(@async f(x))"; "@spawn"; "Threads.@spawn"; "Base.Condition"; "Base.Condition()"; "::Base.Condition"; "Task(f)"; "wait(x)"; "function Base.wait(x::State)";
-    "maintains(State, x -> x.position > 0)"; "maintains("]
+    "maintains(State, x -> x.position > 0)"; "maintains("; "precompile(f, (State, Int))"; "precompile(State, (Vector{Int},))"; "precompile(f, ())"; "precompile("]
 
 """
 Read `count` random programs, and ten times as many random changes of texts. Both readers must accept each program.
@@ -108,7 +105,7 @@ Read `count` random programs, and ten times as many random changes of texts. Bot
 function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
-    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM)], 10)]]
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM); split_definitions(COMMAND_PROGRAM)], 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
     return (; accepted, rejected, stricter, different = different + count - programs.accepted)
 end
@@ -122,7 +119,7 @@ end
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
 
 # A new line is possible after these tokens.
-const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>", "÷", "%", "∘", "|>"]
+const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "÷", "%", "∘", "|>"]
 
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
@@ -210,7 +207,7 @@ layout. The reader must accept each random program.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
-    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM)], 20)]
+    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM); split_definitions(COMMAND_PROGRAM)], 20)]
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
     return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
@@ -308,6 +305,8 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(convert, Type{get_type(found[2])}, get_type(found[1]))
     found = match(r"^Giulia has no call of typeof\((.+)\) with (\d+) values? yet, and Julia has one$", reason)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
+    # A type parameter stands for a tuple whose type no code of the program names. Julia makes this type in the run.
+    reason == "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet" && return true
     found = match(r"^the call of a value of the type (.+) would select its method by the types in a tuple, which is not in the language yet$", reason)
     if found !== nothing
         # The struct has two methods or more, and one of them has a tuple.

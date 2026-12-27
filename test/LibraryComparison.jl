@@ -6,9 +6,11 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
-# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
-# `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, `SetLibraryTest` has the sets, and `ShowErrorTest` has the output.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/set.gl", "library/output.gl")
+# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `LibraryFunctionTest` has `Ref`,
+# `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
+# `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
+# `PowerTest` has `^`, `log10` and `exp10`: these are functions of Julia that the comparison would replace.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -45,6 +47,13 @@ function draw_float(random)
     return randn(random) * 10.0^rand(random, -5:17)
 end
 
+# LLVM 20 to 23 has a fault on a processor with AVX-512: `max` and `min` of an `Int` and a signaling NaN give the number in stock Julia, and Giulia gives NaN
+# (probe/max-of-a-signaling-nan.jl). So a NaN beside an `Int` is a quiet one here, and `LibraryFunctionTest` has the signaling one.
+function draw_quiet_float(random)
+    value = draw_float(random)
+    return isnan(value) ? reinterpret(Float64, reinterpret(UInt64, value) | 0x0008000000000000) : value
+end
+
 # A part of a text, so that a search and a comparison of the ends find something. It can start or end in the middle of a character.
 function draw_part(random, text)
     (ncodeunits(text) == 0 || rand(random) < 0.3) && return draw_pattern(random)
@@ -68,6 +77,9 @@ draw_place(random, text) = rand(random) < 0.05 ? draw_number(random) : rand(rand
 draw_any_character(random) = rand(random, Bool) ? draw_character(random) : Char(rand(random) < 0.5 ? rand(random, 0:0x24ff) : rand(random, 0:0x10ffff))
 "The size and the text of a pad. A text without a width is an error."
 draw_pad(random) = (rand(random, -2:30), rand(random) < 0.1 ? "\u301" : draw_pattern(random))
+"Two floats that are nearly equal in most cases."
+draw_near_floats(random) = (first = draw_float(random); (first, rand(random) < 0.2 ? draw_float(random) : first * (1 + randn(random) * 10.0^rand(random, -17:-6))))
+draw_near_numbers(random) = (first = draw_number(random); (first, rand(random) < 0.2 ? draw_number(random) : first + rand(random, -1:1)))
 "A character with a code point that has these bytes. The language can not read the bytes of another character yet."
 draw_valid_character(random) = rand(random, ['a', ',', ' ', '\n', '\0', '\x7f', '\u80', 'é', '\u7ff', '\u800', '€', '\uffff', '\U10000', '😀', '\U10ffff'])
 
@@ -102,9 +114,17 @@ const LIBRARY_CALLS = [
     LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
     LibraryCall("endswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, false)))),
     LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
+    (LibraryCall(name, ["String"], "Char", random -> (draw_pattern(random),)) for name in ("first", "last"))...,
+    (LibraryCall(name, ["String", "Int"], "String", with_text((random, text) -> (text, rand(random) < 0.9 ? rand(random, -1:9) : draw_number(random)))) for name in ("first", "last"))...,
     LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
     LibraryCall("isletter", ["Char"], "Bool", random -> (draw_any_character(random),)),
+    LibraryCall("isspace", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, "\t\n\v\r \u85\ua0\u1680\u180e\u2000\u200a\u200b\u2028\u2029\u202f\u205f\u3000") : draw_any_character(random),)),
+    LibraryCall("titlecase", ["Char"], "Char", random -> (rand(random, Bool) ? Char(rand(random, 0x1c0:0x200)) : draw_any_character(random),)),
+    LibraryCall("uppercasefirst", ["String"], "String", random -> (draw_cased_text(random),)),
+    LibraryCall("codepoint", ["Char"], "UInt32", random -> (draw_any_character(random),)),
+    # In Julia the result is a `SubString`, so no random program makes this call.
+    LibraryCall("chomp", ["String"], "String", random -> (draw_text(random) * rand(random, ("", "\n", "\r\n", "\n\n", "\r")),); is_short = false),
     (LibraryCall("textwidth", [type], "Int", random -> (draw(random),)) for (type, draw) in (("Char", draw_any_character), ("String", draw_text)))...,
     (LibraryCall(name, [type], type, random -> (draw(random),)) for name in ("lowercase", "uppercase") for (type, draw) in (("Char", draw_any_character), ("String", draw_cased_text)))...,
     (LibraryCall(name, ["String", "Int"], "String", random -> (draw_text(random), rand(random, -2:30)); is_short = false) for name in ("lpad", "rpad"))...,
@@ -124,20 +144,38 @@ const LIBRARY_CALLS = [
     (LibraryCall("joinpath", fill("String", count), "String", random -> ntuple(_ -> draw_path(random), count)) for count in 2:6)...,
     LibraryCall("joinpath", ["Vector{String}"], "String", random -> ([draw_path(random) for _ in 1:rand(random, 0:7)],)),
     (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1"))...,
+    # For each base but 2, Julia computes the power with a logarithm that can round up, so `prevpow(8, typemax(Int))` is negative there. `LibraryFunctionTest` has the large numbers.
+    LibraryCall("prevpow", ["Int", "Int"], "Int", random -> rand(random, Bool) ? (2, draw_number(random)) : (draw_number(random), rand(random, -2:rand(random, (20, 2^20, 2^40))))),
     (make_number_call(name, 3) for name in ("max", "min", "clamp"))...,
     (make_number_call(name, 1) for name in ("abs", "sign"))...,
     (make_float_call(name, 2) for name in ("max", "min", "mod"))...,
     (make_float_call(name, 3) for name in ("max", "min", "clamp"))...,
     (make_float_call(name, 1) for name in ("abs", "sign", "floor", "ceil"))...,
-    (LibraryCall(name, ["Int"], "Bool", draw_numbers(1)) for name in ("isodd", "iseven"))...]
+    (LibraryCall(name, ["Int"], "Bool", draw_numbers(1)) for name in ("isodd", "iseven"))...,
+    (LibraryCall(name, types, "Float64", draw) for name in ("max", "min") for (types, draw) in ((["Int", "Float64"], random -> (draw_number(random), draw_quiet_float(random))), (["Float64", "Int"], random -> (draw_quiet_float(random), draw_number(random)))))...,
+    LibraryCall("divrem", ["Int", "Int"], "Tuple{Int,Int}", draw_numbers(2)),
+    LibraryCall("ndigits", ["Int"], "Int", random -> (rand(random, Bool) ? draw_number(random) : rand(random, (1, -1)) * (10^rand(random, 0:18) - rand(random, 0:1)),)),
+    LibraryCall("isapprox", ["Float64", "Float64"], "Bool", draw_near_floats),
+    LibraryCall("isapprox", ["Int", "Int"], "Bool", draw_near_numbers),
+    LibraryCall("isapprox", ["Int", "Float64"], "Bool", random -> (number = draw_number(random); (number, Float64(number) * (1 + randn(random) * 10.0^rand(random, -17:-6))))),
+    LibraryCall("isapprox", ["Float64", "Int"], "Bool", random -> (number = draw_number(random); (Float64(number) * (1 + randn(random) * 10.0^rand(random, -17:-6)), number))),
+    LibraryCall("cmp", ["String", "String"], "Int", with_text((random, text) -> (text, rand(random, Bool) ? draw_end(random, text, true) : draw_text(random)))),
+    LibraryCall("isascii", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : join(rand(random, "ab,\x7f", 5)),)),
+    (LibraryCall(name, ["Char"], "Bool", random -> (draw_any_character(random),)) for name in ("isuppercase", "islowercase", "isascii", "isxdigit"))...]
 
 describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", ")))"
 
-"The kinds of calls that the library has a method for, by the heads of its methods. A helper has no function in Julia."
+"""
+The kinds of calls that the library has a method for, by the heads of its methods. A type below `AbstractString` counts as `String`, and `PartFunctionTest` has the parts of texts. A helper has no function
+that Julia exports, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of
+any type `V`, those for items of the type `I`, those with a `Float32`, and the keywords.
+"""
 function list_library_methods()
-    heads = eachmatch(r"^function (\w+)\(([^()]*)\)"m, LIBRARY_TEXT)
-    methods = [(String(name), [String(last(split(argument, "::"))) for argument in split(arguments, r",\s+")]) for (name, arguments) in heads]
-    return ["$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name))]
+    heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
+    write_type(argument, limits) = replace(last(split(argument, "::")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
+    methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
+    typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
+    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && types != ["N"] && !(first(types) in ("F", "I", "V")) && !("Float32" in types))
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
@@ -209,6 +247,11 @@ function write_result!(bytes::Vector{UInt8}, value::Int)
     write_bits!(bytes, reinterpret(UInt64, value))
 end
 
+function write_result!(bytes::Vector{UInt8}, value::UInt32)
+    push!(bytes, UInt8(9))
+    write_bits!(bytes, UInt64(value))
+end
+
 function write_result!(bytes::Vector{UInt8}, value::Float64)
     push!(bytes, UInt8(3))
     write_bits!(bytes, reinterpret(UInt64, value))
@@ -238,6 +281,12 @@ function write_result!(bytes::Vector{UInt8}, pair::Tuple{String,String})
     push!(bytes, UInt8(8))
     write_text!(bytes, pair[1])
     write_text!(bytes, pair[2])
+end
+
+function write_result!(bytes::Vector{UInt8}, pair::Tuple{Int,Int})
+    push!(bytes, UInt8(10))
+    write_bits!(bytes, reinterpret(UInt64, pair[1]))
+    write_bits!(bytes, reinterpret(UInt64, pair[2]))
 end
 
 function write_result!(bytes::Vector{UInt8}, value::Char)
@@ -275,6 +324,7 @@ end
 function describe_characters(text::String)::String
     bytes = UInt8[]
     is_letter = false
+    is_space = false
     width = -1
     lower = 0
     upper = 0
@@ -282,13 +332,15 @@ function describe_characters(text::String)::String
         character = Char(code)
         new_lower = Int(lowercase(character)) - code
         new_upper = Int(uppercase(character)) - code
-        if isletter(character) != is_letter || textwidth(character) != width || new_lower != lower || new_upper != upper
+        if isletter(character) != is_letter || isspace(character) != is_space || textwidth(character) != width || new_lower != lower || new_upper != upper
             is_letter = isletter(character)
+            is_space = isspace(character)
             width = textwidth(character)
             lower = new_lower
             upper = new_upper
             write_bits!(bytes, UInt64(code))
             write_result!(bytes, is_letter)
+            write_result!(bytes, is_space)
             write_result!(bytes, width)
             write_result!(bytes, lower)
             write_result!(bytes, upper)
@@ -325,7 +377,7 @@ const DRIVER_TEXT = DRIVER_FUNCTIONS * join((make_driver(number, call) for (numb
 const get_library_program = OncePerProcess{CompiledProgram}(() -> compile_program(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
 "The drivers in stock Julia, with the code of the library or with the functions of Julia."
 const get_own_module = OncePerProcess{Module}(() -> define_in_julia(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
-const get_base_module = OncePerProcess{Module}(() -> define_in_julia(DRIVER_TEXT))
+const get_base_module = OncePerProcess{Module}(() -> define_in_julia("chomp(text::String) = String(Base.chomp(text))\n" * DRIVER_TEXT))
 
 write_argument(io, value::Int) = write(io, hton(value))
 write_argument(io, value::Float64) = write(io, hton(reinterpret(UInt64, value)))
@@ -351,6 +403,8 @@ function read_result(io)
     kind == 6 && return Char(ntoh(read(io, Int)))
     kind == 7 && return [read_counted_text(io) for _ in 1:ntoh(read(io, Int))]
     kind == 8 && return (read_counted_text(io), read_counted_text(io))
+    kind == 9 && return UInt32(ntoh(read(io, UInt64)))
+    kind == 10 && return (ntoh(read(io, Int)), ntoh(read(io, Int)))
     name = read_counted_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end
@@ -403,7 +457,7 @@ function compare_characters()
     answer.outcome == Giulia.passed || error("the look at each character ends with $(answer.text)")
     base_module = get_base_module()
     expected = Base.invokelatest(() -> base_module.describe_characters(""))
-    return (; changes = div(ncodeunits(expected), 37), is_different = answer.text != expected)
+    return (; changes = div(ncodeunits(expected), 39), is_different = answer.text != expected)
 end
 
 const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]

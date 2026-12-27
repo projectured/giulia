@@ -1,7 +1,9 @@
 # A loop over an array is as fast as in Julia
 
 > **Status (2026-12-25):** approved by the owner on 2026-12-25 ("I approve the plan"), with both parts, the check of the index and the kinds of memory, and with the order of
-> [section 5](#5-the-steps). Nothing of it is built, and nothing new was measured for it. The proposals of section 2 are the assistant's, and the owner approved them with the plan.
+> [section 5](#5-the-steps). The proposals of section 2 are the assistant's, and the owner approved them with the plan. The owner asked for step 1 on 2026-12-25 ("yes, start the probe"), and it is done:
+> [section 12](#12-the-probe-step-1-2026-12-25) has the table and the proposed choice. A table from a quiet machine is open. Step 2 is not started, because the work for the JSON editor comes first.
+> The owner approved the land of this table and of the files of the probe on 2026-12-25, after the kinds of memory of the branch `write-notes-again` are on `main`.
 > The start of each step and each land need a word of the owner.
 
 ## 1. The goal
@@ -162,10 +164,11 @@ A block has at most 1,024 passes. So the work at its start costs less than 0.1 %
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** Ten loops in Giulia and in stock Julia from the same text ([section 6](#6-the-loops-of-the-probe)), with today's compiler and with four changed ones: the kinds of memory; the numbers that can
+- [x] **Step 1: the probe.** Ten loops in Giulia and in stock Julia from the same text ([section 6](#6-the-loops-of-the-probe)), with today's compiler and with four changed ones: the kinds of memory; the numbers that can
   always be read; both; and both with way B. If way B does not reach the limits of [section 7](#7-the-proof-and-the-measures), a fifth compiler has way A. Each one also gives the time of the compile and the size of the code.
   *Done when* this plan has the table of the ten loops against Julia, the cost of each change, the choice between way A and way B, and the places where the notes of 2026-12-22 are no longer right.
   The owner sees the table before step 2.
+  *Done* on 2026-12-25, with two parts left open: way A is not built, and the machine was busy ([section 12](#12-the-probe-step-1-2026-12-25)).
 - [ ] **Step 2: the kinds of memory and the numbers that can always be read.** The notes for each read and each write whose kind the compiler knows, and a test that finds a read or a write without a note and without a reason.
   *Done when* the proof of [section 7](#7-the-proof-and-the-measures) holds for it, and it is on `main`.
 - [ ] **Step 3: the check of the index one time for each block,** in the way that step 1 chose. A test of the machine code shows that the inner loop of `read_cells` has no comparison with the length, and that a loop with a
@@ -255,3 +258,110 @@ A count of the instructions is no measure for this plan, because a loop with vec
 
 1. **Both parts belong to this plan.** The kinds of memory are the larger work, and they help more programs: each loop with a write, and `Fannkuch` by 14 % in the old probe. Without them, only loops that write nothing get faster.
 2. **The order:** the probe after the general codes are on `main`, and the build after the shared entry of the repairs.
+
+## 12. The probe (step 1, 2026-12-25)
+
+**The result.** Today a loop with an index loses much more than the 11 % of section 1: a sum of whole numbers needs 10 times the time of Julia, and a loop that writes needs 12 to 14 times. The **notes** of section 4.1 and 4.2 remove nearly all of
+it, and they need no second form of the loop. LLVM then joins the check of the index with the end of the loop by itself, because it can count both. **Way B makes short loops slower:** `Fannkuch` needs 2.0 times the time of Julia with it, and 1.06
+times with the notes alone.
+
+[array-loops.jl](../../probe/array-loops.jl) runs the loops of [ArrayLoops.gl](../../probe/array-loops/ArrayLoops.gl) in Giulia and in Julia. The compiler of the probe writes all notes, and a variable selects which of them LLVM gets, and which
+passes. The change of the compiler is [array-loops.patch](../../probe/array-loops/array-loops.patch), for commit 565f917e3 of the branch `write-notes-again`, which has the kinds of memory.
+
+- **Control:** without its notes, this compiler gives the machine code of a text without any note, for 609 of 609 functions of the compiler and the server.
+- **The machine was busy.** So each number is the least of many short runs: 1,600 runs of about 0.1 ms or less for a loop, and 320 runs of about 10 ms for a program. `Bodies` and `Mandelbrot`, which the notes can not change, move by about 1 %.
+  **A table from a quiet machine is still open.**
+- **Julia** is 1.14.0-beta2 of this machine, with LLVM 23.1, which Giulia uses too. Both make code for the same processor (Zen 5).
+
+### 12.1 The ten loops with 1,000 elements
+
+The time against Julia. "Kinds" are the kinds of memory, "numbers" says that the numbers of an array can always be read, and "both" has both. "Moved" is Julia with elements that start 8 bytes after a multiple of 64 ([section 12.4](#124-the-place-of-the-elements)).
+
+| | Loop | Julia, ns for a pass | Today | Kinds | Numbers | Both | Both and way B | Moved |
+|---|---|---|---|---|---|---|---|---|
+| 1 | sum of `Int` | 0.022 | 9.95 | 10.00 | 1.59 | 1.64 | 1.55 | 1.36 |
+| 2 | sum of `Float64` | 0.397 | 1.05 | 1.06 | 1.05 | 1.04 | 1.01 | 1.00 |
+| 3 | `cells[index].value.total` | 0.339 | 1.00 | 1.01 | 1.03 | 1.02 | 1.00 | 1.00 |
+| 4 | write into another array | 0.030 | 14.40 | 11.77 | 14.37 | 1.37 | 1.37 | 1.50 |
+| 5 | add to another array | 0.035 | 12.40 | 12.31 | 12.37 | 1.91 | 1.94 | 1.80 |
+| 6 | inner loop of a product of matrices | 0.422 | 1.02 | 1.03 | 1.02 | 1.02 | 1.01 | 1.02 |
+| 7 | write a field of each item | 0.304 | 1.44 | 0.97 | 1.46 | 0.97 | 0.97 | 1.08 |
+| 8 | call a small function | 0.281 | 1.43 | 1.28 | 1.43 | 1.12 | 0.99 | 0.94 |
+| 9 | `while` loop that looks for a number | 0.272 | 0.93 | 0.92 | 0.94 | 0.94 | 0.93 | 1.01 |
+| 10 | `push!` and `pop!` in the loop | 0.851 | 0.77 | 0.60 | 0.77 | 0.60 | 0.53 | 0.61 |
+
+- **The loops 1, 4 and 5 need the notes to get vector instructions.** A loop that only reads needs the numbers, and a loop that writes needs both.
+- **Loop 3, the loop of section 1, has no loss today** in this program. The 11 % of 2026-12-24 came from another program.
+- With 40 elements, "both" has 1.48 in place of 3.98 for loop 4, and 0.79 in place of 1.95 for loop 5. With 100,000 elements, the memory decides, and "both" has at most 1.14, except loop 1 with 1.56.
+
+### 12.2 The loops with 8 elements
+
+The time against **today**, because the limit of [section 7](#7-the-proof-and-the-measures) is that a short loop does not get slower:
+
+| Loop | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Both | 0.94 | 0.97 | 0.97 | 1.04 | 1.03 | 0.94 | 0.60 | 0.95 | 1.00 | 0.80 |
+| Both and way B | 0.95 | 0.93 | 1.09 | 1.01 | 0.94 | 1.02 | 0.60 | 1.04 | 1.00 | 0.75 |
+
+"Both" misses the limit by 3 and 4 % for the loops 4 and 5: before the vector instructions, the code tests that the two arrays do not overlap. Way B misses it by up to 9 %.
+
+### 12.3 The programs of the measure
+
+The time against Julia. A run is so short that few runs have a search for free memory, so these numbers do not show its cost.
+
+| Program | Today | Kinds | Numbers | Both | Both and way B |
+|---|---|---|---|---|---|
+| `Fannkuch` | 1.46 | 1.24 | 1.45 | 1.06 | 2.01 |
+| `MatrixProduct` | 1.11 | 1.10 | 1.03 | 1.04 | 1.14 |
+| `Quicksort` | 1.12 | 1.11 | 1.09 | 1.08 | 1.29 |
+| `GrownArray` | 1.08 | 1.12 | 1.12 | 1.08 | 0.96 |
+| `Mandelbrot` | 1.21 | 1.21 | 1.21 | 1.23 | 1.22 |
+| `Bodies` | 1.00 | 1.00 | 1.01 | 1.00 | 1.00 |
+| `Shapes` | 3.00 | 3.00 | 3.00 | 2.98 | 3.02 |
+| `BinaryTree` | 0.43 | 0.44 | 0.43 | 0.44 | 0.44 |
+| `TextWork` | 0.43 | 0.42 | 0.43 | 0.42 | 0.46 |
+
+Way B with small loops unrolled first, as Julia does it, gives the same numbers as way B. The loops of `Fannkuch` and `Quicksort` are `while` loops with few passes, and the work before the two forms costs more than the checks.
+
+**The cost** for 609 of the 4,866 functions of the compiler and the server, with one thread. The two runs of "today", at the start and at the end, differ by 0.04 %.
+
+| | Today | Kinds | Numbers | Both | Both and way B |
+|---|---|---|---|---|---|
+| instructions of LLVM | 30.75 G | 0.8 % more | 0.1 % more | 0.9 % more | 6.9 % more |
+| size of the machine code | 535 kB | 0.2 % more | 0.03 % more | 0.2 % more | 1.5 % more |
+
+- LLVM is only a part of the first build of the compiler, so the build grows by less than these numbers. The limit of section 7 is 2 % for the whole build, and a run of the exact measures must show it in step 2.
+- The notes make the text for LLVM 3 % longer. The text of "today" has the notes of the kinds too, so the time to read them is not in the numbers.
+
+### 12.4 The place of the elements
+
+The rest of the loss in the loops 1, 4 and 5 is not in the code of the loop: the vector loop has the same instructions in both systems. Julia puts the elements of an array of more than 2 kB at a multiple of 64 bytes, and Giulia at a multiple of 8.
+An instruction that reads 64 bytes is slower when they lie in two lines of the cache. Julia itself needs 1.4 to 1.8 times the time when its elements start 8 bytes later (the column "moved"), and against these numbers Giulia has 1.20, 0.91 and 1.06.
+
+### 12.5 What the probe learned for step 2
+
+- **The numbers of an array need the alignment too.** `dereferenceable(24)` alone changes nothing: LLVM moves the read out of the loop only when it also knows that the address is a multiple of 8. An argument needs `align 8 dereferenceable(24)`, and
+  an address from memory needs `!align` beside `!dereferenceable_or_null`. Without the alignment, the loops 3 and 6 got slower.
+- **Way B needs two more things** than the plan says: a counter that starts at 0 in each block, and no `instcombine` before `irce`. Else the pass takes no loop of Giulia.
+- **Where the notes of 2026-12-22 are no longer right** ([program-losses.patch](../../probe/program-losses.patch)): the branch `write-notes-again` has the notes for the compiler of today, and step 2 must take them from there.
+  - The old fourth kind was all words of the run process. The branch gives a kind only to the byte that says that a function ran. The other words have no note, which is always right.
+  - The old notes gave the boxes the kind of a field. In the branch, a box has no kind.
+  - The old notes do not know the forms that came later: `popfirst!`, a field by its name, the parts of a tuple, a random element, and a field without a value.
+  - The kinds need the repair of the search for free memory in `runtime/Machine.c` that the branch has.
+
+### 12.6 The choice
+
+**The proposal of the assistant: neither way A nor way B.** Step 2 brings the notes, with the alignment. Step 3 falls away.
+The kinds of memory come to `main` with the branch `write-notes-again`: the owner approved that land on 2026-12-25, in the [plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). So step 2 then has only the numbers of an array, the alignment, and the tests.
+
+| Limit of section 7 | With the notes alone | With way B |
+|---|---|---|
+| the loops 1 to 8 with 1,000 elements, 1.0 | held by 2, 3, 6 and 7; the loops 4 and 5 are as fast as Julia with elements at the same place; loop 1 has 1.20 against this Julia, and loop 8 has 1.12 | also held by loop 8 |
+| 8 elements, not slower than today | missed by 3 and 4 % for two loops | missed by up to 9 % for four loops |
+| `Fannkuch` and `MatrixProduct` less than today | held: 1.06 and 1.04 | missed |
+| no program slower by more than 1 % | held, inside the error of this measure | missed by three programs |
+| the first build and the sizes, 2 % more | not measured; LLVM needs 0.9 % more in the sample, and the machine code is 0.2 % larger | not measured; LLVM needs 6.9 % more in the sample, and the machine code is 1.5 % larger |
+
+- **Way A is not built.** The plan asks for it when way B misses its limits. The gain that is left for it is loop 8, and a part of loop 1, and it would write each such loop two times. The owner can still ask for it.
+- **A new idea, in no plan:** the run process puts the elements of a large array at a multiple of 64 bytes. It would make the loops 1, 4 and 5 up to 1.8 times faster than with the notes alone. It changes the memory of the run process and the search
+  for free memory, so it needs a plan of its own.

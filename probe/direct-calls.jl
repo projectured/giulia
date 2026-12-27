@@ -25,7 +25,6 @@ const START = "compile_text(String)"
 const CALLER = r"define internal ([^\n]*@f\d+\([^\n]*\)) alwaysinline #0 \{\n  %e = .*?\n\}\n"s       # the code that calls a function through the table
 const HELPER = r"define internal [^\n]*@[a-z_]+\(.*?\n\}\n"s
 const MARK = r"  %x1 = getelementptr i8, ptr %table, i64 -\d+\n  store i8 1, ptr %x1\n"
-const ATTRIBUTES = Compiler.LLVM_ATTRIBUTES
 const INTERNAL_LINKAGE = 8
 
 "The text for LLVM of each function that the start function can reach, with the numbers of the slots. The start function is the first one."
@@ -88,9 +87,9 @@ end
 "One text with all functions. The first one is the start function."
 function join_texts(texts)
     helpers = unique(helper.match for text in texts for helper in eachmatch(HELPER, replace(text, CALLER => "")))
-    functions = map(text -> replace(text, CALLER => "", HELPER => "", ATTRIBUTES => ""), texts)
+    functions = map(text -> replace(text, CALLER => "", HELPER => ""), texts)
     hidden = map(text -> replace(text, r"^define "m => "define internal "), functions[2:end])
-    return join([functions[1]; hidden; helpers; ATTRIBUTES])
+    return join([functions[1]; hidden; helpers])
 end
 
 struct Form

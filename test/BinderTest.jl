@@ -192,6 +192,15 @@ const MOTION = """
             function Box{Car}(speed::Int)
                 return Box{Car}(Car(speed))
             end
+
+            struct Couple{A, B}
+                first::A
+                second::B
+
+                function Couple(value, car::Car)
+                    return new{typeof(value), Box{Car}}(value, Box{Car}(car))
+                end
+            end
             """
         # A new name of a type is in each place of it, and a type parameter is no thing.
         checked = start_program(text)
@@ -204,6 +213,11 @@ const MOTION = """
         for method in (slot, "Box{#1<:Item}(#1, Car)", "Box{Car}(Int)")
             @test show_thing(renamed, new_text(method)) == new_text(show_thing(checked, method))
         end
+        # A variable hides a thing in the braces of `new`, where `typeof` names it.
+        covered, _ = change(checked, "rename", "find", "value")
+        shown = show_thing(covered, "Couple(Any, Car)")
+        @test shown == show_thing(checked, "Couple(Any, Car)") && contains(shown, "new{typeof(value), Box{Car}}(value, ")
+        @test count_parts(last(change(covered, "set"; input = shown))) == 0
         # A type parameter hides also the name before the braces, and the text leads back.
         covered, _ = change(checked, "rename", "Box", "T")
         shown = show_thing(covered, "T{#1<:Item}(#1, Car)")
@@ -322,6 +336,27 @@ const MOTION = """
         @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
     end
 
+    # A merge of git can do this. The constant can get its content before the struct loses the field, and the compiler must then forget the field.
+    @testset "a constant takes the long number of a field" begin
+        before = start_program("struct Box\n size::Int\n more::Int\nend\nfunction area(x::Any)\n return x.size\nend")
+        after = set(first(change(before, "set"; input = "struct Box\n more::Int\nend")), "const size = 5")
+        field, box, constant = only(Giulia.find_things(before, "Box.size")), only(Giulia.find_things(before, "Box")), only(Giulia.find_things(after, "size"))
+        move(text::String) = replace(text, constant => field)
+        move(content::Giulia.Content) = Giulia.make_content(move(content.text))
+        parts = (Dict(move(thing) => move(value) for (thing, value) in getfield(after.program, part)) for part in fieldnames(Giulia.Program)[2:end])
+        program = Giulia.Program(after.program.definitions, parts...)
+        changed = Giulia.find_changed_things(before.program, program)
+        @test issubset([field, box], changed)
+        for order in ([field, box], [box, field])
+            questions = Giulia.use_program!(Giulia.Questions(), before.program)
+            foreach(thing -> Giulia.set_thing!(questions.bound, program, thing), [order; collect(setdiff(changed, order))])
+            Giulia.set_known!(questions, program, changed)
+            Compiler.update_program!(questions.program)
+            name = Compiler.get_question!(questions.program, Compiler.ASK_FIELD_STRUCTS, Compiler.get_number!(questions.program.names, "size"))
+            @test questions.program.answers.texts[questions.program.questions[name].answer] == ""
+        end
+    end
+
     @testset "a method of a function of the language" begin
         checked = start_program("""
             struct Color
@@ -374,7 +409,7 @@ const MOTION = """
         @test refuse(next, "delete", "==(Paint, Paint)") == "the program has no ==(Paint, Paint)"
         # The name alone means the method of the program, when it has only one.
         next, _ = change(checked, "delete", "length")
-        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array, a gives Stack", "length needs an array, b gives Stack"]
+        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array or a text, a gives Stack", "length needs an array or a text, b gives Stack"]
         for (arguments, message) in (
                 ("rename", "length", "count") => "length is a method; its name is that of the function length",
                 ("rename", "length(Stack)", "count") => "length(Stack) is a method; its name is that of the function length",
@@ -410,6 +445,35 @@ const MOTION = """
                 ("rename", "maintains(List)", "count") => "maintains(List) is a method; its name is that of the function maintains",
                 ("rename", "List", "maintains") => "`maintains` can not be a name here",
                 ("bind", "List", "maintains") => "maintains is a method, so a definition can not use it")
+            @test startswith(refuse(checked, arguments...), message)
+        end
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
+    @testset "the types for which a method has a code of its own" begin
+        lines = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},))\n"
+        checked = start_program("mutable struct Cell{T}\n    value::T\nend\n\nfunction peek(cell::Cell{T}) where {T}\n    return cell.value\nend\n\n" * lines)
+        @test isempty(get_errors(checked)) && endswith(show_thing(checked, "main.gl"), "\nend\n\n" * lines)
+        @test show_thing(checked, "precompile(peek, Cell{Any})") == "# The cells of the window.\nprecompile(peek, (Cell{Any},))"
+        # The line names the function and the types, so a new name of one of them changes no line.
+        next, edited = change(checked, "rename", "peek", "read")
+        @test count_parts(edited) == 1 && endswith(show_thing(next, "main.gl"), replace(lines, "peek" => "read"))
+        next, edited = change(next, "rename", "Cell", "Box")
+        @test count_parts(edited) == 1 && isempty(get_errors(next)) && endswith(show_thing(next, "main.gl"), replace(lines, "peek" => "read", "Cell" => "Box"))
+        # A line with another list is another definition, and the same list is the same one.
+        next, edited = change(checked, "set"; input = "precompile(peek, (Cell{String},))")
+        @test count_parts(edited) == 2 && endswith(show_thing(next, "main.gl"), lines * "\nprecompile(peek, (Cell{String},))\n")
+        @test count_parts(last(change(checked, "set"; input = "precompile(peek, (Cell{ Int },))"))) == 0
+        next, _ = change(checked, "delete", "precompile(peek, Cell{Any})")
+        @test isempty(get_errors(next)) && endswith(show_thing(next, "main.gl"), "\nend\n\nprecompile(peek, (Cell{Int},))\n")
+        next, _ = change(checked, "delete", "peek")
+        @test get_errors(next) == ["peekₙ was deleted", "peekₙ was deleted"]
+        next, _ = change(checked, "delete", "Cell")
+        @test count(==("Cellₙ was deleted"), get_errors(next)) == 3
+        for (arguments, message) in (
+                ("rename", "precompile(peek, Cell{Any})", "count") => "precompile(peek, Cell{Any}) is a method; its name is that of the function precompile",
+                ("rename", "peek", "precompile") => "`precompile` can not be a name here",
+                ("delete", "precompile") => "more than one thing has the name precompile: precompile(peek, Cell{Any}), precompile(peek, Cell{Int})")
             @test startswith(refuse(checked, arguments...), message)
         end
         @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
@@ -890,7 +954,7 @@ end
                     answer = Giulia.answer_request!(server, [arguments[1]; "main"; "--from"; from; arguments[2:end]], "const C = 1")
                     @test !answer.is_good && answer.text == """{"error": "the history of the branch main has no program $from; read the program again"}\n"""
                 end
-                @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.USAGE
+                @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.write_usage(arguments[1])
             end
             @test get_program_number(server.store, "main") == number
         end

@@ -304,8 +304,8 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test write_program(make_checked_program(checked.program)) == show()
             # The line of an error counts from the start of the text.
             @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
-                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
-                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}"""
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}"""
         end
     end
 
@@ -327,7 +327,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test startswith(refuse("# group a.gl\nconst wrap = 1\nfunction wrap$number(position::Int)\n    return 1\nend", "--whole"), "more than one thing has the name wrap: wrapₙ, wrapₙ; ")
             @test startswith(refuse("const State = 1", "motion.gl", "--whole"), "more than one thing has the name State: Stateₙ, Stateₙ; ")
             @test refuse("# group state₉₉₉.gl\nconst A = 1") == "the program has no stateₙ.gl"
-            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.USAGE
+            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.write_usage("set")
             @test show() == text && get_program_number(server.store, "main") == 2
         end
         # A thing with its number can get a new name while another thing takes the old one, in each order.
@@ -385,11 +385,42 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
     end
 end
 
+# After the edit, the types in the method are no types of the program: `Box{Int,Bool}` has more types in its braces than `Box` has type parameters.
+@testset "a struct has less type parameters than a union of the old program names" begin
+    old_struct = "struct Box{T,S}\n    value::Int\nend\n"
+    empty = make_checked_program(Giulia.EMPTY_PROGRAM.program)
+    count_errors(checked) = sum(slot -> length(Giulia.describe_errors(checked, slot)), keys(checked.checks); init = 0)
+    set(checked, text) = make_checked_program(set_whole_text(checked, "# group main.gl\n\n" * text).program, checked)
+    for type in ("Union{Box{Int,Bool},Box{Bool,Int}}", "Union{Nothing,Box{Int,Bool},Box{Bool,Int}}"), new_struct in ("mutable struct Box{T}\n    value::T\nend\n", "struct Box\n    value::Int\nend\n")
+        method = "function get_value(box::$type)\n    return box.value\nend\n"
+        old = set(empty, old_struct * method)
+        @test count_errors(old) == 0
+        @test strip(write_program(set(old, new_struct))) == "# group main.gl\n\n" * strip(new_struct)
+        # The method stays, and it has an error now.
+        @test count_errors(set(old, new_struct * method)) > 0
+    end
+end
+
+# The compiler keeps its answers from the first edit, and one of them is the print of a value of `Box`. After the second edit, no value has the type `Box` itself.
+@testset "a struct whose print the compiler made gets a type parameter" begin
+    for type in ("Box", "Union{Nothing,Box}", "Vector{Box}"), body in ("string(box)", "repr(box)", "println(box)"),
+        new_struct in ("struct Box{T}\n    value::T\nend\n", "mutable struct Box{T,S}\n    value::Int\nend\n", "abstract type Box{T} end\n")
+        method = "function print_box(box::$type)\n    return $body\nend\n"
+        bound = Compiler.make_bound_program(Compiler.make_program())
+        for (number, definition) in enumerate(("struct Box\n    value::Int\nend\n", new_struct))
+            Compiler.start_edit!(bound, UInt64(number), 10 * number)
+            Compiler.set_whole_text!(bound, "# group main.gl\n\n" * definition * method, "")
+            Compiler.finish_edit!(bound)
+            @test (type, body, bound.fault, bound.error_messages) == (type, body, "", String[])
+        end
+    end
+end
+
 @testset "a whole text gives the program of this text" begin
     # The comparison reads the line of a function with a set as its line without a set.
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
         @test find_head(with_set) == find_head(line) && match(DEFINED_NAME, with_set).captures == match(DEFINED_NAME, line).captures
     end
-    counts = compare_whole_texts(MersenneTwister(67), 120)
+    counts = compare_whole_texts(MersenneTwister(68), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

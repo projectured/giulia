@@ -19,6 +19,8 @@ end
     end
     kinds = check_layers(program)
     @test (Compiler.ASK_BODY, Compiler.ASK_CLOSURE) in kinds && (Compiler.ASK_CYCLES, Compiler.ASK_CALLS) in kinds
+    # The next test needs its memory for the program of the whole compiler.
+    free_program!(program)
 end
 
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin

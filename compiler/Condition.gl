@@ -107,7 +107,7 @@ function print_side_part(names::TextTable, statements::Vector{Node}, notes::Vect
     for statement in statements
         replace_names!(statement, marked.arguments, marked.argument_marks)
         replace_type_names!(names, statement, marked.parameters, marked.parameter_marks)
-        print_statement!(printer, statement)
+        print_definition_tree!(printer, statement)
         replace_type_names!(names, statement, marked.parameter_marks, marked.parameters)
         replace_names!(statement, marked.argument_marks, marked.arguments)
     end
@@ -136,7 +136,7 @@ end
 function replace_type_names!(names::TextTable, node::Node, from::Vector{Int}, to::Vector{Int})
     if node.kind == NODE_KEEPS
         return
-    elseif node.kind == NODE_NAME || node.kind == NODE_CALL && has_braces(names, node.name)
+    elseif node.kind == NODE_NAME || is_named_call(node) && has_braces(names, node.name)
         for index in 1:length(from)
             node.name = replace_named_type(names, node.name, from[index], to[index])
         end
@@ -182,21 +182,32 @@ function join_definition(names::TextTable, parts::DefinitionParts)
     end
     bytes = UInt8[]
     append_text!(bytes, get_text_part(content, 1, place))
+    has_open_form = false
     for part in [parts.requires, parts.provides, parts.declares, parts.keeps]
         if part != ""
-            append_named_part!(bytes, part, arguments, parameters)
+            has_open_form = append_named_part!(bytes, names, part, arguments, parameters) || has_open_form
             append_byte!(bytes, 10)
         end
     end
     append_text!(bytes, get_text_part(content, place + 1, ncodeunits(content)))
-    return make_text(bytes)
+    text = make_text(bytes)
+    if has_open_form
+        # The printer knows the form of each name.
+        joined = read_definitions(text, names)
+        if length(joined.error_lines) == 0
+            return print_content(names, joined.definitions[1].tree, joined.definitions[1].notes)
+        end
+    end
+    return text
 end
 
-# The line of a function with its set: `keeps(area, Algorithm)` from the content `function area end` and the part `    keeps(Algorithm)`. The comments of
-# the line are in the content.
+# The line of a function with its set: `keeps(area, Algorithm)` from the content `function area end` and the part `    keeps(Algorithm)`. The text above
+# the line and its comments are in the content.
 function join_function_set(names::TextTable, tree::Node, content::String, part::String)
     start = find_byte(part, 40)
-    return combine_texts([get_text_part(content, 1, tree.first - 1), "keeps(", get_printed_name(names, tree.name), ", ", get_text_part(part, start + 1, ncodeunits(part)),
+    name = get_printed_name(names, tree.name)
+    code = combine_texts(["function ", name, " end"])
+    return combine_texts([get_text_part(content, 1, tree.last - ncodeunits(code)), "keeps(", name, ", ", get_text_part(part, start + 1, ncodeunits(part)),
                           get_text_part(content, tree.last + 1, ncodeunits(content))])
 end
 
@@ -205,50 +216,42 @@ function join_side_texts(names::TextTable, content::String, side_texts::Vector{S
     return join_definition(names, DefinitionParts(content, side_texts[1], side_texts[2], side_texts[3], side_texts[4]))
 end
 
-# Add a part with the names of the arguments and of the type parameters in the place of their marks. A mark is not in a text in quotes or in a
-# comment. The printer writes each comment of a part as lines that start with `#`. A mark of a place that the definition does not have stays, and the
-# reader refuses it, so a merge finds that the part does not fit.
-function append_named_part!(bytes::Vector{UInt8}, part::String, arguments::Vector{String}, parameters::Vector{String})
-    index = 1
-    size = ncodeunits(part)
-    while index <= size
-        byte = get_byte(part, index)
-        start = index
-        if byte == 35
-            while index <= size && get_byte(part, index) != 10
-                index = index + 1
-            end
-        elseif byte == 34
-            index = index + 1
-            while get_byte(part, index) != 34
-                if get_byte(part, index) == 92
-                    index = index + 1
-                end
-                index = index + 1
-            end
-            index = index + 1
-        elseif byte == 118 && is_quoted_name_start(part, index)
-            index = index + 4
-            while get_byte(part, index) != 34
-                index = index + 1
-            end
-            name = get_text_part(part, start + 4, index - 1)
-            index = index + 1
-            marked_name = ""
-            if is_argument_mark(name)
-                marked_name = get_marked_name(arguments, get_text_part(name, 2, ncodeunits(name)))
-            elseif is_parameter_mark(name)
-                marked_name = get_marked_name(parameters, get_text_part(name, 3, ncodeunits(name)))
-            end
-            if marked_name != ""
-                append_text!(bytes, marked_name)
-                start = index
-            end
-        else
-            index = index + 1
+# Add a part with the names of the arguments and of the type parameters in the place of their marks. A mark of a place that the definition does not have
+# stays, and the reader refuses it, so a merge finds that the part does not fit. Return whether the form around a name depends on its letters: `2var"#1"` is
+# `2x` for the name `x` and `2(e1)` for `e1`, `"$(var"#1")"` is `"$x"`, and `(; x = var"#1")` is `(; x)`.
+function append_named_part!(bytes::Vector{UInt8}, names::TextTable, part::String, arguments::Vector{String}, parameters::Vector{String})
+    has_open_form = false
+    tokens = Token[]
+    list_name_tokens!(tokens, read_tokens(part, names))
+    place = 1
+    for index in 1:length(tokens)
+        token = tokens[index]
+        mark = ""
+        if has_text_at(part, token.first, "var\"")
+            mark = get_text_part(part, token.first + 4, token.last - 1)
         end
-        append_text!(bytes, get_text_part(part, start, index - 1))
+        name = ""
+        if is_argument_mark(mark)
+            name = get_marked_name(arguments, get_text_part(mark, 2, ncodeunits(mark)))
+        elseif is_parameter_mark(mark)
+            name = get_marked_name(parameters, get_text_part(mark, 3, ncodeunits(mark)))
+        end
+        if name != ""
+            append_text!(bytes, get_text_part(part, place, token.first - 1))
+            if is_digit(get_byte(part, token.first - 1))
+                name = combine_texts(["(", name, ")"])
+                has_open_form = true
+            elseif get_byte(part, token.first - 1) == 40 && get_byte(part, token.first - 2) == 36
+                has_open_form = true
+            elseif index > 1 && get_text_part(part, tokens[index - 1].first, token.first - 1) == combine_texts([name, " = "])
+                has_open_form = true
+            end
+            append_text!(bytes, name)
+            place = token.last + 1
+        end
     end
+    append_text!(bytes, get_text_part(part, place, ncodeunits(part)))
+    return has_open_form
 end
 
 # The name at the place that the digits of a mark give, or "" when no name is there.
@@ -258,18 +261,6 @@ function get_marked_name(marked_names::Vector{String}, digits::String)
         return ""
     end
     return marked_names[place]
-end
-
-# Whether `var"` starts at a place, and not at the end of a longer name.
-function is_quoted_name_start(text::String, index::Int)
-    if peek_byte(text, index + 1) != 97 || peek_byte(text, index + 2) != 114 || peek_byte(text, index + 3) != 34
-        return false
-    end
-    if index == 1
-        return true
-    end
-    byte = get_byte(text, index - 1)
-    return !is_name_start(byte) && !is_digit(byte) && byte != 33 && byte < 128
 end
 
 # Whether a fault is a broken condition. Its first number is then the slot of the method, and the place of the condition in its part times
@@ -296,7 +287,7 @@ end
 function get_exception_type(kind::Int)
     if kind == FAULT_ERROR || kind == FAULT_C_FUNCTION
         return NAME_ERROR_EXCEPTION
-    elseif kind == FAULT_INDEX || kind == FAULT_TEXT_BOUNDS
+    elseif kind == FAULT_INDEX || kind == FAULT_TEXT_BOUNDS || kind == FAULT_FIELD_BOUNDS
         return NAME_BOUNDS_ERROR
     elseif kind == FAULT_TEXT_INDEX
         return NAME_STRING_INDEX_ERROR

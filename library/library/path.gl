@@ -2,37 +2,28 @@
 # the text of a name, and no file.
 
 # Whether the byte at a place of a name is a `/`.
-function has_separator_at₆₇₅₈(path::String, place::Int)::Bool
+function has_separator_at₆₇₅₈(path::S, place::Int)::Bool where {S<:AbstractString}
     return codeunit(path, place) == UInt8(47)
 end
 
-function isabspath₆₇₅₉(path::String)::Bool
+function isabspath₆₇₅₉(path::S)::Bool where {S<:AbstractString}
     return ncodeunits(path) > 0 && has_separator_at(path, 1)
 end
 
 # Whether the text of a name says that it is a folder: it ends with `/`, or its last part is `.` or `..`.
-function isdirpath₆₇₆₀(path::String)::Bool
+function isdirpath₆₇₆₀(path::S)::Bool where {S<:AbstractString}
     name = basename(path)
     return name == "" || name == "." || name == ".."
 end
 
-# The bytes of a text from a place to a place. Both ends can be in the middle of a character.
-function copy_bytes₆₇₆₁(text::String, first::Int, last::Int)::String
-    bytes = UInt8[]
-    for index in first:last
-        push!(bytes, codeunit(text, index))
-    end
-    return String(copy(bytes))
-end
-
 # The folder of a name, and what comes after the last `/`. The folder has no `/` at its end, when it has another byte.
-function splitdir₆₇₆₂(path::String)::Tuple{String,String}
+function splitdir₆₇₆₂(path::S)::Tuple{String,String} where {S<:AbstractString}
     separator = ncodeunits(path)
     while separator > 0 && !has_separator_at(path, separator)
         separator = separator - 1
     end
     if separator == 0
-        return ("", path)
+        return ("", get_string(path))
     end
     last = separator
     while last > 1 && has_separator_at(path, last)
@@ -41,34 +32,34 @@ function splitdir₆₇₆₂(path::String)::Tuple{String,String}
     return (copy_bytes(path, 1, last), copy_bytes(path, separator + 1, ncodeunits(path)))
 end
 
-function dirname₆₇₆₃(path::String)::String
+function dirname₆₇₆₃(path::S)::String where {S<:AbstractString}
     folder, name = splitdir(path)
     return folder
 end
 
-function basename₆₇₆₄(path::String)::String
+function basename₆₇₆₄(path::S)::String where {S<:AbstractString}
     folder, name = splitdir(path)
     return name
 end
 
 # The name without the end that starts at the last `.`, and this end. A `.` at the start of the last part starts no end.
-function splitext₆₇₆₅(path::String)::Tuple{String,String}
+function splitext₆₇₆₅(path::S)::Tuple{String,String} where {S<:AbstractString}
     dot = ncodeunits(path)
     while dot > 0 && codeunit(path, dot) != UInt8(46)
         if has_separator_at(path, dot)
-            return (path, "")
+            return (get_string(path), "")
         end
         dot = dot - 1
     end
     if dot <= 1 || has_separator_at(path, dot - 1)
-        return (path, "")
+        return (get_string(path), "")
     end
     return (copy_bytes(path, 1, dot - 1), copy_bytes(path, dot, ncodeunits(path)))
 end
 
 # The parts of a name. The first one is `/` when the name starts with it.
-function splitpath₆₇₆₆(path::String)::Vector{String}
-    if path == ""
+function splitpath₆₇₆₆(path::S)::Vector{String} where {S<:AbstractString}
+    if isempty(path)
         return [""]
     end
     parts = split_at_separators(path)
@@ -83,7 +74,7 @@ function splitpath₆₇₆₆(path::String)::Vector{String}
 end
 
 # The texts between the `/` of a name, without the empty ones.
-function split_at_separators₆₇₆₇(path::String)::Vector{String}
+function split_at_separators₆₇₆₇(path::S)::Vector{String} where {S<:AbstractString}
     parts = String[]
     first = 1
     for index in 1:(ncodeunits(path) + 1)
@@ -98,38 +89,44 @@ function split_at_separators₆₇₆₇(path::String)::Vector{String}
 end
 
 # One name after the other. A name that starts with `/` takes the place of all names before it.
-function joinpath₆₇₆₈(path::String, name::String)::String
+function joinpath₆₇₆₈(path::S, name::T)::String where {S<:AbstractString, T<:AbstractString}
     if isabspath(name)
-        return name
-    elseif path == "" || has_separator_at(path, ncodeunits(path))
+        return get_string(name)
+    elseif isempty(path) || has_separator_at(path, ncodeunits(path))
         return string(path, name)
     end
     return string(path, "/", name)
 end
 
-function joinpath₆₇₆₈(path::String, name::String, third::String)::String
+function joinpath₆₇₆₈(path::S, name::T, third::U)::String where {S<:AbstractString,
+        T<:AbstractString, U<:AbstractString}
     return joinpath(joinpath(path, name), third)
 end
 
-function joinpath₆₇₆₈(path::String, name::String, third::String, fourth::String)::String
+function joinpath₆₇₆₈(path::S, name::T, third::U, fourth::V)::String where {S<:AbstractString,
+        T<:AbstractString, U<:AbstractString, V<:AbstractString}
     return joinpath(joinpath(path, name, third), fourth)
 end
 
-function joinpath₆₇₆₈(path::String, name::String, third::String, fourth::String,
-                      fifth::String)::String
+function joinpath₆₇₆₈(path::S, name::T, third::U, fourth::V,
+                      fifth::W)::String where {S<:AbstractString, T<:AbstractString,
+                                               U<:AbstractString, V<:AbstractString,
+                                               W<:AbstractString}
     return joinpath(joinpath(path, name, third, fourth), fifth)
 end
 
-function joinpath₆₇₆₈(path::String, name::String, third::String, fourth::String, fifth::String,
-                      sixth::String)::String
+function joinpath₆₇₆₈(path::S, name::T, third::U, fourth::V, fifth::W,
+                      sixth::X)::String where {S<:AbstractString, T<:AbstractString,
+                                               U<:AbstractString, V<:AbstractString,
+                                               W<:AbstractString, X<:AbstractString}
     return joinpath(joinpath(path, name, third, fourth, fifth), sixth)
 end
 
-function joinpath₆₇₆₈(names::Vector{String})::String
+function joinpath₆₇₆₈(names::Vector{S})::String where {S<:AbstractString}
     if length(names) == 0
         throw(ArgumentError("collection of path components must be non-empty"))
     end
-    path = names[1]
+    path = get_string(names[1])
     for index in 2:length(names)
         path = joinpath(path, names[index])
     end
@@ -137,7 +134,7 @@ function joinpath₆₇₆₈(names::Vector{String})::String
 end
 
 # The name without its parts `.`, and without each `..` that has a part before it. It ends with `/` when the given name says that it is a folder.
-function normpath₆₇₆₉(path::String)::String
+function normpath₆₇₆₉(path::S)::String where {S<:AbstractString}
     parts = String[]
     is_rooted = isabspath(path)
     for part in split_at_separators(path)

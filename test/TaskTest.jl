@@ -185,6 +185,37 @@ const TASK_TEXT = TEXT_FUNCTIONS * """
         push!(log, show_number(event.count))
         return join_texts(log, " ")
     end
+    struct Latch
+        event::Event
+        name::String
+    end
+    function Base.wait(latch::Latch)
+        wait(latch.event)
+        return latch.name
+    end
+    function Base.notify(latch::Latch)
+        return 10 + notify(latch.event)
+    end
+    function Base.fetch(latch::Latch)
+        return combine_texts([wait(latch), "!"])
+    end
+    function choose_gate(event::Event, text::String)::Union{Event,Latch}
+        if text == "a"
+            return event
+        end
+        return Latch(event, text)
+    end
+    # Only the run knows which method each of these calls has.
+    function run_open_gates(text::String)
+        log = String[]
+        gate = choose_gate(Event(Base.Condition(), false, 0), text)
+        tasks = [(@async push!(log, describe(wait(gate)))), (@async push!(log, describe(fetch(gate))))]
+        yield()
+        push!(log, show_number(notify(gate)))
+        push!(log, describe(wait(gate)))
+        wait_all(tasks)
+        return join_texts(log, " ")
+    end
     function run_started_later(text::String)
         log = String[]
         task = Task(() -> begin

@@ -11,7 +11,7 @@ says what the code must keep after it is in its place.
 | --- | --- | --- | --- |
 | [compiler/](../../compiler/) | Giulia | the files of `compiler/` above it in [server/groups](../../server/groups) | a C function, a file, a socket, a database, LLVM, git |
 | [server/](../../server/) | Giulia | `compiler/`, the files of `server/` above it, and C functions through `ccall` | a function of Julia |
-| [library/](../../library/) | Giulia | the language, and C functions through `ccall` that are pure | a function of `compiler/` or `server/`, a name of a special program |
+| [library/](../../library/) | Giulia | the language, and C functions through `ccall`: pure ones, and those of the outside for the environment and for programs ([decision 247](../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)) | a function of `compiler/` or `server/`, a name of a special program |
 | [runtime/](../../runtime/) | C | the C library of the system | the store, LLVM, SQLite, a name of a function of a program |
 | [src/](../../src/) | Julia | `compiler/` as machine code, the libraries of the system | a second implementation of a rule of the compiler |
 | [test/](../../test/) | Julia | each part, and stock Julia | |
@@ -54,7 +54,7 @@ A command has one function that answers it in each server. The steps:
 
 1. Put the work that says what the program means into `compiler/`.
 2. Add the answer to [Command.gl](../../server/Command.gl), and to [Commands.jl](../../src/Commands.jl) while the server in Julia has the command.
-3. Add the line of the command to the help of both servers ([Usage.gl](../../server/Usage.gl)).
+3. Write the page of the command in [Help.txt](../../runtime/Help.txt), and add its line to the page of `giulia` there ([the help](../package/runtime/runtime.md#the-help)).
 4. Decide whether the command goes to the holder of a branch or to a copy of the server ([server.md](../package/server/server.md#a-holder)).
 5. Add the command to [command-reference.md](../guide/command-reference.md), and to the random comparison `servers`.
 

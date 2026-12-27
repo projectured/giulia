@@ -70,7 +70,8 @@
 //              `enum WayStart` with its number; the slot of the type of the value at the start, or 0; the count of all parts, and the count of the parts that
 //              follow, because a long way has only its first and its last ones here. A part is the slot of the type that has it, its number from 1 on, and a text:
 //              the names of the parts of a tuple with names, or nothing
-//   types:     the count of the slots with a name, and each one: the types that the code of its requests reached, and the fields that a run finds by a name
+//   types:     the count of the slots with a name, and for each its number and the place of its entry in the code file, or -1 without one: the types that the
+//              code of its requests reached, and the fields that a run finds by a name
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
@@ -599,15 +600,24 @@ static int64_t measure_microseconds(const struct timespec *start) {
     return (now.tv_sec - start->tv_sec) * 1000000 + (now.tv_nsec - start->tv_nsec) / 1000;
 }
 
-static KeptOutput *map_output(void) { return map_memory(sizeof *output, PROT_READ | PROT_WRITE, MAP_SHARED); }
+static void map_output(void) { output = map_memory(2 * sizeof *output, PROT_READ | PROT_WRITE, MAP_SHARED); }
 
 static void keep_request_output(const char *bytes, int64_t size) { keep_output(output, bytes, size); }
+static void keep_request_error_output(const char *bytes, int64_t size) { keep_output(&output[1], bytes, size); }
 
-static void add_output(Writer *answer) {
+static void add_kept_output(Writer *answer, const KeptOutput *kept) {
     char end[OUTPUT_END];
-    add_number(answer, output->size);
-    add_text(answer, output->start, output->size < OUTPUT_START ? output->size : OUTPUT_START);
-    add_text(answer, end, copy_output_end(output, end));
+    add_number(answer, kept->size);
+    add_text(answer, kept->start, kept->size < OUTPUT_START ? kept->size : OUTPUT_START);
+    add_text(answer, end, copy_output_end(kept, end));
+}
+
+// Each answer comes here, also after a stop, a time limit and a crash. A program of the request can end while nothing waits for it, so its text can still be in
+// the pipe, and the answer of the next request would show it.
+static void add_output(Writer *answer) {
+    SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    add_kept_output(answer, output);
+    add_kept_output(answer, &output[1]);
 }
 
 static const Fault no_fault = {.text = ""};
@@ -780,6 +790,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     stop_at_test_point(1);
     if (has_backup) {
         if (pipe(done) < 0) fail("cannot make a pipe");
+        open_outputs();
         pid_t instance = getpid();
         backup = fork();
         if (backup < 0) fail("cannot make a copy of the instance");
@@ -877,7 +888,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
 // Return false when the connection closed.
 static bool evaluate(int connection, Reader *reader) {
     Evaluation evaluation = {0};
-    output->size = 0;
+    output[0].size = output[1].size = 0;
     const char *refusal = take_evaluation(reader, &evaluation);
     bool is_connected = !reader->is_short;
     if (is_connected && refusal) {
@@ -1010,13 +1021,18 @@ static bool update(int connection, Reader *reader) {
 }
 
 // The slots with names: the types that the code of the requests reached, of which each value of the instance has one, and the fields that a run finds by a name.
+// The place of the entry of a type says which description of the type the instance has.
 static void answer_types(int connection) {
     Writer answer = make_answer();
     int64_t count = 0;
     for (int64_t slot = 1; slot <= program.slot_count; slot++) count += program.names[slot] != NULL;
     add_number(&answer, count);
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
-        if (program.names[slot]) add_number(&answer, slot);
+        if (program.names[slot]) {
+            const char *entry = program.table[slot];
+            add_number(&answer, slot);
+            add_number(&answer, is_program_code(&program, entry) ? entry - program.code : -1);
+        }
     send_answer(connection, &answer, 0);
 }
 
@@ -1092,8 +1108,9 @@ static void start_copy(int connection, Text *name, const int *files) {
     origin = instance_name;
     instance_name = name;
     copy_count = 0;
-    munmap(output, sizeof *output);
-    output = map_output();
+    munmap(output, 2 * sizeof *output);
+    map_output();
+    forget_outputs();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     hold_variables(NULL, 0);
     search_kept_region(&program);
@@ -1219,8 +1236,8 @@ _Noreturn void run_instance(const char *code_path) {
     read_entries(&program, STDIN_FILENO, header[1]);
     read_names(&program, STDIN_FILENO);
     prepare_calls(header[2]);
-    output = map_output();
-    set_output(keep_request_output, NULL);
+    map_output();
+    set_output(keep_request_output, keep_request_error_output, NULL);
     has_backup = header[3] != 0;
     control = (int)header[4];
     listener = (int)header[5];

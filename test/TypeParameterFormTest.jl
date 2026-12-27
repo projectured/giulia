@@ -568,6 +568,46 @@ const CLOSURE_CALLS = ["describe(Held(value::Int -> value < 3)(2))", "describe(H
                        "string(count_calls(Counter(value::Int -> value < 3, 4), 2).count)", "string(count_calls(count_calls(Counter(value::Int -> value < 3, 4), 2), 1).count)",
                        "read_pair(3, text)", "read_array(3, text)"]
 
+# A type parameter can be the type of a function, and then `T` is a value and stands in the braces as for each other type.
+const FUNCTION_TYPE_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function make_adder(limit::Int)
+        return value -> value::Int + limit
+    end
+    function make_counter()
+        count = 0
+        return () -> (count = count + 1)
+    end
+    @noinline function open_value(value)::Any
+        return value
+    end
+    @noinline function is_data_type(type)::Bool
+        return type isa DataType
+    end
+    function name_type(value::T)::String where {T}
+        return string(T, " ", supertype(T))
+    end
+    function ask_type(value::T)::String where {T}
+        return string(isconcretetype(T), isstructtype(T), ismutabletype(T), isabstracttype(T), isbitstype(T), T <: Function, T <: Int)
+    end
+    function compare_type(value::T)::String where {T}
+        type = T
+        return string(T === typeof(value), T == Int, value isa T, typeof(T) === DataType, is_data_type(T), hash(T) == hash(typeof(value)), (T, 1)[1] === type, Any[T][1] === T, (() -> T)() === T)
+    end
+    function use_type(value::T)::String where {T}
+        return string(length(T[value, value]), typeof(T[]) === Vector{T}, Kept{T}(value).value === value, typeof(Kept(value)) === Kept{T})
+    end
+    """
+const FUNCTION_TYPE_VALUES = ["double", "length", "+", "value::Int -> value", "value::Int -> ncodeunits(text) + value", "make_adder(2)", "make_counter()", "Kept(double)", "(1, double)", "[double]", "2"]
+const FUNCTION_TYPE_CALLS = [["$name($value)" for name in ("ask_type", "compare_type", "use_type") for value in FUNCTION_TYPE_VALUES];
+                             ["$name(open_value($value))" for name in ("ask_type", "use_type") for value in ("double", "make_adder(2)")];
+                             ["name_type($value)" for value in ("double", "length", "+", "Kept(double)")]]
+
 "The program with one function for each call, and the name and the argument of each function."
 function make_form_program(definitions, calls)
     text, runs = FORM_PROGRAM * definitions, Pair{String,String}[]
@@ -698,6 +738,7 @@ const LIMIT_CALLS = [["test_value($number)" for number in 1:8]; ["select_value(m
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
                                                     ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
+                                                    ("the type of a function as a value", FUNCTION_TYPE_FORMS, FUNCTION_TYPE_CALLS),
                                                     ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS),
                                                     ("values of open types and a type with a limit in its braces", LIMIT_FORMS, LIMIT_CALLS))
     text, runs = make_form_program(definitions, calls)
@@ -1006,14 +1047,18 @@ const STOP_BODIES = [
     "item = values[1].missing[N]", "item = values[1].missing[end]", "values[1][N] = N", "values[1][end] = N", "values[1][V] = N", "[N, 2][V] = N",
     "numbers[end] = values[N]", "[N, 2][end] = values[1]", "[N, 2][end - [N, 1][end]] = values[1]", "[[N, 2]][end][end] = values[1]",
     "[V][end] = N", "[N, 2][end] = V", "[N, 2][end - V] = N", "[[N, 2][end], 2][end - V] = N", "[values[1], values[1]][end][end - N] = N",
+    # The values and the lists of a call, of an array and of a tuple with names come from left to right.
+    "items = [V, (N, 2)...]", "items = [N, (V, 2)...]", "items = Any[(N, 2)..., V]", "items = Int[N, [V]...]", "size = (; a = N, (b = V,)...)", "size = (; (a = V,)..., b = N)", "count = helper((V,)...)",
+    "count = helper([V]...)", "count = Slot(N, (V,)...).items", "count = helper((N,)...; size = V)", "count = helper(V; (size = N,)...)", "count = helper(N; (size = V,)...)", "count = (item -> item)((V,)...)",
     # The values of a `with` stand in pairs, and its function runs after them.
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
     "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
     # The name of a field in the text is no value.
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
+    "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
-    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
+    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
     "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
@@ -1028,14 +1073,18 @@ const STOP_BODIES = [
     "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
     "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
-    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end"]
+    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
+    "for (place, item) in enumerate([N, V])\n  count = item\n end", "for (place, item) in enumerate([N, 2])\n  count = place + V\n end", "for (one, two) in zip([N, 2], [V])\n  count = two\n end",
+    "for (one, two) in zip([V], [N, 2])\n  count = two\n end", "count = lastindex(Walk(V))",
+    # A command computes the values of all its words before its call.
+    "command = `echo \$(N) \$(V) \$(N)`", "command = `echo \$(N)/\$(V) \$(N)`", "command = `\$([N, V]) \$(N)`"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS,
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS, :NODE_LIST_ARRAY,
                             :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
-const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,
+const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CMD_GEN, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,
                             :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEW, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_RETHROW, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHOWN,
                             :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
 
@@ -1059,6 +1108,9 @@ end
         end
         struct Walk
             first::Int
+        end
+        function Base.lastindex(items::Walk)::Int
+            return 3
         end
         function Base.iterate(items::Walk, state::Int = items.first)
             if state == 4
@@ -1103,8 +1155,11 @@ end
             end
             """
     end
-    @test find_errors(ask_about(text)) == []
-    @test [(STOP_BODIES[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(STOP_BODIES)])] == []
+    # The library has the method for a command, and Julia has its own.
+    program = text * "function Base.cmd_gen(words::Tuple)\n return length(words)\nend\n"
+    @test find_errors(ask_about(program)) == []
+    differences = find_differences(compile_program(program), text, ["run_$index" => "" for index in eachindex(STOP_BODIES)])
+    @test [(STOP_BODIES[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in differences] == []
 
     kinds, called = Set{Int}(), Set{Int}()
     foreach(definition -> collect_forms!(kinds, called, definition.tree), CompilerInJulia.read_definitions(uses, CompilerInJulia.make_names()).definitions)

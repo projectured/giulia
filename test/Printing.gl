@@ -113,6 +113,24 @@ function find_printer_fault(text::String)::String
     if length(lines) > 0
         return combine_texts(["a line is too long: ", lines[1]])
     end
+    text = find_unjoined_definition(reading)
+    if text != ""
+        return combine_texts(["the side parts give another text: ", text])
+    end
+    return ""
+end
+
+# The first definition whose side parts, such as a `requires`, do not join to its print, or "".
+function find_unjoined_definition(reading::Reading)::String
+    for definition in reading.definitions
+        parts = split_definition(reading.names, definition.tree, definition.notes)
+        if has_side_text(parts)
+            printed = print_content(reading.names, definition.tree, definition.notes)
+            if join_definition(reading.names, parts) != printed
+                return printed
+            end
+        end
+    end
     return ""
 end
 
@@ -239,11 +257,10 @@ function describe_tree(names::TextTable, node::Node)::String
     elseif kind == NODE_FOR
         return describe_parts(["for", name], parts)
     elseif kind == NODE_BREAK
-        # The count of the loops that it leaves, and 0 for one.
-        if node.name != 0
-            return describe_parts(["break", make_number_text(node.name)], parts)
-        end
-        return "(break)"
+        # A loop with two variables or more gives it the count of the loops that it ends.
+        return describe_parts(["break"], parts)
+    elseif kind == NODE_KEPT
+        return describe_parts([name], parts)
     elseif kind == NODE_CONTINUE
         return "(continue)"
     elseif kind == NODE_TRY
@@ -314,7 +331,7 @@ end
 
 # The signs after which the printer can start a new line.
 function is_break_sign(text::String)::Bool
-    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
+    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>"]
     for sign in signs
         if sign == text
             return true

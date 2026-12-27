@@ -63,6 +63,7 @@ The field `output` of the answer has the text of each `print` and `println` of t
 {"outcome": "passed", "output": "line 1\nline 2\n", "value": "2", …}
 ```
 
+- **The field `error_output`** has the text for the standard error output in the same way. The answer does not say in which order the two texts came.
 - **A request that prints nothing** has no field `output`.
 - **A request that stops, crashes or runs too long** has the field too. The instance keeps the text in memory that it shares with its backup, so the backup sends it
   when the process of the request ended.
@@ -168,6 +169,8 @@ branch, and the instance belongs to this branch from then on. An update changes 
 4. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
    example because a struct has another supertype. The next request uses the new code. An `isa` reads the supertypes in the description, also when
    the request does not name the struct of the value. A type as a value, such as `type = Point`, names the new struct from then on.
+   The server compares the place of the description that the instance has with the place of the one in the newer program. The one of the instance can be older than its program: a type whose call has an
+   error keeps its description until an update in which the call can run.
 5. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
    new branch on its control socket, so the next requests go to the holder of this branch.
 

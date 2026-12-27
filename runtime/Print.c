@@ -131,7 +131,7 @@ static int64_t read_open_value(Printer *printer, const char *place, const char *
 static bool is_undefined(Printer *printer, int64_t type, const char *value) {
     const JuliaPart *part = get_part(printer, type);
     switch ((enum ValueKind)part->kind) {
-    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: return !read_address(value);
+    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: case VALUE_VAL: return !read_address(value);
     case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t field = 0; field < part->count; field++)
             if (is_undefined(printer, get_field_type(part, field), value + get_field_offset(part, field))) return true;
@@ -281,7 +281,7 @@ static void show_array(Printer *printer, int64_t type, const Array *array, int64
     int64_t known_element = typeinfo == type ? element : 0;
     int64_t element_typeinfo = element;
     if (element == known_element) {
-    } else if (array->count > 0 && is_implicit_type(printer->table, element)) element_typeinfo = typeinfo;
+    } else if (array->count > 0 && is_implicit_type(printer->table, element, NULL)) element_typeinfo = typeinfo;
     else put_name(printer, element);
     if (array->count > 20) {
         show_elements(printer, type, array, "[", "", 0, 9, element_typeinfo);
@@ -336,6 +336,8 @@ static void show_tuple(Printer *printer, int64_t type, const char *value, int64_
 
 static void put_tuple_type(Printer *printer, int64_t type, const Tuple *tuple);
 
+static void put_part_name(Printer *printer, const char *name, size_t size, bool is_in_type);
+
 // Shows `(a = 1, b = "a")`. A part with a written open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as
 // in `@NamedTuple{a}((1,))`.
 static RARE void show_named_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
@@ -359,7 +361,7 @@ static RARE void show_named_tuple(Printer *printer, int64_t type, const char *va
     while (read_next_part(printer, &walk)) {
         if (walk.index > 1) put(printer, ", ");
         size_t size = strcspn(name, ",");
-        put_bytes(printer, name, size);
+        put_part_name(printer, name, size, false);
         name += size + 1;
         put(printer, " = ");
         // An array with elements of the type `NamedTuple` says nothing about the parts.
@@ -395,7 +397,7 @@ static RARE void put_named_tuple_type(Printer *printer, const Tuple *tuple) {
     while (find_next_part(printer->table, &part)) {
         if (part.index > 2) put(printer, ", ");
         size_t size = strcspn(name, ",");
-        put_bytes(printer, name, size);
+        put_part_name(printer, name, size, true);
         name += size + 1;
         if (is_any(printer, part.type)) continue;
         put(printer, "::");
@@ -601,16 +603,52 @@ static bool is_text(const Text *text, const char *other) {
     return text->count == (int64_t)strlen(other) && memcmp(text->bytes, other, text->count) == 0;
 }
 
+// The classes of a character in the tables of `SymbolText.h`.
+enum CharacterClass {
+    STARTS_NAME = 1,
+    IS_IN_NAME = 2,
+    FOLLOWS_OPERATOR = 4,
+    IS_OPERATOR = 8,
+    TAKES_SUFFIX = 16,
+};
+
+// A number of a table, whose digits have 90 values: the signs from `#` to `~` without `$` and `\`.
+static int64_t read_digits(const char *digits, int count) {
+    int64_t number = 0;
+    for (int index = 0; index < count; index++) number = 90 * number + digits[index] - '#' - (digits[index] > '$') - (digits[index] > '\\');
+    return number;
+}
+
+// The classes of a code point: those of the last border that is not behind it.
+static int find_classes(uint32_t code_point) {
+    enum { START_SIZE = 6, LAST_DIGITS = 74 };
+    const int64_t mask_count = sizeof class_masks - 1;
+    int64_t low = 0, high = (int64_t)(sizeof class_starts - 1) / START_SIZE - 1;
+    while (low < high) {
+        int64_t middle = (low + high + 1) / 2;
+        if (read_digits(class_starts + START_SIZE * middle, 4) / mask_count <= code_point) low = middle;
+        else high = middle - 1;
+    }
+    int64_t start = read_digits(class_starts + START_SIZE * low, 4), border = start / mask_count, mask = start % mask_count;
+    for (const char *step = class_steps + read_digits(class_starts + START_SIZE * low + 4, 2) - 1; *step; step++) {
+        int64_t number = 0;
+        for (; read_digits(step, 1) >= LAST_DIGITS; step++) number = 16 * number + read_digits(step, 1) - LAST_DIGITS;
+        number = LAST_DIGITS * number + read_digits(step, 1);
+        border += number / mask_count + 1;
+        if (border > code_point) break;
+        mask = number % mask_count;
+    }
+    return class_masks[mask] - '0';
+}
+
 // `isidentifier` of Julia: a character that can start a name, then characters that can be in a name, but not `true` and `false`.
 static bool is_identifier(const Text *text) {
     if (text->count == 0 || is_text(text, "true") || is_text(text, "false")) return false;
     int64_t place = 0;
     while (place < text->count) {
-        bool is_first = place == 0;
+        int class = place == 0 ? STARTS_NAME : IS_IN_NAME;
         uint32_t u = read_character((const unsigned char *)text->bytes, text->count, &place);
-        if (!is_valid_character(u)) return false;
-        uint32_t code_point = get_code_point(u);
-        if (is_first ? !IS_IN_RANGES(identifier_start_ranges, code_point) : !IS_IN_RANGES(identifier_ranges, code_point)) return false;
+        if (!is_valid_character(u) || !(find_classes(get_code_point(u)) & class)) return false;
     }
     return true;
 }
@@ -626,24 +664,24 @@ static uint32_t read_lisp_character(const unsigned char *bytes, int64_t *place) 
     return code_point - offsets[size - 1];
 }
 
-// The order of a row of bytes and a text, as the order of their bytes.
-static int compare_bytes(const char *bytes, int64_t count, const char *text) {
-    int64_t size = (int64_t)strlen(text);
-    int order = memcmp(bytes, text, count < size ? count : size);
-    return order != 0 ? order : count < size ? -1 : count > size;
+// Whether a table has a line with the bytes and then the end.
+static bool has_line(const char *lines, const char *bytes, int64_t count, const char *end) {
+    int64_t end_size = (int64_t)strlen(end);
+    for (const char *line = lines + 1, *after; *line; line = after + 1) {
+        after = strchr(line, '\n');
+        if (after - line == count + end_size && memcmp(line, bytes, count) == 0 && memcmp(line + count, end, end_size) == 0) return true;
+    }
+    return false;
 }
 
-// The operator in the table that has the bytes, or NULL.
-static const Operator *find_operator(const char *bytes, int64_t count) {
-    int64_t low = 0, high = sizeof operators / sizeof operators[0] - 1;
-    while (low <= high) {
-        int64_t middle = (low + high) / 2;
-        int order = compare_bytes(bytes, count, operators[middle].text);
-        if (order < 0) high = middle - 1;
-        else if (order > 0) low = middle + 1;
-        else return &operators[middle];
-    }
-    return NULL;
+// Whether the bytes are an operator without a suffix, or one that takes a suffix.
+static bool is_known_operator(const char *bytes, int64_t count, bool takes_suffix) {
+    if (count == 0) return false;
+    if (has_line(sign_operators, bytes, count, "+") || (!takes_suffix && has_line(sign_operators, bytes, count, "-"))) return true;
+    if (bytes[0] == '.' && count > 1) return bytes[1] != '.' && !has_line(dotless_operators, bytes + 1, count - 1, "") && is_known_operator(bytes + 1, count - 1, takes_suffix);
+    int64_t place = 0;
+    uint32_t u = read_character((const unsigned char *)bytes, count, &place);
+    return place == count && is_valid_character(u) && find_classes(get_code_point(u)) & (takes_suffix ? TAKES_SUFFIX : IS_OPERATOR);
 }
 
 // `operator?` of the parser of Julia: the text is an operator, or an operator that takes a suffix comes before its first character of a
@@ -654,13 +692,12 @@ static bool is_operator(const Text *text) {
     while (bytes[place] != 0) {
         int64_t next = place;
         uint32_t code_point = read_lisp_character(bytes, &next);
-        if (code_point >= 0xa1 && code_point <= 0x10ffff && IS_IN_RANGES(operator_suffix_ranges, code_point)) break;
+        if (code_point >= 0xa1 && code_point <= 0x10ffff && find_classes(code_point) & FOLLOWS_OPERATOR) break;
         place = next;
     }
-    if (bytes[place] == 0 || place == 0) return find_operator(text->bytes, text->count) != NULL;
-    // No operator in the table has a character of a suffix, so the text is an operator only through the operator before it.
-    const Operator *operator = find_operator(text->bytes, place);
-    return operator && operator->takes_suffix;
+    if (bytes[place] == 0 || place == 0) return is_known_operator(text->bytes, text->count, false);
+    // No operator in the tables has a character of a suffix, so the text is an operator only through the operator before it.
+    return is_known_operator(text->bytes, place, true);
 }
 
 // `show` of a `Symbol` in Julia: `:(==)` for the operators that need parentheses, `:name` for a name and for each other operator but `'`,
@@ -685,9 +722,75 @@ static void show_symbol(Printer *printer, const Text *symbol) {
     }
 }
 
+// `is_valid_identifier` of Julia: a print writes a name that is no word of the language, and each operator that can stand alone. A type has only the names.
+static bool is_plain_name(const Text *name, bool is_in_type) {
+    static const char words[] = "\nbaremodule\nbegin\nbreak\ncatch\nconst\ncontinue\ndo\nelse\nelseif\nend\nexport\nfinally\nfor\nfunction\nglobal\nif\nimport\nlet\nlocal\n"
+                                "macro\nmodule\npublic\nquote\nreturn\nstruct\ntry\nusing\nwhile\n";
+    static const char syntax[] = "\n'\n::\n?\n:=\n$=\n.\n...\n->\n";
+    static const char dotted_syntax[] = "\n&&\n||\n=\n+=\n-=\n*=\n/=\n//=\n\\=\n^=\n÷=\n%=\n<<=\n>>=\n>>>=\n|=\n&=\n⊻=\n";
+    if (is_identifier(name)) return !has_line(words, name->bytes, name->count, "");
+    int64_t dot = name->count > 1 && name->bytes[0] == '.';
+    return !is_in_type && is_operator(name) && !has_line(syntax, name->bytes, name->count, "") && !has_line(dotted_syntax, name->bytes + dot, name->count - dot, "");
+}
+
+// The name of a part of a tuple. Another name than a plain one stands as `var"a b"`, with a `\` before each `"`, and two in the place of each `\` before a `"`.
+static void put_part_name(Printer *printer, const char *name, size_t size, bool is_in_type) {
+    // `is_operator` needs zero bytes after the text.
+    int64_t words[(sizeof(Text) + size) / 8 + 2];
+    memset(words, 0, sizeof words);
+    Text *text = (Text *)words;
+    text->count = (int64_t)size;
+    memcpy(text->bytes, name, size);
+    if (is_plain_name(text, is_in_type)) {
+        put_bytes(printer, name, size);
+        return;
+    }
+    put(printer, "var\"");
+    size_t escape_count = 0;
+    for (size_t place = 0; place <= size; place++) {
+        bool is_end = place == size || name[place] == '"';
+        if (is_end) {
+            for (size_t index = 0; index < escape_count; index++) put(printer, "\\");
+            if (place < size) put(printer, "\\");
+        }
+        escape_count = !is_end && name[place] == '\\' ? escape_count + 1 : 0;
+        if (place < size) put_bytes(printer, name + place, 1);
+    }
+    put(printer, "\"");
+}
+
+char *make_part_name_text(const char *name, size_t name_size, size_t *size) {
+    Printer printer = {0};
+    put_part_name(&printer, name, name_size, false);
+    *size = printer.size;
+    return printer.text;
+}
+
+// `Val{:dark}`, from the 8 bytes of a `Val`.
+static void put_val_type(Printer *printer, int64_t key) {
+    put(printer, "Val{");
+    if (get_val_kind(key) == VAL_SYMBOL) {
+        show_symbol(printer, (const Text *)get_val_word(key));
+    } else if (get_val_kind(key) == VAL_BOOL) {
+        put(printer, get_val_word(key) ? "true" : "false");
+    } else {
+        char bytes[24];
+        put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%" PRId64, get_val_word(key)));
+    }
+    put(printer, "}");
+}
+
 char *make_symbol_text(const Text *symbol, size_t *size) {
     Printer printer = {0};
     show_symbol(&printer, symbol);
+    *size = printer.size;
+    return printer.text;
+}
+
+char *make_val_text(int64_t key, size_t *size) {
+    Printer printer = {0};
+    put_val_type(&printer, key);
+    put(&printer, "()");
     *size = printer.size;
     return printer.text;
 }
@@ -782,6 +885,10 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
     case VALUE_SYMBOL: show_symbol(printer, (const Text *)read_address(value)); break;
     case VALUE_TEXT: show_text(printer, (const Text *)read_address(value)); break;
+    case VALUE_VAL:
+        put_val_type(printer, *(const int64_t *)value);
+        put(printer, "()");
+        break;
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT: show_struct(printer, type, value, value); break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
@@ -819,6 +926,7 @@ static char *write_type(char **table, const char *value, bool writes_marks) {
     Printer printer = {.table = table, .writes_marks = writes_marks};
     int64_t type = *(const int32_t *)(value - HEADER_SIZE);
     if (get_kind(&printer, type) == VALUE_OPEN_TUPLE) put_tuple_type(&printer, type, (const Tuple *)value);
+    else if (get_kind(&printer, type) == VALUE_VAL) put_val_type(&printer, *(const int64_t *)value);
     else put_name(&printer, type);
     put_bytes(&printer, "", 1);
     return printer.text;

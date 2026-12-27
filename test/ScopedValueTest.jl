@@ -591,7 +591,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
         "DEPTH[] = 5" => "`DEPTH[] = 5`: only a variable, a field or an element can get a value, as `name = value`")
         @test (body, find_method_messages(body)) == (body, [message])
     end
-    @test only(find_method_messages("return 1 => 2")) |> startswith("`1 => 2`: the operators are ")
+    @test only(find_method_messages("return 1 => 2")) |> startswith("there is no method =>(Int, Int); `a => b` needs a method of the program, ")
     @test all(isempty ∘ find_method_messages, ("return with(g, DEPTH => 5)", "y = with(() -> x, DEPTH => 5)\n return y + DEPTH[]", "DEPTH = 5\n return DEPTH"))
     for (value, message) in ("{Int}(1.5)" => "the scoped value A needs Int, its first value gives Float64", "{Other}(nothing)" => "there is no type Other",
                              "{Vector{Int}}(nothing)" => "the scoped value A needs Vector{Int}, its first value gives Nothing")

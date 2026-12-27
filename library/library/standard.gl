@@ -1,0 +1,248 @@
+# The standard streams of the process: `stdout`, `stderr`, `stdin` and `devnull`. A constant holds each of them, so none has bytes of its own. The text of a write goes to
+# the process at once, and the process holds the bytes that a read took from the input and that nobody used.
+
+# `stdout` is the stream 1, where each `print` goes, and `stderr` is the stream 2.
+struct StandardOutput₈₄₉₃ <: IO
+    number₈₅₅₃::Int
+end
+
+struct StandardInput₈₄₉₄ <: InputStream
+end
+
+# Takes each text and gives none.
+struct DevNull₈₄₉₅ <: InputStream
+end
+
+function Base.show(io::IO, stream::DevNull)
+    print(io, "Base.DevNull()")
+end
+
+const stdin₈₄₉₆ = StandardInput()
+const stdout₈₄₉₇ = StandardOutput(1)
+const stderr₈₄₉₈ = StandardOutput(2)
+const devnull₈₄₉₉ = DevNull()
+
+# The result of a look at the input when it has no byte yet, the first size of a look for the end of a line, and the event of a file with bytes to read.
+const NOT_READY₈₅₀₀ = -11
+const LINE_PART_SIZE₈₅₀₁ = 256
+const READ_EVENT₈₅₀₂ = 1
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the output
+function Base.write(stream::StandardOutput, text::String)::Int
+    if stream.number == 1
+        print(text)
+    else
+        call_system(:print_error, text)
+    end
+    return ncodeunits(text)
+end
+
+function Base.write(stream::StandardOutput, bytes::Vector{UInt8})::Int
+    return write(stream, String(copy(bytes)))
+end
+
+function Base.write(stream::StandardOutput, byte::UInt8)::Int
+    return write(stream, UInt8[byte])
+end
+
+# A text for `stderr` is out already.
+function flush₇₀₃₂(stream::StandardOutput)
+    if stream.number == 1
+        call_system(:fflush)
+    end
+    return nothing
+end
+
+function isopen₈₀(stream::StandardOutput)::Bool
+    return true
+end
+
+function isreadable₇₀₃₀(stream::StandardOutput)::Bool
+    return false
+end
+
+function iswritable₇₀₃₁(stream::StandardOutput)::Bool
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- the input
+#
+# Fill an array with the next bytes of the input, which stay the next ones. The other tasks run while the input has none. At its end, the array is empty.
+function look_at_input!₈₅₀₃(bytes::Vector{UInt8})
+    while true
+        result = call_system(:peekinput, bytes)
+        if result >= 0
+            return nothing
+        elseif result == NOT_READY
+            call_system(:poll, 0, READ_EVENT)
+        elseif result != -INTERRUPTED
+            throw_file_error("read", result, "")
+        end
+    end
+end
+
+function has_byte!₇₀₄₆(stream::StandardInput)::Bool
+    part = Vector{UInt8}(undef, 1)
+    look_at_input!(part)
+    return length(part) > 0
+end
+
+function peek₇₀₄₈(stream::StandardInput)::UInt8
+    part = Vector{UInt8}(undef, 1)
+    look_at_input!(part)
+    if length(part) == 0
+        throw(EOFError())
+    end
+    return part[1]
+end
+
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::StandardInput, count::Int)
+    rest = count
+    while rest > 0
+        part = Vector{UInt8}(undef, min(rest, STREAM_PART_SIZE))
+        look_at_input!(part)
+        if length(part) == 0
+            return nothing
+        end
+        for byte in part
+            push!(bytes, byte)
+        end
+        rest = rest - call_system(:skipinput, length(part))
+    end
+    return nothing
+end
+
+# A short line needs one short look, and a long line needs larger ones.
+function read_up_to!₇₀₅₀(stream::StandardInput, last::UInt8)::Vector{UInt8}
+    bytes = UInt8[]
+    size = LINE_PART_SIZE
+    while true
+        part = Vector{UInt8}(undef, size)
+        look_at_input!(part)
+        if length(part) == 0
+            return bytes
+        end
+        for index in 1:length(part)
+            push!(bytes, part[index])
+            if part[index] == last
+                call_system(:skipinput, index)
+                return bytes
+            end
+        end
+        call_system(:skipinput, length(part))
+        size = min(2 * size, STREAM_PART_SIZE)
+    end
+end
+
+function readavailable₈₄₃₁ end
+
+# The bytes that are there now. Without one, it waits for the next ones.
+function readavailable₈₄₃₁(stream::StandardInput)::Vector{UInt8}
+    part = Vector{UInt8}(undef, STREAM_PART_SIZE)
+    look_at_input!(part)
+    call_system(:skipinput, length(part))
+    return part
+end
+
+function bytesavailable₈₄₃₀ end
+
+# How many bytes a read gets without a wait.
+function bytesavailable₈₄₃₀(stream::StandardInput)::Int
+    return max(call_system(:peekinput, Vector{UInt8}(undef, STREAM_PART_SIZE)), 0)
+end
+
+function isopen₈₀(stream::StandardInput)::Bool
+    return true
+end
+
+function isreadable₇₀₃₀(stream::StandardInput)::Bool
+    return true
+end
+
+function iswritable₇₀₃₁(stream::StandardInput)::Bool
+    return false
+end
+
+function readline₇₀₅₁(; keep::Bool = false)::String
+    return readline(stdin; keep)
+end
+
+function readlines₆₈₃₉(; keep::Bool = false)::Vector{String}
+    return readlines(stdin; keep)
+end
+
+function eachline₆₈₄₀(; keep::Bool = false)
+    return eachline(stdin; keep)
+end
+
+function eachline₆₈₄₀(stream::StandardInput; keep::Bool = false)
+    return EachLine(stream, () -> nothing, keep)
+end
+
+# The lines of a stream, each one when a loop asks for it. So a loop can work on a line before the next one is there. `ondone` runs after the last one.
+struct EachLine₈₅₀₄{T<:InputStream}
+    stream₈₅₅₄::T
+    ondone₈₅₅₅::Function
+    keep₈₅₅₆::Bool
+end
+
+function Base.iterate(lines::EachLine{T}) where {T<:InputStream}
+    if eof(lines.stream)
+        lines.ondone()
+        return nothing
+    end
+    return (readline(lines.stream; keep = lines.keep), nothing)
+end
+
+function Base.iterate(lines::EachLine{T}, state::Nothing) where {T<:InputStream}
+    return iterate(lines)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------ `devnull`
+function Base.write(stream::DevNull, text::String)::Int
+    return ncodeunits(text)
+end
+
+function Base.write(stream::DevNull, bytes::Vector{UInt8})::Int
+    return length(bytes)
+end
+
+function Base.write(stream::DevNull, byte::UInt8)::Int
+    return 1
+end
+
+function has_byte!₇₀₄₆(stream::DevNull)::Bool
+    return false
+end
+
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::DevNull, count::Int)
+    return nothing
+end
+
+function read_up_to!₇₀₅₀(stream::DevNull, last::UInt8)::Vector{UInt8}
+    return UInt8[]
+end
+
+function bytesavailable₈₄₃₀(stream::DevNull)::Int
+    return 0
+end
+
+function flush₇₀₃₂(stream::DevNull)
+    return nothing
+end
+
+function close₈₁(stream::DevNull)
+    return nothing
+end
+
+function isopen₈₀(stream::DevNull)::Bool
+    return true
+end
+
+function isreadable₇₀₃₀(stream::DevNull)::Bool
+    return false
+end
+
+function iswritable₇₀₃₁(stream::DevNull)::Bool
+    return true
+end

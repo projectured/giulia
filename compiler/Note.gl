@@ -66,7 +66,7 @@ end
 
 # Whether a node can have a text above it: a definition, or a field of a struct.
 function can_have_description(node::Node)
-    return node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_FUNCTION_NAME || is_struct(node) || node.kind == NODE_ABSTRACT_TYPE || node.kind == NODE_CONSTANT ||
+    return is_written_function(node) || node.kind == NODE_FUNCTION_NAME || is_struct(node) || node.kind == NODE_ABSTRACT_TYPE || node.kind == NODE_CONSTANT ||
            node.kind == NODE_NAME || node.kind == NODE_TYPED_NAME
 end
 
@@ -184,7 +184,7 @@ function read_spellings!(reader::NoteReader, node::Node)
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
             push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
         end
-    elseif node.kind == NODE_FUNCTION && !is_maintained_condition(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
+    elseif is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
     elseif is_update(node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
@@ -197,6 +197,9 @@ function read_spellings!(reader::NoteReader, node::Node)
         push!(reader.notes, Note(node.number, NOTE_FORM, get_text_part(reader.text, place, place + 2)))
     elseif node.kind == NODE_FOR && get_loop_form(reader, node) != ""
         push!(reader.notes, Note(node.number, NOTE_FORM, get_loop_form(reader, node)))
+    end
+    if node.kind == NODE_BREAK
+        return                               # its count is not in the text
     end
     for child in node.children
         read_spellings!(reader, child)
@@ -317,7 +320,7 @@ end
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
     if is_struct(node) || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY ||
-       (node.kind == NODE_CLOSURE || node.kind == NODE_FUNCTION && !is_maintained_condition(node)) && !has_short_text(reader, node)
+       (node.kind == NODE_CLOSURE || is_written_function(node)) && !has_short_text(reader, node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
     else

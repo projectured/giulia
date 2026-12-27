@@ -559,6 +559,12 @@ function end_change_answer(changes::ChangeAnswer, bound::BoundProgram, number::I
     return make_answer(!move.check.is_refused, writer)
 end
 
+# What the search for the callers of the changed methods reads, in the program before the changes and in the one after them.
+struct ReadCallers
+    before::ReachedLists
+    after::ReachedLists
+end
+
 # How each thing changed, in the order of the names. The short form of a change has the number of the callers and not their names.
 function list_shown_changes(bound::BoundProgram, changed::ChangedThings, room::AnswerRoom)
     kinds = find_change_kinds(bound, changed)
@@ -571,27 +577,28 @@ function list_shown_changes(bound::BoundProgram, changed::ChangedThings, room::A
     end
     list = make_answer_list("changes", length(kinds))
     order = compute_text_order(keys)
+    callers = ReadCallers(make_reached_lists(changed.old_bound.program), make_reached_lists(bound.program))
     for index in order
         if list.size <= room.limit
-            add_long_entry!(list, describe_shown_change(bound, changed, kinds[index], slots[index], true))
+            add_long_entry!(list, describe_shown_change(bound, changed, callers, kinds[index], slots[index], true))
         end
     end
     if needs_short_entries(list, room)
         for index in order
             if list.short_size <= room.limit
-                add_short_entry!(list, describe_shown_change(bound, changed, kinds[index], slots[index], false))
+                add_short_entry!(list, describe_shown_change(bound, changed, callers, kinds[index], slots[index], false))
             end
         end
     end
     return list
 end
 
-function describe_shown_change(bound::BoundProgram, changed::ChangedThings, kind::ThingChange, slot::String, has_callers::Bool)
+function describe_shown_change(bound::BoundProgram, changed::ChangedThings, callers::ReadCallers, kind::ThingChange, slot::String, has_callers::Bool)
     entry = make_json_writer()
     open_object!(entry)
     write_text_field!(entry, "slot", slot)
     write_text_field!(entry, "change", kind.change)
-    write_change!(entry, bound, changed, kind, has_callers)
+    write_change!(entry, bound, changed, callers, kind, has_callers)
     close_object!(entry)
     return entry
 end
@@ -752,7 +759,7 @@ end
 
 # Write the rest of what an answer says about a change. The callers matter when the result type changed, because their types can change too. Without
 # `has_callers`, the answer has only their number.
-function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, kind::ThingChange, has_callers::Bool)
+function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, read_callers::ReadCallers, kind::ThingChange, has_callers::Bool)
     program = bound.program
     old_bound = changed.old_bound
     index = changed.indices[kind.place]
@@ -783,10 +790,10 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     close_object!(writer)
     if old_result != result
         callers = Int[]
-        for caller in list_old_calling_definitions(old_bound, old_slot)
+        for caller in list_old_calling_definitions!(read_callers.before, old_slot)
             push!(callers, move_name(old_bound, bound, caller))
         end
-        for caller in find_method_callers(bound, slot).definitions
+        for caller in find_method_callers!(read_callers.after, slot).definitions
             add_number!(callers, caller)
         end
         shown = Int[]

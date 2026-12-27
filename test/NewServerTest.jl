@@ -38,42 +38,6 @@ function has_file_lock(path)
     end
 end
 
-"The numbers of the processes that hold the lock of SQLite for a write into the store of a folder: a lock of byte 120 of its file `store.sqlite-shm`."
-function find_store_writers(folder)
-    file = stat(joinpath(folder, "store.sqlite-shm")).inode
-    writers = Int[]
-    for line in eachline("/proc/locks")
-        words = split(line)
-        length(words) == 8 && words[2] == "POSIX" && words[4] == "WRITE" && words[7] == "120" &&
-            parse(Int, last(split(words[6], ':'))) == file && push!(writers, parse(Int, words[5]))
-    end
-    return writers
-end
-
-"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
-function stop_process(process_id)
-    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
-    while true
-        status = try read("/proc/$process_id/stat", String) catch; return false end
-        # The file is empty when the process ends during the read.
-        name_end = findlast(')', status)
-        name_end === nothing && return false
-        state = split(status[name_end+2:end])[1]
-        state in ("T", "t") && return true
-        state in ("Z", "X") && return false
-    end
-end
-
-"""
-Wait between two looks at the processes of the server, so that a loop sees a process that lives for less than a millisecond. The request task can send its
-input. The short sleep gives the core away: on a machine with one free core, the system then wakes the loop while the process works, and a loop that keeps
-the core sees nearly no short process.
-"""
-function pause_look()
-    yield()
-    Libc.systemsleep(0.00005)
-end
-
 """
 Wait for a process under the server that `is_target` takes, and send `SIGKILL` to it. A process that the loop sees can have ended its work and wait for its
 parent, so the loop stops it first. Return the process, or `nothing` when the request task ended.
@@ -84,28 +48,6 @@ function kill_first_process(is_target, server, request)
             if is_target(process) && stop_process(process.id)
                 ccall(:kill, Cint, (Cint, Cint), process.id, 9)
                 return process
-            end
-        end
-        pause_look()
-    end
-    return nothing
-end
-
-"""
-Wait for a process at a depth under the server that holds the lock of a write into the store, and send `SIGKILL` to it while it holds the lock. A process
-that the loop sees with the lock can have ended its write before the signal, so the loop stops it first, and reads the locks again. Return the process, or
-`nothing` when the request task ended.
-"""
-function kill_first_writer(folder, depth, server, request)
-    while !istaskdone(request)
-        writers = find_store_writers(folder)
-        for process in list_process_tree(server)
-            if process.depth == depth && process.id in writers && stop_process(process.id)
-                if process.id in find_store_writers(folder)
-                    ccall(:kill, Cint, (Cint, Cint), process.id, 9)
-                    return process
-                end
-                ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
             end
         end
         pause_look()
@@ -150,15 +92,16 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "a wrong command gives the help" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                @test send("tset", "main") == (1, Giulia.USAGE)
+                @test send("tset", "main") == (1, Giulia.write_usage("giulia"))
+                @test send("list") == (1, Giulia.write_usage("list"))
                 # Many agents ask at the same time, and some leave before the answer.
                 answers = asyncmap(_ -> send("what"), 1:200; ntasks = 40)
-                @test all(==((1, Giulia.USAGE)), answers)
+                @test all(==((1, Giulia.write_usage("giulia"))), answers)
                 @test !success(pipeline(`$(get_server_program()) start $folder`; stdout = devnull, stderr = devnull))
-                @test send("what") == (1, Giulia.USAGE)
+                @test send("what") == (1, Giulia.write_usage("giulia"))
             end
             # A new server takes the store of one that ended.
-            with_new_server(send -> (@test send("what") == (1, Giulia.USAGE)), folder)
+            with_new_server(send -> (@test send("what") == (1, Giulia.write_usage("giulia"))), folder)
         end
     end
 
@@ -316,7 +259,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(test("--again")), "\"changed\": [], ")
                 @test endswith(last(test()), "\"ran\": [\"test_file()\"]}\n")
                 @test test("--again", "check_file") == (1, "{\"error\": \"the branch main has no test check_file\"}\n")
-                @test send("test", "--again", "main") == (1, Giulia.USAGE)
+                @test send("test", "--again", "main") == (1, Giulia.write_usage("test"))
             end
         end
         @test chomp(with_server(server -> ask_server(server, "test", "main", "--again").text)) == "{\"error\": \"only the server in the language takes --again\"}"
@@ -667,6 +610,41 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test code == 0 && contains(sort_selection_names(answer), warnings)
                 code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
                 @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
+    @testset "an edit of an abstract type changes the order of two methods" begin
+        # No value fits both methods of `combine` until each `Shape` is a `Solid`. The names of the types say so before the edit, and the edit changes no method.
+        program = """
+            abstract type Solid end
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b)
+                return 1
+            end
+            function combine(a::Solid, b::Box)
+                return 2
+            end
+            function combine_all(a, b)
+                return combine(a, b)
+            end
+            function test_boxes()
+                return combine_all(Box(1), Box(2)) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "warnings")
+                for _ in 1:2
+                    _, answer = send("set", "main"; input = "abstract type Shape <: Solid end\n")
+                    @test contains(answer, "for values of the types (Box, Box), and none of them accepts fewer types") && contains(answer, "\"passed\": 0")
+                    code, answer = send("set", "main"; input = "abstract type Shape end\n")
+                    @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "warnings")
+                end
             end
         end
     end
@@ -1710,7 +1688,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(set_answer, "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
-                @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)
+                @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.write_usage("explain"))
                 # An edit moves the step of `add`: the cause has the new line. Then `add` writes no more, and each method that changed its argument
                 # through `add` only reads it.
                 send("set", "main"; input = "function add(values::Vector{Int}, value::Int)\n total = get_size(values)\n total = total + 1\n push!(values, value)\n return total\nend\n")
@@ -1728,6 +1706,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
             end
             @test chomp(ask_server(server, "branches").text) == "{\"error\": \"only the server in the language has branches\"}"
+        end
+    end
+
+    @testset "a line `precompile` has no facts" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = "function draw(size::Int)\n return size\nend\nprecompile(draw, (Int,))")
+                @test first(send("explain", "main", "draw", "--facts")) == 0
+                @test last(send("explain", "main", "precompile(draw, Int)", "--facts")) ==
+                      "{\"error\": \"precompile(draw, Int) has no facts, because it is no code: it names the types for which a method has a code of its own\"}\n"
+            end
         end
     end
 
@@ -3924,9 +3913,39 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # The compile processes take the functions from one list, so with more than one process nobody knows which one makes a function.
+    @testset "the machine code and the fault of a request do not depend on the count of the compile processes" begin
+        count, bad = 40, [7, 8, 23, 40]
+        # The texts have different lengths, and many functions have the same length.
+        make_function(index) = "function get_$index()\n    return $(77000 + index)$(repeat(" + get_one()", index % 7))\nend\n"
+        make_test(index) = "function test_$index()\n    return get_$index() == $(77000 + index + index % 7)\nend\n"
+        input = "function get_one()\n    return 1\nend\n" * join(make_function.(1:count)) * join(make_test.(1:count))
+        function run_with(has_one_processor)
+            mktempdir() do folder
+                options = (; settings = "copy limit=0", seed = 1, has_one_processor)
+                first_answer = with_new_server(send -> send("set", "main"; input), folder; options...)
+                code = read(joinpath(folder, "code-1"))
+                for index in bad
+                    run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", "i64 $(77000 + index)",
+                                    "i64 $(77000 + index)x", Giulia.CompilerInJulia.ASK_CODE)
+                end
+                run_store_query(folder, "DELETE FROM code")
+                second_answer = with_new_server(send -> send("test", "main", "--again"), folder; options...)
+                return (first_answer, code, second_answer, read(joinpath(folder, "code-1")))
+            end
+        end
+        one, many = run_with(true), run_with(false)
+        @test contains(last(one[1]), "\"passed\": $count, \"problems\": []")
+        answer = read_json_answer(one[3])
+        @test contains(answer["error"], r"^a fault in the server: the machine code of get_7\(\): .*LLVM: .*; the machine code of 3 more could not be made$"s)
+        @test answer["passed"] == count - length(bad) && Set(entry["error_in"] for entry in answer["blocked"]) == Set("get_$index()" for index in bad)
+        @test one == many
+    end
+
     @testset "a process of the server that gets SIGKILL stops only its own work" begin
         mktempdir() do folder
-            server = start_new_server(folder)
+            # With more compile processes, the others take the functions of the one that ends, so no function stays without machine code.
+            server = start_new_server(folder; has_one_processor = true)
             try
                 send(arguments...; input = "") = send_command(folder, arguments...; input)
                 root = getpid(server)

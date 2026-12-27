@@ -363,7 +363,7 @@ end
         with_shop() do ask
             for query in (("uses", "main"), ("uses",), ("uses", "main", "--in", "shop.gl"), ("uses", "main", "PRICE", "--in"), ("list",), ("list", "main", "a", "b"), ("compare", "main"),
                           ("compare", "main", "main", "main"), ("compare", "main", "main", "--in", "shop.gl"), ("show",))
-                @test ask(query...) == chomp(Giulia.USAGE)
+                @test ask(query...) == chomp(Giulia.write_usage(first(query)))
             end
             @test ask("compare", "main", "nobody") == """{"error": "there is no branch nobody"}"""
         end

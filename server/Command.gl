@@ -52,7 +52,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
     end
     count = length(parameters)
     if command == "branch" && count == 2
-        return answer_branch(store, parameters[1], parameters[2])
+        return answer_branch(store, holder, parameters[1], parameters[2])
     elseif command == "delete-branch" && count == 1
         return answer_branch_end(store, parameters[1])
     elseif command == "branches" && count == 0
@@ -168,7 +168,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input), limit)
         end
     end
-    return Answer(false, write_usage())
+    return Answer(false, write_usage(get_parameter(arguments, 1, "")))
 end
 
 # Whether a command runs code of the program, and so takes the option `--safety <level>`.

@@ -189,7 +189,7 @@ tree and the text alone, as it finds `1_000` today. One new kind of note holds t
 |---|---|---|
 | `area(box) = value` | The text of the method does not start with `function`, or it does not after `@noinline`. | `=` at the method |
 | `total += x` | The first value of the operation starts at the same place as the variable. | `+=` at the assignment |
-| `low <= x < high` | The two comparisons of a `&&` have one value at the same place, or the hidden variable of this section. | `<` at the `&&` |
+| `low <= x < high` | The two comparisons of a `&&` have one value at the same place, or the kept value of this section. | `<` at the `&&` |
 | `for i in 1:3, j in 1:2` | The inner loop starts behind the head of the outer one, and not in its block. | `,` at the inner loop |
 | `for i = 1:3` | The sign between the name and the values. | `=` at the loop |
 | `0x1f` | The text of a call `UInt8(31)` starts with a digit. | the digits, as for `1_000` |
@@ -211,13 +211,17 @@ tree and the text alone, as it finds `1_000` today. One new kind of note holds t
 For `x += 1`, the place holds a call in 25 of 3,336 cases of the same files of the packages, and in none of the 731 of the editor. So a rule that refuses a call in the middle leaves out almost half of the chains that people write.
 
 - **A name or a literal stands two times in the tree.** The key is then that of the long form.
-- **Each other value goes into a hidden variable,** also a field, because a struct can have its own `getproperty`. The tree is `low <= (hidden = read_size(file)) && hidden < high`, and the name of the variable is one that no
-  text can have, as `argument 1` of a made method. The first use gives the variable its value, so the order of the steps is that of Julia.
-- **For `items[find(x)] += 1`,** the tree is `items[hidden] = items[(hidden = find(x))] + 1`, because the value of an assignment runs before its place.
-- **So the checker and the machine code learn one thing:** an assignment to a hidden variable gives its value. Step 3 needs the same for each written assignment. The reader still refuses a written assignment as a value.
+- **Each other value is a node `NODE_KEPT`,** also a field, because a struct can have its own `getproperty`. The first use has the value as its child, and the second use has the same number and no child. The tree is
+  `low <= (kept 1 read_size(file)) && (kept 1) < high`. The first use runs the value, so the order of the steps is that of Julia.
+- **For `items[find(x)] += 1`,** the tree is `items[(kept 1)] = items[(kept 1 find(x))] + 1`, because the value of an assignment runs before its place.
+- **For `find(x).count += 1`,** the first use stands in the place: `(kept 1 find(x)).count = (kept 1).count + 1`. Julia and Giulia compute the object of a field before the value, so `(find(x)).count = …` runs `find(x)` first in the long form too.
+- **For `items[place...] += 1`,** the list keeps its `...`, and the value in it is kept.
+- **The value is no hidden variable,** as the first text of this section said. That is changed on 2026-12-27, when the code was written. A `provides` has a table of variables of its own, the default value of an argument has no
+  variables, and a keyword such as `f(x = (hidden = g()))` has the form of an assignment. The object of an index with an `end` has the same mechanism already: a later part of the code names a value that ran before it.
+  The machine code needs no memory for it. An assignment still gives no value, so step 3 decides how a written assignment gives one.
 
-**A `break` in a loop with more heads** leaves all loops of the head. `NODE_BREAK` gets the count of the loops as its name, and 0 is one loop. The checker, `has_break` and the machine code must
-read it. A `continue` goes to the next value of the last head, as today. In each fourth file of the packages, 7 of the 366 loops with more heads have a `break`.
+**A `break` in a loop with more heads** leaves all loops of the head. `NODE_BREAK` has the count of the loops as its child, and one without a child leaves one loop. The machine code reads the count, and also the handlers of
+each `try` between the `break` and the outermost loop end. A `continue` goes to the next value of the last head, as today. In each fourth file of the packages, 7 of the 366 loops with more heads have a `break`.
 
 **A new value for the variable of an outer loop in the same head is refused.** Found on 2026-12-25: a loop with two variables is no loop in a loop when its block changes the first one. Julia gives `i` its
 value again in each pass:
@@ -264,7 +268,14 @@ symbol. `getfield(x, :end)` is refused, because no field has the name of a keywo
 A text with a value, such as `"a $b"`, stays refused. So does a text above `maintains(…)`: Julia takes a call behind a text as a signature and does not run it. Stock Julia gives the same values for a type, a
 struct, a field, a method in a struct, a constant, a method of `Base` and `function name end` with a text above them.
 
-- [ ] `join_function_set` in [Condition.gl](../../compiler/Condition.gl) puts the set of a function into the line `function area end`, and it must keep a text above this line.
+- [x] `join_function_set` in [Condition.gl](../../compiler/Condition.gl) puts the set of a function into the line `function area end`, and it keeps a text above this line.
+
+**The short forms in a condition.** The store keeps each side part of a method, such as its `requires`, as a text of its own with a mark in the place of each argument. Four rules follow, found on 2026-12-27:
+
+- The printer writes a side part with the notes of the definition, so `requires(0 < size <= 0x1f)` keeps its form.
+- The form around a mark can depend on the letters of the name: `2x` is `2(e1)` for the name `e1`. When a definition gets its side parts back and a name has such a place, the printer writes the text of the whole definition again.
+- The compiler finds the marks with its own lexer. The older search went through the bytes, and it failed on `main` for a condition with the character `'"'` or with a text such as `"$x"`.
+- No mark such as `@inline` stands before a `requires`, a `provides`, a `declares` or a `keeps`.
 
 **A fault of the parser of Julia 1.14.** After `x in'≤'`, with no space and a letter of three bytes, it reads the next text as a name: `x in'≤' + 1` gives `'≤' * var" + 1"`. Letters of one, two and four bytes
 are right. Giulia reads the text as `x in '≤' + 1`, and the printer always writes the space.

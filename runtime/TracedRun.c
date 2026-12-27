@@ -97,7 +97,7 @@ static CallList difference_calls, fault_calls;
 static CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
-static KeptOutput output;               // what the run of the new program printed
+static KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
@@ -238,6 +238,7 @@ static void enter_test(void) {
 }
 
 static void keep_run_output(const char *bytes, int64_t size) { keep_output(&output, bytes, size); }
+static void keep_run_error_output(const char *bytes, int64_t size) { keep_output(&error_output, bytes, size); }
 
 static size_t get_used_size(const Machine *machine) { return machine->next - machine->region; }
 
@@ -306,7 +307,10 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
-    if (side == &sides[1]) machine.take_output = keep_run_output;
+    if (side == &sides[1]) {
+        machine.take_output = keep_run_output;
+        machine.take_error_output = keep_run_error_output;
+    }
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
     *side_machine = (SideMachine){machine, side};
@@ -341,7 +345,10 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
-    if (side == &sides[1]) output.size = 0;
+    if (side == &sides[1]) {
+        SERVER_PROGRAMS.take_outputs(&side->outer_machine.machine);        // the end of the run before
+        output.size = error_output.size = 0;
+    }
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
@@ -574,6 +581,11 @@ static void read_input(SideInput *input) {
         type->kind = read_number();
         type->element = read_number();
         read_fields(type);
+        type->order = allocate(type->field_count, sizeof *type->order);
+        for (int64_t place = 0; place < type->field_count; place++) {
+            type->order[place] = read_number();
+            if (type->order[place] < 1 || type->order[place] > type->field_count) fail("the order of the fields names no field");
+        }
     }
     for (int64_t rest = read_number(); rest > 0; rest--) {
         Signature *signature = &input->signatures[read_slot()];
@@ -590,6 +602,13 @@ static void write_number(int64_t number) { write_bytes(answer_file, &number, siz
 static void write_text(const char *text, int64_t size) {
     write_number(size);
     write_bytes(answer_file, text, size);
+}
+
+static void write_kept_output(const KeptOutput *kept) {
+    char end[OUTPUT_END];
+    write_number(kept->size);
+    write_text(kept->start, kept->size < OUTPUT_START ? kept->size : OUTPUT_START);
+    write_text(end, copy_output_end(kept, end));
 }
 
 static void write_description(const Description *description) { write_text(description->bytes, description->count); }
@@ -611,6 +630,10 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     read_request(&header, sizeof header);
+    if (header.has_outside_effect[0] || header.has_outside_effect[1]) {
+        continue_in_copy();             // the server can end this process at each time, and the next one must see it
+        end_programs_with_process();
+    }
     program = open_program(code_path, header.slot_count);
     enter_agent_folder(agent_folder);
     for (int64_t index = 2 - header.program_count; index < 2; index++) read_input(&inputs[index]);
@@ -653,8 +676,7 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
     // The report is complete. The run still has the rest of its text.
     if (header.can_print) continue_run(new_side, &no_call);
-    char end[OUTPUT_END];
-    write_number(output.size);
-    write_text(output.start, output.size < OUTPUT_START ? output.size : OUTPUT_START);
-    write_text(end, copy_output_end(&output, end));
+    SERVER_PROGRAMS.take_outputs(&sides[1].outer_machine.machine);     // a program can end while nothing waits for it
+    write_kept_output(&output);
+    write_kept_output(&error_output);
 }

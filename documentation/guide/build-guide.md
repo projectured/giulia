@@ -9,7 +9,7 @@ Giulia has five things that are built. This guide says how to build each one, an
 | the program `giulia` | `sh runtime/compile.sh <path>` | before the first start of a server, and after a change of `runtime/`. The server copies its own file into the store. The server in Julia makes the file itself. |
 | the compiler as machine code in Julia | Julia builds the package | after a change of `compiler/` or `src/`, at the next load of the package |
 | the server in the language, for the tests | `julia --project --threads auto server/build.jl` | the tests do it themselves; the build keeps the code of each function that did not change |
-| the seed in git | `giulia write-seed server seed` | when the server starts to use a new part of the language |
+| the seed in git | `giulia write-seed server seed` | when a clone can not start with the old seed ([below](#a-new-seed)) |
 | an executable | `giulia build <branch> <function> <file>` | by an agent, for a person who runs the program |
 
 ## The program `giulia`
@@ -32,24 +32,30 @@ The folder `build/` has no `server/groups`, so a store of a test has no branch `
 
 ## A new seed
 
-A clone starts from the seed in the folder `seed/` of the repository. When the server starts to use a new part of the language, the old seed can
-not compile the server. Such a change needs two commits:
+A clone starts from the seed in the folder `seed/` of the repository. [seed.md](../package/server/seed.md) says what the seed is, and
+[why a change can need a new one](../package/server/seed.md#when-git-needs-a-new-seed). The command `giulia write-seed server seed` writes it. Each clone below is a clone of the commit that
+you make, and the command is that of its store.
+
+**The server starts to use a new part of the language.** The old seed can not compile the server, so this change needs two commits:
 
 1. Make a commit in which the compiler learns the new part, and no code of the server uses it.
-2. Start a clone of this commit with the old seed. Run `giulia write-seed server seed` with its command.
+2. Start a clone of this commit with the old seed. Run `giulia write-seed server seed`.
 3. Make a second commit in which the server uses the new part. Put the new seed into this commit.
 
-When a change gives a new store other slot numbers, such as a type that a function of the language uses, a clone with the old seed numbers the
-slots in another order. Start a clone with the old seed, and run `giulia write-seed server <folder>`. Start a second clone with this seed, run
-`giulia write-seed server seed` with its command, and put this seed into the commit of the change.
+**A new store gives its things other slots,** for example because a function of the language uses one more type. A clone with the old seed then numbers the slots in another order:
 
-When a change gives the files of the seed a new form, or the description of a type in the machine code, the run process of the commit can not read
-the old seed. When a change gives the store a new form, the new server refuses the store that the old seed makes. In both cases, start a clone with
-the seed of the build, in `build/seed/`, and run
-`giulia write-seed server seed` with its command. Put the new seed into the commit of the change.
+1. Start a clone with the old seed. Run `giulia write-seed server <folder>`.
+2. Start a second clone with the seed of this folder. Run `giulia write-seed server seed`.
+3. Put this second seed into the commit of the change.
 
-The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl) fails for a commit that needs a new seed and has
-none. Run it by its name before the land: a run without a name leaves it to GitHub. [seed.md](../package/server/seed.md) describes the seed and the rounds of a first start.
+**The files of the seed, the description of a type in the machine code, or the store get a new form.** No clone of the commit can start with the old seed:
+
+1. Build the server with Julia ([above](#the-server-in-the-language-for-the-tests)). The build writes a seed into `build/seed/`.
+2. Start a clone with this seed. Run `giulia write-seed server seed`.
+3. Put the new seed into the commit of the change.
+
+**Test the seed before the land.** Run [CloneTest.jl](../../test/CloneTest.jl) by its name: a run without a name leaves it to GitHub. Its test "the seed in git starts a clone of this commit"
+fails for a commit that needs a new seed and has none.
 
 ## An executable
 

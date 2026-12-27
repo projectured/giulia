@@ -1,6 +1,12 @@
-# Writes `runtime/SymbolText.h`: the tables that `show` of a `Symbol` needs, from the parser of Julia. The characters that start a name and
-# those that continue it come from `jl_id_start_char` and `jl_id_char`, the characters after an operator from `jl_op_suffix_char`, and the
-# operators from `jl_is_operator`. Run it with the version of Julia that the tests compare with.
+# Writes `runtime/SymbolText.h` and `compiler/CharacterClass.gl`: the tables that the print of a `Symbol` needs, from the parser of Julia. The run process and the
+# print in Giulia have the same tables. The characters that start a name and those that continue it come from `jl_id_start_char` and `jl_id_char`, the
+# characters after an operator from `jl_op_suffix_char`, and the operators from `jl_is_operator`. Run it with the version of Julia that the tests compare with.
+#
+# One table has all classes of the characters, as a list of borders. The number of a border is the distance from the border before it, less 1, times the count of
+# the masks, and then the number of the mask from this code point on. Most of these numbers have one digit with 90 values. A digit from 74 on says that the number
+# goes on. A second table finds a place in the first one: it has the code point and the mask of each border with the number 1, 65, 129, …, and the place behind it.
+#
+# An operator such as `.+` is a dot before another operator, so the list of the operators has only the other ones, and one more list has those that take no dot.
 
 using Random
 
@@ -90,12 +96,132 @@ function check_operators(operators, takes_suffix)
     return differences
 end
 
-function write_ranges(file, name, ranges)
-    println(file, "static const uint32_t $(name)[][2] = {")
-    for chunk in Iterators.partition(ranges, 6)
-        println(file, "    ", join(("{0x$(string(first, base = 16)), 0x$(string(last, base = 16))}," for (first, last) in chunk), " "))
+is_wide_character(name) = length(name) == 1 && first(name) > '\x7f'
+
+# For each border, the classes of the characters from it on: 1 starts a name, 2 is in a name, 4 follows an operator, 8 is an operator, and 16 takes a suffix.
+function find_borders(operators)
+    changes = Dict{Int,Int}()
+    change!(code, mask) = changes[code] = xor(get(changes, code, 0), mask)
+    for (bit, predicate) in enumerate([is_identifier_start, is_identifier_part, is_operator_suffix]), (first, last) in make_ranges(predicate)
+        change!(first, 1 << (bit - 1))
+        change!(last + 1, 1 << (bit - 1))
     end
-    println(file, "};")
+    for (name, takes_suffix) in operators
+        if is_wide_character(name)
+            change!(Int(only(name)), takes_suffix ? 24 : 8)
+            change!(Int(only(name)) + 1, takes_suffix ? 24 : 8)
+        end
+    end
+    borders = Pair{Int,Int}[]
+    mask = 0
+    for code in sort!(collect(keys(changes)))
+        changes[code] == 0 && continue
+        mask = xor(mask, changes[code])
+        push!(borders, code => mask)
+    end
+    return borders
+end
+
+const DIGITS = [character for character in '#':'~' if character != '\\' && character != '$']
+
+const LAST_DIGITS = 74       # the digits that can end the number of a border
+const GROUP_SIZE = 64        # one of so many borders is in the second table
+
+# A number with a fixed count of digits.
+function write_number(number, count)
+    text = ""
+    for _ in 1:count
+        number, digit = divrem(number, length(DIGITS))
+        text = DIGITS[digit + 1] * text
+    end
+    number == 0 || error("a number does not fit into $count digits")
+    return text
+end
+
+# A number of the first table: digits from 74 on for the part above, and one digit below 74 at the end.
+function write_step(number)
+    number, digit = divrem(number, LAST_DIGITS)
+    text = string(DIGITS[digit + 1])
+    while number > 0
+        number, digit = divrem(number, length(DIGITS) - LAST_DIGITS)
+        text = DIGITS[LAST_DIGITS + digit + 1] * text
+    end
+    return text
+end
+
+# The two tables of the borders. The first border is the code point 0 with no class.
+function write_borders(borders, masks)
+    steps, starts = "", ""
+    before = -1
+    for (index, (code, mask)) in enumerate([0 => 0; borders])
+        number = findfirst(==(mask), masks) - 1
+        steps *= write_step((code - before - 1) * length(masks) + number)
+        rem(index, GROUP_SIZE) == 1 && (starts *= write_number(code * length(masks) + number, 4) * write_number(length(steps) + 1, 2))
+        before = code
+    end
+    return steps, starts
+end
+
+quote_text(text) = string('"', replace(text, "\\" => "\\\\", "\"" => "\\\"", "\$" => "\\\$", "\n" => "\\n"), '"')
+
+# A text of C in lines of 150 bytes. A `?` gets a backslash, because C reads two of them and one more sign as another sign.
+function quote_c_text(text)
+    parts = String[]
+    line = ""
+    for character in text
+        written = character == '\n' ? "\\n" : character in ('\\', '"', '?') ? string('\\', character) : string(character)
+        if ncodeunits(line) + ncodeunits(written) > 150
+            push!(parts, line)
+            line = ""
+        end
+        line *= written
+    end
+    push!(parts, line)
+    return join(("\n    \"" * part * "\"" for part in parts))
+end
+
+# Each table: its name in C and in Giulia, its text, and what it has.
+function make_tables(operators, takes_suffix)
+    pairs = collect(zip(operators, takes_suffix))
+    has_name = Dict(pairs)
+    borders = find_borders(pairs)
+    masks = sort!(unique(last.(borders)))
+    has_dot_form(name) = name[1] == '.' && length(name) > 1 && name[2] != '.' && get(has_name, name[2:end], nothing) == has_name[name]
+    listed = [name * (takes_suffix ? "+" : "-") for (name, takes_suffix) in pairs if !is_wide_character(name) && !has_dot_form(name)]
+    plain = [name for (name, _) in pairs if name[1] != '.' && !haskey(has_name, "." * name)]
+    steps, starts = write_borders(borders, masks)
+    println(length(borders), " borders, ", length(masks), " masks, ", length(listed), " operators in the list, ", length(steps) + length(starts), " bytes for the borders")
+    return [
+        ("CLASS_STEPS", steps, ["For each border, the distance from the border before it, less 1, times the count of the masks, and then the number of the mask from this code point on.",
+                                "A digit has 90 values. One from 74 on says that the number goes on."]),
+        ("CLASS_STARTS", starts, ["For each border with the number 1, 65, 129, …: 4 digits with its code point times the count of the masks, and the number of the mask. Then 2 digits with",
+                                  "the place behind this border in `CLASS_STEPS`."]),
+        ("CLASS_MASKS", join(Char(48 + mask) for mask in masks),
+         ["The masks, each one as the byte after `0` with its number: 1 starts a name, 2 is in a name, 4 follows an operator, 8 is an operator, 16 takes a suffix."]),
+        ("SIGN_OPERATORS", "\n" * join(listed .* "\n"),
+         ["The operators with a sign of ASCII, one in each line. A `+` behind one says that it takes a suffix, and a `-` that it takes none."]),
+        ("DOTLESS_OPERATORS", "\n" * join(plain .* "\n"), ["The operators that take no dot before them."]),
+    ]
+end
+
+function write_files(folder, tables)
+    open(joinpath(folder, "compiler", "CharacterClass.gl"), "w") do file
+        println(file, "# The tables of the print of a symbol, which `test/make-symbol-text.jl` writes. The functions of `LanguagePrint.gl` read them.")
+        println(file)
+        for (name, text, comment) in tables
+            foreach(line -> println(file, "# ", line), comment)
+            println(file, "const ", name, " = ", quote_text(text))
+        end
+    end
+    open(joinpath(folder, "runtime", "SymbolText.h"), "w") do file
+        println(file, "// The tables of the print of a symbol, as `show` of Julia $(VERSION.major).$(VERSION.minor) has it, which `test/make-symbol-text.jl` writes. The functions of")
+        println(file, "// `Print.c` read them. `compiler/CharacterClass.gl` has the same tables.")
+        println(file)
+        for (name, text, comment) in tables
+            foreach(line -> println(file, "// ", replace(line, "`CLASS_STEPS`" => "`class_steps`")), comment)
+            println(file, "static const char ", lowercase(name), "[] =", quote_c_text(text), ";")
+        end
+    end
 end
 
 operators = find_operators(MersenneTwister(2))
@@ -104,30 +230,5 @@ takes_suffix = [is_operator(operator * "′") for operator in operators]
 differences = check_operators(operators, takes_suffix)
 differences == 0 || error("the tables give another answer than `jl_is_operator` for $differences texts")
 
-open(joinpath(dirname(@__DIR__), "runtime", "SymbolText.h"), "w") do file
-    println(file, "// The tables of `show` of a `Symbol` in Julia $(VERSION.major).$(VERSION.minor), which `test/make-symbol-text.jl` makes from the parser of Julia:")
-    println(file, "// the code points that start a name and those that continue it, the code points that can follow an operator, and the operators")
-    println(file, "// without such a code point, in the order of their bytes, each with whether a suffix can follow it.")
-    write_ranges(file, "identifier_start_ranges", make_ranges(is_identifier_start))
-    write_ranges(file, "identifier_ranges", make_ranges(is_identifier_part))
-    write_ranges(file, "operator_suffix_ranges", make_ranges(is_operator_suffix))
-    println(file, "typedef struct {")
-    maximum(ncodeunits, operators) <= 6 || error("an operator has more than 6 bytes, so the text of an entry needs more room")
-    println(file, "    char text[7];                       // in the entry, because a pointer needs 24 more bytes in the file for its correction at the start")
-    println(file, "    bool takes_suffix;")
-    println(file, "} Operator;")
-    println(file, "static const Operator operators[] = {")
-    c_text(text) = string('"', replace(text, "\\" => "\\\\", "\"" => "\\\"", "?" => "\\?"), '"')
-    entries = [string("{", c_text(operator), ", ", takes_suffix[index], "},") for (index, operator) in enumerate(operators)]
-    line = "   "
-    for entry in entries
-        if ncodeunits(line) + 1 + ncodeunits(entry) > 140
-            println(file, line)
-            line = "   "
-        end
-        line = string(line, " ", entry)
-    end
-    println(file, line)
-    println(file, "};")
-end
 println(length(operators), " operators, ", sum(takes_suffix), " of them with a suffix")
+write_files(dirname(@__DIR__), make_tables(operators, takes_suffix))
