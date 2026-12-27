@@ -673,6 +673,22 @@ end
   `methods f(T)` has its methods in the order of the long numbers, and `field x` with a number and with only a name are two questions. The compiler did not change.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
+**What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
+The library has methods of `convert` for `Vector`, `Dict` and `Tuple`, so each place of these types is concerned. The four causes and their repairs:
+
+- **Of a union, only the types that do not fit the place need a method.** `sizes.items = value` with a `Union{Nothing,Vector{Int}}` asked for a method for `Nothing` and for `Vector{Int}`. When no method takes `nothing`, the run throws the `MethodError`, as in Julia.
+- **A tuple with open parts in a union goes to the call as a value of an open type,** as such a tuple alone does.
+- **A part of a tuple asks the run process at each place that a method can fill.** `names[1], lists[1] = 4, items` was refused.
+- **For a type that leaves a part open, the signature of a method decides.** The search for the methods that can run compares a type in braces by its name. So the method for `Type{AbstractVector{T}}` counted for `AbstractVector`, which Julia does not give to it, and
+  each value of an open type at such a place was refused. 21 types without their parameters are as in stock Julia now, at a result, a field, a field that changes and `push!`.
+
+What stays:
+
+- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused, because this type is no value of the language yet.
+- `convert(Vector, 1:3)` has no method, so a range at a place of the type `Vector` throws, as on `main`.
+- A variable that gets a `Vector` and then a `Union{Nothing,Vector{Int}}` is refused (fault 259). The cause is the rule for the types of variables, and `main` refuses it too.
+- When two methods of a block `methods f(T)` have their codes in exchange, the comparison `orders` does not see it, because it compares the numbers of the block as one sorted list. The name of each slot in the place of its number would show it.
+
 **The checks of the pair** (6e787c2ba, 2026-12-27), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
 
 - All test files and the comparisons pass at GitHub, in two early runs. The first one, with all 55 kinds, found fault 250, and the second one ran all test files and the kinds that were red. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
@@ -694,7 +710,9 @@ end
 | the size of the compiler as a file | +0.9 % | +2.1 % |
 
 - **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.5 %. The longer source is about 1.4 %. The rest is not examined.
-- **The two rows of `load` and `compare`** come from the constants. The cause is not examined.
+- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.4 % more
+  instructions than `main`.
+- **The edit beside an error:** the search for the callers made the text of the slot `language %placed(Type, Any)` 2,038 times in one request. Now it makes it only for a slot of the language.
 
 **What can go wrong:**
 
