@@ -36,7 +36,7 @@ A random program of the whole language with a test for each call of its `run_<k>
 stock Julia gave before the edit, and with "" when the call stopped there.
 """
 function make_language_order(random)
-    text, runs = make_language_program(random; struct_count = rand(random, 0:3), function_count = rand(random, 2:5))
+    text, runs = make_language_program(random; struct_count = rand(random, 0:3), function_count = rand(random, 2:5), can_write_constants = true)
     program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
     tests = Dict{String,Tuple{String,String,String}}()
     for run in runs, (place, argument) in enumerate(ORDER_ARGUMENTS)
@@ -60,13 +60,17 @@ end
 
 """
 The place of a function in a program that stands in the text for stock Julia as it is, and another text for it: one with a comment, which changes no code, one with a call that does nothing, or one with a wrong value or a name that is
-missing. No such edit makes a loop without an end.
+missing. No such edit makes a loop without an end. When the program has computed constants, half of the edits change the value of one or more of them.
 """
 function make_language_edit(random, program::OrderedProgram, whole_text)
     # A function inside of a struct has another text there.
-    places = [place for (place, text) in enumerate(program.definitions) if startswith(text, "function") && occursin("$text\n", whole_text) && make_wrong_text(random, text) !== nothing]
+    # With an error in a function that a constant needs, stock Julia can not load the program.
+    places = [place for (place, text) in enumerate(program.definitions) if startswith(text, "function") && !contains(text, CONSTANT_FUNCTION_HEAD) && occursin("$text\n", whole_text) &&
+              make_wrong_text(random, text) !== nothing]
     # A program has many functions that only convert a value or make a text from it, and no test needs most of them.
     main_places = filter(place -> !startswith(program.slots[place], r"describe|as_"), places)
+    constant_edits = [(place, make_constant_edit(text)) for (place, text) in enumerate(program.definitions) if make_constant_edit(text) !== nothing]
+    isempty(constant_edits) || rand(random) < 0.5 || return rand(random, constant_edits)
     place = rand(random, isempty(main_places) || rand(random) < 0.2 ? places : main_places)
     text = program.definitions[place]
     choice = rand(random)
@@ -85,6 +89,7 @@ function make_faulty_order(random)
         merge!(program.definitions, make_program(make_readable_definition(random, program)).definitions)
     end
     rand(random) < 0.3 && merge!(program.definitions, make_program(make_circle(random)).definitions)
+    rand(random) < 0.3 && merge!(program.definitions, make_program(make_constant_circle(random)).definitions)
     before = make_ordered_program(program)
     edits = [make_readable_definition(random, program) for _ in 1:20]
     # Most edits change a definition that the program has, because a test can reach it.
@@ -353,8 +358,17 @@ function sort_order_lines(text)
     return join(sort!([strip(line, ['[', ']', '{', '}', ',', ' ']) for line in split(text, '\n')]), '\n')
 end
 
+"""
+The lines of a text for LLVM without the numbers of its values, when it tests the type of a value. It loads the members of a union in the order of the long numbers, so two members with other forms in
+memory give the values other numbers. Its functions and its types have this order too.
+"""
+function hide_member_places(text)
+    contains(text, r"icmp eq i64 %x\d+$"m) || return text
+    return join(sort!(split(replace(text, r"%x\d+" => "%x", r"^type .*$"m => "", r"(?<=\))(?=\d+:\w)" => "\n"), '\n')), '\n')
+end
+
 # The known differences between two branches, each one with what hides it. All of them come from the order of the long numbers.
-const ORDER_CAUSES = (:union_order => hide_union_causes ∘ hide_union_tests, :examples => hide_examples, :list_order => sort_order_lines)
+const ORDER_CAUSES = (:union_order => hide_union_causes ∘ hide_union_tests, :examples => hide_examples, :list_order => sort_order_lines, :member_order => hide_member_places)
 
 "Compare one text of two branches. A difference that goes away without one of the known causes counts under the last one that it needs."
 function compare_order_texts(counts, place, text, expected)
@@ -449,6 +463,8 @@ function compare_with_julia(program::OrderedProgram, tests, name)
         return (outcome in ("stack full", "time over") ? "no end" : outcome) == expected ? :equal : :other
     end
     outcome == "stopped" && (startswith(reason, "the run used ") || contains(reason, "not in the language yet") || is_no_winner(reason) || is_missing_operation(program.program_module, reason)) && return :unknown
+    # Stock Julia does this write, and the language must end the run there.
+    startswith(name, "test_run_constant_write_") && return outcome == "stopped" && startswith(reason, "the run changed the value of the constant ") ? :equal : :other
     # A code for exact types can have an error that the method does not have for each type. The run then ends there with the text of this error, and stock Julia with an exception.
     outcome == "stopped" && exception == "" && contains(reason, r"^the result of .* gives ") && return :unknown
     (outcome in ("time over", "stack full") || expected == "stack full") && return :unknown
@@ -544,10 +560,10 @@ end
 
 """
 Fill four branches with `count` random programs in four orders, compare them, and make one more edit in each one. Then a new branch gets the text after the edit in one step. `error_in`,
-`union_order` and `list_order` count known differences, which come from the order of the long numbers.
+`union_order`, `list_order` and `member_order` count known differences, which come from the order of the long numbers.
 """
 function compare_orders(random, count)
-    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :refused_groups, :compiled, :same_code, :ran, :unsure, :different))
+    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :refused_groups, :compiled, :same_code, :ran, :unsure, :different))
     mktempdir() do folder
         with_new_server(folder) do send
             send_edit(send, "branch", "texts", "main")
