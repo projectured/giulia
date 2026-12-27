@@ -45,6 +45,57 @@ const POWER_BODIES = [
     @test isempty(differences)
 end
 
+const SQUARE_PROGRAM = NUMBER_LIBRARY * """
+
+    function raise(x::Float64, n::Int)::Float64
+        return x ^ n
+    end
+    function raise(x::Float64, y::Float64)::Float64
+        return x ^ y
+    end
+    function raise(x::Float32, n::Int)::Float32
+        return x ^ n
+    end
+    function hide(value)::Any
+        return value
+    end
+    function raise_open(x::Float64, n::Int)::Any
+        return hide(x) ^ hide(n)
+    end
+    function raise_choice(x::Float64, y::Union{Int,Float64})::Float64
+        return x ^ y
+    end
+    function is_same(x, y)::Bool
+        return x === y
+    end
+    function compare_squares(text::String)
+        # The squares of these numbers go from below the smallest number to 4.0e-292. Behind that, the error of a square is a number that a float has.
+        start = reinterpret(Int, 2.0e-162)
+        step = (reinterpret(Int, 2.0e-146) - start) ÷ 20_000
+        counts = [0, 0, 0, 0, 0, 0]
+        for index in 0:19_999
+            x = reinterpret(Float64, start + index * step)
+            square = x * x
+            with_error = square + fma(x, x, -square)
+            single = reinterpret(Float32, Int32(400_000_000 + index * 9_000))
+            counts[1] = counts[1] + Int(!is_same(raise(x, 2), square))
+            counts[2] = counts[2] + Int(!is_same(raise_open(x, 2), square))
+            counts[3] = counts[3] + Int(!is_same(raise(x, 2.0), with_error))
+            counts[4] = counts[4] + Int(!is_same(raise_choice(x, 2.0), with_error))
+            counts[5] = counts[5] + Int(!is_same(raise(single, 2), single * single))
+            counts[6] = counts[6] + Int(is_same(square, with_error))
+        end
+        x = 2.6883278043121747e-154
+        return string(counts, " ", raise(x, 2), " ", raise_open(x, 2), " ", raise(x, 2.0), " ", raise(-1.3e200, 2), " ", raise(-1.3e200, 2.0), " ", raise(NaN, 2.0), " ", raise(-0.0, 1), " ", raise(-0.0, 2.0))
+    end
+    """
+
+@testset "a square near the smallest numbers: `x ^ 2` is `x * x`, and `x ^ 2.0` has the error of the product" begin
+    # These are the bits of Julia 1.14.0. An older Julia gives `x ^ 2` the error too when only the run knows the 2, so the test does not ask it.
+    answer = only(run_calls(compile_program(SQUARE_PROGRAM), ["compare_squares" => ""]))
+    @test answer.text == "[0, 0, 0, 0, 0, 19894] 7.227106383437918e-308 7.227106383437918e-308 7.227106383437919e-308 Inf Inf NaN -0.0 0.0"
+end
+
 const LOGARITHM_BODIES = [
     "a hard value" => "values = [$HARD_LIST]\nreturn FUNCTION(values[Int(reinterpret(UInt64, a) % UInt64($(length(HARD_FLOATS)))) + 1])",
     "any bits" => "return FUNCTION(reinterpret(Float64, a))",
