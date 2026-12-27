@@ -137,6 +137,10 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
   - The documents are done: [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation), [library.md](../../documentation/package/library/library.md#the-order-of-values) and
     [decision 264](../../documentation/design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method).
   - `main` 99f4183c4 is merged. The new seed (95b739f0d) has 5,392 functions in 5,218,997 bytes, and a second clone writes the same bytes. `CloneTest` passes with 90 % of its limit, and `SeedTest` passes. The exact rows with this seed are those of step 3.
+  - **A fault of step 2, which another session found in a trial merge:** `test = >=(k)` stopped the compiler with a `BoundsError`. `has_language_order` asks `has_order_method` also about a call with one value, and
+    `has_order_method` read a second value. Now it takes only two values. `TestProgramTest` has a test for `>=(k)`, but it runs here only by its name, and the branch did not run it. `LanguageMeaningTest` now has each comparison
+    with one value and with three values, so a file of each local run finds this. The files that the testing guide names for this branch pass: `TestProgramTest`, `ReaderProgramTest`, `LanguageProgramTest`,
+    `ReaderComparisonTest` and `KeptAnswerTest`.
   - Four records have their new values. Open: the record of "the compiler as a file compiles its source, instructions", which needs the word of the owner, and the land.
 
 ## 7. The decisions
