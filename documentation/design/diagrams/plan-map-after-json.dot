@@ -12,7 +12,8 @@ digraph plan_map_after_json {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  P5 [label="Port 5 · the whole editor\n(its window is drawn, in work)", group=M];
+  M2 [label="Macros 2 · syntax\n(part 1 of 5 built, in work)", group=M];
+  P5 [label="Port 5 · the whole editor\n(21 of 28 gestures equal, in work)", group=M];
   B5 [label="B5 · exact codes\nof the tests\n(1 of 4 parts done, in work)"];
 
   // waits for the steps that its arrows come from
@@ -22,7 +23,6 @@ digraph plan_map_after_json {
   A6 [label="A6 · proof"];
   D6 [label="D6 · proof"];
   E7 [label="E7 · proof"];
-  M2 [label="Macros 2 · syntax", group=M];
   M3 [label="Macros 3 · the\nmacro program", group=M];
   M4 [label="Macros 4 · the\nmacro step", group=M];
   M5 [label="Macros 5 · errors", group=M];

@@ -33,5 +33,9 @@ load_helpers("CloneUse")
             Move disk 2 from B to C
             Move disk 1 from A to C
             """)
+        # A second run would add the same functions to the program again, so it names the executable.
+        errors = joinpath(folder, "errors")
+        @test run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 5`); stderr = errors)).exitcode == 2
+        @test contains(read(errors, String), "run it with $clone/hanoi 5")
     end
 end

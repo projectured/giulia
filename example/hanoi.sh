@@ -12,6 +12,16 @@ fi
 folder=$1
 count=${2:-3}
 clone=$(cd "$(dirname "$0")/.." && pwd)
+if [ -e "$folder/hanoi" ]; then
+    echo "$folder has the executable of this example already: run it with $folder/hanoi $count, or say a new folder" >&2
+    exit 2
+fi
+
+# The version of `giulia` is the hash of its source files, in the order of the bytes of their names. `runtime/compile.sh` computes the same one.
+export LC_ALL=C
+is_current() {
+    [ "$("$clone/giulia" runtime-version 2> /dev/null)" = "$(cat "$clone"/runtime/* | sha256sum | cut -c 1-64)" ]
+}
 
 wait_for_server() {
     until grep -q "The server is ready" server.log; do
@@ -21,8 +31,8 @@ wait_for_server() {
 }
 set -v
 
-# Compile the command `giulia`. A clone needs this one time.
-[ -x "$clone/giulia" ] || sh "$clone/runtime/compile.sh" "$clone/giulia"
+# Compile the command `giulia`. A clone needs this one time, and again after a `git pull` that changes the folder `runtime`.
+is_current || sh "$clone/runtime/compile.sh" "$clone/giulia"
 
 # Start a server in the new folder. It keeps the program in the folder `store`, and it ends with this script.
 mkdir -p "$folder" && cd "$folder"
