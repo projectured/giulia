@@ -1,7 +1,5 @@
 load_helpers("Example", "NewServerUse")
 
-using Sockets
-
 # Each connection of an agent ends in a short time with an answer, also when the server can not do a step of its own work: its error output takes no text, or
 # the system gives it no process or no file. `HolderTest` ends the processes of a request at each place.
 
@@ -49,24 +47,17 @@ end
 close_file_number(file) = @ccall close(file::Cint)::Cint
 
 """
-Let a server have `count` open files, with connections of agents that send no request: each one takes a number. Return the connections. The server closes the files of the
-request before after its answer, and it takes a connection after the agent has it. So only two equal looks count, and each such look corrects the connections.
+The number of the spare file of a server, which is the last one of the files that it keeps from its start to its end. It is a copy of the socket that takes the connections,
+so the two have one socket.
 """
-function fill_file_numbers(folder, server, count)
-    idle = Sockets.PipeEndpoint[]
-    before = 0
-    @test wait_until() do
-        found = length(list_file_numbers(server))
-        is_quiet, before = found == before, found
-        is_quiet && found == count && return true
-        if is_quiet
-            append!(idle, [Sockets.connect(joinpath(folder, "socket")) for _ in 1:count-found])
-            foreach(_ -> close(pop!(idle)), 1:min(found - count, length(idle)))
-            before = 0
-        end
-        return false
+function find_spare_number(server)
+    sockets = Dict{String,Int}()
+    for number in sort(list_file_numbers(server))
+        link = try readlink("/proc/$server/fd/$number") catch; "" end
+        startswith(link, "socket:") && haskey(sockets, link) && return number
+        sockets[link] = number
     end
-    return idle
+    return error("the server has no spare file")
 end
 
 @testset "the end of a request" begin
@@ -117,22 +108,29 @@ end
         end
     end
 
+    # The limit of the system is one for the numbers, not for the count of the files: a new file gets the lowest free number, and that must be below the limit. So files with
+    # larger numbers, such as those of a request that ends just now, change nothing in what the server can open.
     @testset "an agent gets the reason when the server can open no more files" begin
         mktempdir() do folder
             check_server_files(folder, devnull) do send, server
-                run(`prlimit --pid $server --nofile=64:`)
-                messages = Set{String}()
-                for free in 0:6, command in (("branches",), ("show", "main"), ("set", "main"), ("branch", "side-$free", "main"))
-                    send("show", "main")
-                    idle = fill_file_numbers(folder, server, 64 - free)
-                    code, answer = send(command...; input = first(command) == "set" ? "const B = $free" : "")
-                    @test code == 0 || contains(answer, r"\"a fault in the server: .*[Tt]oo many open files\"")
-                    code == 0 || push!(messages, answer)
-                    foreach(close, idle)
-                    @test wait_until(() -> length(list_file_numbers(server)) < 32)
+                before = strip(read(`prlimit --pid $server --nofile --output SOFT --noheadings`, String))
+                spare = find_spare_number(server)
+                @test issubset(0:spare, list_file_numbers(server))
+                commands(name) = (("branches",), ("show", "main"), ("set", "main"), ("branch", name, "main"))
+                send_with_input(command) = send(command...; input = first(command) == "set" ? "const B = 1" : "")
+                run(`prlimit --pid $server --nofile=$(spare + 1):`)
+                @testset "no free number, $(first(command))" for command in commands("no-file")
+                    @test send_with_input(command) == (1, "{\"error\": \"a fault in the server: the server has too many open files\"}\n")
                 end
-                @test any(contains("\"a fault in the server: the server has too many open files\""), messages) && length(messages) > 2
-                foreach(free -> send("delete-branch", "side-$free"), 0:6)
+                # With some free numbers, a request comes to a later step before it ends, or it gets its answer.
+                @testset "$free free numbers, $(first(command))" for free in 1:8, command in commands("side-$free")
+                    run(`prlimit --pid $server --nofile=$(spare + 1 + free):`)
+                    code, answer = send_with_input(command)
+                    @test code == 0 || contains(answer, r"\"a fault in the server: .*[Tt]oo many open files\"")
+                end
+                run(`prlimit --pid $server --nofile=$before:`)
+                @test first(send("branches")) == 0
+                foreach(free -> send("delete-branch", "side-$free"), 1:8)
             end
         end
     end
