@@ -197,7 +197,8 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
   answer.
 - **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
   one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
-- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well.
+- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
+  no call names, if a call can select the method while the program runs: for example, a method that the program stores as a function in a field of type `Any`.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.
 - **`rename`** runs tests only if [a field is found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), by the old or new name or by a name that is a value. A new name

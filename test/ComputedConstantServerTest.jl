@@ -76,6 +76,11 @@ const CONSTANT_PROGRAM = """
         answer = ask("set"; input = "const FIRST::Int = SECOND + 1\n\nconst SECOND::Int = FIRST + 1")
         @test find_messages_of(answer) == ["FIRST" => "the value of the constant FIRST needs the constant itself through SECOND", "SECOND" => "the value of the constant SECOND needs the constant itself through FIRST"]
         @test ask("set"; input = "const SECOND::Int = 1 + 1") |> contains("\"errors\": []")
+        # The error of a constant that no function and no other constant reads.
+        @test find_messages_of(ask("set"; input = "const ALONE = \"5\" * 2")) == ["ALONE" => "`*` needs two numbers, it gets String and Int"]
+        @test ask("set"; input = "function make_other()\n    return 7\nend") |> contains("`*` needs two numbers, it gets String and Int")
+        @test ask("delete", "ALONE") |> contains("\"errors\": []")
+        ask("delete", "make_other()")
         answer = ask("set"; input = "function make_size()\n    println(\"loud\")\n    return 5\nend")
         @test find_messages_of(answer) == ["SIZE" => "make_size() can have an effect outside of the program, and nothing says when a constant computes its value"]
         ask("set"; input = CONSTANT_PROGRAM)

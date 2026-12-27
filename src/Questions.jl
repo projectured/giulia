@@ -291,6 +291,9 @@ parenthesis outside its braces. The entry `boxed f(Vector) where {*}` of a code 
 """
 is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0 && !is_selection_slot(slot)
 
+"Whether an exact slot is that of the general code of a method, `f(Vector) where {*}`, which a call with values of open types runs."
+is_general_slot(slot::String) = endswith(slot, "*}")
+
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 
