@@ -488,7 +488,12 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 - **A new version of the run process compiles all codes of a store again,** because the version is a part of their key. A measure of two versions on a copy of one store must therefore give both a version that the store does not have. Without this, the new
   server needed 401 s of processor time and the old one 153 s, and nearly all of the difference came from the codes that the old one found.
 
-**Way 2 is next,** on a branch of its own.
+**Way 2 is built** on the branch `last-search`. [Decision 277](../../documentation/design/architecture-decisions.md#277-the-last-search-before-a-run-stops-empties-a-row-of-pages) has the design and the numbers. What the build showed:
+
+- **The search does not move all small values.** The first form did this, from the last page to the first, and it did not help in the first trial: no page before the pages in use was free. The search now chooses the one row of pages that costs the fewest
+  free bytes, and it moves only the values of this row.
+- **It gives a run about 10 % more room when some of its arrays are large,** measured with random runs. The request with 1.55 GB in free pages did not run again, so its gain is not known.
+- **It does not help when the system has no memory left** (the stop above 4 GB of [decision 267](../../documentation/design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory)). A normal search starts before that stop, as in way 1.
 
 ### 5.12 The facts of a large cycle of calls
 
@@ -538,7 +543,7 @@ Each step lands alone, after its own word of the owner.
   `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
 - [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
 - [x] **The limit of 8 GB for the server, way 1 of section 5.11.** *Built and proven on 2026-12-27 on the branch `server-memory`, with the word of the owner.*
-- [ ] **The last search before a stop moves all small values, way 2 of section 5.11.** *The owner approved the build on a branch on 2026-12-27.*
+- [x] **The last search before a stop empties a row of pages, way 2 of section 5.11.** *Built on 2026-12-27 on the branch `last-search`, with the word of the owner. Open: the exact measures and the land.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
   **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
 - [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). That section has the measure with 16 processors, and one with 32 is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
