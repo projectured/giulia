@@ -139,6 +139,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 
 | [library/path.gl](../../../library/library/path.gl) | `joinpath` | two to six names, or a `Vector{String}` |
 | | `dirname`, `basename`, `splitdir`, `splitext`, `splitpath`, `normpath`, `isabspath`, `isdirpath` | the name of a file or a folder |
+| | `path_separator` | the text `"/"`, which Julia has as `Base.Filesystem.path_separator` |
 | [library/file.gl](../../../library/library/file.gl) | `isfile`, `isdir`, `islink`, `ispath`, `filesize`, `filemode`, `mtime`, `ctime`, `stat`, `lstat`, `samefile` | a path, or a `StatStruct` that `stat` gives |
 | | `readdir`, `walkdir`, `realpath`, `readlink`, `pwd`, `abspath`, `relpath` | a path |
 | | `read(path)`, `read(path, String)`, `readlines`, `eachline`, `write(path, text)`, `write(path, bytes)` | a whole file |
@@ -150,11 +151,12 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
-| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment as a `Vector{String}` with texts such as `A=1` |
+| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
 | | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
 | | `Pipe()`, `closewrite`, `RawFD` | a stream between two programs, and the number of an open file |
-| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `homedir`, `getpid` | the environment of the process |
+| | `which`, `isexecutable` | the name of a program, and a path |
+| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `getpid` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -673,7 +675,7 @@ end
 
 - **An error is the exception of Julia with its text:** `SystemError` for a file that does not open, `IOError` for the other calls, and `ArgumentError` for a name with a byte 0, for a wrong mode, and for a copy onto itself.
   `IOError` is the `Base.IOError` of Julia. In the text of an error, a byte 0 in a name is `\0`, and another
-  byte that Julia writes as `\x` or `\u` stays as it is.
+  byte that Julia writes as `\x` or `\u` stays as it is. `showerror` gives a `SystemError` the words of the system, as in `SystemError: opening file "a.txt": No such file or directory`.
 - **`readdir` always gives the names in their order,** also with `sort = false`.
 - **`walkdir` and `eachline` give an array** with all values. Julia finds the values while the loop runs, so a program that changes the files in the loop can see another result there.
   An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
@@ -769,9 +771,10 @@ end
 - **A request of an instance** must wait for each program that it starts, with `wait(process)`. Otherwise it stops with the reason `1 task of the request did not end` ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
 - **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
 - **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
-- **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table.
+- **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table. A pair with the value `nothing` takes its variable away. In `setenv` it gives the variable the text `nothing`, as in Julia.
+- **`which(name)`** gives the whole path of a program, or `nothing`. It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
 - **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
-- **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `addenv` and `setenv` with pairs, `run` with a number of a file above 2, and the signal of a group of programs.
+- **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `run` with a number of a file above 2, and the signal of a group of programs.
 
 ### The environment
 
@@ -784,10 +787,11 @@ end
 - **`ENV`** has `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!` and `keys`. A name that does not exist throws the `KeyError` of Julia, and a wrong name such as `""` a `SystemError`. A value gets its text as with `string`.
 - **It is the environment of the process:** for an executable that of the person who starts it, and for a run of the server that of the server.
 - **A change holds for this process** and for the programs that it starts.
+- **`withenv(action, "EDITOR" => "vi")`** calls `action` with other values and gives the old ones back at the end, also after an exception. The value `nothing` takes a variable away for this time. All tasks of the process see the change, as in Julia.
 - **`homedir()`** gives the value of `HOME`. Without it, Julia asks the list of the users of the system, and this library throws an `IOError`.
 - **`getpid()`** gives the number of the process.
 - **A test** that uses one of them needs `declares(outside_effect)`.
-- **What is missing:** `withenv`, a loop over `ENV`, `pop!`, and `length`. The first two wait for the type `Pair`.
+- **What is missing:** a loop over `ENV`, `pop!`, and `length`.
 
 ### The files of a test
 

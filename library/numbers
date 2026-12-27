@@ -194,6 +194,7 @@ show(IO, 8495) u6qc6bd3hq
 show(IO, 8572) dah1bdy1jo
 show(IO, 8614) p1c5h59srj
 show(IO, 8912) cnwzs1mc0i
+showerror(IO, 6771) kup4gcejw5
 showerror(IO, 6772) ojs99x76iy
 showerror(IO, 7108) lqeb6jdmbk
 showerror(IO, 8484) govcqlm9gc
@@ -1630,17 +1631,19 @@ write(String, Vector{UInt8}) bppop5584i
 8362(8355) qvp9clh21f
 8363 ijyn1gdkx9
 8363(8355) xja5j00f1q
+8363(8355, 7083{<:AbstractString}, Vararg{7083{<:AbstractString}}) t675rjg90k
 8363(8355, Any) sbxb43i66b
 8364 uw6k0x1zem
+8364(7141) kejq5r5k0j
 8364(8374) fwbej9qffu
 8364(Nothing) kg027k2uxz
-8364(Vector{String}) ppnfrkmqyb
-8365 nn5vjx2si6
-8365(String) m9luzj1zqu
+8364(Tuple) jwjhge1jqv
+8364(Vector{<:7083{<:AbstractString}}) aqbp0utmgy
+8364(Vector{<:AbstractString}) ylibefwjo2
 8366 phygnubljb
+8366(8355, 7141) lg048nlamz
+8366(8355, Vararg{7083{<:AbstractString}}) tkvwm387s5
 8366(8355, Vector{String}) fuqxyl6aiy
-8367 wwk5scvw39
-8367(Vector{String}, String) d5wi7ez2h1
 8368 crfovh86lj
 8369 b37mapqxbd
 8369(String) cef7px79ny
@@ -2499,28 +2502,27 @@ write(String, Vector{UInt8}) bppop5584i
 8897(AbstractVector, AbstractVector{Int}) z3g5heo6nl
 8898 jt2xg0u715
 8899 awwvctafn5
-8900 a88o30ahbh
-8900(AbstractString, Any, Int, Bool) h8kw84xrc7
-8901 dk0luxw7fl
-8901(8572, String) uiw6le5r6k
-8901(Any, String) oi747w5pdc
-8902 hhmoqxyq71
-8902(8683, String) jv9newtknd
-8902(Any, String) vtjzxfxlsa
-8903 jcj88sr5wi
-8903(Char, Int) oop8cgdqxj
-8904 jwpb39xq9v
-8904(String) nd94rwbth8
-8905 kcgud1boad
-8906 kqmadtnapx
-8906(AbstractString, Any) rikkmrx22r
-8907 kxpdeucsqo library/replacement.gl
-8908 me72byxgsh
-8909 mhgt9abwm7
-8909(IOBuffer, 8683, Int, String, Int, Int) szs7owcuoh
-8909(IOBuffer, Any, Int, String, Int, Int) ht7b3upzqr
-8910 mw3asx4yh3
-8910(IOBuffer, String, Char, Int) bf4f2ewzz2
+8900 br3qqgb1d9
+8900(Any, Any) gq97tuzhxy
+8901 valtikac4u
+8901(8355, Bool) lk9getyfun
+8902 gijeitr8ji
+8902(7141{String,String}, String) qftckud3pd
+8903 jr5vl9wfbu
+8903(Any, String, Any) fl3cy8eubo
+8904 m8fpg8lqju
+8904(Function, Vararg{7083{<:AbstractString}}) fi6ugttrq8
+8905 fl589e4f6r
+8905() ooomlsta1q
+8906 c273x61e6k
+8906(Int) ry0nedyua0
+8907 zz34378gj5
+8908 r138yv5c3u
+8908(AbstractString) g2eg40lf2b
+8909 riji9u3iu5
+8909(AbstractString) f1o3d9cp94
+8910 g5k7d45e9a
+8910(String) nwpmq19m5g
 8911 pfvvfds6a7
 8911(Char) g6dci2agw2
 8912 pjgnr6evmz
@@ -2529,3 +2531,25 @@ write(String, Vector{UInt8}) bppop5584i
 8914(8683) szlr8mmkfs
 8915 zoate30piz
 8915(IOBuffer, Any, String, String, Int, Int) tkf3hunz3c
+8916 a88o30ahbh
+8916(AbstractString, Any, Int, Bool) h8kw84xrc7
+8917 dk0luxw7fl
+8917(8572, String) uiw6le5r6k
+8917(Any, String) oi747w5pdc
+8918 hhmoqxyq71
+8918(8683, String) jv9newtknd
+8918(Any, String) vtjzxfxlsa
+8919 jcj88sr5wi
+8919(Char, Int) oop8cgdqxj
+8920 jwpb39xq9v
+8920(String) nd94rwbth8
+8921 kcgud1boad
+8922 kqmadtnapx
+8922(AbstractString, Any) rikkmrx22r
+8923 kxpdeucsqo library/replacement.gl
+8924 me72byxgsh
+8925 mhgt9abwm7
+8925(IOBuffer, 8683, Int, String, Int, Int) szs7owcuoh
+8925(IOBuffer, Any, Int, String, Int, Int) ht7b3upzqr
+8926 mw3asx4yh3
+8926(IOBuffer, String, Char, Int) bf4f2ewzz2

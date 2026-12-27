@@ -34,11 +34,11 @@ mutable struct PatternSearch₈₆₈₃{S}
     # The count of the ways that the search took back.
     tried_count₈₇₅₂::Int
     # Whether a match can start only at the place where the search starts.
-    is_anchored₈₉₀₈::Bool
+    is_anchored₈₉₂₄::Bool
     # The place where an empty match is not allowed, or 0.
     refused_place₈₆₆₄::Int
     # The place where the match must end, or 0.
-    wanted_end₈₉₀₅::Int
+    wanted_end₈₉₂₁::Int
 end
 
 # The first match from a place on, or `nothing`.
