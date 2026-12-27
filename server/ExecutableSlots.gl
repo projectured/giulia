@@ -20,19 +20,21 @@
 #   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`
 
 # The slots of an executable: `reached` holds all of them, with the slots that the run starts with in front, and `ended` those that stand for the values whose text can be in the
-# reason of the end of the run.
+# reason of the end of the run. `left_out` has the slots that a code of the executable names and that it does not hold.
 struct ExecutableSlots
     reached::Vector{Int}
     ended::Vector{Int}
+    left_out::Vector{Int}
 end
 
 # A method that an open call can select. The program needs its slot when it can make a value for each open place of the call that the method takes there.
 struct SelectableMethod
+    name::Int                                # the function of the call
     call_types::Vector{Int}
     taken_types::Vector{Int}                 # at each place, the type that the method takes
     slot::Int                                # the slot of the code that the call then needs
     result::Int                              # the type that the code of the call names for an open result, or 0
-    next_made::Vector{Int}                   # for each place, the first made type that it was not compared with yet, or 0 when a value can be there; behind the places, one more for `needs_own_value`
+    next_made::Vector{Int}                   # for each place, the first made type that it was not compared with yet, or 0 when a value can be there; behind the places, one more for `needs_method`
 end
 
 # `kept` has the slots whose code the program can run. `named` has the types and the lists of methods whose number a code needs, also when the program never makes such a value.
@@ -48,6 +50,8 @@ mutable struct ExecutableLists
     waiting_methods::Vector{SelectableMethod}
     waiting_ends::Vector{Int}                # the slots `ended T` whose function for the text is not in `kept` yet
     ended::Vector{Int}
+    seen::Vector{Int}                        # the slots that a code in the file names
+    seen_places::NumberMap
 end
 
 # What the program needs because of one kept slot. A step can ask a question that has no answer yet, and it then starts again. So it keeps its finds apart from the lists until it has
@@ -86,7 +90,9 @@ function add_named!(program::Program, lists::ExecutableLists, slot::Int)
         if find_value(lists.named_places, next) == 0
             set_value!(lists.named_places, next, 1)
             push!(lists.named, next)
-            for named in list_direct_names(program, next)
+            direct = list_direct_names(program, next)
+            add_new_slots!(direct, lists.seen_places, lists.seen)
+            for named in direct
                 if is_type_slot(program.names, named) || is_type_list_slot(program.names, named)
                     push!(waiting, named)
                 end
@@ -225,14 +231,9 @@ function make_waiting_method(program::Program, call::Int, taken_types::Vector{In
     for type in call_types
         push!(next_made, Int(is_open_type(program, type)))
     end
-    push!(next_made, Int(needs_own_value(program, call, call_types)))
-    return SelectableMethod(call_types, taken_types, slot, result, next_made)
-end
-
-# Whether a method can take a call only when one of the values has a type of the program. The language computes `length`, `==` and the other functions of `keeps_method_of_arrays` itself for
-# each array, so no array reaches their methods for an `AbstractVector`.
-function needs_own_value(program::Program, call::Int, call_types::Vector{Int})
-    return keeps_method_of_arrays(find_function_name(program, call)) && !has_own_type(program.names, call_types)
+    name = find_function_name(program, call)
+    push!(next_made, Int(keeps_method_of_arrays(name) && !has_own_type(program.names, call_types)))
+    return SelectableMethod(name, call_types, taken_types, slot, result, next_made)
 end
 
 # The methods that the direct code of an open call can select.
@@ -319,19 +320,54 @@ function fits_place(program::Program, method::SelectableMethod, place::Int, made
     return can_meet(program, made, method.call_types[place]) && can_meet(program, made, method.taken_types[place])
 end
 
-# The same for each place in `next_made`. Behind the last place of the call, the made type is a type of the program that fits one of the places.
+# The same for each place in `next_made`. Behind the last place of the call, the call with the made type at one of the places needs a method.
 function can_take_type(program::Program, method::SelectableMethod, place::Int, made::Int)
     if place <= length(method.call_types)
         return fits_place(program, method, place, made)
-    elseif !is_own_type(program.names, made)
-        return false
     end
     for other in 1:length(method.call_types)
-        if fits_place(program, method, other, made)
+        if fits_place(program, method, other, made) && needs_method(program, method, other, made)
             return true
         end
     end
     return false
+end
+
+# Whether the code of a call asks for a method when the value at a place has a made type. The language computes `length`, `==` and the other functions of `keeps_method_of_arrays` itself for
+# each array, so no array reaches a method of `length` for an `AbstractVector`. A value of the program needs a method, and so do values for which the language computes nothing: a
+# number of `value[]`, and also an array there.
+function needs_method(program::Program, method::SelectableMethod, place::Int, made::Int)
+    if is_own_type(program.names, made)
+        return true
+    end
+    lists = make_type_lists()
+    for index in 1:length(method.call_types)
+        types = [made]
+        if index != place
+            types = list_place_types(program, method, index)
+        end
+        lists = extend_type_lists(lists, types)
+    end
+    for list in lists
+        if !has_language_meaning(program.names, method.name, list)
+            return true
+        end
+    end
+    return false
+end
+
+# The types of the language that a value at a place of a method can have. A place without one, such as that of a `Tuple` or of a struct, gives the type of the method.
+function list_place_types(program::Program, method::SelectableMethod, place::Int)
+    types = Int[]
+    for type in list_language_types(program, method.taken_types[place])
+        if can_meet(program, type, method.call_types[place])
+            push!(types, type)
+        end
+    end
+    if length(types) == 0
+        push!(types, method.taken_types[place])
+    end
+    return types
 end
 
 # Move each waiting method that the program can select into the lists. A method can give a struct in its plain fields, so the type of an open result counts as made here.
@@ -498,6 +534,7 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
         return
     end
     direct = list_direct_names(program, slot)
+    add_new_slots!(direct, lists.seen_places, lists.seen)
     needs = find_slot_needs(program, slot, direct)
     while !has_each_answer!(program)
         needs = find_slot_needs(program, slot, direct)
@@ -565,7 +602,8 @@ end
 # The slots that an executable needs when its run starts with some slots: a function, and the types of its arguments.
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
-    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), SelectableMethod[], Int[], Int[])
+    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), SelectableMethod[], Int[], Int[], Int[],
+                            make_number_map())
     for slot in starts
         if is_type_slot(names, slot)
             add_named!(program, lists, slot)
@@ -603,5 +641,7 @@ function find_executable_slots(program::Program, starts::Vector{Int})
     add_new_slots!(starts, places, reached)
     add_new_slots!(lists.kept, places, reached)
     add_new_slots!(lists.named, places, reached)
-    return ExecutableSlots(reached, lists.ended)
+    left_out = Int[]
+    add_new_slots!(lists.seen, places, left_out)
+    return ExecutableSlots(reached, lists.ended, left_out)
 end

@@ -163,7 +163,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         array_type = image.slot_numbers[3]
     end
     code_place = round_to_page(list_place + 13 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions))
-    for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
+    for word in [count_table_slots!(program, image, slots.left_out), length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
                  length(conditions), text_type, array_type, length(ended), instruction_sets]
         append_word!(bytes, word)
     end
@@ -190,6 +190,19 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
+end
+
+# The number of slots in the table of an executable. The code of an open call also names the methods that the file leaves out. The run process fills their places in the table too, so that a
+# call of one ends with a reason.
+function count_table_slots!(program::Program, image::CodeImage, left_out::Vector{Int})
+    count = image.largest
+    for slot in left_out
+        number = get_slot_number!(program, slot)
+        if number > count
+            count = number
+        end
+    end
+    return count
 end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the

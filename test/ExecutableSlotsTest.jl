@@ -642,6 +642,22 @@ const LIBRARY_SOURCES = [
     ("a set", "keys = Set{Any}()\n    values = Any[keys, 2]\n    push!(values[1], Small(5))\n    println(name_kind(values[1]), Small(5) in values[1], 5 in values[1], values[1])\n" *
         "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
 
+# Calls of `getindex`, `length` and the other functions that the language computes itself for an array, with values of the language for which it computes nothing. A method of the program or of
+# the library takes such a call. The code of an open call copies a very small method, so these methods are not inlined.
+const LANGUAGE_VALUES = [
+    ("a number without a place", "@noinline function Base.getindex(value::Number)\n    return value\nend\n", "values = Any[Small(1), 2, Int32(3)]\n    println(values[2][], values[3][])", "23\n"),
+    ("a number without a place, and a struct", "@noinline function Base.getindex(value::Union{Number,Small})\n    return value\nend\n", "values = Any[[1], 2, 3.5]\n    println(values[2][], values[3][])", "23.5\n"),
+    ("a number with a name as its place", "@noinline function Base.getindex(value::Int, name::Symbol)\n    return value\nend\n", "values = Any[Small(1), 2, :a]\n    println(values[2][values[3]])", "2\n"),
+    ("an array without a place", "@noinline function Base.getindex(items::A)::T where {T, A<:AbstractVector{T}}\n    return items[1]\nend\n", "values = Any[Small(1), [5]]\n    println(values[2][])", "5\n"),
+    ("an array with an array as its place", "$LIBRARY\n$(read_library_group("range.gl"))\n", "values = Any[Small(1), [5, 6, 7], [1, 3]]\n    println(values[2][values[3]])", "[5, 7]\n"),
+    ("a tuple with names and a tuple as its place", "@noinline function Base.getindex(value::NamedTuple, places::Tuple)\n    return 5\nend\n",
+        "values = Any[(a = 1, b = 2), (1, 2)]\n    println(values[1][values[2]])", "5\n"),
+    ("the length of a symbol", "@noinline function Base.length(value::Symbol)\n    return 7\nend\n", "values = Any[Small(1), :a]\n    println(length(values[2]))", "7\n"),
+    ("the copy of a number", "@noinline function Base.copy(value::Int)\n    return value\nend\n", "values = Any[Small(1), 2]\n    println(copy(values[2]))", "2\n"),
+    ("the copy of a text", "@noinline function Base.copy(value::String)\n    return value\nend\n", "values = Any[Small(1), \"a\"]\n    println(copy(values[2]))", "a\n"),
+    ("a step over a symbol", "@noinline function Base.iterate(value::Symbol)\n    return (1, 2)\nend\n", "values = Any[Small(1), :a]\n    println(iterate(values[2]))", "(1, 2)\n"),
+    ("the places of a number", "@noinline function Base.eachindex(value::Int)\n    return value\nend\n", "values = Any[Small(1), 2]\n    println(eachindex(values[2]))", "2\n")]
+
 const PARSE_NUMBER = """
 
     function parse_number(arguments::Vector{String})::Int
@@ -750,6 +766,19 @@ const ENDS = """
                 # The count has the descriptions of the types that the lists of the methods name. A program with a dictionary has many functions more.
                 counts = [read_number_field(answer, "functions") for answer in (without, beside, first(build_main(send, folder, "with-dictionary", make_program(LIBRARY, "$body\n    println(Dict{String,Int}())"))))]
                 @test counts[2] <= counts[1] + 20 && counts[3] >= counts[2] + 40
+            end
+        end
+    end
+
+    @testset "an executable has the methods for values for which the language computes nothing" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for (index, (name, definitions, body, output)) in enumerate(LANGUAGE_VALUES)
+                    @testset "$name" begin
+                        _, path = build_main(send, folder, "language-$index", make_program(definitions, body))
+                        @test run_file(path) == (0, output, "")
+                    end
+                end
             end
         end
     end
@@ -906,6 +935,17 @@ const ENDS = """
                 text = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program."
                 code, output, errors = run_file(path)
                 @test (code, output) == (1, "small\n") && startswith(errors, "damaged: $text\ndamaged: made from program ")
+                # The second program has the method `length(::Small)` in addition, and its file leaves it out. All other slots got their numbers with the first program, so no slot in the file has
+                # a larger number. The table still has a place for the method: the run process fills each place of the table, and a call behind its end jumps to the address 0.
+                left_out = "@noinline function Base.length(value::Small)\n    return 7\nend\n"
+                body = "values = Any[[1, 2], 3]\n    println(name_kind(values[1]), length(values[1]))"
+                build_main(send, folder, "without-method", make_program("", body))
+                _, path = build_main(send, folder, "left-out", make_program(left_out, body))
+                @test run_file(path) == (0, "another2\n", "")
+                bytes = read(path)
+                list = only(read_words(length(bytes) - 16, 1))
+                table_size, block_count = read_words(list, 2)
+                @test table_size > maximum(read_words(list + 13 * 8, 2 * block_count)[1:2:end])
             end
         end
     end
