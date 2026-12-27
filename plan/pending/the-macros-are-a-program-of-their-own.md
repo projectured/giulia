@@ -648,7 +648,8 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
 - **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
-- **Two of the 32 real macros wait** for the simple forms of the other branch: `gesture_case` and `reference_case`.
+- **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
+  `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.
 
 **Part 2, a call is a thing:**
 
@@ -677,7 +678,7 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
 **Part 4, `Code` and `parse_code`.** All of it is a proposal of this session, except the type `Code` itself:
 
-- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs about half of the 1,267 definitions. It takes texts that no program can
+- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs about half of the 1,318 definitions. It takes texts that no program can
   have, such as a struct with two equal fields, and then an editor shows no error for them.
 - **`Code` stands beside `parse_code` and not in the library.** So it has one definition with one number, also in a program without the library.
 - **The branch has the name `giulia-parser`.** The design had the name `parser`, but agents name a branch after their work, and `parser` is then a likely name.
@@ -696,9 +697,9 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
   | --- | --- | --- |
   | without the merge | 332,321 | 4 |
   | with the merge, without a call | 332,321 | 4 |
-  | with a call of `parse_code` | 923,617 | 870 |
+  | with a call of `parse_code` | 927,329 | 878 |
 
-  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 867 functions in 5.5 s.
+  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 875 functions. An earlier build with 867 functions needed 5.5 s.
 - **The trees agree with the parser of Julia:** in 4,863 random texts with macros, in 1,076 definitions of the compiler, and in 682 texts that a random change made from a program with each form. No tree was different. Julia
   has two trees for one meaning in some cases, and [the document of the parser](../../documentation/package/parser/parser.md#what-a-code-is) has the list.
 - **One limit for the macros of step 4:** the language has no symbol with the name of a keyword or of an operator. A macro that asks for `:if` or `:(=)` must write `Symbol("if")` and `Symbol("=")`.
@@ -713,4 +714,4 @@ The number of parts is fixed. Each one ends with its near tests green, the docum
   macro adds.
 - [x] **Part 3: a name in a `quote`,** with two programs, and the errors before step 4. *Done when* each rule for a name and each of the three errors has a test.
 - [x] **Part 4: `Code` and `parse_code`.** *Done when* random texts give the tree that the parser of Julia gives, without the lines and with one form for one meaning, and the three sizes are in this section.
-- [ ] **Part 5: the documents,** with decision 273. *Done when* no document says that the language has no macros.
+- [x] **Part 5: the documents,** with decision 273. *Done when* no document says that the language has no macros.
