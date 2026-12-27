@@ -2472,9 +2472,14 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - **`parse` takes no part of a text,** and a constant can not hold a tuple. Both are limits of the language that this part met. The library copies the digits of a group, and the tuple stands in its function.
 - **A proposal of the assistant for the four forms that can throw:** the converter writes the type, as in `parse(Int, found[2]::SubString{String})`. The compiler keeps its rule that a call needs a method for each possible value, because this rule finds real faults, and a group is not
   special. For a group without a match, the program then throws a `TypeError` in place of a `MethodError`. *Rejected:* a call that throws in the run when the group is `nothing`.
-- *Found:* **the three forms that write `nothing` are a fault of the compiler,** and they need no change of a program. The compiler makes a method of `print` or `show` for a union. The checker then uses a rule on it that is only for the methods of a program: an argument has an exact
+- *Found:* **the three forms that write `nothing` are a fault of the compiler, fault 234,** and they need no change of a program. The compiler makes a method of `print` or `show` for a union. The checker then uses a rule on it that is only for the methods of a program: an argument has an exact
   type when a type of the union is below `Number`, `Real`, `AbstractString` or `AbstractChar`. No pattern is necessary: `string(money)` with a `Union{Nothing,Money}` is refused when `Money <: Number`, and it works without this type above `Money`. The rule must hold only for a method that a
-  program writes. The repair changes the compiler, so it needs a new seed.
+  program writes. The repair changes the compiler, so it needs a new seed. It is no part of 4.5.3. The source shows which methods of the compiler the rule reaches, and only the first kind ran:
+  - `show`, `print` and `showerror` of a value of a union;
+  - `print` of more than one value, when one is a `Money` and another one has an open type, and `print(target, money)`, when only the run knows whether `target` is an `IO`;
+  - `hash(value)` with one value of a union.
+
+  `==`, `isequal`, `isless` and the operators have no such method, because the compiler makes it either for exact types or for `(Any, Any)`.
 - *Open:* `eachsplit` with a pattern, which needs the `eachsplit` of the branch `editor-functions`.
 
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
