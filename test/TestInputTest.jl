@@ -158,7 +158,8 @@ end
 function ask_without_folder(folder, arguments...; input = "")
     text = join(argument * '\0' for argument in arguments) * input
     connection = Sockets.connect(joinpath(folder, "socket"))
-    write(connection, sizeof(text), length(arguments), text)
+    # One write: the server can end the connection when it has the whole request, and a write after that has an error.
+    write(connection, [reinterpret(UInt8, [sizeof(text), length(arguments)]); codeunits(text)])
     return String(read(connection))
 end
 
