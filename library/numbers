@@ -11,6 +11,7 @@
 ::(8320, Any) wb4q96u3ak
 ::(8320, Any, Any) b6fibt5cg7
 <(Any) tsvvtbfp2u
+<(Tuple, Tuple) ohjsyjvkdy
 <=(Any) rso91k4qhq
 ==(7083, 7083) rt20nlokl9
 ==(7089, 7089) ww8yov81ra
@@ -41,6 +42,7 @@ copy(7142) l09so8enqz
 copy(7205) klgfrw0jcr
 copy(AbstractVector) rsgm9sk2ni
 eachindex(AbstractVector) l16qr69agw
+eachindex(Tuple) x02xdaqurj
 fetch(103) woa90krb73
 getindex(5797) jt07z4c1no
 getindex(7140, Any) gmerr0xj7x
@@ -55,6 +57,7 @@ getindex(7210{Int}, 7210{Int}) k94kfc05fm
 getindex(AbstractString, 7207{Int}) e10nrpjbg3
 getindex(AbstractString, 7209{Int,Int}) rhk2tg7diq
 getindex(AbstractVector, 7205{Int}) x935rsiepu
+getindex(AbstractVector, AbstractVector{Int}) rsiywc4mxk
 getindex(Tuple, 7205{Int}) bhk5rjwc7n
 getindex(Vector, 7209{Int,Int}) p8aj7ubqtc
 hash(7083, UInt64) m58jilbxrh
@@ -79,9 +82,10 @@ isequal(AbstractVector, AbstractVector) vxqy9zyl6v
 isequal(Any) wldp8k6u5n
 isequal(String, 7195{String}) r0j15uuw4i
 isless(7083, 7083) xkehbg4jjr
-isless(7195{String}, 7195{String}) sefqjv6kpk
-isless(7195{String}, String) xu3yjrnw9s
-isless(String, 7195{String}) enrnd6ute6
+isless(AbstractString, AbstractString) avzwgm74p0
+isless(AbstractVector, AbstractVector) u5shlas5d0
+isless(Symbol, Symbol) df6ntw1u2d
+isless(Tuple, Tuple) tw9fk485fu
 iterate(7083, Int) ztrr5z3j2w
 iterate(7089, Tuple) ikxw6pfy2g
 iterate(7140, Tuple) t7skuwcsov
@@ -1114,10 +1118,10 @@ write(String, Vector{UInt8}) bppop5584i
 7216 s89cblakh3
 7216(AbstractVector, 7205{Int}) qjdiypztiu
 7217 mo239k9243
-7217(7205{Int}) lefv2e47rg
 7217(7210{Int}) vsdwbkiyob
+7217(AbstractVector{Int}) f67vs7fp2s
 7218 avkhn58465
-7218(AbstractVector, 7205{Int}) c087kl23lj
+7218(AbstractVector, AbstractVector{Int}) tdb078qmgf
 7219 nqujjerj3v
 7219(Any, Int, Int) k7ictbow7z
 7220 eu3r7yqahh
@@ -1272,13 +1276,6 @@ write(String, Vector{UInt8}) bppop5584i
 8282(AbstractString, AbstractString) dzj000rtke
 8282(Any, Any) uijlgj9x31
 8282(String, String) qxqx3lyswo
-8283 w6fl158kfv
-8283(7083, 7083) z4417s13ne
-8283(AbstractString, AbstractString) q8skd5l78z
-8283(AbstractVector, AbstractVector) e0gst9a9a9
-8283(Any, Any) kx9w5bqzzy
-8283(Symbol, Symbol) bsdh6q7wi9
-8283(Tuple, Tuple) eez0lt6ovn
 8284 msekek4g8n
 8284(Vector, Int, Any) b7j2cwy2ct
 8285 w0z89qktsr
@@ -1315,8 +1312,6 @@ write(String, Vector{UInt8}) bppop5584i
 8292(AbstractVector{Any}, AbstractVector{Any}) p04cpz1v5n
 8292(Any, Any, Any) lsntl4d8hx
 8292(Any, Any, Any, Any) yef2og2luq
-8293 wql969euk4
-8293(Union{AbstractVector,Tuple}, Union{AbstractVector,Tuple}) fdyuwzxy4u
 8294 sk937cwxrq
 8294(7208{Int}) pxv9ya5gqc
 8294(AbstractVector) hb0437dnc1
