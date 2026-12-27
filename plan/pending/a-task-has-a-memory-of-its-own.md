@@ -2,8 +2,8 @@
 
 > **Status (2026-12-26): the design and the plan are approved, and step 1, the probe, is done** ([its numbers](#93-the-result-of-the-measurement)). The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26. On the same day the
 > owner said *"You can implement this plan"* (19:48 UTC). The steps go in their order, and the plan still stops where section 4 names a decision of the owner: step 2 needs the new measurement and a word of the owner with its numbers.
-> **The new measurement is done (2026-12-27)** ([its results](#104-the-results)), and all three ways hold. The assistant proposes another order of the changes. On the same day the owner said that this question waits: *"the design question should
-> wait"*. So the order of 2026-12-26 stays, and no change of the memory starts before a word of the owner.
+> **The new measurement is done (2026-12-27)** ([its results](#104-the-results)), and all three ways hold. In the evening of the same day the owner chose the order: *"Ok, do 1 and 2, but I guess 3 and 4 also makes sense"*. So the
+> search first fetches ahead (F), then it runs on many threads (B), and then step 2 comes (A) ([the order](#the-proposal)).
 > Nothing of the language is built.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
 >
@@ -486,8 +486,13 @@ It is a proposal of the assistant: **first F, then B, and then A as step 2 of th
 - **The weak side of B:** without free processors it gains nothing. Then F gives 79 s, and C would give 60 s.
 - **Less garbage** is as fast as F, and it can come at any time.
 
-The order that the owner gave on 2026-12-26 has A directly after this measurement. So the proposal changes it, and it needs a word of the owner. **The owner saw the proposal on 2026-12-27 and said that the question waits.** Until then
-the order of 2026-12-26 stays, nobody builds F, and nobody writes the design of B.
+The order that the owner gave on 2026-12-26 has A directly after this measurement, so the proposal needed a word of the owner. **The owner agreed in the evening of 2026-12-27.** The assistant had named the ways 1 to 4: F, B, A and C. The answer:
+*"Ok, do 1 and 2, but I guess 3 and 4 also makes sense, maybe not in all programs but there are certainly benefits. Are we going to do 3 and 4 too?"* So the order is:
+
+1. [ ] **F, the fetch ahead,** on a branch of its own.
+2. [ ] **B, the search on many threads.** Its design comes first, in this plan, and the owner sees it before the build.
+3. [ ] **A, the open arenas.** It is step 2 of this plan.
+4. [ ] **C, the search of only the new values.** The owner sees a benefit in it. The assistant proposes to decide after a new measurement, because F, B and A each take a part of its gain.
 
 #### How to run it again
 
