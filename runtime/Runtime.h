@@ -704,7 +704,7 @@ typedef struct Machine {
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
-    Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
+    Array *(*make_array)(char **table, int64_t type, int64_t count, char *nothing);
     Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     // `holds_value` says whether a value is one of a type.
     const int64_t *selected_types;

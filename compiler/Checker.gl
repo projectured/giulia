@@ -1265,7 +1265,7 @@ end
 function can_be_undefined(checker::FunctionChecker, type::Int)::Bool
     names = checker.program.names
     if type == NAME_STRING || type == NAME_SYMBOL || is_type_of_types(type) || is_vector_type(names, type) || is_open_type(checker.program, type)
-        return !holds_nothing_first(checker, type)
+        return find_first_value_type(checker, type) == 0
     elseif is_plain_or_address(names, type) || !is_layout_known(checker.program, type)
         return false
     end
@@ -1310,10 +1310,19 @@ function find_undefined_field(checker::FunctionChecker, type::Int)
     return 0
 end
 
-# Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
-# and `Nothing` is the first one.
-function holds_nothing_first(checker::FunctionChecker, type::Int)
-    return is_union_type(checker.program.names, type) && has_number(get_member_types(checker.program.names, type), NAME_NOTHING_TYPE) && has_no_address(checker, type, Int[])
+# The type of the value without data that each element of a new array has, or 0. In Julia, an array keeps the values of a union in itself when no type of the union has an address.
+# `Missing` is the first type, and `Nothing` the next one.
+function find_first_value_type(checker::FunctionChecker, type::Int)
+    names = checker.program.names
+    if !is_union_type(names, type)
+        return 0
+    end
+    for first in [NAME_MISSING, NAME_NOTHING_TYPE]
+        if has_number(get_member_types(names, type), first) && has_no_address(checker, type, Int[])
+            return first
+        end
+    end
+    return 0
 end
 
 # Whether no value of a type is or holds an address of a value in Julia. A struct can hold a value of its own type only by an address, as in `Union{Nothing,Node}`.

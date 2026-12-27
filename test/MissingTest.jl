@@ -43,6 +43,27 @@ const MISSING = """
     function Base.length(value::Mark)
         return value.size
     end
+    mutable struct Empty
+        size::Int
+        value::Union{Missing,Nothing,Int}
+        text::Union{Missing,String}
+        function Empty()
+            return new(1)
+        end
+    end
+    mutable struct Room{T}
+        size::Int
+        value::Union{Missing,T}
+        function Room{T}() where {T}
+            return new{T}(1)
+        end
+    end
+    function make_room(::Type{T}) where {T}
+        return Room{T}()
+    end
+    function make_new_items(::Type{T}) where {T}
+        return Vector{T}(undef, 2)
+    end
     function hide(value::Any)::Any
         return value
     end
@@ -109,6 +130,9 @@ const MISSING = """
     function make_choices(value)
         return Union{Missing,Float32}[value, 2, missing]
     end
+    function get_maybe(::Type{T}) where {T}
+        return Union{T,Missing}
+    end
     function catch_call(run)
         try
             return run()
@@ -135,6 +159,11 @@ const MISSING = """
     append!(calls, ["typeof(missing) === Missing", "Missing <: Any", "Missing <: Item", "Missing <: Union{Missing,Int}", "Union{Missing,Int}", "Union{Int,Missing,Nothing}", "Vector{Missing}", "Vector{Union{Missing,Float64}}", "isconcretetype(Missing)",
                     "isstructtype(Missing)", "ismutabletype(Missing)", "isbitstype(Missing)", "isabstracttype(Missing)", "fieldcount(Missing)", "supertype(Missing)", "Missing[]", "find_size()", "get_or_zero(3)", "set_value(3)", "set_value(hide(3))",
                     "Cell(3)", "Cell(hide(3))", "Cell(nothing)", "make_choices(1.5)", "make_choices(hide(UInt8(2)))", "give_maybe(3)", "give_maybe(hide(3))", "Union{Missing,Nothing,Float32}[1.5, 3, missing, nothing]", "Union{Missing,Float32}[]"])
+    # A new array and an empty field have `missing` when no type of the union has an address.
+    append!(calls, ["Vector{Union{Missing,Int}}(undef, 2)", "Vector{Union{Int,Nothing,Missing}}(undef, 2)", "Vector{Union{Missing,Nothing}}(undef, 1)", "Vector{Missing}(undef, 2)", "Vector{Union{Missing,Label}}(undef, 1)", "Empty().value", "Room{Int}().value",
+                    "make_room(Int).value", "make_room(hide(Int)).value", "make_room(hide(Union{Nothing,Int})).value", "make_new_items(Union{Missing,Int})", "make_new_items(hide(Union{Missing,Int}))",
+                    "make_new_items(hide(Union{Missing,Nothing,Int}))", "make_new_items(hide(Union{Nothing,Int}))", "make_new_items(hide(Missing))", "catch_call(() -> Empty().text)", "catch_call(() -> make_room(hide(String)).value)",
+                    "Union{Label,Missing}", "Union{Nothing,Missing,Label}", "get_maybe(Int)", "get_maybe(hide(Int))", "get_maybe(hide(Union{Nothing,Int}))", "get_maybe(hide(Missing))", "Vector{Union{Missing,Label}}"])
     @test find_call_differences(MISSING, ["string($call)" for call in calls]) == []
 end
 

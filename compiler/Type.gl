@@ -665,16 +665,19 @@ function get_member_types(names::TextTable, type::Int)
     return get_type_arguments(names, type)
 end
 
-# The type that holds the values of some types. A union has one form: each type one time, `Nothing` first, and the others in the order of
+# The type that holds the values of some types. A union has one form: each type one time, `Missing` first, then `Nothing`, and the others in the order of
 # their texts. Without a type, it is `Union{}`.
 function make_union_type(names::TextTable, types::Vector{Int})
     texts = String[]
     numbers = Int[]
+    has_missing = false
     has_nothing = false
     for type in types
         for member in get_member_types(names, type)
             if member == NAME_ANY
                 return NAME_ANY
+            elseif member == NAME_MISSING
+                has_missing = true
             elseif member == NAME_NOTHING_TYPE
                 has_nothing = true
             elseif !has_number(numbers, member)
@@ -684,15 +687,22 @@ function make_union_type(names::TextTable, types::Vector{Int})
         end
     end
     sort_texts!(texts)
-    text = join_texts(texts, ",")
-    if has_nothing && length(texts) == 0
-        return NAME_NOTHING_TYPE
-    elseif has_nothing
-        text = combine_texts(["Nothing,", text])
-    elseif length(texts) == 1
+    first_texts = String[]
+    if has_missing
+        push!(first_texts, "Missing")
+        push!(numbers, NAME_MISSING)
+    end
+    if has_nothing
+        push!(first_texts, "Nothing")
+        push!(numbers, NAME_NOTHING_TYPE)
+    end
+    if length(numbers) == 1
         return numbers[1]
     end
-    return get_number!(names, combine_texts(["Union{", text, "}"]))
+    for text in texts
+        push!(first_texts, text)
+    end
+    return get_number!(names, combine_texts(["Union{", join_texts(first_texts, ","), "}"]))
 end
 
 # Whether a type has something in braces, such as `Vector{Int}`, `Union{A,B}` or `Box{T}`. A type of the language with a fixed name, such as

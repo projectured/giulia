@@ -651,8 +651,9 @@ static void append_compiler_name(TypeKey *bytes, const char *text, const char *e
     }
 }
 
-// Whether a member stands before another one in a union of the compiler: `Nothing` is the first member, and the others have the order of their texts.
+// Whether a member stands before another one in a union of the compiler: `Missing` is the first member and `Nothing` the next one, and the others have the order of their texts.
 static bool is_member_before(const Text *name, const Text *other_name) {
+    if (has_text(name, "Missing") || has_text(other_name, "Missing")) return !has_text(other_name, "Missing");
     if (has_text(name, "Nothing") || has_text(other_name, "Nothing")) return !has_text(other_name, "Nothing");
     TypeKey text = {0}, other = {0};
     append_compiler_name(&text, name->bytes, name->bytes + name->count);
@@ -1099,9 +1100,14 @@ static bool has_no_address(char **table, int64_t type, const HolderType *holders
     return true;
 }
 
-// Whether a new element or a field without a value is `nothing`, as `holds_nothing_first` of `compiler/Checker.gl` says. `filler` is the value `nothing`.
-static bool starts_with_filler(char **table, int64_t type, const char *filler) {
-    return ((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION && has_no_address(table, type, NULL) && is_type_below(table, get_type(filler), type, NULL);
+// The value `missing` or `nothing` that a new element and a field without a value have, as `find_first_value_type` of `compiler/Checker.gl` says, or NULL.
+static char *find_first_value(char **table, int64_t type, char *nothing) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->kind != DESCRIPTION_UNION || !has_no_address(table, type, NULL)) return NULL;
+    const int64_t *members = description->places + description->place_count;
+    for (int64_t index = 1; index <= members[0]; index++)
+        if (((const TypeDescription *)table[members[index]])->kind == DESCRIPTION_MISSING) return make_object(table, members[index], 0);
+    return is_type_below(table, get_type(nothing), type, NULL) ? nothing : NULL;
 }
 
 // A struct of a type from the values of its first fields, which it converts as `new` of Julia does. When a field has no value, `nothing` stands behind the values.
@@ -1115,18 +1121,19 @@ static char *make_struct(char **table, int64_t type, char *const *values, int64_
     memset(object, 0, description->size);
     for (int64_t index = 0; index < part->count; index++) {
         const int64_t *field = part->fields + 2 * index;
+        char *first_value = index < count ? NULL : find_first_value(table, field[1], values[count]);
         if (index < count) write_open_value(table, field[1], object + field[0], converted[index]);
-        else if (starts_with_filler(table, field[1], values[count])) *(char **)(object + field[0]) = values[count];
+        else if (first_value) *(char **)(object + field[0]) = first_value;
     }
     return object;
 }
 
-// An array of a type with some elements that have no value yet, or are `filler`.
-static Array *make_array(char **table, int64_t type, int64_t count, const char *filler) {
+// An array of a type with some elements that have no value yet, or are `missing` or `nothing`.
+static Array *make_array(char **table, int64_t type, int64_t count, char *nothing) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     mark_type(table, type);
-    return make_undefined_array(table, type, count, description->size, starts_with_filler(table, element, filler) ? filler : NULL);
+    return make_undefined_array(table, type, count, description->size, find_first_value(table, element, nothing));
 }
 
 // The part for Julia of a type of the program whose values are tuples with some names. The code that needs one names such a type.
