@@ -322,6 +322,31 @@ const EDITOR_USES = """
     @test find_call_differences(EDITOR_USES, calls; library) == []
 end
 
+# The text of the error starts with the name of the type without its braces. Stock Julia writes the names of the fields behind it, and Giulia does not for any type.
+const FIELD_ERRORS = """
+    struct Holder
+        size::Int
+    end
+    function get_size(value)
+        return value.size
+    end
+    function names_type(value, name::String)::Bool
+        try
+            return get_size(value) == 0
+        catch exception
+            return startswith(sprint(showerror, exception), string("FieldError: type ", name, " has no field `size`"))
+        end
+    end
+    """
+
+@testset "the name of the type in the text of a `FieldError`" begin
+    calls = ["string(names_type((1, 2), \"Tuple\"))", "string(names_type((a = 1,), \"NamedTuple\"))", "string(names_type((a = 1, b = (2, \"x\")), \"NamedTuple\"))", "string(names_type(NamedTuple(), \"NamedTuple\"))",
+             "string(names_type(\"a\", \"String\"))", "string(names_type((a = 1,), \"@NamedTuple\"))"]
+    library = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "fold.gl", "number.gl", "list.gl", "range.gl", "array.gl", "function.gl", "text.gl", "character.gl",
+                                            "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl"]), "\n") * "\n" * TEXT_FUNCTIONS
+    @test find_call_differences(FIELD_ERRORS, calls; library) == []
+end
+
 @testset "the type of a tuple with a `Val` ends the run, and no catch takes this end" begin
     calls = ["catch_text(() -> $call)" for call in ("typeof(hide((Val(:a), 1)))", "make_box(hide((1, Val(2))))", "make_list(hide((Val(:a), 1)))", "[hide((Val(:a), 1))]", "typeof(hide((a = (Val(:a),),)))", "hide((Val(:a), 1)).name")]
     text, runs = make_call_program(TUPLE_TYPES, calls)

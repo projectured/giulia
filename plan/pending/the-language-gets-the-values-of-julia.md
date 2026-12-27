@@ -1058,6 +1058,8 @@ joined commit.
 - **The facts of a `typeof`.** `typeof(value)` of a value that can be such a tuple asks the run process, so it breaks `exact_types`. `typeof((1, value))` puts the tuple into a box, so it breaks `makes_nothing` too.
 - **`get_type_without_braces` of a tuple type** gives `Tuple` or `NamedTuple`, as `Base.typename(T).wrapper` in Julia. It was refused before.
 - **`hasmethod` and `invoke` with `typeof(pair)`** stay errors of the edit when a part has an open type, because a call selects no method by the types in a tuple. Their text says this now.
+- **The text of a `FieldError` for a tuple with names** starts with "type NamedTuple", as in Julia (fault 254, found by the session "Giulia adversarial" on 2026-12-27). `string` of the type starts with `@NamedTuple{`, and the text took all
+  before the `{`.
 
 **What still stops:**
 
