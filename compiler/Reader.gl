@@ -511,7 +511,7 @@ function check_definition_parts!(reading::Reading, node::Node)
         check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION || is_computed_constant(node)
         check_function_definition!(reading, node)
-    elseif node.kind == NODE_CONSTANT && node.children[1].kind == NODE_CALL && node.children[1].children[1].kind == NODE_TYPED_VALUE
+    elseif is_scoped_value(node) && node.children[1].children[1].kind == NODE_TYPED_VALUE
         check_type!(reading, node.children[1].children[1].children[2])
     end
 end
@@ -578,12 +578,9 @@ function check_precompile_types!(reading::Reading, node::Node)
     end
 end
 
-# A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
-# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. Each function that is a value comes from a program, and the language has an operation
-# for none. An `AbstractVector{T}` counts too for the functions of `keeps_method_of_arrays`. A comparison with one value, such as `==(x)`, has no meaning in the
-# language, and `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last` and `write(path, text)` have none either, so a method of them can accept each type.
-# `x ^ y` with a float as the exponent has none, so a method of `^` can take two numbers, of which the second one is a float.
-# A `for` gives `eachindex(items)` a meaning for each array.
+# A method of a function of the language takes no call that the language computes, so no edit changes what `1 + 2` or `values[1]` means. A method that accepts only structs and abstract
+# types of the program, or functions, at one place or more takes none: each function that is a value comes from a program, and the language has an operation for none. An `AbstractVector{T}` counts
+# too for the functions of `keeps_method_of_arrays`. Each other method takes only types for which the language computes nothing, such as `isless(a::String, b::String)` and `f ∘ g`.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -604,7 +601,7 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && (!needs_program_method(node.name, count) || node.name == NAME_EACHINDEX) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && !makes_text(node) && !takes_float_exponent(node)
+    if !has_own_place && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && takes_language_call(names, node, parameters)
         advice = ""
         if node.name == NAME_STRING
             advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
@@ -776,10 +773,11 @@ function is_operator_count(name::Int, count::Int)
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last` and `eachindex(items)`. An `end` in an index of an array, of a text or of a tuple needs no such
-# call, and neither does a `for` over the last two when it only counts (`is_counted`).
+# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)` and the `cmd_gen` of a command. An `end` in an index of an array, of a text or of a
+# tuple needs no such call, and neither does a `for` over the two before the last when it only counts (`is_counted`).
 function needs_program_method(name::Int, count::Int)
-    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX || count == 1 && compares_with_one(name)
+    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX ||
+           name == NAME_CMD_GEN || count == 1 && compares_with_one(name)
 end
 
 # Whether a method is one of `write` whose first argument is a `String`, the path of a file. The language writes only into an `IO`, so such a call has no meaning
@@ -790,55 +788,122 @@ function writes_to_path(node::Node)
            arguments[1].children[1].name == NAME_STRING
 end
 
-# Whether a method is one of `String` that makes a text from a value of the language, such as `Base.String(name::Symbol)`. The language makes a text only from bytes, and
-# the `String` of a text is the text itself, so a call with another value has no meaning in the language. The library has the methods.
-function makes_text(node::Node)
-    arguments = node.children[1].children
-    if node.name != NAME_STRING || length(arguments) != 1 || arguments[1].kind != NODE_TYPED_NAME
-        return false
-    end
-    type = arguments[1].children[1]
-    if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1
-        return is_part_of_text(type.children[1]) && type.children[1].name != NAME_UINT8
-    end
-    return is_part_of_text(type)
-end
-
-function is_part_of_text(type::Node)
-    return type.kind == NODE_NAME && (type.name == NAME_SYMBOL || type.name == NAME_CHAR || is_number_type(type.name))
-end
-
-# Whether a method is one of `^` for two numbers, of which the exponent is a float, such as `Base.:(^)(x::Float64, y::Float64)`. The language computes a power only with
-# a whole number as the exponent, so such a call has no meaning in the language. The library has the methods.
-function takes_float_exponent(node::Node)
-    arguments = node.children[1].children
-    if node.name != NAME_POWER || length(arguments) != 2
-        return false
-    end
-    for argument in arguments
-        if argument.kind != NODE_TYPED_NAME || argument.children[1].kind != NODE_NAME || !is_number_type(argument.children[1].name)
-            return false
+# Whether a method of a function of the language takes a call that the language computes. With default values, it takes calls with fewer values too.
+function takes_language_call(names::TextTable, node::Node, parameters::Vector{Node})
+    accepted = Vector{Int}[]
+    needed_count = 0
+    for child in node.children[1].children
+        argument = read_argument(child)
+        if argument.kind == NODE_KEYWORD
+            continue
+        elseif argument.kind != NODE_NAME && argument.kind != NODE_TYPED_NAME
+            # An argument for the rest of the values takes calls with each count of values.
+            return !needs_program_method(node.name, 2) || node.name == NAME_EACHINDEX
+        end
+        types = Int[]
+        if argument.kind == NODE_NAME
+            add_exact_types!(types, names, NAME_ANY)
+        else
+            add_written_types!(types, names, argument.children[1], parameters)
+        end
+        push!(accepted, types)
+        if !has_default_value(argument)
+            needed_count = length(accepted)
         end
     end
-    return is_float_type(arguments[2].children[1].name)
-end
-
-# Whether a type is a float, or a union that has one.
-function has_float_member(names::TextTable, type::Int)
-    for member in get_member_types(names, type)
-        if is_float_type(member)
+    for count in needed_count:length(accepted)
+        if can_have_meaning(names, node.name, accepted, count)
             return true
         end
     end
     return false
 end
 
-# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`,
-# `String(value)` of a value that is no text and no array of bytes, or `x ^ y` with a float as the exponent. A value of an open type can be such a value.
-function needs_method_for(names::TextTable, name::Int, types::Vector{Int})
-    return needs_program_method(name, length(types)) ||
-           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8) ||
-           name == NAME_POWER && length(types) == 2 && types[2] != 0 && has_float_member(names, types[2])
+# Whether the language computes a call of a function with `count` values, of which each one has one of the types at its place.
+function can_have_meaning(names::TextTable, name::Int, accepted::Vector{Vector{Int}}, count::Int)
+    operation = find_open_operation(name, count)
+    if count == 0 || operation == 0
+        return true
+    elseif name == NAME_EACHINDEX
+        # A `for` gives `eachindex(items)` a meaning for each array.
+        for type in accepted[1]
+            if is_array_type(names, type)
+                return true
+            end
+        end
+        return false
+    elseif operation == OPERATION_OTHER_COUNT
+        return false
+    end
+    lists = make_type_lists()
+    for index in 1:count
+        lists = extend_type_lists(lists, accepted[index])
+    end
+    for list in lists
+        if has_language_meaning(names, name, list)
+            return true
+        end
+    end
+    return false
+end
+
+# Add the exact types of the language that a written type accepts, but for a type of the program and for `Function`, whose calls the language does not compute.
+function add_written_types!(types::Vector{Int}, names::TextTable, type::Node, parameters::Vector{Node})
+    if type.kind == NODE_NAME
+        for parameter in parameters
+            if parameter.name == type.name
+                add_written_types!(types, names, parameter.children[1], parameters)
+                return
+            end
+        end
+    elseif type.kind == NODE_PARAMETERS && type.name == NAME_UNION
+        for member in type.children
+            add_written_types!(types, names, member, parameters)
+        end
+        return
+    end
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS
+        add_exact_types!(types, names, NAME_ANY)
+    elseif type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1 && type.children[1].kind == NODE_NAME && is_basic_type(type.children[1].name)
+        push!(types, get_vector_type(names, type.children[1].name))
+    elseif !is_own_type(names, type.name) && get_type_name(names, type.name) != NAME_FUNCTION_TYPE
+        add_exact_types!(types, names, type.name)
+    end
+end
+
+# Add the exact types of the language below a type to a list. One type of a kind stands for all: an array of bytes and another array, a tuple with one part, and an address.
+function add_exact_types!(types::Vector{Int}, names::TextTable, type::Int)
+    family = get_type_name(names, get_c_meaning(type))
+    count = length(types)
+    for language_type in FIRST_TYPE:NAME_UNION
+        if is_below_language_type(language_type, family)
+            push!(types, language_type)
+        end
+    end
+    if type == NAME_ANY || family == NAME_VECTOR || family == NAME_ABSTRACT_ARRAY || is_array_type(names, type)
+        push!(types, get_vector_type(names, NAME_UINT8))
+        push!(types, get_vector_type(names, NAME_ANY))
+    end
+    if type == NAME_ANY || family == NAME_TUPLE || family == NAME_NTUPLE
+        push!(types, make_tuple_type(names, [NAME_INT]))
+    end
+    if type == NAME_ANY || family == NAME_NAMED_TUPLE
+        push!(types, make_named_tuple_type(names, [NAME_LENGTH], make_tuple_type(names, [NAME_INT])))
+    end
+    if family == NAME_PTR
+        push!(types, NAME_POINTER)
+    elseif length(types) == count
+        push!(types, family)
+    end
+end
+
+# Whether a type of the language is an abstract type of it or below this type.
+function is_below_language_type(type::Int, supertype::Int)
+    above = type
+    while above != supertype && above != NAME_ANY
+        above = get_language_supertype(above)
+    end
+    return above == supertype
 end
 
 # Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.
@@ -862,7 +927,7 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_LASTINDEX || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_EACHINDEX || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -897,10 +962,10 @@ function is_method_operator(name::Int)
 end
 
 # Whether a function of the language is a value, as in `map(length, items)`. A type is a value too, but no function, and the text `object[index]` is the only
-# call of `getindex`, as `limit(5)` is of `::`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
+# call of `getindex`, as `limit(5)` is of `::` and a command is of `cmd_gen`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
 function is_value_function(name::Int)
     return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           name != NAME_ITERATE && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
+           name != NAME_ITERATE && name != NAME_CMD_GEN && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -988,6 +1053,13 @@ function check_name!(reading::Reading, name::Int, line::Int)
         add_error!(reading, line, combine_texts(["`", text, "` can not be a name"]))
     elseif is_method_operator(name)
         add_error!(reading, line, combine_texts(["`", text, "` is an operator, so it can not be a name here"]))
+    end
+end
+
+# As `check_name!`, for the name of a field, which can be `in`: a running program has the input `process.in`.
+function check_field_name!(reading::Reading, name::Int, line::Int)
+    if name != NAME_IN
+        check_name!(reading, name, line)
     end
 end
 
@@ -1091,7 +1163,11 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             # The other checks then see a name with a type.
             nodes[index] = Node(NODE_TYPED_NAME, 0, [make_node(NODE_NAME, NAME_INT, Node[])], node.first, node.last, node.line, 0, 0, 0)
         else
-            check_name!(reading, typed.name, typed.line)
+            if role == "field"
+                check_field_name!(reading, typed.name, typed.line)
+            else
+                check_name!(reading, typed.name, typed.line)
+            end
             if role == "field" && typed.name == NAME_CONDITION
                 add_error!(reading, typed.line, "`Base.Condition` is a type of the language, so it can not be a field")
             end
@@ -1550,9 +1626,20 @@ function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node
     if node.kind == NODE_CLOSURE
         return
     end
+    is_call = node.kind == NODE_CALL || node.kind == NODE_LIST_CALL || node.kind == NODE_VALUE_CALL
     for child in node.children
-        collect_variables!(variables, names, child)
+        if is_call && is_assigned_keyword(child)
+            collect_variables!(variables, names, child.children[2])
+        else
+            collect_variables!(variables, names, child)
+        end
     end
+end
+
+# Whether an argument of a call is a keyword without a `;` before it, as in `draw(text, size = 14)`. It is an assignment until `read_call_keywords!`, but it gives
+# no variable of the function a value.
+function is_assigned_keyword(argument::Node)
+    return argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_NAME && argument.children[1].name != NAME_CONDITION
 end
 
 # Check the statements of a block. `assigned` says which variables have a value on each path to the block, and after it, on each
@@ -2002,16 +2089,16 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_inner_type!(reader, node)
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
-        check_name!(reader.reading, node.name, node.line)
+        check_field_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_FIELD_NAME
-        check_name!(reader.reading, node.name, node.line)
+        check_field_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE
         read_part_names!(reader.reading, node)
         for part in node.children
             check_expression!(reader, part.children[1], assigned)
         end
     elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT ||
-           node.kind == NODE_JOINED_TEXT
+           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND
         for value in node.children
             check_expression!(reader, value, assigned)
         end
@@ -2076,7 +2163,7 @@ function read_call_keywords!(reading::Reading, node::Node)
     node.children = open_keywords(node.children)
     for index in 1:length(node.children)
         child = node.children[index]
-        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name != NAME_CONDITION
+        if is_assigned_keyword(child)
             child = Node(NODE_KEYWORD, child.children[1].name, [child.children[2]], child.first, child.last, child.line, 0, 0, 0)
         elseif is_list_of_names(child)
             has_list = true
@@ -2535,6 +2622,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     end
     if node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
+    elseif node.name == NAME_CMD_GEN
+        add_code_error!(reader.reading, node, "write a command in backticks, as `git log \$name`, for `cmd_gen`")
     elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
         add_code_error!(reader.reading, node, get_joined_form(node.name))
     elseif node.name == NAME_SCOPED_VALUE

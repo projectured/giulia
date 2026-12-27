@@ -601,6 +601,26 @@ function is_basic_type(type::Int)
     return type >= FIRST_TYPE && type <= NAME_STRING
 end
 
+# The lists of types for the values of a call, before the first value: one empty list.
+function make_type_lists()
+    lists = Vector{Int}[]
+    push!(lists, Int[])
+    return lists
+end
+
+# Each list with each of some types behind it.
+function extend_type_lists(lists::Vector{Vector{Int}}, types::Vector{Int})
+    grown = Vector{Int}[]
+    for list in lists
+        for type in types
+            longer = copy(list)
+            push!(longer, type)
+            push!(grown, longer)
+        end
+    end
+    return grown
+end
+
 # Whether a type is that of the arrays with one type of elements. `Vector{<:Item}` is the type of more than one, so it is an open type.
 function is_vector_type(names::TextTable, type::Int)
     text = get_text(names, type)

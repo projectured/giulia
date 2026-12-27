@@ -6,6 +6,9 @@ Both readers give their trees as texts here, such as `(function f ((x Int)) Int 
 """
 module JuliaReader
 
+# The compiler as the module around this one sees it. The folder `comparison` has another module of this name.
+import ..Compiler
+
 "The text holds something that is not in the language."
 struct NotInLanguageException <: Exception end
 
@@ -140,6 +143,8 @@ function describe_definition(expression)
         name, parts = is_value_method ? (nothing, nothing) : split_braces(signature.args[1])
         check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
+        # A line with `precompile` names a method, and no method of the program has this name.
+        check(name !== :precompile)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]), braces...,
@@ -486,6 +491,34 @@ get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
                :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
 
+is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
+
+"""
+The words of a command as `@cmd` of Julia takes them apart: a tuple with the texts and the values of each word. A text beside another text belongs to it.
+The language has no pipe, no file and no folder of the user in a command, and Julia puts a call in the place of each.
+"""
+function describe_command(text)
+    words = Base.shell_parse(text; special = Base.shell_special)[1]
+    check(Meta.isexpr(words, :tuple))
+    descriptions = map(filter(word -> !isempty(word.args), words.args)) do word
+        parts = String[]
+        fixed = ""
+        for part in word.args
+            if part isa AbstractString
+                fixed *= part
+            else
+                check(!(part in WORDS) && part != :(expanduser("~")))
+                fixed == "" || push!(parts, repr(fixed))
+                push!(parts, describe_value(part))
+                fixed = ""
+            end
+        end
+        (fixed != "" || isempty(parts)) && push!(parts, repr(fixed))
+        return join_parts("tuple", parts...)
+    end
+    return join_parts("command", descriptions...)
+end
+
 "The parts of a text in quotes with values in it: the fixed texts, and `(\$ value)` for each value. A text in the code of a text is a part without a value."
 function describe_text(parts)
     all(part -> part isa String, parts) && return repr(join(parts))
@@ -548,6 +581,8 @@ function describe_value(value)
         # `S <: T` is no call in the tree of Julia.
         check(length(args) == 2)
         return join_parts("<:", map(describe_value, args)...)
+    elseif is_command(value)
+        return describe_command(args[3])
     elseif is_async(value)
         # `@async value` holds the function `() -> value`.
         check(length(args) == 3)
@@ -761,6 +796,7 @@ function describe_node(names, node)
     (kind == Compiler.NODE_SYMBOL || kind == Compiler.NODE_FIELD_NAME) && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
+    kind == Compiler.NODE_COMMAND && return join_parts("command", (describe_node(names, word) for word in Compiler.read_command_words(names, name, children).words)...)
     if kind == Compiler.NODE_JOINED_TEXT
         # The first part and each second one after it are fixed texts, which can be empty.
         written = [isodd(index) ? part : join_parts("\$", part) for (index, part) in enumerate(parts) if part != "\"\"" || iseven(index)]
@@ -780,7 +816,8 @@ function describe_node(names, node)
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
-    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
+    # The tree has `Val{name}` with a variable as `typeof(Val(name))`. The parser of Julia does not know the variables, so its tree has the written type.
+    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, replace.(parts, r"^\(typeof \(Val ([^() ]+)\)\)$" => s"Val{\1}")...)
     kind == Compiler.NODE_TYPE_PARAMETERS && return join_parts("where", parts...)
     kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))

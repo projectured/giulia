@@ -220,6 +220,9 @@ function is_name_unclear(exception, texts)
     return any(text -> contains(text, Regex("$start$(found[2])\\b")), texts)
 end
 
+"The questions whose answer comes from the body of a definition. A field without a number there has only its name."
+const BODY_QUESTIONS = (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS, Compiler.ASK_CHANGED_READS)
+
 """
 The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer: to the answer about a
 use that has no number, and to `ASK_FIELD`, which finds a field by its name. The exact code of a method also asks the name of a field that the struct lost: stock Julia
@@ -236,7 +239,7 @@ function find_name_readers(checked)
         return any(!startswith(".var\"~"), fields) || !isempty(fields) && contains(slot, " where {")
     end
     return [(question.kind, slot) for question in program.questions if is_reader(question)
-            for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
+            for slot in (program.names.texts[question.name],) if !(question.kind in BODY_QUESTIONS && has_open_field(slot))]
 end
 
 "Choose a random command and its input for a program. The command has its name first."

@@ -14,7 +14,7 @@ digraph plan_map_progress {
   J [label="Operations\n6 of 7 done", group=J];
   E [label="E · tasks and files\n3 of 7 done", group=E];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
-  P [label="Port of the editor\n1 of 6 done", group=P];
+  P [label="Port of the editor\n2 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n6 of 8 done", group=K];
@@ -49,6 +49,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  P4 [label="4 · JSON editor\nin a real window", group=P];
   MO1 [label="1 · probe of\nthe rules, times", group=MO];
   SA5 [label="5 · sorted rows", group=SA];
   SA1 [label="1 · probe,\ncopies too slow", group=SA];
@@ -143,22 +144,27 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  MJ2 [label="2 · constants with\na computed value\n(done on a branch)", group=MJ];
+  MJ1 [label="1 · comparison,\nnumbers before\n(done on a branch)", group=MJ];
   L3 [label="3 · list\n(done on a branch)", group=L];
   CP2 [label="2 · probe of the\ndivided check\n(done on a branch)", group=CP];
   S1 [label="1 · probe\n(done on a branch)", group=S];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  MJ4 [label="4 · missing,\nUnion{}\n(in work)", group=MJ];
+  M2 [label="2 · syntax\n(part 1 of 5 built,\nin work)", group=M];
+  CP4 [label="4 · one list for\nthe compile\n(one measure open)", group=CP];
+  P5 [label="5 · whole editor,\n21 of 28 gestures\nequal (in work)", group=P];
   B5 [label="5 · exact codes\n1 of 4 parts done\n(in work)", group=B];
-  MJ3 [label="3 · small functions\n(in work)", group=MJ];
-  P4 [label="4 · JSON editor\nin a real window\n(the folder is in test)", group=P];
+  MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
   D4 [label="4 · own getproperty\n4 of 5 parts done\n(5, the proof, later)", group=D];
   C4 [label="4 · scoped values,\ndictionaries\n4 of 5 parts done", group=C];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
-  E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
+  E4 [label="4 · processes,\nsockets, files\n(processes are done)", group=E];
   R3 [label="3 · function as\nan argument\n(in work)", group=R];
   B4 [label="4 · type parameters\n3 of 6 parts done,\n4 almost done", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
@@ -173,10 +179,8 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  MJ1 [label="1 · comparison,\nnumbers before\n(can start now)", group=MJ];
   SX3 [label="3 · guard\n(can start now)", group=SX];
   JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
-  CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   PF3 [label="3 · memory\n(can start now)", group=PF];
 
   // waits for a decision of the owner
@@ -199,10 +203,8 @@ digraph plan_map_progress {
   MJ9 [label="9 · proof", group=MJ];
   MJ8 [label="8 · more local\nfunctions", group=MJ];
   MJ7 [label="7 · places with\ntwo types", group=MJ];
-  MJ6 [label="6 · methods that\ncall themselves", group=MJ];
+  MJ6 [label="6 · methods that\ncall themselves\n(the probe is done)", group=MJ];
   MJ5 [label="5 · own convert", group=MJ];
-  MJ4 [label="4 · missing,\nUnion{}", group=MJ];
-  MJ2 [label="2 · constants with\na computed value", group=MJ];
   WH7 [label="7 · open arenas\n(the probe\nis done)", group=WH];
   I2 [label="2 · server with\nnewer data\n(later)", group=I];
   A4 [label="4 · texts, print\n2 of 5 parts done\n(ranges done too)", group=A];
@@ -228,9 +230,7 @@ digraph plan_map_progress {
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   P2 [label="2 · the plans\nA to E", group=P];
-  P5 [label="5 · rest of\nthe editor", group=P];
   P6 [label="6 · switch", group=P];
-  M2 [label="2 · syntax", group=M];
   M3 [label="3 · macro\nprogram", group=M];
   M4 [label="4 · macro step", group=M];
   M5 [label="5 · errors", group=M];

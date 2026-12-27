@@ -226,7 +226,7 @@ make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compile
 """
 The definition whose error stops a function that is not valid. The call with the default values at the end of `default f(Int)` can have an error that no
 definition on the way has. The walk then ends at the method with these default values, where the error stands: the slot has the error, the way has no other
-slot, or it comes back to a slot.
+slot, or it comes back to a slot. The reason of a struct can be a type with its types in braces, such as `Box{Int}`, and its definition is the struct `Box`.
 """
 function find_error_slot(checks::Dict{String,Check}, slot::String)
     visited = Set{String}()
@@ -234,7 +234,7 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
         push!(visited, slot)
         check = checks[slot]
         check.blocked_by === nothing && return check isa FunctionCheck ? something(check.definition, slot) : slot
-        slot = check.blocked_by
+        slot = haskey(checks, check.blocked_by) ? check.blocked_by : String(first(split(check.blocked_by, '{'; limit = 2)))
     end
     return startswith(slot, Compiler.DEFAULT_SLOT_START) && !is_exact_slot(slot) ? checks[slot].definition : slot
 end

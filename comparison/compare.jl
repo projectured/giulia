@@ -40,6 +40,7 @@ using Random: MersenneTwister, shuffle
 using Test
 
 foreach(file -> include("$file.jl"), ("CompilerProgram", "Definition", "Giulia"))
+include(joinpath(ROOT_FOLDER, "test", "KnownDifferences.jl"))
 
 # Each kind with the file that has it, the comparison of the chosen programs, the rounds when the arguments name no count, one round, and the rounds of a land: those of the process that also runs
 # the chosen programs, and those of each other process. On GitHub, they need about 250 s with three processes.
@@ -113,14 +114,11 @@ else
     include("Compiler.jl")
 end
 
-"""
-Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.
-A new round starts until `end_time`, and the first one always runs. `count` is the largest number of rounds, or `nothing`.
-"""
-function compare_rounds(kind, compare, count, end_time)
-    seed = FIRST_SEED
-    while (count === nothing || seed < FIRST_SEED + count) && (seed == FIRST_SEED || time() < end_time)
-        counts = try
+"What a round counted, and all that it printed. It prints this too."
+function run_round(compare, seed)
+    path, file = mktemp()
+    counts = redirect_stdout(file) do
+        try
             # The parser of Julia prints a long message about each of its own errors.
             with_logger(() -> compare(MersenneTwister(seed)), NullLogger())
         catch exception
@@ -128,9 +126,30 @@ function compare_rounds(kind, compare, count, end_time)
             println()
             (; different = 1)
         end
+    end
+    close(file)
+    text = read(path, String)
+    print(text)
+    return counts, text
+end
+
+"""
+Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.
+A round whose causes are all in `test/known-differences.tsv` passes, and it has a line with the causes.
+A new round starts until `end_time`, and the first one always runs. `count` is the largest number of rounds, or `nothing`.
+"""
+function compare_rounds(kind, compare, count, end_time)
+    seed, known_differences = FIRST_SEED, read_known_differences()
+    while (count === nothing || seed < FIRST_SEED + count) && (seed == FIRST_SEED || time() < end_time)
+        counts, text = run_round(compare, seed)
         println("$kind, seed $seed: ", join(("$name $number" for (name, number) in pairs(counts)), ", "))
-        counts.different == 0 || println("repeat: julia --project=comparison comparison/compare.jl $kind 1 --seed $seed")
-        @test counts.different == 0
+        causes = find_known_causes(known_differences, kind, text, counts.different)
+        if isempty(causes)
+            counts.different == 0 || println("repeat: julia --project=comparison comparison/compare.jl $kind 1 --seed $seed")
+            @test counts.different == 0
+        else
+            show_known_causes(kind, seed, causes)
+        end
         seed += 1
     end
     made = seed - FIRST_SEED

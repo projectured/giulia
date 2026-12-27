@@ -4,6 +4,7 @@
 
 #include "Runtime.h"
 #include <errno.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/time.h>
@@ -177,16 +178,18 @@ int64_t read_steady_time(void) {
     return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
 }
 
-// Lets the thread sleep until a time of this clock, or until a signal. A sleep uses no processor time, so the limit of the run gets shorter by its time.
-void sleep_in_run(int64_t end) {
+// Lets the thread sleep until a time of this clock, until one of some open files is ready, or until a signal. A sleep uses no processor time, so the limit of
+// the run gets shorter by its time.
+void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     finish_output(false);
     struct itimerval limit;
     getitimer(ITIMER_PROF, &limit);
     int64_t rest = (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_usec, start = read_steady_time();
     bool is_limited = rest > 0;
     if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
-    struct timespec time = {.tv_sec = end / 1000000000, .tv_nsec = end % 1000000000};
-    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &time, NULL);
+    int64_t pause = end > start ? end - start : 0;
+    struct timespec time = {.tv_sec = pause / 1000000000, .tv_nsec = pause % 1000000000};
+    if (ppoll(files, count, &time, NULL) < 0 && errno != EINTR) fail("cannot wait for a file");
     if (!is_limited) return;
     rest -= (read_steady_time() - start) / 1000;
     if (rest <= 0) end_run(TIME_OVER);

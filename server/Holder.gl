@@ -181,7 +181,7 @@ function run_holder(socket::Int, branch::String, compiler::Int)
     holder = hold_program(branch, compiler)
     holder.socket = socket
     holder.process = get_process_number()
-    holder.errors = check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(2), Int32(1030), Int32(3))), "copy a file")
+    holder.errors = copy_file(2)
     send_message(socket, [MESSAGE_READY, holder.number, holder.process, 0, 0], "", Int[], 0)
     serve_requests!(holder, compiler)
 end
@@ -371,10 +371,11 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
     connection = message.files[1]
     fault = message.files[2]
     write_at(fault, 0, [UInt8(10)])
+    # When the system gives no process, the holder ends, and the agent gets its reason.
+    replace_file(2, fault)
     process = copy_beside_parent()
     if process == 0
         name_process("request")
-        replace_file(2, fault)
         close_file(fault)
         delay_searches()
         answer = make_held_answer(holder, connection, compiler)
@@ -387,6 +388,7 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
         end
         finish_held_request(holder, connection, answer)
     end
+    replace_file(2, holder.errors)
     close_file(connection)
     close_file(fault)
     tell_copy!(holder, message, process)
@@ -576,56 +578,70 @@ end
 
 # Give a request to the holder of its branch, and start the holder when the branch has none. When the holder can not take it now, a copy of the server answers.
 # With `is_read`, the holder answers the request itself.
-function give_request!(state::ServerState, connection::Int, branch::String, is_read::Bool)
+function give_request!(state::ServerState, work::UnwatchedWork, connection::Int, branch::String, is_read::Bool)
     rows = list_holder_rows(state)
     index = find_branch_row(rows, branch)
     if index == 0
-        index = start_holder!(state, rows, branch)
+        index = start_holder!(state, work, rows, branch)
         rows = list_holder_rows(state)
     end
     row = rows[index]
     fault = make_memory_file()
+    push!(work.files, fault)
     # The holder can end before it starts the copy of the request. A copy of the file of its process tells the server.
-    waiting = check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(row.process), Int32(1030), Int32(3))), "copy a file")
+    waiting = copy_file(row.process)
+    push!(work.files, waiting)
     read_word = 0
     if is_read
         read_word = 1
     end
-    if fault >= FILE_LIMIT || waiting >= FILE_LIMIT || !send_message(row.socket, [MESSAGE_REQUEST, connection, fault, waiting, read_word], "", [connection, fault], SEND_NO_WAIT)
+    # The holder can answer with the numbers of the files as soon as it has them. So the watch is there before.
+    add_event!(state.events, waiting, EVENT_READ, join_files(EVENT_WAITING, connection, fault, waiting, row.socket))
+    if !send_message(row.socket, [MESSAGE_REQUEST, connection, fault, waiting, read_word], "", [connection, fault], SEND_NO_WAIT)
+        remove_event!(state.events, waiting)
+        work.files = Int[]
         close_file(fault)
         close_file(waiting)
-        start_request(state, connection)
+        start_request(state, work, connection)
         return
     end
-    add_event!(state.events, waiting, EVENT_READ, join_files(EVENT_WAITING, connection, fault, waiting, row.socket))
+    forget_work!(work)
     row.last_use = get_time()
     row.is_used = true
     write_holder_row!(state, index, row)
 end
 
 # Make a copy of the server as the holder of a branch. Return the place of its row.
-function start_holder!(state::ServerState, rows::Vector{HolderRow}, branch::String)
+function start_holder!(state::ServerState, work::UnwatchedWork, rows::Vector{HolderRow}, branch::String)
     make_holder_room!(state, rows, true)
     pair = make_socket_pair()
+    work.files = [pair[1], pair[2]]
     process = copy_process()
     if process == 0
         close_file(state.lock)
         close_file(state.listener)
         close_file(state.events)
         close_file(state.holders)
+        close_file(state.spare)
         close_file(pair[1])
         run_holder(pair[2], branch, state.compiler)
     end
     close_file(pair[2])
-    return add_holder!(state, pair[1], process, 0, branch, true)
+    return add_holder!(state, work, pair[1], process, 0, branch, true)
 end
 
 # Watch a holder and its pair, and give it a row.
-function add_holder!(state::ServerState, socket::Int, process::Int, program::Int, branch::String, is_used::Bool)
+function add_holder!(state::ServerState, work::UnwatchedWork, socket::Int, process::Int, program::Int, branch::String, is_used::Bool)
+    work.process = process
+    work.files = [socket]
     process_file = open_process_file(process)
+    push!(work.files, process_file)
     add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, process_file, socket))
     add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, process_file, socket))
-    return add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, 0, is_used, branch))
+    index = add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, 0, is_used, branch))
+    work.process = 0
+    work.files = Int[]
+    return index
 end
 
 # When N holders get requests, end the one that waited longest, for a new holder. A holder without a request ends before each other one, so new branches take no holder away from a
@@ -702,7 +718,7 @@ function end_paused_holders!(state::ServerState)
 end
 
 # Take each message that the pair of a holder has now. Return the watches of the requests that a message is about.
-function read_holder_messages(state::ServerState, socket::Int)
+function read_holder_messages(state::ServerState, work::UnwatchedWork, socket::Int)
     told = Int[]
     is_reading = true
     while is_reading
@@ -713,7 +729,7 @@ function read_holder_messages(state::ServerState, socket::Int)
             close_holder_socket(state, socket)
             is_reading = false
         elseif length(message.words) > 0
-            waiting = take_holder_message!(state, socket, message)
+            waiting = take_holder_message!(state, work, socket, message)
             if waiting != 0
                 push!(told, waiting)
             end
@@ -724,12 +740,12 @@ end
 
 # Whether a message that waits in the pair of a holder is about the request with a watch. A socket without a row is no socket of a holder now, and its
 # messages are not for the server.
-function has_message_about(state::ServerState, socket::Int, waiting::Int)
-    return find_socket_row(list_holder_rows(state), socket) != 0 && has_number(read_holder_messages(state, socket), waiting)
+function has_message_about(state::ServerState, work::UnwatchedWork, socket::Int, waiting::Int)
+    return find_socket_row(list_holder_rows(state), socket) != 0 && has_number(read_holder_messages(state, work, socket), waiting)
 end
 
 # Act on a message of a holder or of a copy of it. Return the watch of the request that the message is about, or 0.
-function take_holder_message!(state::ServerState, socket::Int, message::HolderMessage)
+function take_holder_message!(state::ServerState, work::UnwatchedWork, socket::Int, message::HolderMessage)
     kind = message.words[1]
     if kind == MESSAGE_STARTED || kind == MESSAGE_ANSWERED
         connection = message.words[2]
@@ -745,17 +761,25 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
         close_file(waiting)
         remove_event!(state.events, connection)
         if kind == MESSAGE_STARTED
-            watch_request(state, connection, fault, message.words[5])
+            work.connection = connection
+            work.process = message.words[5]
+            work.files = [fault]
+            watch_request(state, work, connection, fault, work.process)
         else
             close_file(connection)
             close_file(fault)
         end
         return waiting
     end
+    if kind == MESSAGE_TAKEOVER && length(message.files) != 1
+        # The system had no free number for the end of the pair. Nobody would wait for this process, and the holder that is there takes the requests.
+        work.process = message.words[3]
+        error("can not take the next holder of a branch: the server has too many open files")
+    end
     rows = list_holder_rows(state)
     index = find_socket_row(rows, socket)
-    if kind == MESSAGE_TAKEOVER && length(message.files) == 1
-        take_next_holder!(state, rows, message, index == 0 || rows[index].branch == message.text)
+    if kind == MESSAGE_TAKEOVER
+        take_next_holder!(state, work, rows, message, index == 0 || rows[index].branch == message.text)
     elseif kind == MESSAGE_READY && index != 0
         rows[index].program = message.words[2]
         write_holder_row!(state, index, rows[index])
@@ -765,7 +789,7 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
     elseif kind == MESSAGE_STALE && index != 0 && rows[index].state == ROW_HOLDING && rows[index].process_number == message.words[2]
         end_holder_row!(state, index, rows[index])
     elseif kind == MESSAGE_INSTANCE && length(message.files) == 2
-        add_instance!(state, message)
+        add_instance!(state, work, message)
     elseif kind == MESSAGE_BRANCH && index != 0
         rows[index].branch = combine_texts([get_instance_name(rows[index]), "\n", message.text])
         write_holder_row!(state, index, rows[index])
@@ -782,7 +806,7 @@ end
 
 # A copy made the next holder of its branch, or the first one of a new branch. It gets the requests of the branch when its program is newer than that of the
 # holder that gets them now. Otherwise it ends at once. `is_used` is false for the holder of a new branch, whose message comes through the holder of another branch.
-function take_next_holder!(state::ServerState, rows::Vector{HolderRow}, message::HolderMessage, is_used::Bool)
+function take_next_holder!(state::ServerState, work::UnwatchedWork, rows::Vector{HolderRow}, message::HolderMessage, is_used::Bool)
     program = message.words[2]
     index = find_branch_row(rows, message.text)
     is_taken = index == 0 || rows[index].program < program
@@ -791,15 +815,15 @@ function take_next_holder!(state::ServerState, rows::Vector{HolderRow}, message:
     elseif is_taken
         is_taken = make_holder_room!(state, rows, is_used)
     end
-    next = add_holder!(state, message.files[1], message.words[3], program, message.text, is_used)
+    next = add_holder!(state, work, message.files[1], message.words[3], program, message.text, is_used)
     if !is_taken || state.holder_count == 0
         end_holder_row!(state, next, list_holder_rows(state)[next])
     end
 end
 
 # The process of a holder ended. First take the messages that it sent, so that no request whose copy started gets the answer about the end.
-function finish_holder(state::ServerState, socket::Int, process::Int)
-    read_holder_messages(state, socket)
+function finish_holder(state::ServerState, work::UnwatchedWork, socket::Int, process::Int)
+    read_holder_messages(state, work, socket)
     remove_event!(state.events, process)
     ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{UInt8}, Int32), Int32(3), Int32(process), make_zeros(16), Int32(4))
     close_file(process)
@@ -837,18 +861,19 @@ end
 
 # The holder of a request ended. When it did not start with the request, a copy of the server answers the request, as without holders. So a holder that can
 # not read its program gives the agent the answer of a new request. When it started to make the copy for the request, the agent gets the fault.
-function finish_waiting_request(state::ServerState, connection::Int, fault::Int, waiting::Int, socket::Int)
-    if has_message_about(state, socket, waiting)
+function finish_waiting_request(state::ServerState, work::UnwatchedWork, connection::Int, fault::Int, waiting::Int, socket::Int)
+    if has_message_about(state, work, socket, waiting)
         return
     end
     remove_event!(state.events, waiting)
     if read_memory_file(fault) != ""
-        finish_request(connection, fault, waiting)
+        finish_request(work, connection, fault, waiting)
         return
     end
     close_file(waiting)
     close_file(fault)
-    start_request(state, connection)
+    work.connection = connection
+    start_request(state, work, connection)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------------- the instances in the server
@@ -891,7 +916,7 @@ end
 # has a row at each time, also when the agent leaves. It deletes the file when each process with the other end of the pair closed it: the instance ended, or
 # it never took a request. The server knows a copy only by its pair, because another instance is the parent of its process. A process that gets no file,
 # because its name is in use, gets a row that ends, so the server waits for its end and deletes no file.
-function add_instance!(state::ServerState, message::HolderMessage)
+function add_instance!(state::ServerState, work::UnwatchedWork, message::HolderMessage)
     socket = message.files[1]
     listener = message.files[2]
     process = message.words[2]
@@ -909,8 +934,11 @@ function add_instance!(state::ServerState, message::HolderMessage)
     end
     close_file(listener)
     send_message(socket, [reason], "", Int[], SEND_NO_WAIT)
+    work.process = process
+    work.files = [socket]
     if process != 0
         row.process = open_process_file(process)
+        push!(work.files, row.process)
         add_event!(state.events, row.process, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, row.process, socket))
     end
     if reason != 0
@@ -918,10 +946,12 @@ function add_instance!(state::ServerState, message::HolderMessage)
     end
     if reason != 0 && process == 0
         close_file(socket)
+        forget_work!(work)
         return
     end
     add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, row.process, socket))
     add_holder_row!(state, row)
+    forget_work!(work)
 end
 
 # The row of the instance that has a name now, or 0.

@@ -87,6 +87,9 @@ const NODE_LIST_CALL = 62                    # a call with the elements of a lis
 const NODE_LIST_ARRAY = 63                   # only in the checker: an array with the elements of a list, such as `Item[first, rest...]` or `[first, rest...]`. The children are
                                              # those of a `NODE_SPLAT_TUPLE`, and `name` is the written type of the elements, or 0
 
+const NODE_COMMAND = 64                      # a command such as `git log $name`: `name` is its text, with the byte 1 in the place of each value, and the
+                                             # children are the values. The checker puts a call in its place, so no code of a function has one.
+
 const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
                                              # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
 const NODE_CONSTANT_READ = 66                # only in the checker: the use of a computed constant, whose name is `name`; the target is the slot of its value
@@ -608,7 +611,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT
+    elseif last > first || kind == NODE_TEXT || kind == NODE_COMMAND
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

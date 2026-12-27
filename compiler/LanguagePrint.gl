@@ -1055,14 +1055,15 @@ function is_own_list(program::Program, type::Int)
     return is_own_type(program.names, type) && is_subtype(program, type, NAME_ABSTRACT_VECTOR)
 end
 
-# Whether the program has a list whose print has the form of an array: a struct below a type `above`, without an own method of `show`.
-function has_shown_list(program::Program, above::Int)::Bool
+# Whether a text of the language can need the length of an own list below a type `above`, or with `reads_items` an item of it. The text of a `BoundsError` counts the items of each own list.
+# Only the print in the form of an array reads them, and a list with an own method of `show` has another print.
+function has_printed_list(program::Program, above::Int, reads_items::Bool)::Bool
     for type in find_subtypes(program, above)
         if is_own_abstract_type(program, type)
-            if has_shown_list(program, type)
+            if has_printed_list(program, type, reads_items)
                 return true
             end
-        elseif is_own_list(program, type) && !has_own_show(program, type)
+        elseif is_own_list(program, type) && !(reads_items && has_own_show(program, type))
             return true
         end
     end
