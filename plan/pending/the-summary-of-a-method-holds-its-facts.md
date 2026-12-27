@@ -2073,7 +2073,7 @@ programs against the model.
   condition. The other facts have at most 3 ns, because their checks read one word.
 
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
-  text can hold its result. It is a task of its own, which does not touch the conditions of a struct.
+  text can hold its result. It is a task of its own, which does not touch the conditions of a struct. [Decision 274](../../documentation/design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none) corrects it.
 
 **The merge with the tasks (a4e879ee, 2026-12-23).** All points are proposals of the assistant.
 

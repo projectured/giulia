@@ -138,7 +138,7 @@ this program, and reads from the store only what the holder does not have.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
   ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)). The new check has only the answers that this
   request brings into the memory. So each thing brings its inputs: its name, its source, and for a method the list of the methods of its name.
-  A method of a struct has no thing of a function name, and without this step a later call of the struct would read an empty list.
+  A method of a type has no thing of a function name, and without this step a later call of the type would read an empty list.
 - **The libraries of C.** When a request opens a program, it compares the version of each library with the file of now. A new version gives the
   program a check of its own ([Library.gl](../../../server/Library.gl)).
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor. The copies share one list of the functions, with the

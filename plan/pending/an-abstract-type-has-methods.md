@@ -38,12 +38,26 @@ of the load test this part.
 - **A git branch that follows does not stop at such a program.** Its commits come in the order of the programs, so one program without a commit would hold back all later ones. A load skips the commit and says so.
 - **15 of the 33 places that ask for a struct stay,** because they are about fields, conditions or `new`.
 
+- **A struct and an abstract type can have one name.** A method without a number in a whole text could then belong to both, so the edit is refused, as for two structs.
+
+### What the checks gave (2026-12-27)
+
+| Check | Before | After |
+|---|---|---|
+| a plain merge, `merge --only --replace` and an inner method, each with a save and a load in a new store | the load is refused | the new store has the program |
+| the merge of a constant with a new method | no conflict, and the load is refused | a conflict about the method |
+| a store that a server without this change merged | | `save` is refused, and after `delete` of the method it saves and loads |
+| the seeds forms 270209 and forms 2 275036 | the load is refused | no difference |
+
+Random comparisons with methods of abstract types and with no difference: 12,000 edits of `binder`, 16,000 steps of `merges`, 4,406 loads, 1,440 steps of `texts`, and short rounds of `queries`, `forms`, `program-merges`, `exchange` and `git-merges`.
+Not done yet: the seed, the exact measures, and all test files on GitHub.
+
 ## 3. The steps
 
 - [x] **Step 1: the owner of a method.** `set`, `set --whole`, `load`, `save`, `delete`, `move`, `show`, `uses`, the merge and the store take a method of an abstract
   type. 18 of the 33 places that ask for a struct want its methods, and the binder has two more.
 - [x] **Step 2: the constant.** The merge has a conflict when a method gets a constant as its owner.
 - [x] **Step 3: the check in `save`.**
-- [ ] **Step 4: the proof.** Tests for each step, with stock Julia for the results, and the random comparisons `forms`, `loads`, `merges` and `binder` with such methods.
+- [x] **Step 4: the proof.** Tests for each step, with stock Julia for the results, and the random comparisons `forms`, `loads`, `merges` and `binder` with such methods.
   The two seeds of the night run, forms 270209 and forms 2 275036, pass.
-- [ ] **Step 5: the documents.** The decision, `program.md`, `language.md`, and the guide for agents.
+- [x] **Step 5: the documents.** The decision, `program.md`, `language.md`, and the guide for agents.
