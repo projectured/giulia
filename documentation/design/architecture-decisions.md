@@ -3130,12 +3130,21 @@ gives to others goes through the system, so an end before each system call shows
   gets the fault, as for each other end of a process, and looks with `show` whether the store has the edit.
 - **What stays:** a copy without a holder ends its work without a watch, so the server does not end it when its agent leaves. After its end the system keeps its number until the
   server ends, because the server does not know that it must ask for it.
+- **A fault of the server itself ends the request too.** The server can fail at a step of its own work: the system gives it no process, or it has too many open files. Between two events, `epoll` names
+  each file of a request. While the server works at one event, `UnwatchedWork` names those that no event names. A fault ends this work: the new process, the files, and the connection, whose agent
+  gets the reason. Without it, the connection would stay open and its agent would wait without an end.
+- **The error output of the server decides about no answer.** It can be a pipe that nobody reads, or that its reader closed. So the server ends the connection of an agent before it writes the fault of
+  a request there. And `write_log` in [Process.c](../../runtime/Process.c) writes only what the output takes at once, and leaves the rest out.
+- **One spare file.** A server whose numbers of files are all in use can not take a connection. It then closes a file that it has only for this, takes the connection, and says that it has too many open files.
+  Else the agent would wait as long as the programs of the other agents run.
+- **Rejected:** a time after which the server ends each request. A request can run tests for a long time, and the server sees each end of a process without a time.
 - **Rejected:** a pipe through which the holder lets the copy start: each edit would wait for one more change of the process. Also rejected: a message
   before the copy. It wakes the server one more time, and a rename then took 1.5 % more instructions. Also rejected: an answer in a file in memory
   that the process and the server share, with its offset as the count of the bytes that went out: each request would pay for a second file.
 - **Cost:** one more call of the system for each request that is no read, and one byte for a fault.
 - **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
-  holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
+  holder gets `SIGKILL` before each of its system calls in eleven cases, alone or at the same time as the process that made it or that it made. The same test file has a server that closes a connection early.
+  [RequestEndTest.jl](../../test/RequestEndTest.jl) has a server without a process, without a free file, and with an error output that is closed or full.
 
 ## 138. A method declares that it ends with a measure, and a condition calls only methods that end
 
@@ -6028,6 +6037,25 @@ precompile(peek, (Cell{Any},))
 - **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
   [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
   compares 3,991 lines, and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
+
+## 264. A call without a meaning in the language asks for a method
+
+**Built** ([OpenOperation.gl](../../compiler/OpenOperation.gl), [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [OpenOperation.h](../../runtime/OpenOperation.h),
+[order.gl](../../library/library/order.gl)). **That there is one rule and no list of cases: the owner, 2026-12-26. The other points: a proposal.** `isless((1, "a"), (1, "b"))`, `values[[1, 3]]` and `eachindex((1, 2))` compute nothing in the
+language, so they call a method of the library. A method for values of the language is refused only when it takes a call that the language computes ([the rules](../package/compiler/language.md#the-own-methods-of-an-operation)).
+
+- **One function has the knowledge.** `has_language_meaning` says for a function and the types of its values whether the language computes the call. The checker asks it before it looks for a method, the reader asks it for each method of a function of the
+  language, and the run process has the same answers in its tables. A test compares the three for 23 types and each function.
+- **This replaces the older rules for single forms:** the method of `String` for a symbol, and the power with a float as the exponent ([decision 255](#255-a-power-with-a-float-as-the-exponent-is-a-method-of-the-library)). An
+  `AbstractVector{T}` still counts as a type of the program for the functions of [decision 234](#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays), which the language computes for each array.
+- **Each program can write such a method,** and not only the library. Julia has no difference between them either. Two methods for the same types are an error that names both, where Julia takes the last one.
+- **A new meaning belongs into the library.** When the language gets a body for such a call later, it must refuse the methods that programs have for it.
+- **`isless` and `<` of two tuples are two methods,** as in Julia: for `(1.0,)` and `(NaN,)`, only `isless` is `true`. `sort` and the others now call `isless`, and the function `comes_before` of the library is gone.
+- **Rejected: a list of cases in the compiler,** one for `isless`, one for the index with a list and one for `eachindex`. It is the smaller change, and each later form, such as `[1] + [2]`, then needs the compiler again.
+- **Rejected: a body in the compiler for each form,** as `==` of two tuples has. Each function then needs code in the compiler for texts, lists and tuples.
+- **Cost:** an open `items[place]` with a whole number needs 406 instructions, and 405 before. An open `a < b` of two numbers needs 6 fewer. A sort of 10,000 tuples needs 2,891 million instructions, and 5,911 million with `comes_before`.
+- **Shown by:** [LanguageMeaningTest.jl](../../test/LanguageMeaningTest.jl), [OrderFunctionTest.jl](../../test/OrderFunctionTest.jl), and "an edit of a method for values of the language runs only the tests whose calls it takes" in
+  [OperationServerTest.jl](../../test/OperationServerTest.jl).
 
 ## 265. The help of the command line is a text in the program `giulia`
 

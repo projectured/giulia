@@ -169,7 +169,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   for `f(Label)`, as in Julia.
 - **`f(::DataType)` wins against `f(::Type{T}) where {T}`,** as in Julia, because the second one also takes a `UnionAll` and a `Union`.
 - **A `T` that only the run knows can stand for a type such as `Box`, `Type` or `Val`, or for a union.** As a value it then has the type `UnionAll` or `Union`, as in Julia, so `make_cell(T, value)` selects a method for `Type{Box}` and `T isa DataType` is
-  `false`. Only `NamedTuple` can not be such a `T` yet: its first use in the method ends the run, and no `catch` takes this end.
+  `false`. `Tuple` and `NamedTuple` can be such a `T` too, but not the type of a tuple that is a value of the call ([below](#tuples-of-each-length)).
 - **`Type{…}` stands only as the type of an argument,** and as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
   result, behind `isa`, in the limit of a type parameter, behind the `=` of a `const`, and in a method of a function of the language, such as `Base.show`.
 
@@ -769,19 +769,20 @@ end
 | a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write` |
 | a change of a type | the name of a type of numbers, `Bool`, `Char`, `Symbol`, `String` |
 
-- **A method needs a type of the program.** At one place or more, it takes only structs and abstract types of the program. So no edit changes what
-  `1 + 2` or `values[1]` means. `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, Color})` are refused.
+- **No method takes a call that the language computes.** So no edit changes what `1 + 2` or `values[1]` means. A method that takes only structs and abstract types of the program at one place or more always fits this rule.
+  `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, String})` are refused.
+- **A method can take values of the language when the language computes nothing for them**
+  ([decision 264](../../design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method)), as in Julia: `Base.isless(a::Symbol, b::Symbol)`, `Base.getindex(items::Vector{T}, places::Vector{Int}) where {T}`,
+  or `Base.length(x::Symbol)`. This also holds for each call with default values, and for each type of a union. The library has such methods for [the order of texts, symbols, lists and tuples](../library/library.md#the-order-of-values),
+  for [`items[places]`](../library/library.md#the-ranges), for `String(symbol)` and for `x ^ 2.5`. A method of a program for fewer types than the one of the library is the one that a call selects, also inside `sort`.
 - **An `AbstractVector{T}` counts too** for `length`, `getindex`, `copy`, `iterate`, `eachindex`, `==`, `isequal` and `hash`, and so do `AbstractArray` and `AbstractMatrix`
   ([decision 234](../../design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays)). The language keeps its own method for each `Vector{T}`, so only an own array
-  type reaches the method of the program: `length([1, 2])` has the same meaning in each program. `push!`, `pop!`, `setindex!`, `isless` and the operators for numbers need a type of the program.
+  type reaches the method of the program: `length([1, 2])` has the same meaning in each program.
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
 - **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>`, `=>`, `in` and `:`
   ([the signs without a meaning](#the-signs-without-a-meaning)), and `lastindex`.
 - **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
   text and for bytes.
-- **A method of `String`** can also take a symbol, a number, a character, or an array of them that is no array of bytes ([the methods of `String`](#the-methods-of-string)).
-- **A method of `^`** can also take two numbers, of which the second one is a `Float64` or a `Float32`. The language computes a power only with a whole number as the exponent, and the library has the methods
-  ([decision 255](../../design/architecture-decisions.md#255-a-power-with-a-float-as-the-exponent-is-a-method-of-the-library)).
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
@@ -1009,7 +1010,7 @@ end
 
 - **The loop is the one of `1:length(items)`,** also in its time. It computes the array one time, before the first pass. When the body makes the array longer or shorter, the places stay the same, as in Julia.
 - **Each other use is a call of a method:** `places = eachindex(items)`, `reverse(eachindex(items))` and a loop over the places of a value that is no array for the compiler. [The library](../library/library.md#the-ranges) has the
-  method for each list, which gives a `OneTo{Int}`. A text and a tuple are refused. Julia has a meaning for both.
+  method for each list and each tuple, which gives a `OneTo{Int}`. A text is refused. Julia has a meaning for it.
 - **A program can write a method for its own types,** as `function Base.eachindex(shelf::Shelf)`. It gets no array: the loop over the places of an array has one meaning in each program.
 
 ### The count and the element, and two lists together
@@ -1245,6 +1246,9 @@ end
 - **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
 - **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with another value `name`, such as a struct with its own
   `iterate`, is refused, or ends the run when only the run knows the value.
+- **A type parameter can be the written type `Tuple` or `NamedTuple`,** as in `Cell{NamedTuple}(options)`. In a method of `Cell{T}`, `new{T}(value)`, `value isa T` and `value::T` then hold for each such tuple, also when only the run knows
+  the names of its parts. `convert` of Julia makes a tuple with names from `()`, `((:left, 1),)` or `(:left => 1,)`. Such a value in a place of the type `NamedTuple` ends the run
+  here. Another tuple, such as `(1, 2)`, throws a `MethodError`, and Julia throws a `BoundsError` or a `TypeError`.
 
 ### Pairs
 
@@ -2227,7 +2231,7 @@ reach the method.
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |
 | ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.sort` |
 | ``there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, …`` | a power with a float as the exponent, in a program without the group `library/power.gl` of the library |
-| ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that a call with only types of the language can reach. For a function whose method can take an `AbstractVector{T}`, the text names this type too. |
+| ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that takes a call that the language computes. For a function whose method can take an `AbstractVector{T}`, the text names this type too. |
 | ``the number of the dimensions of an array is a whole number in the text, …`` | `AbstractArray{T,N}`, or another value or type at the second place of `AbstractArray` |
 | ``a method of `Base.:(+)` has two arguments, as the operator`` | an own method of an operator with another number of arguments. A comparison and `-` have one or two. |
 | ``there is no method ==(Int); the language compares two values, and `==(value)` needs a method of the program, …`` | a comparison with one value, without a method of the program for it |
@@ -2436,7 +2440,8 @@ Each of them has a plan:
 - `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`, and `log10` and `exp10` of a `Float64` or an `Int`.
   `Float32 ^ Float32`, `sin`, `cos`, `exp` and `log` are not there. `Bool(x)` of a number is not in the language.
 - `exception.val` of a `DomainError` is an `Int` for each type of a whole number. Julia keeps the type, such as `Int8`.
-- `isless` has no method for two texts, two symbols or two arrays. Julia has them. The library has [`comes_before`](../library/library.md#the-order-of-values) for them, so `sort!(texts)` works, and `sort!(texts; lt = isless)` stops with a `LimitError`.
+- `isless` and `<` of two texts, two symbols, two arrays or two tuples need [the library](../library/library.md#the-order-of-values). `isless` of two tuples with the same names has no method. Julia has it.
+- For a call without a meaning, the run selects no method by the types in a tuple, such as `Tuple{Int,Int}`, and `push!(value, item)` gives no value when only the run knows the type of `value`.
 - The sum of a list with 16 floats or more can differ from Julia in its last bits: Giulia always adds rows of 8 floats, and stock Julia has two orders, also on one computer.
 - `enumerate(items)` and `zip(items, others)` are only the lists of a `for`, and a `zip` takes only arrays and tuples behind its first list
   ([the count and the element](#the-count-and-the-element-and-two-lists-together)).
