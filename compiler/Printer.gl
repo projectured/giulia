@@ -1197,20 +1197,14 @@ function is_short_closure(printer::Printer, node::Node)
     return statement.kind == NODE_ASSIGNMENT || gives_no_value(statement)
 end
 
-# Whether a closure in many lines, or a text that keeps its lines, is in a node.
+# Whether a closure in many lines, a construct with an `end`, or a text that keeps its lines, is in a value.
 function has_long_part(printer::Printer, node::Node)
-    return printer.has_lines && find_long_part(printer, node)
+    return printer.has_lines && (node.kind == NODE_BLOCK || find_long_part(printer, node))
 end
 
 function find_long_part(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && !is_short_closure(printer, node) || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK
+    if node.kind == NODE_CLOSURE && !is_short_closure(printer, node) || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK || node.kind != NODE_BLOCK && has_own_lines(node)
         return true
-    elseif node.kind == NODE_MACRO_CALL
-        for part in node.children
-            if has_own_lines(part)
-                return true
-            end
-        end
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)
         return has_new_line(written, 1, ncodeunits(written))

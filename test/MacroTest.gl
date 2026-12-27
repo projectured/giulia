@@ -65,7 +65,7 @@ function test_macro_call_of_a_line_has_its_printed_form()
         ExpectedText("@m x = 1", "@m x = 1\n"), ExpectedText("@m list...", "@m list...\n"), ExpectedText("@m x::Int 1 => 2", "@m x::Int 1 => 2\n"),
         ExpectedText("@m function f end", "@m function f end\n"), ExpectedText("@m begin end", "@m begin\nend\n"),
         ExpectedText("@m begin; f(1); 2 => 3; end", "@m begin\n    f(1)\n    2 => 3\nend\n"),
-        ExpectedText("@m @n a b", "@m @n(a, b)\n"), ExpectedText("@m @n(a) b", "@m @n(a) b\n"),
+        ExpectedText("@m (continue) a && break", "@m (continue) a && break\n"), ExpectedText("@m((a || return b), 1)", "@m (a || return b) 1\n"), ExpectedText("@m @n a b", "@m @n(a, b)\n"), ExpectedText("@m @n(a) b", "@m @n(a) b\n"),
         ExpectedText("@m struct A <: B\n a::Int = 1; \"text\"\n b\n end", "@m struct A <: B\n    a::Int = 1\n    \"text\"\n    b\nend\n")], "", "", "", "") == ""
 end
 
@@ -73,6 +73,22 @@ function test_macro_call_in_a_value_has_parentheses()
     return find_wrong_expression([
         PrintedText("@m", "@m()"), PrintedText("@m a 1", "@m(a, 1)"), PrintedText("(@m a) + 1", "@m(a) + 1"), PrintedText("@m(a)", "@m(a)"),
         PrintedText("f(@m(a), @m b)", "f(@m(a), @m(b))"), PrintedText("[@m(a), 1]", "[@m(a), 1]")]) == ""
+end
+
+# A construct in a call or in a `quote` has lines of its own, and a long line in it goes on in the next line.
+function test_code_in_a_value_has_no_long_line()
+    long_call = "f(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccc)"
+    printed_call = "f(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n      ccccccccccccccccccccccc)"
+    for form in ["@m function g()\n    #\nend\n", "@m if a\n    #\nend b\n", "@m f(1, begin\n    #\nend)\n", "@m :(while a\n    #\nend)\n"]
+        place = find_part(form, "#", 1)
+        before = get_text_part(form, 1, place - 1)
+        after = get_text_part(form, place + 1, ncodeunits(form))
+        if print_text(combine_texts([before, long_call, after])) != combine_texts([before, printed_call, after])
+            return false
+        end
+    end
+    text = "@m g(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, :(function wrap(x::Symbol, y)\n    return 1\nend))\n"
+    return print_text(text) == "@m g(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n     :(function wrap(x::Symbol, y)\n         return 1\n     end))\n"
 end
 
 function test_macro_call_keeps_its_comments()
@@ -83,7 +99,7 @@ end
 function test_macro_call_refuses_a_text_that_is_easy_to_misread()
     return are_rejected(["@m a -b", "@m a -1 b", "@m a [1] -b"], 1, MACRO_SIGN_FORM) && are_rejected(["@m a, b", "@m a 1, b"], 1, MACRO_COMMA_FORM) &&
            are_rejected(["@m[1]", "@m{a}", "@m.a", "@m - 1"], 1, MACRO_CALL_FORM) &&
-           are_rejected(["@m const A = 1 b", "@m return a b"], 1, MACRO_LAST_FORM)
+           are_rejected(["@m const A = 1 b", "@m return a b", "@m continue a", "@m(break, a)", "@m a && continue b"], 1, MACRO_LAST_FORM)
 end
 
 function test_macro_call_holds_code_that_a_function_refuses()
@@ -98,7 +114,15 @@ end
 
 # Code for a macro can give a constant each value.
 function test_constant_in_code_has_each_value()
-    return are_read(["@m const A = nothing", "@m const A = Inf", "@m const A = +", "@m const A = f(b)", "@m const A = Int"]) && are_rejected(["const A = nothing", "const A = +"], 1, CONSTANT_FORM)
+    return are_read(["@m const A = nothing", "@m const A = Inf", "@m const A = +", "@m const A = f(b)", "@m const A = Int", "@m const A = Color(1, b)"]) &&
+           are_rejected(["const A = nothing", "const A = +"], 1, CONSTANT_FORM)
+end
+
+function test_scoped_value_in_code_has_each_first_value()
+    return find_wrong_form([
+        ExpectedText("@m const A = ScopedValue( 0 )", "@m const A = ScopedValue(0)\n"), ExpectedText("@m const A = ScopedValue{Int}(f(b))", "@m const A = ScopedValue{Int}(f(b))\n")], "", "", "", "") == "" &&
+           are_read(make_quote_texts([":(const A = ScopedValue(\$a))", ":(const \$a = ScopedValue{\$b}(\$(f(a))))"])) &&
+           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue(1, 2)", "@m ScopedValue(1)", "const A = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
 end
 
 function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()

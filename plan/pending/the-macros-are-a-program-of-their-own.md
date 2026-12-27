@@ -642,7 +642,7 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 **Part 1, the forms.** The parser of Julia is the measure, so the reader refuses each text that Julia reads in a way that is easy to misread, or that Giulia does not know:
 
 - **The last part of a call:** `@m a -b` has two parts, `@m - 1` is a call with `-1`, and `@m a, b` is one tuple. Each is an error that names the clear form.
-- **A constant or a `return` before another part** is an error, because Julia then reads the rest as a part of it.
+- **A constant, a `return`, a `break` or a `continue` before another part** is an error, because Julia then reads the rest as a part of it, or stops. The printer writes `@m (continue) a`.
 - **A text above a statement** in a `begin` block or in a `quote` is `@doc` in Julia. It is an error there.
 - **A `$` behind the head of a construct** in the same line, as in `while $x`, is an operator for Julia. It is an error, and `while ($x)` is the clear form.
 - **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
@@ -671,16 +671,17 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
   behind its name, as `position₄`.
 - **A name that means nothing** stays open and is no error, because the macro can come before the function. It does not bind later by itself. Step 3 decides when it does.
 - **Three questions for step 3:** what the program says when somebody deletes a thing that a macro names, what a check of the shown names costs in a large program, and how `uses` answers for two programs.
-- **Code for a macro takes each constant** that Julia takes, such as `const Entry = nothing`. In a program, the value `nothing` for a constant stays an error.
+- **Code for a macro takes each constant** that Julia takes, such as `const Entry = nothing` and `const DEPTH = ScopedValue($value)`. In a program, the value `nothing` for a constant and a first value that needs a
+  call stay errors.
 - **The comparison with the parser of Julia found one old fault:** the parser took `catch x:y`, where Julia reads one value and stops with an error. It is an error now.
 
 **Part 4, `Code` and `parse_code`.** All of it is a proposal of this session, except the type `Code` itself:
 
-- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs 548 definitions and not 1,148. It takes texts that no program can
+- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs about half of the 1,267 definitions. It takes texts that no program can
   have, such as a struct with two equal fields, and then an editor shows no error for them.
 - **`Code` stands beside `parse_code` and not in the library.** So it has one definition with one number, also in a program without the library.
 - **The branch has the name `giulia-parser`.** The design had the name `parser`, but agents name a branch after their work, and `parser` is then a likely name.
-- **The branch has 36 files and not the whole compiler.** It then needs 1.7 s and 30 MB in a store, against 5.8 s and 93 MB. Definitions of these files that `parse_code` does not use name things that the branch does not have.
+- **The branch has 41 files and not the whole compiler,** which has 89 with the parser. It then needs 1.9 s and 32 MB in a store, against 5.7 s and 94 MB. Definitions of these files that `parse_code` does not use name things that the branch does not have.
   They have errors in the branch, and no merge of `parse_code` brings them.
 - **The numbers come from a hash,** in the way that a group has its number. Rejected: a file with the numbers beside the files, as the library has one, because each change of the compiler must then write it again. A renamed
   definition of the parser is a new thing for a program that has the old one.
@@ -693,11 +694,11 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
   | The program | Bytes | Functions |
   | --- | --- | --- |
-  | without the merge | 324,129 | 4 |
-  | with the merge, without a call | 324,129 | 4 |
-  | with a call of `parse_code` | 886,177 | 818 |
+  | without the merge | 332,321 | 4 |
+  | with the merge, without a call | 332,321 | 4 |
+  | with a call of `parse_code` | 923,617 | 870 |
 
-  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 815 functions in 5.1 s.
+  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 867 functions in 5.5 s.
 - **The trees agree with the parser of Julia:** in 4,863 random texts with macros, in 1,076 definitions of the compiler, and in 682 texts that a random change made from a program with each form. No tree was different. Julia
   has two trees for one meaning in some cases, and [the document of the parser](../../documentation/package/parser/parser.md#what-a-code-is) has the list.
 - **One limit for the macros of step 4:** the language has no symbol with the name of a keyword or of an operator. A macro that asks for `:if` or `:(=)` must write `Symbol("if")` and `Symbol("=")`.

@@ -106,7 +106,8 @@ function compare_codes(parse_code, texts)
     same = rejected = wrong = different = 0
     for text in texts
         expected = try
-            Some(Meta.parse(text))
+            tree = Meta.parse(text)
+            Meta.isexpr(tree, :incomplete) ? nothing : Some(tree)
         catch exception
             exception isa Meta.ParseError ? nothing : rethrow()
         end

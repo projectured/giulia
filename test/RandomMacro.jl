@@ -100,6 +100,12 @@ function make_macro_statement(place, depth)
     return value()
 end
 
+"The value of a constant, or a `ScopedValue` that has it as its first value."
+function make_first_value(place, value)
+    is_chosen(place, 0.7) && return value
+    return is_chosen(place, 0.5) ? "ScopedValue($value)" : "ScopedValue{$(make_macro_type(place))}($value)"
+end
+
 "A definition in code for a macro."
 function make_macro_definition(place, depth)
     place = enter_definition(place)
@@ -113,7 +119,7 @@ function make_macro_definition(place, depth)
         return string(choose(place, ("struct ", "mutable struct ")), name, choose(place, ("", " <: Document", "{T}")), "\n", join(fields, "\n"), "\nend")
     end
     choice == 3 && return string("function ", name, "(x::", type(), ", y", choose(place, ("", " = 1", "...")), ")\n", make_macro_block(place, depth - 1), "\nend")
-    choice == 4 && return string("const ", name, " = ", make_macro_value(place, depth))
+    choice == 4 && return string("const ", name, " = ", make_first_value(place, make_macro_value(place, depth)))
     choice == 5 && return string("abstract type ", name, " end")
     return string("function ", name, " end")
 end

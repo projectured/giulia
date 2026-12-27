@@ -6,7 +6,7 @@
 const MACRO_FORM = "write a macro as `macro name(argument) … end`, without a result type and without keywords, or its line as `macro name end`"
 const MACRO_CALL_FORM = "write the call of a macro as `@name value other` or as `@name(value, other)`"
 const MACRO_COMMA_FORM = "Julia gives a macro the values around this `,` as one tuple; write `@name(value, other)` for two values, or `@name (value, other)` for a tuple"
-const MACRO_LAST_FORM = "a constant and a `return` without parentheses are the last part of the call of a macro, because Julia can read what follows them as a part of their value"
+const MACRO_LAST_FORM = "a constant, a `return`, a `break` and a `continue` without parentheses are the last part of the call of a macro, because Julia reads no other part behind them"
 const MACRO_SIGN_FORM = "a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one"
 const QUOTE_IN_QUOTE = "a `quote` in a `quote` is not in the language; make the inner one in a function of its own"
 const VALUE_OF_QUOTE_FORM = "write a value in a `quote` as `\$name`, as `\$(value)`, or as `\$(list...)` for the elements of a list"
@@ -753,11 +753,20 @@ end
 
 # Print a part that no other part follows.
 function print_only_part!(printer::Printer, part::Node, rest::Int)
-    if part.kind == NODE_RETURN
+    if ends_with_jump(part)
         print_simple_statement!(printer, part, rest)
     else
         print_value!(printer, part, false, rest)
     end
+end
+
+# Whether a part ends with a `return`, a `break` or a `continue`, as `is_empty && break`.
+function ends_with_jump(part::Node)
+    node = part
+    while is_guard(node)
+        node = get_guarded_statement(node)
+    end
+    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
 end
 
 # Whether a part can stand behind a space without parentheses: its first letter is no operator, which Julia can read as one between two values.
@@ -799,8 +808,8 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
     elseif node.kind == NODE_ASSIGNMENT
         # In the parts of a call and in `:( … )`, a `,` stands between two values, so the places of an assignment need parentheses.
         print_assignment!(printer, node, true, rest)
-    elseif node.kind == NODE_RETURN
-        # Without parentheses, Julia reads `return value, other` as the return of a tuple.
+    elseif ends_with_jump(node)
+        # Without parentheses, Julia reads `return value, other` as the return of a tuple, and takes no `,` behind a `break`.
         print!(printer, "(")
         print_simple_statement!(printer, node, rest + 1)
         print!(printer, ")")

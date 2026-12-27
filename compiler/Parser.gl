@@ -610,12 +610,14 @@ function get_condition_level(statement::Node)
     return get_default_level(statement.kind)
 end
 
-# A `break` or a `continue`. Julia takes no `else` behind it in the same line.
+# A `break` or a `continue`. Julia takes no `else` behind it in the same line, and no other part of the call of a macro.
 function parse_jump!(parser::Parser, kind::Int)::Node
     start = take_token!(parser)
     next = get_token(parser)
     if is_keyword(next, NAME_ELSE) || is_keyword(next, NAME_ELSEIF)
         return fail!(parser, combine_texts(["a new line or `;` is missing after `", get_text(parser.names, start.name), "`"]))
+    elseif parser.is_in_code && !is_statement_end(next) && !is_sign(next, NAME_RIGHT_PARENTHESIS) && !is_sign(next, NAME_COLON)
+        return finish_other(parser, start, MACRO_LAST_FORM)
     end
     return finish_node(parser, start, kind, 0, Node[])
 end
@@ -2848,6 +2850,11 @@ function is_scoped_value_call(node::Node)
     return is_literal(value) || value.kind == NODE_NAME && value.name == NAME_NOTHING
 end
 
+# Whether a value of a constant in code for a macro is a `ScopedValue` with no first value or with more than one. Such code can have each other first value.
+function is_scoped_value_without_one_value(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_SCOPED_VALUE && length(node.children) != 1
+end
+
 function parse_constant!(parser::Parser)::Node
     start = take_token!(parser)
     if is_statement_end(get_token(parser))
@@ -2868,7 +2875,7 @@ function parse_constant!(parser::Parser)::Node
                 return finish_other(parser, start, RESTRICTIONS_FORM)
             end
         end
-        if node.children[1].kind == NODE_NAME && (parser.is_in_code && value.kind != NODE_OTHER || value.kind == NODE_MACRO_CALL || is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS ||
+        if node.children[1].kind == NODE_NAME && (parser.is_in_code && value.kind != NODE_OTHER && !is_scoped_value_without_one_value(value) || value.kind == NODE_MACRO_CALL || is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS ||
                                                   value.kind == NODE_RESTRICTIONS || is_scoped_value_call(value) || is_struct_call(value))
             return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
         elseif node.children[1].kind == NODE_NAME && value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE

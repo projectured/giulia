@@ -21,6 +21,7 @@ code.args           # Any[:+, :limit, 1]
 | a name | `limit` | `:limit` |
 | a number, a text without `$`, a character, `true` or `false` | `1.5`, `"a"`, `'a'` | the value itself |
 | a symbol | `:size` | `Code(:quote, Any[:size])` |
+| a command | `` `git log $name` `` | `Code(:macrocall, Any[Symbol("@cmd"), "git log $name"])`, with one space between two words |
 
 **The text** has one expression, one statement or one definition. It can hold what [the code for a macro](../compiler/language.md#macros) can hold, and it can also be a `macro`. Each other text throws a `CodeException`, which has the
 line and the message of the compiler. `parse_code` checks the forms of the text, and not what only a whole program shows, such as whether a name has a definition.
@@ -51,9 +52,10 @@ giulia merge giulia-parser main --only parse_code --with-used
 - **The branch `giulia-parser` has the parser of the compiler itself.** Each merge from it first gives it the files beside the program `giulia`: the files of the compiler that read a text, and [Code.gl](../../../parser/Code.gl).
   The file [parser/groups](../../../parser/groups) names them. The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
-- **The program gets 1,148 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
+  A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
+- **The program gets 1,267 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
   [the number of the thing](../compiler/program.md). When it has none, a text with `struct Node` changes the struct of the parser. So give your struct another name, or give the one of the parser another name with `giulia rename`.
-- **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call adds about 560 KB.
+- **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call adds about 590 KB.
 
 ## Why it works in this way
 

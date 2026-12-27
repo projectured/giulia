@@ -12,9 +12,20 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "x -> x + 1", "(x,) -> x", "(x, y::Int) -> x", "() -> 1", "function (x)\n return x\nend", "map(list) do x\n g(x)\nend", "f(a; b = 1) do\n 1\nend", "a = 1", "a.b = 1", "a[1] = 2", "(a, b) = c", "f(x) = x + 1",
     "if a\n b\nend", "if a\n b\nelse\n c\nend", "if a\n b\nelseif c\n d\nelse\n e\nend", "if a\n b\nelse\nend", "while a\n break\nend", "for a in b\n continue\nend", "for (a, b) in c\n d()\nend",
     "try\n a()\ncatch b\n rethrow()\nfinally\n c()\nend", "return", "return a", "begin\n a\n\n b\nend", "@async f(x)", "@m a b", "@m(a, b)", "@m begin\n struct A end\nend", ":(a + \$b)", "quote\n \$a\n \$(f(b)...)\nend",
-    "const LIMIT = 100", "struct Point end", "struct Point{T} <: Shape\n x::T\n y\nend", "mutable struct Point{T<:Any}\n x::Int\nend", "abstract type Shape{T} <: Any end", "function wrap end",
+    "const LIMIT = 100", "const DEPTH = ScopedValue{Int}(0)", "const DEPTH = ScopedValue(f(x))", "struct Point end", "struct Point{T} <: Shape\n x::T\n y\nend", "mutable struct Point{T<:Any}\n x::Int\nend", "abstract type Shape{T} <: Any end", "function wrap end",
     "function wrap(x::T, y = 1; z::Int = 2)::Int where {T<:Shape,S}\n return x\nend", "function Base.length(x::A)\n return 1\nend", "function (x::A)(y)\n return y\nend", "@noinline function f(x)\n return x\nend",
     "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)"]
+
+"The text of each definition of a program, with the comment above it."
+function split_expressions(program)
+    texts, place = String[], 1
+    while true
+        expression, next = Meta.parse(program, place)
+        expression === nothing && return texts
+        push!(texts, program[place:prevind(program, next)])
+        place = next
+    end
+end
 
 make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
 
@@ -24,7 +35,7 @@ make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3
     @test compare_codes(parse_code_in_julia, ["f(; a.b)", "mutable struct Point\n const x::Int\nend", "a b", "f(", ""]) == (; same = 0, rejected = 3, wrong = 2, different = 0)
     @testset "the definitions of $name" for (name, program) in ("closures" => CLOSURE_PROGRAM, "tuples" => TUPLE_PROGRAM, "tuples with names" => NAMED_TUPLE_PROGRAM, "calls with a list" => LIST_CALL_PROGRAM,
                                                                "type parameters" => TYPE_PARAMETER_PROGRAM, "tasks" => TASK_PROGRAM, "macros" => MACRO_PROGRAM, "commands" => COMMAND_PROGRAM)
-        definitions = split_definitions(program)
+        definitions = split_expressions(program)
         @test compare_codes(parse_code_in_julia, definitions) == (; same = length(definitions), rejected = 0, wrong = 0, different = 0)
     end
     random = MersenneTwister(16)
@@ -35,11 +46,10 @@ end
 const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")
 const PRINT_CODE = "function print_code(arguments::Vector{String})::Int\n    println(parse_code(arguments[1]))\n    return 0\nend"
 
-"Call a function with a new store, whose branch `main` has a program."
+"Call a function with a new store, whose branch `main` has a program. The function also gets the answer to the edit that sets the program."
 with_program(action, program; seed = 1) = mktempdir() do folder
     with_new_server(folder; seed) do send
-        send("set", "main"; input = program)
-        action(send, folder)
+        action(send, folder, last(send("set", "main"; input = program)))
     end
 end
 
@@ -49,8 +59,8 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
 
 @testset "a program takes the parser from the branch giulia-parser" begin
     @testset "the error for a program without parse_code names the command, which makes the branch" begin
-        with_program(PRINT_CODE) do send, folder
-            @test contains(last(send("show", "main")), "there is no function or struct parse_code; `giulia merge giulia-parser <branch> --only parse_code --with-used` brings it into a branch")
+        with_program(PRINT_CODE) do send, folder, answer
+            @test contains(answer, "there is no function or struct parse_code; `giulia merge giulia-parser <branch> --only parse_code --with-used` brings it into a branch")
             code, answer = send(MERGE_OF_PARSER...)
             @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
             path = joinpath(folder, "print-code")
@@ -69,7 +79,7 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
 
     @testset "two stores get the same things" begin
         things = map((1, 2)) do seed
-            with_program("const LIMIT = $seed"; seed) do send, folder
+            with_program("const LIMIT = $seed"; seed) do send, folder, _
                 @test first(send(MERGE_OF_PARSER...)) == 0
                 return read_parser_things(send, folder)
             end
@@ -78,7 +88,7 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
     end
 
     @testset "an executable that does not call the parser does not get larger" begin
-        with_program(replace(PRINT_CODE, r"parse_code\((.*?\])\)" => s"\1")) do send, folder
+        with_program(replace(PRINT_CODE, r"parse_code\((.*?\])\)" => s"\1")) do send, folder, _
             paths = joinpath.(folder, ("first", "second"))
             @test first(send("build", "main", "print_code(Vector{String})", paths[1])) == 0
             @test first(send(MERGE_OF_PARSER...)) == 0

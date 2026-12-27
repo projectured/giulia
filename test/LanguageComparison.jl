@@ -28,6 +28,9 @@ const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?\w"
 # the question.
 const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
 
+# In a text or a command, `$in` and `$(in)` have one tree in Julia. The language refuses only the first one, so the tree does not say what the reader must do.
+const OPERATOR_IN_TEXT = r"\$\([\s(]*in[\s)]*\)"
+
 """
 Whether a text has a method such as `function (limit::AtLeast)(value::Int)` that the parser of Julia reads as a function without a name. It looks a fixed number of tokens
 ahead, so its reading changes with the third new line before the first `)`. A line with only a comment has such a new line too.
@@ -77,7 +80,7 @@ function compare_readers(texts)
             accepted += 1
         elseif expected !== nothing && result === nothing && is_stricter(text, find_messages(text))
             stricter += 1
-        elseif result === nothing || !has_misread_method(text)
+        elseif result === nothing || !has_misread_method(text) && !occursin(OPERATOR_IN_TEXT, text)
             different += 1
             println("The readers differ:\n$text\nthe parser of Julia: $expected\nthe new reader: $result\n$(join(find_messages(text), '\n'))\n")
         end
