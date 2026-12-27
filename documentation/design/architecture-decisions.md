@@ -3602,7 +3602,8 @@ end
 - **The checker knows the exact types where the text gives them.** So `isa` tests the parts one time, and then the code reads them as fields.
 - **`==` of two tuples is a small method of the language,** as that of two arrays ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). For
   two pairs, its tree is `return a[1] == b[1] && a[2] == b[2]`. So a part that is a struct gets the own `==` of the program, and an edit of this `==` reaches each caller.
-- **A call selects no method by the types in a tuple yet,** and `typeof` of such a tuple is refused. Both need a list of types as a key, which the second half of part 6.2 gives. The checker names `isa` as the way around.
+- **A call selects no method by the types in a tuple yet.** This needs a list of types as a key, which step 1 of part 6.2b gives. The checker names `isa` as the way around. [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)
+  gives `typeof` of such a tuple.
 - **Rejected:** the number of the tuple type before the values, for the reason above. **Rejected:** a box for each part. A tuple of four `Int` would then have five values in memory.
 - **Cost:** the place of a part depends on the types before it. When the code does not know these types, it asks the run process, which walks over the parts.
 - **Shown by:** [TupleTest.jl](../../test/TupleTest.jl), which compares each form with stock Julia.
@@ -3701,7 +3702,8 @@ end
   selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a call of a value whose code the run finds
   ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)), a value that gets a box
   ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values or of two fields of open types, an `objectid` of a value whose type is open, a
-  `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
+  `typeof` of a value that can be a tuple whose type only the run knows
+  ([decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)), a `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
   data, such as one of a struct without fields, needs no box, and neither does a number of the text.
 - **A tuple is its parts, so it breaks `exact_types` only where the run must find a part** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)):
@@ -4935,7 +4937,7 @@ end
   ends with `Tuple` in place of a type that grows without an end.
 - **The parts of `(steps..., step)` have the type that is above all others,** or `Any`. So a list of `Step` with a `Walk <: Step` after it stays a list of `Step`.
 - **A place converts no part.** The run process tests the parts with `holds_value`, and for a tuple that Julia changes, such as `(1, 2.0)` for `Tuple{Vararg{Int}}`, the run ends with the reason. No `catch` takes this end.
-- **The second half waits for the types that only the run makes:** a call that selects by the types in such a tuple, and `typeof` of it.
+- **A call selects no method by the types in such a tuple yet.** [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it) gives `typeof` of it.
 - **Rejected:** a value of its own for each length, with the count in the type. The code of a function would then exist one time for each count.
 - **Shown by:** [OpenTupleTest.jl](../../test/OpenTupleTest.jl), which compares each form with stock Julia, also with a search at each new value and at each check. Random programs with these types do the same.
 
@@ -6386,3 +6388,35 @@ method of `convert` follows Julia completely. The points below are proposals of 
 - **Cost:** COST
 - **Shown by:** [ConvertPlaceTest.jl](../../test/ConvertPlaceTest.jl) for each kind of place, [ConvertTest.jl](../../test/ConvertTest.jl) for the written call and for the order of the methods, and
   [ConvertLibraryTest.jl](../../test/ConvertLibraryTest.jl) for the methods of the library. All three compare with stock Julia.
+
+## 283. The run process gives the exact type of a tuple when the code asks for it
+
+**Built** ([MadeType.h](../../runtime/MadeType.h), [MadeType.gl](../../compiler/MadeType.gl)). **The owner** approved the build on a branch on 2026-12-27, for `typeof` of a tuple that only the run knows and for a type parameter whose
+value is such a tuple. The points below are proposals of the assistant. A tuple in the place of an open type holds the type of each part, and no number of its own type
+([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). [language.md](../package/compiler/language.md#tuples) has the rules.
+
+- **Only a question makes the type:** a `typeof`, a general code that uses its type parameter as a type, and a `FieldError`. A call that only passes the tuple makes no type, so a program with 10,000 lists of types keeps no row for them.
+- **The selection marks the list of the types.** It sets the lowest bit of the address when a type parameter stands for such a tuple. A general code that uses a type parameter as a type tests this bit at its start. With the bit, it gives the
+  values of the call to the run process, and gets the list with the exact types. So a closure, a method with keywords and `new{T}` need no change, because they read this list.
+- **Equal lists have one address,** so a use of `T` compares the address in place of the 8 types.
+- **The question has a cost that only the run knows,** so a `typeof` of a value that can be such a tuple makes the fact `exact_types` a no. A tuple with a part of an open type goes into a box for the question, so its `typeof` also makes
+  the fact `makes_nothing` a no.
+- **A run whose program can change makes no such type** ([decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). There, `typeof` gives the types that the text of the program names, and
+  ends the run for another one.
+- **What it costs,** in instructions in user mode, measured on 2026-12-27:
+
+  | One call with a value of an open type | Before | A number | `(1, 2)` | 8 numbers in a tuple | `(left = 1, right = 2)` |
+  | --- | --- | --- | --- | --- | --- |
+  | `pass(value)`, whose method has a type parameter and does not use it as a type | 202 | 202 | 202 | 202 | 202 |
+  | `make_box(value)`, which is `Box{T}(value)` | 790 | 689 | 2,245 | 5,293 | 3,162 |
+  | `make_two(value)`, which is `Box{T}(Box{T}(value).value)` | 1,486 | 1,246 | 3,956 | 9,987 | 5,384 |
+  | `typeof(value) === Int` | 0 to 11 | 11 | 996 | 2,856 | 1,567 |
+
+  The column "Before" is the call with a number, because each call with a tuple ended the run, except for `pass`. Each number holds about 10 instructions of the loop of the measure. In the last row, LLVM could take the
+  whole loop away before, and now it can not, because the loop has a call for a tuple.
+- **Rejected: the type in the list of each selection.** The selection knows only the number of `Tuple`, and one list for each tuple type would keep memory for a call that only passes the tuple.
+- **Rejected: a second code for each method, which only a call with a tuple enters.** Each general code gets one more function, and the test needs only a few instructions beside the selection.
+- **Rejected: the number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type.
+- **Not in the language yet:** the type of a tuple with a `Val` whose value only the run knows. The run ends there, and no `catch` takes this end.
+- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl), which compares each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
+  [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).

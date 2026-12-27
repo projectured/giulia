@@ -834,6 +834,8 @@ const GOOD_BODIES = [
     "return (a = x, b = 1.5)" => "NamedTuple{:a,:b,Tuple{Int,Float64}}",
     "return (; x)" => "NamedTuple{:x,Tuple{Int}}",
     "return (;)" => "NamedTuple{Tuple{}}",
+    "return typeof((a = get_open(x),))" => "DataType",
+    "size = (a = x,)\nif x > 1\nsize = (b = x,)\nend\nreturn typeof(size)" => "DataType",
     "return (a = get_open(x),)" => "NamedTuple{:a,<:Tuple{Any}}",
     "return (a = (b = get_open(x),),)" => "NamedTuple{:a,<:Tuple{NamedTuple{:b,<:Tuple{Any}}}}",
     "return make(x)" => "NamedTuple{:a,Tuple{Any}}",
@@ -886,10 +888,6 @@ const WRONG_BODIES = [
     "return use((width = get_open(x),))" =>
         ["only the run knows whether use(@NamedTuple{width::Any}) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; " *
          "test value 1 with `isa @NamedTuple{width::Int}` first"],
-    "return typeof((a = get_open(x),))" =>
-        ["typeof needs a tuple whose parts have exact types, the value gives @NamedTuple{a::Any}; the type of such a tuple is not in the language yet"],
-    "size = (a = x,)\nif x > 1\nsize = (b = x,)\nend\nreturn typeof(size)" =>
-        ["typeof needs a tuple whose parts have exact types, size gives NamedTuple; the type of such a tuple is not in the language yet"],
     "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" =>
         ["only the run knows whether use(NamedTuple) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa @NamedTuple{width::Int}` first"],
     "return [(a = x,), (a = \"a\",)]" => ["this array needs @NamedTuple{a::Int}, the value gives @NamedTuple{a::String}"],
@@ -1062,7 +1060,7 @@ const NAMED_FIELD_PROGRAM = """
         push!(tests, shelf.choice === 9)
         return count_true(tests)
     end
-    # For "missing", "mixed", "write", "type" and "no names", the run ends. Julia throws for the first and the third one, and gives a value or converts one for the others.
+    # For "mixed", "write", "type" and "no names", the run ends. Julia throws for "write", and gives a value or converts one for the others.
     function use_limit(text::String)
         shelf = make_shelf(text)
         if text == "read"
@@ -1106,11 +1104,11 @@ const NAMED_FIELD_PROGRAM = """
         @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, runs; copy_limit) == []
     end
     is_tuple = "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"
-    ends = ["missing" => "no part of the tuple has the name size, its names are width", "mixed" => is_tuple, "write" => is_tuple,
+    ends = ["mixed" => is_tuple, "write" => is_tuple,
             "type" => "Giulia does not change a value of `@NamedTuple{width::Int64, height::UInt8}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does",
             "no names" => "Giulia does not change a value of `Tuple{Int64, Int64}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does"]
     # Julia has no change for other names, for a place with two types, and from a tuple with names into a tuple.
-    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("read", "written type", "name", "order", "names", "tuple")]) == []
+    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("read", "missing", "written type", "name", "order", "names", "tuple")]) == []
     results = run_calls(compile_program(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM), ["run_limit" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
@@ -1281,21 +1279,19 @@ const NAMED_LAYOUT_PROGRAM = """
 end
 
 @testset "a name that no part of a tuple has" begin
-    program = compile_program(NAMED_TUPLE_FUNCTIONS * """
+    program = NAMED_TUPLE_FUNCTIONS * """
         function make_options(text::String)::NamedTuple
             return (width = 1, height = text)
         end
         function read_depth(text::String)
             try
                 return tell(make_options(text).depth)
-            catch
-                return "caught"
+            catch exception
+                return string(exception.type, " has no ", exception.field)
             finally
                 text = "the end"
             end
         end
-        """)
-    # Julia throws a `FieldError`, whose field `type` is a type that only the run knows. The language does not have it, so no `catch` takes the end of the run.
-    result = only(run_calls(program, ["read_depth" => "a"]))
-    @test (result.outcome, result.text) == (Giulia.stopped, "no part of the tuple has the name depth, its names are width,height")
+        """
+    @test find_differences(program, ["read_depth" => "a"]) == []
 end

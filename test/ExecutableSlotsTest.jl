@@ -783,6 +783,64 @@ const ENDS = """
         end
     end
 
+    @testset "an executable gives the exact type of a tuple that only the run knows" begin
+        definitions = """
+            struct Box{T}
+                value::T
+            end
+
+            struct Held
+                size::Int
+            end
+
+            @noinline function hide(value::Any)::Any
+                return value
+            end
+
+            @noinline function make_box(value::T) where {T}
+                return Box{T}(value)
+            end
+
+            @noinline function make_empty(value::T; more = 1) where {T}
+                return T[]
+            end
+
+            @noinline function read_size(value)
+                return value.size
+            end
+
+            function show_types(value)
+                println(typeof(value), " ", typeof(make_box(value)), " ", typeof(make_empty(value; more = value)), " ", get_type_without_braces(typeof(value)), " ", make_box(value))
+                try
+                    println(read_size(value))
+                catch exception
+                    if exception isa FieldError
+                        println(exception.type, " has no ", exception.field)
+                    end
+                end
+            end
+            """
+        body = "for value in Any[(1, 2), (left = 1, right = \"a\"), (hide(1), (hide(:a), 2.5)), (), Held(3)]\n        show_types(value)\n    end"
+        output = """
+            Tuple{Int64, Int64} Box{Tuple{Int64, Int64}} Vector{Tuple{Int64, Int64}} Tuple Box{Tuple{Int64, Int64}}((1, 2))
+            Tuple{Int64, Int64} has no size
+            @NamedTuple{left::Int64, right::String} Box{@NamedTuple{left::Int64, right::String}} Vector{@NamedTuple{left::Int64, right::String}} NamedTuple Box{@NamedTuple{left::Int64, right::String}}((left = 1, right = "a"))
+            @NamedTuple{left::Int64, right::String} has no size
+            Tuple{Int64, Tuple{Symbol, Float64}} Box{Tuple{Int64, Tuple{Symbol, Float64}}} Vector{Tuple{Int64, Tuple{Symbol, Float64}}} Tuple Box{Tuple{Int64, Tuple{Symbol, Float64}}}((1, (:a, 2.5)))
+            Tuple{Int64, Tuple{Symbol, Float64}} has no size
+            Tuple{} Box{Tuple{}} Vector{Tuple{}} Tuple Box{Tuple{}}(())
+            Tuple{} has no size
+            Held Box{Held} Vector{Held} Held Box{Held}(Held(3))
+            3
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                _, path = build_main(send, folder, "tuples", make_program(definitions, body))
+                @test run_file(path) == (0, output, "")
+            end
+        end
+    end
+
     @testset "an executable has no method of a type that its program does not make" begin
         # `Never` has methods for the print and for an own function, and each one calls a function that nothing else calls.
         methods = """

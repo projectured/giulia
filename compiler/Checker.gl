@@ -4014,6 +4014,7 @@ end
 # The type of a call whose values have the types `types` and no error. A value of an open type leaves the selection of the method to the run.
 function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
+    types = open_run_tuples!(program, node, types)
     slot = get_slot!(program.names, node.name, types)
     if maps_named_tuple(program, slot, types)
         if types[2] == NAME_NAMED_TUPLE
@@ -4175,7 +4176,7 @@ end
 # the compiler when each of them has an exact type, and the run process in each other call. The result type of the slot gives the error of a keyword.
 function find_keyword_call_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
-    value_types = copy_first_types(types, length(types) - count_keywords(node))
+    value_types = open_run_tuples!(program, node, copy_first_types(types, length(types) - count_keywords(node)))
     slot = add_call_keywords(program, node, get_slot!(program.names, node.name, value_types), types)
     if has_run_tuple(program, value_types) && !check_tuple_selection!(checker, node, slot)
         return 0
@@ -4534,10 +4535,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         find_value_type!(checker, first)
         return NAME_BOOL
     elseif node.name == NAME_TYPEOF
-        type = check_known_type!(checker, first, user)
-        if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))
-            add_unknown_type_error!(checker, first, user, type)
-        elseif type != 0 && holds_val(checker.program.names, type)
+        type = find_value_type!(checker, first)
+        if type != 0 && holds_val(checker.program.names, type)
             add_check_error!(checker, node, VAL_TYPE_ERROR)
         end
         return NAME_DATA_TYPE
@@ -5206,7 +5205,7 @@ function find_question_types!(checker::FunctionChecker, node::Node)
     for member in node.children[2].children
         type = 0
         if member.kind == NODE_CALL
-            type = check_known_type!(checker, member.children[1], "typeof")
+            type = find_questioned_type!(checker, member.children[1])
         elseif node.name == NAME_HASMETHOD && is_val_in_braces(checker.program.names, member.name)
             type = find_val_type!(checker, member)
         else

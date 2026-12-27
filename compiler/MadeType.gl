@@ -328,7 +328,8 @@ function get_form_name(place::Int)
 end
 
 # Read the types that the selection of this call found for the type parameters. The code reads them before its other instructions, because the next selection writes others into the
-# same word of the machine. It clears the word, so a call without a selection finds no types there. The code of a closure reads them from the last field of the closure.
+# same word of the machine. It clears the word, so a call without a selection finds no types there. The code of a closure reads them from the last field of the closure. In a general code,
+# a type parameter can stand for a tuple in the place of an open type, and `write_types_start` then finds its type.
 function use_selected_types!(writer::LlvmWriter)
     if length(writer.made_types) > 0
         return
@@ -343,7 +344,41 @@ function use_selected_types!(writer::LlvmWriter)
             "\n  %selected = inttoptr i64 %selected_number to ptr\n"]))
         return
     end
-    append_text!(writer.memories, "  %selected = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n")
+    if !is_general_code(checker.program.names, checker.slot) || length(checker.argument_types) == 0
+        append_text!(writer.memories, "  %selected = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n")
+        return
+    end
+    types = String[]
+    for type in checker.argument_types
+        push!(types, get_llvm_type!(checker, type))
+    end
+    append_text!(writer.functions, write_types_start(use_helper!(writer, HELPER_ASK_TYPE), checker, types))
+    append_text!(writer.memories, "  %found_types = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n")
+    append_text!(writer.tuple_types, combine_texts(["  %selected = call ptr @y\$0_types(ptr ", get_table_name(writer.is_traced), ", ptr %found_types"]))
+    append_arguments!(writer.tuple_types, types)
+    append_text!(writer.tuple_types, ")\n")
+end
+
+# The function that a general code with some types of its arguments calls at its start. The address of the list of the types has the mark `TUPLE_LIST_MARK` of `runtime/MadeType.h` when
+# a type parameter stands for a tuple in the place of an open type. The run process then gets the values of the call and gives the list with the exact types.
+function write_types_start(ask_type::String, checker::FunctionChecker, types::Vector{String})
+    bytes = UInt8[]
+    append_text!(bytes, "define internal ptr @y\$0_types(ptr %table, ptr %types")
+    append_arguments!(bytes, types)
+    memory = combine_texts(["[", make_number_text(length(types)), " x ptr]"])
+    append_text!(bytes, combine_texts([") alwaysinline #0 {\nstart:\n  %values = alloca ", memory, "\n  %address = ptrtoint ptr %types to i64\n  %has_tuple = trunc i64 %address to i1\n",
+        "  br i1 %has_tuple, label %tuple, label %end\ntuple:\n"]))
+    for index in 1:length(types)
+        number = make_number_text(index)
+        value = "null"
+        if is_open_type(checker.program, checker.argument_types[index])
+            value = combine_texts(["%a", number])
+        end
+        append_text!(bytes, combine_texts(["  %place", number, " = getelementptr ptr, ptr %values, i64 ", make_number_text(index - 1), "\n  store ptr ", value, ", ptr %place", number, "\n"]))
+    end
+    append_text!(bytes, combine_texts(["  %answer = call i64 ", ask_type, "(ptr %table, i64 ", make_number_text(TYPE_QUESTION_SELECTED), ", ptr %types, ptr %values)\n",
+        "  %exact = inttoptr i64 %answer to ptr\n  br label %end\nend:\n  %selected = phi ptr [ %types, %start ], [ %exact, %tuple ]\n  ret ptr %selected\n}\n"]))
+    return make_text(bytes)
 end
 
 # Give types to the code of a slot that the next instruction calls. Another part of the same general code gets the types of the type parameters: the small code of a method with

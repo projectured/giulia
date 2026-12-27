@@ -199,7 +199,14 @@ The body of a general code can use a type parameter as a type. The code holds th
 
 For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
 
-The general code reads the list of its types from a word of the machine in its first instructions, because the next selection writes this word again. Two other codes get the list too:
+The general code reads the list of its types from a word of the machine in its first instructions, because the next selection writes this word again.
+
+A type parameter can stand for a tuple in the place of an open type. The selection knows only that the value is a tuple, and not its exact type. So it sets the lowest bit of the address of the list. The code tests this bit in the function
+`y$0_types`, which LLVM copies into the start of the code. With the bit, this function gives the values of the call to the run process, and gets
+[the list with the exact types](../runtime/runtime.md#the-exact-type-of-a-tuple). So the rest of the code uses the list as in each other call. A general code that uses no type parameter as a type has no such test, and nobody computes the type
+of the tuple ([decision 283](../../design/architecture-decisions.md#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)).
+
+Two other codes get the list too:
 
 - **The body of a method with keywords.** The code that computes the default values and tests the keywords writes the list into the word again, directly before it calls the body.
 - **A closure that names a type parameter in its body.** Its value has one more field behind its variables, with the address of the list, because the closure can run after the method.

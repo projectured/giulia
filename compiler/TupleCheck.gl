@@ -497,6 +497,11 @@ function has_run_tuple(program::Program, types::Vector{Int})
     return false
 end
 
+# Whether a type is that of a tuple with a part of an open type, so that only the run knows the type of the value.
+function is_run_tuple(program::Program, type::Int)
+    return is_tuple_type(program.names, type) && !is_exact_type(program, type)
+end
+
 # Whether a value of a type can be a tuple, with names or without them.
 function can_hold_tuple(names::TextTable, type::Int)
     if !is_union_type(names, type)
@@ -523,7 +528,7 @@ function names_tuple(names::TextTable, type::Int)
     return false
 end
 
-# Whether a value of a type can be a tuple whose type only the run knows. `typeof` gives no type for it.
+# Whether a value of a type can be a tuple whose type only the run knows.
 function can_be_open_tuple(program::Program, type::Int)
     return is_open_type(program, type) && can_hold_tuple(program.names, type)
 end
@@ -566,6 +571,38 @@ function needs_tuple_type(program::Program, method::Int, place::Int)
         end
     end
     return false
+end
+
+# The types of the values of a call. A tuple with a part of an open type becomes a value of the type `Any` when a method uses the type of the tuple, as in `make_box((x, 1))` for
+# `make_box(value::T) where {T} = Box{T}(value)`. The run then selects the method, and its general code asks the run process for the type.
+function open_run_tuples!(program::Program, node::Node, types::Vector{Int})
+    if !has_run_tuple(program, types)
+        return types
+    end
+    opened = copy(types)
+    methods = find_possible_methods(program, get_slot!(program.names, node.name, types))
+    for place in 1:length(types)
+        if is_run_tuple(program, types[place]) && opens_tuple(program, methods, place)
+            value = node.children[place]
+            node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, NAME_ANY, Node[])])
+            node.children[place].type = NAME_ANY
+            opened[place] = NAME_ANY
+        end
+    end
+    return opened
+end
+
+# Whether one of the methods needs the whole type of a tuple at a place. A value of the type `Any` can not select a method that has a tuple type there, such as `Tuple{T,Int}`.
+function opens_tuple(program::Program, methods::Vector{Int}, place::Int)
+    needs_type = false
+    for method in methods
+        positional = get_positional_slot(program.names, method)
+        if names_tuple(program.names, get_method_types(program, positional)[place])
+            return false
+        end
+        needs_type = needs_type || needs_tuple_type(program, positional, place)
+    end
+    return needs_type
 end
 
 # Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type
@@ -637,19 +674,15 @@ function find_tuple_method(program::Program, name::Int)::Int
     return 0
 end
 
-# `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows. In the question of a `hasmethod` and
-# in an `invoke`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does, and gives no type.
-function check_known_type!(checker::FunctionChecker, node::Node, user::String)
+# The type of `value` in a `typeof(value)` of a `hasmethod` or of an `invoke`, which selects as a call with this value does. The run process selects no method by the types in a
+# tuple, so a tuple with a part of an open type is an error. For `options::NamedTuple`, it selects by the type `NamedTuple`.
+function find_questioned_type!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node)
     names = checker.program.names
     if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
-        add_unknown_type_error!(checker, node, user, type)
+        add_check_error!(checker, node, combine_texts(["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
+            get_text(names, type), "; a call selects no method by the types in a tuple yet"]))
         return 0
     end
     return type
-end
-
-function add_unknown_type_error!(checker::FunctionChecker, node::Node, user::String, type::Int)
-    add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
-        get_text(checker.program.names, type), "; the type of such a tuple is not in the language yet"]))
 end
