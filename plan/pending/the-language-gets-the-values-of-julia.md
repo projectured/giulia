@@ -2367,6 +2367,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. **If a case of the table above needs more than 10 times the
   time of PCRE2, or the engine more than 150 kB in an executable, the plan stops for a decision of the owner.**
 
+**The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
+place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements.gl` on the branch `whole-executable` of projectured-julia). Part 4.5.3 takes away these functions.
+
+**The start of a program builds no table.** The tables of the classes are texts in the program, as `LETTER_BORDERS` of today. The program makes a pattern at its first use, which took 0.2 to 5 µs in the probe.
+
 `f.(items)` and the matrices stay in part 4.5, and they get designs of their own.
 
 #### The questions for the owner
