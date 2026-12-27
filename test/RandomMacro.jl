@@ -45,7 +45,7 @@ end
 function make_macro_value(place, depth)
     if depth <= 0 || is_chosen(place, 0.25)
         place.is_in_quote && is_chosen(place, 0.4) && return make_dollar(place, 0)
-        return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", ":name", "'x'", "nothing"))
+        return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", "`log 'a \$1' \$c`", ":name", "'x'", "nothing"))
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
     choice = choose(place, 1:(place.is_in_code ? 17 : 15))

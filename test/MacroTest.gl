@@ -96,6 +96,13 @@ function test_macro_call_keeps_its_comments()
     return print_text(text) == text
 end
 
+# As behind the `end` of an `if`, a comment behind the `end` of a `quote` belongs to its block when the `quote` is a statement.
+function test_comment_behind_the_end_of_a_quote_stands_in_its_block()
+    text = "@m a begin\n    quote # the head\n        a\n    end # the end\n    b\nend\n"
+    printed = "@m a begin\n    quote                                    # the head\n        a\n        # the end\n    end\n    b\nend\n"
+    return print_text(text) == printed && print_text(printed) == printed
+end
+
 function test_macro_call_refuses_a_text_that_is_easy_to_misread()
     return are_rejected(["@m a -b", "@m a -1 b", "@m a [1] -b"], 1, MACRO_SIGN_FORM) && are_rejected(["@m a, b", "@m a 1, b"], 1, MACRO_COMMA_FORM) &&
            are_rejected(["function f(a)\n return f(a, @m a 1, 2,\n 3)\nend", "function f(a)\n return f(@m @n a, 2,\n 3)\nend", "function f(a)\n return [@m a 1, 2,\n 3]\nend"], 2, MACRO_COMMA_FORM) &&
@@ -156,7 +163,8 @@ end
 function test_command_in_a_macro_has_its_printed_form()
     return find_wrong_expression([
         PrintedText(":(run( `git  log \$name` ))", ":(run(`git log \$name`))"), PrintedText(":(run(`git log`, \$a))", ":(run(`git log`, \$a))"),
-        PrintedText("@m `git log` 1", "@m(`git log`, 1)")]) == "" &&
+        PrintedText("@m `git log` 1", "@m(`git log`, 1)"), PrintedText(":(run(`awk '\$1' \$name`, \$a))", ":(run(`awk '\$1' \$name`, \$a))"),
+        PrintedText(":(run(`echo \\\$1`))", ":(run(`echo \\\$1`))")]) == "" &&
            are_rejected(make_quote_texts([":(run(`git log \$(\$a)`))"]), 2, VALUE_IN_TEXT_FORM)
 end
 

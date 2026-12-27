@@ -648,6 +648,8 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
 - **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`. `:(a; b)` is an error that names `quote … end`, and `:(; a = 1)` is a tuple with names.
 - **A `$` in the line behind its `.`** is an error, because Julia reads `[a.` and `$b]` in two lines as the operator `a.$`.
+- **A comment behind the `end` of a `quote`** goes into the last line of its block when the `quote` is a statement, as behind the `end` of an `if`.
+- **A command in a `quote`** has its text as the name of its node, as a text has. So a `$` in it, such as the one in `` `awk '$1'` ``, is no value of the `quote`.
 - **The random programs also found faults of the reader without macros.** `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement. `with(values..., NAME => 1)`, `hasmethod(values...)`,
   `invoke(values...)` and `(+)(values...)` were taken, although the language has no such calls. All of them are corrected on this branch.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.

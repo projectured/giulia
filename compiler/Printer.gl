@@ -269,6 +269,10 @@ function print_construct!(printer::Printer, node::Node)
         values = node.children[1]
         print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
         print_body!(printer, node, node.children[2])
+    elseif is_code_construct(node)
+        # The comment of the node stands in its first line.
+        print_simple_statement!(printer, node, 0)
+        end_line!(printer)
     else
         print_simple_statement!(printer, node, 0)
         end_node_line!(printer, node)
@@ -1203,7 +1207,7 @@ function has_long_part(printer::Printer, node::Node)
 end
 
 function find_long_part(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && !is_short_closure(printer, node) || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK || node.kind != NODE_BLOCK && has_own_lines(node)
+    if node.kind == NODE_CLOSURE && !is_short_closure(printer, node) || node.kind == NODE_QUOTE && is_code_construct(node) || node.kind != NODE_BLOCK && has_own_lines(node)
         return true
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)

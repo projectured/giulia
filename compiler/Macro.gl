@@ -611,7 +611,7 @@ end
 
 # Whether the name of a node is a name or a type, in which the name of a value can stand.
 function has_name_or_type(node::Node)
-    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_OTHER
+    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_COMMAND && node.kind != NODE_OTHER
 end
 
 # Add the number of each value in a tree, in the order of the tree, when it is not there yet.
@@ -686,6 +686,18 @@ function is_block_value(node::Node, child::Node)
            node.kind != NODE_TRY && node.kind != NODE_QUOTE
 end
 
+# Whether a node is `begin … end` or `quote … end`.
+function is_code_construct(node::Node)
+    return node.kind == NODE_BLOCK || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK
+end
+
+function get_code_block(node::Node)
+    if node.kind == NODE_QUOTE
+        return node.children[1]
+    end
+    return node
+end
+
 # Collect the parts of a macro call that have lines of their own. The closures in the other parts are collected as in each other value.
 function collect_long_parts!(reader::NoteReader, parts::Vector{Node}, call::Node)
     for part in call.children
@@ -716,17 +728,9 @@ function read_long_part_notes!(reader::NoteReader, part::Node)
         return above
     end
     above = take_comments!(reader, part.first)
-    block = part
-    if part.kind == NODE_QUOTE
-        block = part.children[1]
-    elseif part.kind != NODE_BLOCK
-        count = length(reader.notes)
-        read_construct_notes!(reader, part, part.last)
-        return join_comments(above, remove_above_note!(reader, part, count))
-    end
-    add_note!(reader, part, NOTE_BEHIND, join_lines(take_comments!(reader, find_line_stop(reader, part.first, get_start(block, part.last)))))
-    read_block_notes!(reader, block, part.last)
-    return above
+    count = length(reader.notes)
+    read_construct_notes!(reader, part, part.last)
+    return join_comments(above, remove_above_note!(reader, part, count))
 end
 
 # Remove the note above a node from the notes after the first `count`, and return its text, or "".
