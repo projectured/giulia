@@ -707,8 +707,10 @@ typedef struct {
     // A tuple with names such as `(; width = 3, options...)` uses this one. `names` has the symbol of each value that is no list. The number of a list is 1 and the count of its first parts that
     // the new tuple does not get.
     char *(*collect_names)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types);
-    // The entries 183 to 186, 188 and 189 are empty.
-    void *entries_without_use[4];
+    // `NamedTuple{names}(values)` uses this one. `tuple_type` is the type `Tuple`, which `names` must have.
+    char *(*name_values)(char **table, int64_t type, int64_t tuple_type, const char *names, char *values, const int64_t *types);
+    // The entries 184 to 186, 188 and 189 are empty.
+    void *entries_without_use[3];
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
@@ -1130,6 +1132,8 @@ bool is_number_message(const Text *text, enum NumberEnd end);
 // The text of a symbol, which is the address of its record, as `show` writes it, such as `:size`, `:+`, `:(==)` and `Symbol("a b")`. The text
 // lies in memory of `reallocate`.
 char *make_symbol_text(const Text *symbol, size_t *size);
+// The name of a part of a tuple as a print writes it, such as `width` and `var"a b"`. It lies in memory of `reallocate` too.
+char *make_part_name_text(const char *name, size_t name_size, size_t *size);
 // The text of a `Val`, such as `Val{:dark}()`, from the 8 bytes that say what stands in the braces. It lies in memory of `reallocate` too.
 char *make_val_text(int64_t key, size_t *size);
 double compute_float_power(double x, int64_t n);
@@ -1137,6 +1141,8 @@ float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path, const char *agent_folder);
 int run_client(int argument_count, char **arguments);
+int answer_help(int count, char **words);
+const char *find_help_page(const char *command, int64_t *size);
 _Noreturn void run_program(int connection, const char *folder);
 // The server puts the fault of a process after all that the process sent: a zero byte, and the answer with the error. A comment of a program can have a zero
 // byte too, so the first bytes of the error belong to the mark.

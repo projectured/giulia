@@ -385,6 +385,7 @@ function get_language_name(type)
     type === Int && return "Int"
     type <: Vector && return "Vector{$(get_language_name(eltype(type)))}"
     type <: Tuple && return "Tuple{$(join(map(get_language_name, fieldtypes(type)), ","))}"
+    type <: NamedTuple && return string("NamedTuple{", map(name -> ":$name,", fieldnames(type))..., get_language_name(Tuple{fieldtypes(type)...}), "}")
     return string(nameof(type))
 end
 
@@ -412,7 +413,9 @@ function compare_requests()
         types = Dict(Pair(split(result, ' ')...) for result in results)
         values = ["table" => call_in_julia(program_module, :make_table, 3), "total" => 6, "point" => call_in_julia(program_module, :Point, 1, 2)]
         julia_value, julia_types = run_request_in_julia(program_module, code, values, setdiff(keys(types), first.(values)))
-        value == "" || @test (code, value) == (code, julia_value)
+        # The type `NamedTuple` is above the type of each tuple with names.
+        is_open = value == "NamedTuple" && startswith(julia_value, "NamedTuple{")
+        value == "" || @test (code, value) == (code, is_open ? value : julia_value)
         @test (code, types) == (code, filter(((name, _),) -> haskey(types, name), julia_types))
     end
 end

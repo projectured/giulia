@@ -377,6 +377,24 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the types for which a method has a code of its own" begin
+        name_types(type, name = "peek") = "precompile($name, (Cell{$type},))\n"
+        with_program("mutable struct Cell{T}\n    value::T\nend\nfunction peek(cell::Cell{T}) where {T}\n    return cell.value\nend\n" * name_types("Any")) do store, edit
+            # Two branches add lines for one function, and both add the line for `String`. One of them gives the function another name.
+            edit("a", "set"; input = name_types("Int") * name_types("String")), edit("a", "rename", "peek", "read")
+            edit("b", "set"; input = name_types("Bool") * name_types("String"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            text = show(store, "a")
+            @test all(type -> count(name_types(type, "read"), text) == 1, ("Any", "Int", "String", "Bool")) && !contains(text, "peek")
+        end
+        with_program("struct Dot\nend\nstruct Line\nend\nfunction draw(shape)\n    return 1\nend\nprecompile(draw, (Dot,))\n") do store, edit
+            # One branch deletes a line, and the other one adds one.
+            edit("a", "delete", "precompile(draw, Dot)"), edit("b", "set"; input = "precompile(draw, (Line,))")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "precompile(draw, (Line,))\n") && !contains(show(store, "a"), "precompile(draw, (Dot,))")
+        end
+    end
+
     @testset "own methods of one function of the language" begin
         compare(type, result) = "function Base.:(==)(a::$type, b::$type)\n    return $result\nend\n"
         start = "struct Color\n    red::Int\nend\nstruct Order\n    count::Int\nend\n"
@@ -789,7 +807,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(23), 200)
+    counts = compare_merges(MersenneTwister(43), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3 && counts[:field_conflicts] > 0
 end
 

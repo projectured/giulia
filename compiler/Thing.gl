@@ -344,11 +344,12 @@ function set_sharing_struct!(bound::BoundProgram, index::Int, other::Int, field:
     set_input!(program, ASK_SHARED_FIELDS, number, join_texts(entries, "\n"))
 end
 
-# A struct has a field now.
+# A struct has a field now. The field itself changed, also when no other part of it did: a field that comes back while a use has its number has its name already.
 function add_field_owner!(bound::BoundProgram, field::Int, index::Int)
     thing = load_thing!(bound, field)
     if thing.owner == 0
         thing.owner = index
+        mark_changed!(bound, field)
     elseif thing.owner != index
         for other in list_sharing_structs(bound, thing.owner, field)
             if other != index
@@ -371,6 +372,7 @@ function remove_field_owner!(bound::BoundProgram, field::Int, index::Int)
         if length(others) > 0
             thing.owner = others[1]
         end
+        mark_changed!(bound, field)
     end
 end
 

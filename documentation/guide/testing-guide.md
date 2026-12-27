@@ -10,6 +10,7 @@ This guide says which command to run after a change, how the test command works,
 | --- | --- |
 | a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the comparison `library` of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
+| the parser, the reader or the printer, for example for a new form of the language | `PrinterTest`, `ReaderProgramTest` and `ReaderComparisonTest`. A new form also needs a case in `compiler/Printer.gl`, a case in `test/JuliaReader.jl`, which reads the same text with the parser of Julia, and texts in `test/LanguageText.jl`, with the same texts in `test/LanguageText.gl` |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | a part of the compiler, the server or the run process, before a land | the comparison of the part, which GitHub runs when the land names it, such as `--compare proof,language`: a short [random comparison](#the-random-comparisons), or a kind of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
@@ -263,7 +264,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomTypeParameter.jl` | the structs and methods with type parameters of `RandomLanguageProgram.jl` |
-| `SmallFunctionUse.jl` | the programs of `SmallFunctionTest` and `OrderFunctionTest`: random calls in a text, and the first difference of each kind from stock Julia |
+| `SmallFunctionUse.jl` | the programs of `SmallFunctionTest`, `OrderFunctionTest`, `PartFunctionTest` and `CollectionFunctionTest`: random calls in a text, and the first difference of each kind from stock Julia |
 | `RandomListCall.jl` | the methods of `RandomLanguageProgram.jl` that take each number of values, and their calls with lists |
 | `RandomOpenTuple.jl` | the tuples of `RandomLanguageProgram.jl` whose count of parts only the run knows: their types, a list in a tuple, their reads, and the fields of an exception |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |

@@ -1,5 +1,5 @@
 # Writes the tables of characters of `library/character.gl` from the functions of Julia: which characters are letters, which ones have no width or a
-# double width, the other case of a character, and which ones are large or small letters. Run it with the version of Julia that the tests compare with, and give the output to the
+# double width, the other case of a character, which ones are large or small letters, and which ones a name can have. Run it with the version of Julia that the tests compare with, and give the output to the
 # branch `library` of a store:
 #
 #   julia test/make-character-tables.jl | store/giulia set library --from <program> library/character.gl
@@ -65,4 +65,10 @@ print("""
 
     # The same for `islowercase`: the small letters without a large one.
     const OTHER_LOWERCASE_BORDERS = "$(make_borders(character -> islowercase(character) != has_only(uppercase, lowercase, character)))"
+
+    # The characters that the start of a name can have, and that are no letters, or that are letters and that it can not have. In the form of the letters.
+    const OTHER_NAME_START_BORDERS = "$(make_borders(character -> Base.is_id_start_char(character) != isletter(character)))"
+
+    # The characters that a name can have only behind its first one.
+    const NAME_REST_BORDERS = "$(make_borders(character -> Base.is_id_char(character) && !Base.is_id_start_char(character)))"
     """)

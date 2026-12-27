@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  LO1 [label="Loop over an array 1 ·\nthe probe of ten loops", group=LO];
   SX2 [label="Smaller executables 2 · the\nbuild leaves out methods", group=SX];
   SX1 [label="Smaller executables 1 ·\nthe probe of six programs", group=SX];
   JT2 [label="Tests of Julia 2 · the\nnumber of the language", group=JT];
@@ -36,12 +37,12 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  LO1 [label="Loop over an array 1 ·\nthe probe of ten loops\n(done on a branch)", group=LO];
   CP2 [label="All processors 2 · the probe\nof the divided check\n(done on a branch)", group=CP];
   S1 [label="Same answers 1 · the probe\n(done on a branch)", group=S];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  CP4 [label="All processors 4 · one list\nfor the compile processes\n(one measure is open)", group=CP];
   SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(in work)", group=SF];
   F12 [label="Facts 12 · proof\n(the last measures are open)", group=F];
   TL3 [label="Limits of the tests 3 · the\nprobe of equal functions\n(in work)", group=TL];
@@ -53,7 +54,6 @@ digraph plan_map_quality {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   SX3 [label="Smaller executables 3 ·\nthe guard (can start now)", group=SX];
   JT3 [label="Tests of Julia 3 · the\nrun of each night\n(can start now)", group=JT];
-  CP4 [label="All processors 4 · one list\nfor the compile processes\n(can start now)", group=CP];
   PF3 [label="Profile 3 · the memory\n(can start now)", group=PF];
 
   // waits for a decision of the owner

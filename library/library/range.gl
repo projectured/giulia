@@ -203,6 +203,10 @@ function Base.in(item::Int, range::R)::Bool where {R<:AbstractUnitRange{Int}}
     return first(range) <= item && item <= last(range)
 end
 
+function searches_items₈₃₄₂(others::R)::Bool where {R<:AbstractRange}
+    return false
+end
+
 function Base.:(==)(range::R, other::S)::Bool where {R<:OrdinalRange{Int,Int},
         S<:OrdinalRange{Int,Int}}
     count = length(range)
@@ -242,6 +246,37 @@ end
 # ----------------------------------------------------------------------------------------------------------------- the places of a list, and a part of a list
 function Base.eachindex(items::A)::OneTo{Int} where {A<:AbstractVector}
     return OneTo{Int}(length(items))
+end
+
+# Whether a list has a place, or each place of another list.
+function checkbounds₈₃₂₈(::Type{Bool}, items::A, place::Int)::Bool where {A<:AbstractVector}
+    return place >= 1 && place <= length(items)
+end
+
+function checkbounds₈₃₂₈(::Type{Bool}, items::A, places::P)::Bool where {A<:AbstractVector,
+        P<:AbstractVector{Int}}
+    for place in places
+        if place < 1 || place > length(items)
+            return false
+        end
+    end
+    return true
+end
+
+# Throw an error when a list has not this place, or not each of these places.
+function checkbounds₈₃₂₈(items::A, place::Int)::Nothing where {A<:AbstractVector}
+    if !checkbounds(Bool, items, place)
+        throw(BoundsError(items, place))
+    end
+    return nothing
+end
+
+function checkbounds₈₃₂₈(items::A, places::P)::Nothing where {A<:AbstractVector,
+        P<:AbstractVector{Int}}
+    if !checkbounds(Bool, items, places)
+        throw(BoundsError(items, places))
+    end
+    return nothing
 end
 
 # Check that a list has each place of a range. An empty range is in each list.
@@ -322,20 +357,20 @@ function find_part₇₂₁₉(start::T, step::Int, count::Int)::StepRange{T,Int
     return start:step:(start + (count - 1) * step)
 end
 
-# The characters of a text from the one that starts at the first place to the one that starts at the last place.
-function Base.getindex(text::String, places::R)::String where {R<:AbstractUnitRange{Int}}
+# The characters of a text from the one that starts at the first place to the one that starts at the last place. A part of a text gives a part.
+function Base.getindex(text::S, places::R) where {S<:AbstractString, R<:AbstractUnitRange{Int}}
     if isempty(places)
-        return ""
+        return take_characters(text, 1, 0)
     elseif first(places) < 1 || last(places) > ncodeunits(text)
         throw(BoundsError(text, get_named_places(places)))
     end
     check_character_start(text, first(places))
     check_character_start(text, last(places))
-    return copy_bytes(text, first(places), nextind(text, last(places)) - 1)
+    return take_characters(text, first(places), last(places))
 end
 
 # The characters of a text that start at the places of a range with a step, as `text[end:-1:1]`.
-function Base.getindex(text::String, places::StepRange{Int,Int})::String
+function Base.getindex(text::S, places::StepRange{Int,Int})::String where {S<:AbstractString}
     output = IOBuffer()
     for place in places
         print(output, text[place])

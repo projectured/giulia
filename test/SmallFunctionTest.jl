@@ -164,17 +164,6 @@ const LIST_PROGRAM = """
     end
     """
 
-const SMALL_PIECES = ["a", "b", "ab", "A", "aa", ",", ", ", " ", " ", "  ", "\n", "\t", "\r\n", "0", "é", "É", "ß", "ǆ", "Σ", "日", "\u301", "€", "😀", "\u85", "\ua0", "\u2003", "\u3000", "\xc3", "\xa9", "\xe2\x82", "\xff", "\xf0\x9f", "\0"]
-draw_small_text(random, limit) = join(rand(random, SMALL_PIECES, rand(random, 0:limit)))
-
-"A part of the text by its bytes, so that a search finds something, or another text. It can start or end in the middle of a character."
-function draw_wanted(random, text)
-    (ncodeunits(text) == 0 || rand(random) < 0.4) && return draw_small_text(random, 2)
-    first = rand(random) < 0.3 ? 1 : rand(random, 1:ncodeunits(text))
-    last = rand(random) < 0.3 ? ncodeunits(text) : min(ncodeunits(text), first + rand(random, 0:3))
-    return String(codeunits(text)[first:last])
-end
-
 function draw_text_call(random)
     text = draw_small_text(random, 8)
     return (text, draw_wanted(random, text), rand(random, -1:6), rand(random, -1:4))

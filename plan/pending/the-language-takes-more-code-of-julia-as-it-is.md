@@ -243,13 +243,107 @@ So this plan has no change for a loop, an index, a call and an operation. In the
 1. At the start, no method of the circle has a known result.
 2. In each round, the compiler checks all methods with the results of the round before. A path ends at a call without a known result.
 3. A result only grows: nothing known, then a type `T`, then `Union{Nothing,T}`. Two other types give the error of today, which asks for a written type.
-4. The rounds end when nothing changes. Each result grows at most three times, so a circle of `n` methods needs at most `3n + 1` rounds.
+   When a round gives an error, no result or a narrower type, the method keeps its result of the round before.
+4. The rounds end when nothing changes. Each result grows at most three times, so a circle of `n` methods needs at most `3n + 1` rounds. The errors count only then.
 5. A method that has no result at the end never comes back, and counts as a method that always throws (P7).
 
 - **Why the first method does not matter:** each round computes all methods from the same results. The first round always starts from "nothing known", and never from an old answer. The members of the circle come from the rule of
   the plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md), so its step 2 comes first. One more property must hold: an argument with a wider type never gives a narrower result. A random test checks it.
 - **Edits:** the circle is one answer with a record. Today an answer from a circle has no record, so the compiler computes it at each edit that can reach it. When the result types stay, no caller outside is checked.
-- **Risk:** the whole editor can have large circles through open calls. In the key press program, the longest message names 6 methods. Step 1 counts the circles. The limit: an edit in a circle of 100 methods is checked in 100 ms on one core. If it does not hold, B is the reserve for circles above a written size.
+  [The comparison by rounds](#an-edit-in-a-circle-the-comparison-by-rounds) finds out with a few checks whether they stay.
+- **Risk:** the whole editor can have large circles through open calls. In the key press program, the longest message names 6 methods. The probe below counted the circles of the JSON editor: the largest one has 96 methods. The limit: an edit in a circle of 100 methods is checked in 100 ms on one core. If it does not hold, B is the reserve for circles above a written size.
+
+#### An edit in a circle: the comparison by rounds
+
+**The owner asked on 2026-12-26** whether the compiler can keep the solution of a circle when a new text leads to the same constraints between the types, and asked for this section and a probe. The form with the rounds is a proposal of the assistant.
+
+**The problem.** Most edits of a method change no result type. But with P6 alone, an edit of one method of a circle checks each method of the circle again, in each round.
+
+**Why the compiler can not compare constraints alone.** The constraints of a method are what its result needs from the results of the others. In `area(step_down(n))`, the type of `step_down` selects the method of `area`. So the compiler knows
+the constraints only when it knows the types, and it finds both together.
+
+**The rule.** The answer about a circle keeps the results of each round. After an edit of one method, the compiler checks only this method, with the results that it read in each round. When it gives its old result in each round, the
+old solution stays. This is exact: each round computes from the round before only, so equal results in each round give an equal end.
+
+```julia
+function find_even(n::Int)
+    if n < 0
+        return nothing
+    end
+    if n == 0
+        return 0
+    end
+    return find_odd(n - 1)
+end
+function find_odd(n::Int)
+    if n == 1
+        return 1
+    end
+    return find_even(n - 1)
+end
+```
+
+| Round | `find_even(Int)` | `find_odd(Int)` |
+|---|---|---|
+| before the first | not known | not known |
+| 1 | `Union{Nothing,Int}` | `Int` |
+| 2 | `Union{Nothing,Int}` | `Union{Nothing,Int}` |
+
+- **An edit that changes no type:** `n < 0` becomes `n < 1`. The compiler checks `find_even` one time for each result of `find_odd` that it read, and `find_odd` not at all.
+- **Why the last round is not enough:** an edit takes the block with `return nothing` away. With the last results, `find_odd` gives `Union{Nothing,Int}`, so `find_even` gives `Union{Nothing,Int}` as before. The old solution fits, and it is
+  wrong: each method has `nothing` only because the other one has it. In round 1, `find_even` now gives `Int`. So the comparison by rounds sees the difference, and solves the circle again to `Int` for both.
+- **When a round differs,** the compiler solves the circle again from "nothing known". A method is checked only when it reads a result that it did not read in an old check, because its old checks stay.
+- **What the record needs:** for each method of the circle and each different set of results that it read, the result that it gave. This is a question for each method and each round. Its record names the results of the round before, so the questions of
+  the compiler find the equal answers without a new mechanism.
+
+**Three rules that the probe found.** Without them, the rounds give wrong answers or do not end:
+
+1. **An error in an early round says nothing yet.** `parse_expression!` has a `provides` that names the result. Before the first round it has no result, so its check gives an error. Such an error counted at first, and 92 methods of the compiler then never got a type.
+2. **A result never gets smaller.** With `Nothing` as the result of round 1, code of a caller can look as if it never runs. A closure in this code then has no type, and the caller gets an error. When the caller lost its result for this error, the circle started again, and the rounds
+   of the JSON editor did not end. So points 3 and 4 of P6 keep the last result, and count the errors at the end.
+3. **The comparison covers each answer that others read about the edited method, and not only its result type.** When a method gives no value, its caller asks if the method has a `return` with a value (`never_comes_back` in [Selection.gl](../../compiler/Selection.gl)). An edit that takes
+   this `return` away can keep the result type and change the callers. The type of a closure that the method makes is another such answer. The first form of the probe compared only the types, and gave a wrong solution for one edit of the JSON editor. In the
+   compiler, each such answer is a question with a record, so this rule needs no code of its own.
+
+**The probe** ([rounds-of-a-circle.jl](../../probe/rounds-of-a-circle.jl)) runs the checker of the compiler in Julia. It takes the written result types of the circles away, solves the circles in rounds, and changes one method at a time. It ran on 2026-12-27 on 996c70bbf:
+
+| | The compiler | The JSON editor with its library |
+|---|---|---|
+| functions | 3,627 | 5,212 |
+| methods in a circle of result types, and how many of them have a written type | 490, 330 | 646, 474 |
+| the largest circles | 105, 72, 57 and 20 methods | 96, 19, 15 and 8 methods |
+| rounds, with the one that changes nothing | 7 | 6 |
+| checks of a method for the whole solution | 1,203 | 1,531 |
+| written types that the rounds find again | 330 | 266 |
+| written types that get another result | 0 | 85, 39 of them with a written `Any` |
+| written types that must stay, because the method has an error without them | 0 | 123 |
+
+**The edits.** For the compiler, 442 real edits come from its history, each one taken back, and 400 are random: another number, another operator, a statement that goes away, an `if` that goes away. The JSON editor has 400 random edits. An edit that gives its own method an error does not count:
+
+| | The compiler | The JSON editor |
+|---|---|---|
+| edits that count | 766 | 367 |
+| the method gives its old results in each round, so the old solution stays | 722 (94 %) | 334 (91 %) |
+| a round differs, and the solution is the same | 37 | 5 |
+| another solution | 7 | 28 |
+| the old solution fits the last results and is wrong | 1 | 18 |
+| checks of a method for each edit, by rounds | 2.5 | at most 14.1 |
+| checks of a method for each edit, when the whole circle is solved again | 116.8 | 81.4 |
+
+- **The proof:** for each of 742 edits, the probe also solved the circles from nothing, without any old check: the 442 real edits, 100 other random ones of the compiler and 200 other ones of the JSON editor. Each round was equal.
+- **An example from the compiler where the last round is not enough:** `parse_branch!` calls `parse_if!`, and `parse_if!` calls `parse_branch!`. After an edit takes an `if` away, each one has the type `Node` only because the other one has it, and neither comes back. The last results still fit. The rounds find it with 4 checks.
+- **The numbers of the JSON editor are an upper limit.** The probe compares the whole text of a method where another check reads a closure of it. So some edits have 108 to 515 checks, although the old solution stays. The middle edit of each kind needs 0 to 3 checks when the solution stays.
+- **The time, calculated and not measured:** a check of a method takes about 0.6 ms, from the first check of 18,153 functions in 11.1 s. The whole circle of 105 methods needs 300 checks, about 180 ms, which is over the limit of 100 ms. The comparison by rounds needs about 1.5 ms when the solution
+  stays. When a result changes in a large circle, its callers need new checks in each case: up to 285 checks in the JSON editor, about 170 ms.
+- **The written types do not all go away.** 123 of the 474 written types of the JSON editor must stay with this form of P6. The most common reasons: a method that can fit has no `return` with a value, and the results have two types that are no union with `Nothing`. Some of the 85 other results are better than the
+  written type, such as `Type` for `Any`, and some are worse, such as `Any` for `Bool` at `haskey(ImmutableTable, Any)`. So the converter keeps the written type where the solution is wider.
+
+**The recommendation** *(a proposal of the assistant, not built)***:** step 6 has the comparison by rounds from its start. Without it, the largest circle of the compiler and probably that of the JSON editor break the limit of 100 ms at each edit. It needs no new mechanism beside the questions, and the three
+rules belong to P6 in each case. Only the last round to compare is no choice: it gives a wrong type in 19 of 1,133 edits.
+
+```bash
+julia --startup-file=no probe/rounds-of-a-circle.jl compiler 400          # about one minute, 1.3 GB
+```
 
 **P7. A call that never comes back can stand as a value.** `x = fail("no size")` ends the path there, as `throw` does. The compiler knows today that such a method gives no value. When the method gets a `return`, its result type changes, and its callers are checked again.
 
@@ -390,11 +484,64 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *What needs a change of the compiler, so it is not built:* a type as a function, as in `foldr(ConcreteReference, steps; init = rest)`, which the editor writes about 13 times; `in(items)` with one value; and the sign `∉`. The converter can write a closure for the first
     two, and `!(a in b)` for the third one.
   - *What the design of a list decides, so it is not here:* `map` of a list, whose element type follows the rule of the lists from a rule.
-  - [ ] *The next functions,* by the count of the methods of the whole editor that they free (2026-12-26): `Dict(a => b, c => d)`, `merge` of tuples with names, `eachindex` of a tuple, `parse` with a base, `join` of more kinds of lists, `eachsplit`, `log10` and `exp10`, `split` with a text, `lpad` of a
-    number, `isidentifier` and `summary`.
+  - [x] *The functions for parts of texts* (2026-12-26): 31 functions for texts, 9 for the names of files and 14 for files take a `SubString{String}`, as in Julia. The converter counted that 23 more methods of the editor are free with them. Most of them have one method for both kinds of text,
+    with `text::S` and `S<:AbstractString`. `startswith` and `cmp` have a method of their own for two `String`s, because one call of `memcmp` compares these. 10,000 random calls of each one agree with stock Julia, with parts that start and end at each character, also in texts that are not UTF-8.
+  - *The JSON editor with the functions for parts* (2026-12-26, the same text but for one support function that the library has now, 2 cores): it has 0 errors, and its 131 tests pass.
+
+    | What | Before | After | Change |
+    |---|---|---|---|
+    | the executable, bytes | 8,074,776 | 8,122,520 | +0.59 % |
+    | the compile from nothing with all tests, instructions | 525.4 G | 528.4 G | +0.57 % |
+    | the functions that this compile makes | 19,955 | 20,088 | +0.67 % |
+    | the build of the executable, instructions | 299.3 G | 300.7 G | +0.48 % |
+    | the load of the library into a new store, instructions | 4.65 G | 4.81 G | +3.4 % |
+
+    The owner accepted the row of the load. In the exact measures, no row is more than 0.3 % over the run of `main` without this change.
+    The row "from an edit of an older program to its results, 1 edits by others" is 178.1 M, and its record is 173.6 M. This is no loss of the functions for parts: `main` without them has the same value, and the same row can show 172 M or 178 M.
+
+  - *The time of a whole text is the same:* `startswith` 9.2 ns, `endswith` 7.1 ns, `cmp` 8.7 ns, `split` 180 ns, `lowercase` 0.30 µs. `startswith(part, text)` needs 15 ns, and `startswith(String(part), text)` 234 ns. `part[3:end]` needs 35 ns, and `text[3:end]` 234 ns, because the part copies nothing.
+  - *`get_string` and `take_characters` have one method for each kind of text.* The first one gives a `String` that a function of C can read, and copies only a part. The second one gives a `String` of a `String` and a part of a part, so `first(text, n)` and `text[a:b]` have one text for both kinds.
+  - *`parse`, `tryparse` and `*` take no part,* because they belong to the compiler. `codeunits(part)` and `eachindex(part)` need new types.
+  - [x] *The third group* (2026-12-26): the functions that free a test of the kernel come first, then those that free only methods. Each one agrees with stock Julia in 10,000 random calls, with known and with open types.
+
+    | Function | Tests of the kernel that stop because it is missing, and those with no other cause | Methods of the editor with an error because it is missing, and those with no other error |
+    |---|---|---|
+    | `summary` | 13, 0 | 5, 5 |
+    | `log10`, `exp10` | 11, 8 | 15, 6 |
+    | `issubset` of any two lists or sets | 4, 2 | |
+    | `isapprox` | 2, 1 | |
+    | `lpad` and `rpad` of any value | 1, 0 | 3 errors |
+    | `allunique`, `checkbounds` | 1 each | `checkbounds` 2 |
+    | `Dict` with two pairs or more | | 14 errors |
+    | `isidentifier` | | 9, 4 |
+    | `split` with a text or a function, and `join` of any values | | 4 errors each |
+
+    `isinteger`, `split(text)` and `join` of numbers were support functions of the converter, which it can drop with this library.
+  - *`log10` and `exp10` have the bits of Julia* in 66,000,000 random results of 11 kinds of input: random bits, numbers near 1, near 0 and near each limit, whole powers of 10, whole numbers, `Inf`, `NaN` and negative values. They call `fma` of the C library, as the power of two floats does.
+  - *`summary` of a function throws a clear error,* because Julia writes the count of its methods, for which the language has no question.
+  - *`Dict(:a => 1, :b => "x")` stays an error,* because it is a `Dict{Symbol,Any}` in Julia, and the types of the pairs do not join here. The converter writes the types.
+  - *`Dict(pairs...)` is an error of the edit now* when only the run knows the count of the pairs, because the compiler takes no method with a type parameter and a repeated argument there. The library has `Dict(pairs)` for a tuple of pairs, as Julia, and the converter writes this form in the one method of the editor that needs it.
+  - *The tests of the kernel with this group* (2026-12-26, counted by the converter with one text for both): 467 of 805 test sets pass, and 464 without the group. None is lost. The library stopped 52 test sets of the goal, 17 of them alone, and now 33, 13 of them alone. `sin` (4 test sets, none alone) and
+    `backtrace` (3, all alone) are the only plain functions that stop more than one test set. The others need the logger of the tests or a question about a module.
+  - *The JSON editor with the third group* (2026-12-27, the same text without the six support functions that the library has now, 2 cores): it has 0 errors, and its 131 tests pass.
+
+    | What | Before | After | Change |
+    |---|---|---|---|
+    | the executable, bytes | 8,122,264 | 8,138,904 | +0.20 % |
+    | the compile from nothing with all tests, instructions | 527.4 G | 530.6 G | +0.59 % |
+    | the functions that this compile makes | 20,088 | 20,127 | +0.19 % |
+    | the build of the executable, instructions | 301.9 G | 303.2 G | +0.44 % |
+    | the load of the library into a new store, instructions | 4.83 G | 5.33 G | +10.4 % |
+
+    In the exact measures, one row is over its step: "from the start to the end of this file, instructions", with 198,549 against 193,204. `main` without this group has the same value.
+  - *The time of the functions that got more methods is the same:* `join` of four texts 195 ns, `split` at a character 195 ns, `lpad` of a text 528 ns, `issubset` of two sets 21 ns, `Dict` with one pair 489 ns.
+  - *What the library can not have without a change of the compiler:* `parse` with a base, because `parse` takes no keyword; `items[places]` with a list of places and `eachindex` of a tuple, because the compiler asks for no method there; and the signs `≈` and `⊆`, for which the converter writes the names.
+  - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
+    `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
-- [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of
+- [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, a circle that changes by random edits has the types of a new store after each one, and the limit for a circle of 100 methods holds. It has
+  [the comparison by rounds](#an-edit-in-a-circle-the-comparison-by-rounds) from its start, as the assistant recommends. *Needs* step 2 of
   [the compiler names all](the-compiler-names-all-and-never-picks-one.md).
 - [ ] **Step 7: places with two types** (P8, P9). *Done when* each row of the first table of section 5 is accepted or has its message with the form to write. *Needs* nothing.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
@@ -423,7 +570,8 @@ At the end, these must be equal:
   number, and hides none.
 - **Each step adds its form to the random programs:** constants that use other constants, lists and tables, one of them with a write; circles of 2 to 20 methods, exact and open; lists and variables with two types; local functions with 1 to 4 methods; own methods of `convert`; `missing` in fields and in open values.
 - **Each step also has tests for what must fail:** a constant that prints, a circle of constants, a write into a constant from a closure and through an open call.
-- **For P6,** one more random test gives a method two arguments, one type wider than the other, and checks that the result is not narrower.
+- **For P6,** one more random test gives a method two arguments, one type wider than the other, and checks that the result is not narrower. The random circles also have a `provides` that names the result, closures in code that depends on a result, methods without a value, and methods that never come back. Each
+  one gets edits that take a `return` or an `if` away, because these edits find a solution that only fits.
 - The comparisons `proof`, `questions`, `store`, `servers`, `instances` and `executables` run before each land, because they compare a kept answer with a new one, both servers, a live program and an executable.
 
 ## 11. The measures
@@ -439,7 +587,7 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 | 5 | one draw of the window | 13.9 ms, and 8.8 ms with the two font tables computed one time ([how](#the-two-font-tables)) | 8.8 ms or less, without the form of the converter |
 | 6 | one key press | step 1 | not slower |
 | 7 | one search for free memory with the constants of the program | step 1 | not slower |
-| 8 | an edit in a circle of 100 methods, on one core | step 1, with written types | 100 ms |
+| 8 | an edit in a circle of 100 methods, on one core | step 1, with written types. Calculated from the probe: about 180 ms for the whole circle of 105 methods, and about 1.5 ms by rounds when the types stay | 100 ms |
 | 9 | the exact measures of the compiler (`run-measures.jl exact`) | the records on `main` | the bounds that the owner gave for them |
 
 ## 12. The questions that only the owner can answer

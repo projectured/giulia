@@ -7,8 +7,8 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  CP [label="The check on all processors\n1 of 5 steps\n(step 4 is almost done)"];
   MJ [label="More code of Julia as it is\n0 of 9 steps\n(in work)"];
-  SA [label="The processors share the\nanswers of a check\n0 of 5 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
   TL [label="The limits of the tests\n1 of 5 steps\n(in work)"];
@@ -16,7 +16,7 @@ digraph plan_map {
   D [label="D · fields by name\n5 of 7 steps\n(in work)"];
   E [label="E · tasks and files\n3 of 7 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
-  P [label="The port of the editor\n1 of 6 steps\n(in work)"];
+  P [label="The port of the editor\n2 of 6 steps\n(in work)"];
   A [label="A · values, library\n2 of 6 steps\n(in work)"];
   J [label="Operations\n6 of 7 steps\n(the proof comes later)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
@@ -30,12 +30,13 @@ digraph plan_map {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   SX [label="Smaller executables\n2 of 3 steps\n(step 3 can start now)"];
-  LO [label="A loop over an array\n0 of 4 steps\n(step 1 is done on a branch)"];
-  CP [label="The check on all processors\n1 of 5 steps\n(step 4 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  LO [label="A loop over an array\n1 of 4 steps"];
+  SA [label="The processors share the\nanswers of a check\n2 of 5 steps"];
+  MO [label="A task has a memory\nof its own\n1 of 7 steps"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
   JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps"];
@@ -96,5 +97,6 @@ digraph plan_map {
   N -> GA [style=invis];
   GA -> HO [style=invis];
   LO -> MJ [style=invis];
+  SA -> MO [style=invis];
   JT -> SA [style=invis];
 }

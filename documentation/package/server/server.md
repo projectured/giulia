@@ -384,7 +384,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |
 | [Tools.gl](../../../server/Tools.gl) | the branch `tools`, the merge of an instance, and the answers to the questions of the code of a request |
-| [Usage.gl](../../../server/Usage.gl), [Command.gl](../../../server/Command.gl) | what an agent reads after a wrong command; the answer to each command |
+| [Usage.gl](../../../server/Usage.gl), [Command.gl](../../../server/Command.gl) | the page of the [help](../runtime/runtime.md#the-help) that an agent reads after a wrong command; the answer to each command |
 | [groups](../../../server/groups) | the files of the server in their order. A file uses only the files above it. |
 | [build.jl](../../../server/build.jl) | builds the server with the Julia package, for the tests ([build-guide.md](../../guide/build-guide.md)) |
 

@@ -380,5 +380,5 @@ find_range_errors(head, body; library = "") = unique(last.(find_errors(ask_about
     @test find_range_errors("items::Vector{Int}", "for place in eachindex(items)\n  return place:0\n end\n for place in 1:2:3\n end\n return 0") == ["there is no method :(Int, Int); $range"]
     @test find_range_errors("last::Char", "for letter in 'a':last\n end\n return 0") == ["`for` needs Int, the value gives Char", "`for` needs Int, last gives Char"]
     @test find_range_errors("items::Vector{Int}", "return items[1:2]"; library = replace(RANGE_LIBRARY, "function Base.getindex(items::A, places::R)" => "function read_places(items::A, places::R)")) ==
-          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(String, AbstractUnitRange{Int}), getindex(Tuple, AbstractRange{Int})"]
+          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractString, AbstractUnitRange{Int}), getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(Tuple, AbstractRange{Int})"]
 end
