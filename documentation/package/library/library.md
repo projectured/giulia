@@ -117,6 +117,13 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eof`, `peek`, `read(file)`, `read(file, count)`, `read(file, String)`, `readline`, `readlines`, `eachline`, `readuntil` | its bytes from the position on |
 | | `write` of a text, a byte or bytes, `print(file, …)`, `println(file, …)` | what goes into it |
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
+| [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
+| | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
+| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment as a `Vector{String}` with texts such as `A=1` |
+| [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
+| | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
+| | `Pipe()`, `closewrite`, `RawFD` | a stream between two programs, and the number of an open file |
+| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `homedir`, `getpid` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -553,7 +560,7 @@ end
   An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
 - **`read(path, String)`** takes no other type than `String`.
 - **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
-- **What is missing:** `cd`, `homedir`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
+- **What is missing:** `cd`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
   questions with more than one name.
 
 ### A file that stays open
@@ -586,6 +593,82 @@ end
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
 - **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, a number as in `read(file, Int32)`, and the keyword `lock` of `open`.
+
+### The standard streams
+
+`stdout`, `stderr`, `stdin` and `devnull` are values, as in Julia, so a function can take one of them as its `IO`:
+
+```julia
+function greet(output::IO = stdout)
+    println(stderr, "write a name")
+    for name in eachline(stdin)
+        println(output, "hello ", name)           # before the next name comes
+    end
+end
+```
+
+- **`println(stdout, value)` is `println(value)`,** and a text for `stderr` goes out at once ([a print](../compiler/language.md#a-print)). Both are no effect of a test. `flush(stdout)` writes what an executable holds in its buffer.
+- **A read of `stdin` lets the other tasks run** until the next bytes come. A read takes only the bytes of its result, and the process holds the others for the next read.
+- **`eachline(stdin)` finds each line when the loop asks for it.** So a program can answer a person line by line. `eachline` of a file gives an array.
+- **In a run of the server,** `stdin` is empty, so `readline()` gives `""`. A test that reads it needs `declares(outside_effect)`.
+- **`devnull`** takes each text and gives none.
+- **What is different:** `isopen(stdin)` is always `true` and `iswritable(stdin)` always `false`, where Julia gives `true` for a file as the input. The types have other names than in Julia, where they depend on the terminal. `readavailable` and `bytesavailable` work for `stdin` only.
+- **What is missing:** `redirect_stdout`, `redirect_stderr`, `close` of a standard stream, `displaysize`, and `read(stdin, Char)`.
+
+### Commands and programs
+
+[A command](../compiler/language.md#a-command) is a value of the type `Cmd`. The groups `library/command.gl` and `library/process.gl` have the functions of Julia that change it, connect it and start its program:
+
+```julia
+function read_branch(folder::String)::String
+    command = Cmd(`git branch --show-current`; dir = folder)
+    return readchomp(pipeline(command; stderr = devnull))   # the other tasks run while git runs
+end
+
+function follow_log(path::String)
+    process = open(`tail -f $path`, "r")
+    for line in eachline(process)                           # each line when it comes
+        println(stderr, "log: ", line)
+    end
+end
+```
+
+- **Each program that runs has a task,** which waits for its end and notes the exit code ([decision 247](../../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)). So `process_running` asks nobody, and many tasks can
+  `wait` for one program.
+- **The search for a program** goes through the `PATH` of the environment that the program gets. A path that is not absolute starts at the folder of the command. The shell runs a script without `#!`.
+  In stock Julia, a command with an environment of its own runs no such script, and the error is that of the last folder of the `PATH`, also when a folder before it had a program without the right to start.
+- **A program gets three files and nothing else** of the process that starts it. `run(command)` gives it the standard streams of this process. `run(command; wait = false)` gives it none, as in Julia, so its text goes nowhere.
+- **A stream without an open file,** such as an `IOBuffer`, gets its bytes from a task that reads a pipe. `run` waits for this task too, so the buffer is complete after it.
+- **An `IOStream` writes the bytes that it holds before a program gets its file.** So the text of the program stands behind them. A program that reads from it starts at its position.
+  In stock Julia, both hold only after a `flush` or before the first read.
+- **An error at the start** is the `IOError` of Julia, such as `could not spawn` with the command for a program that does not exist. A program that ends with another code than 0 gives a `ProcessFailedException`.
+- **A write into a program that ended** throws an `IOError`, and no signal ends the process.
+- **In a run of the server,** the text of a program goes where a print goes: into the output of `evaluate`, `explain` or `giulia run`. Its standard input is empty.
+- **The text of a program is in the answer of the run that started it.** The run takes it while it waits and at its end, also when the run stops, comes to its time limit or crashes.
+  A program that still runs after this answer can write later, and its text is in the next answer of the same instance.
+- **When an instance ends,** a program that it started and that still writes gets the signal `SIGPIPE`, as when a terminal closes. No test checks this case.
+- **A request of an instance** must wait for each program that it starts, with `wait(process)`. Otherwise it stops with the reason `1 task of the request did not end` ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
+- **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
+- **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
+- **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table.
+- **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
+- **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `addenv` and `setenv` with pairs, `run` with a number of a file above 2, and the signal of a group of programs.
+
+### The environment
+
+```julia
+function find_editor()::String
+    return get(ENV, "EDITOR", "vi")
+end
+```
+
+- **`ENV`** has `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!` and `keys`. A name that does not exist throws the `KeyError` of Julia, and a wrong name such as `""` a `SystemError`. A value gets its text as with `string`.
+- **It is the environment of the process:** for an executable that of the person who starts it, and for a run of the server that of the server.
+- **A change holds for this process** and for the programs that it starts.
+- **`homedir()`** gives the value of `HOME`. Without it, Julia asks the list of the users of the system, and this library throws an `IOError`.
+- **`getpid()`** gives the number of the process.
+- **A test** that uses one of them needs `declares(outside_effect)`.
+- **What is missing:** `withenv`, a loop over `ENV`, `pop!`, and `length`. The first two wait for the type `Pair`.
 
 ### The files of a test
 
@@ -713,6 +796,7 @@ that all have one hash has a limit of time.
 
 [FileTest.jl](../../../test/FileTest.jl) compares the group `library/file.gl` in the three ways: random actions change and read a small tree of files in a new folder, and the three logs must be equal, also the texts of the exceptions.
 [StreamTest.jl](../../../test/StreamTest.jl) does the same for the group `library/stream.gl`, with random actions on two files that open and close again and again.
+[LibraryOutsideTest.jl](../../../test/LibraryOutsideTest.jl) compares the standard streams and the environment with those of stock Julia. An executable and a script of Julia get the same input, from a file or from a pipe that waits in the middle.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.

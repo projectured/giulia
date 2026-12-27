@@ -113,7 +113,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Give every argument a type, even in closures: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then still works as in
   Julia, but the compiler cannot check it, so a wrong type is only found when a test runs.
 - A function that calls itself needs an explicit result type: `function count(x::Int)::Int`.
-- The top level can only contain structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol or a text, not a computed value.
+- The top level can only contain structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol, a text, or an immutable struct
+  whose fields are all such values, as in `const RED = Color(255, 0, 0)`. It cannot be a computed value.
 - The following work as in Julia: tuples and `a, b = pair`, named tuples, keyword arguments and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
 - `draw(text; options...)` takes the keyword arguments from a named tuple. In a method, `options...` as the last keyword collects all other keyword arguments, and the body can only pass them on, as in the same call.
@@ -140,6 +141,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   use it as a text ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
   `joinpath`, `dirname`, `basename` and `splitext` for paths. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
+- Programs and the environment work as in Julia, with the library: ``run(`make $target`)``, ``read(`git log`, String)``, `open`, `pipeline`, `success` and `ENV["HOME"]`. No shell reads a command, so a value in it needs no quotes. A test that uses them needs
+  `declares(outside_effect)`.
 - Every test has an empty folder of its own, and `mktempdir()` creates a new folder in it. A test that changes a file anywhere else is stopped. A test can read any file on the machine, and runs again when
   that file changes ([the files of a test](../package/library/library.md#the-files-of-a-test)).
 - Tasks work as in Julia, but on a single thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so `sleep` takes no time in it. The library has `ReentrantLock`, `Event`, `Timer` and

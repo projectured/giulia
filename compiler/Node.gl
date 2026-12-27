@@ -19,8 +19,8 @@ const NODE_CALL = 13                         # the arguments; `name` is a functi
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a scoped value, a call of
-                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
+const NODE_CONSTANT = 17                     # its value, which is a literal, a type, a set of restrictions or a call of a struct with such literals; for a
+                                             # scoped value, a call of `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one; the checker gives `Float64[1, 2]` the name of the type of its elements
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
@@ -86,6 +86,9 @@ const NODE_LIST_CALL = 62                    # a call with the elements of a lis
 
 const NODE_LIST_ARRAY = 63                   # only in the checker: an array with the elements of a list, such as `Item[first, rest...]` or `[first, rest...]`. The children are
                                              # those of a `NODE_SPLAT_TUPLE`, and `name` is the written type of the elements, or 0
+
+const NODE_COMMAND = 64                      # a command such as `git log $name`: `name` is its text, with the byte 1 in the place of each value, and the
+                                             # children are the values. The checker puts a call in its place, so no code of a function has one.
 
 const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
                                              # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
@@ -607,7 +610,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT
+    elseif last > first || kind == NODE_TEXT || kind == NODE_COMMAND
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

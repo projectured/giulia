@@ -1,42 +1,42 @@
 # The search with a pattern: `match`, `eachmatch` and `occursin`. The search goes through the steps that `library/pattern.gl` writes, and keeps the ways that are left in an
 # array, so a long text needs no deep stack.
 
-struct RegexMatch₈₄₆₀{S}
-    match₈₅₂₇::SubString{S}
-    captures₈₅₂₈::Vector{Union{Nothing,SubString{S}}}
-    offset₈₅₂₉::Int
-    offsets₈₅₃₀::Vector{Int}
-    regex₈₅₃₁::Regex
+struct RegexMatch₈₆₁₄{S}
+    match₈₅₈₂::SubString{S}
+    captures₈₅₅₈::Vector{Union{Nothing,SubString{S}}}
+    offset₈₆₅₁::Int
+    offsets₈₆₇₃::Vector{Int}
+    regex₈₆₉₃::Regex
 end
 
-struct RegexMatchIterator₈₄₆₁{S}
-    regex₈₅₃₂::Regex
-    string₈₅₃₃::S
-    overlap₈₅₃₄::Bool
+struct RegexMatchIterator₈₆₉₄{S}
+    regex₈₆₆₁::Regex
+    string₈₇₅₃::S
+    overlap₈₆₅₆::Bool
 end
 
-mutable struct PatternSearch₈₄₆₂{S}
-    text₈₅₃₅::S
+mutable struct PatternSearch₈₆₈₃{S}
+    text₈₇₂₈::S
     # The first place of the match and the place after it, the same for each group, the places where the groups wait for their ends, and the starts of the loops. 0 stands for none.
-    slots₈₅₃₆::Vector{Int}
+    slots₈₅₆₈::Vector{Int}
     # Three numbers for each way that is left: a step, a place and -1; a step, the first and the last place of a repeat; a step, a place and -2 - n for a short
     # repeat that can take n more characters, or -2 without a limit; or minus a slot and its old value.
-    ways₈₅₃₇::Vector{Int}
+    ways₈₆₀₅::Vector{Int}
     # The count of the numbers in `ways`.
-    count₈₅₃₈::Int
+    count₈₆₉₆::Int
     # The count of the ways that the search took back.
-    tried_count₈₅₃₉::Int
+    tried_count₈₇₅₂::Int
     # The place where an empty match is not allowed, or 0.
-    refused_place₈₅₄₀::Int
+    refused_place₈₆₆₄::Int
 end
 
 # The first match from a place on, or `nothing`.
-function match₈₄₆₃(pattern::Regex, text::S,
+function match₈₆₂₄(pattern::Regex, text::S,
                    place::Int)::Union{Nothing,RegexMatch{String}} where {S<:Union{String,SubString{String}}}
     return find_match(pattern, text, place, false)
 end
 
-function match₈₄₆₃(pattern::Regex,
+function match₈₆₂₄(pattern::Regex,
                    text::S)::Union{Nothing,RegexMatch{String}} where {S<:Union{String,SubString{String}}}
     return find_match(pattern, text, 1, false)
 end
@@ -46,7 +46,7 @@ function occursin₁₅(pattern::Regex, text::S;
     return length(find_places(pattern, text, offset + 1, false)) > 0
 end
 
-function eachmatch₈₄₆₄(pattern::Regex, text::S;
+function eachmatch₈₆₁₇(pattern::Regex, text::S;
                        overlap::Bool = false)::RegexMatchIterator{String} where {S<:Union{String,SubString{String}}}
     return RegexMatchIterator{String}(pattern, String(text), overlap)
 end
@@ -74,7 +74,7 @@ function Base.iterate(matches::RegexMatchIterator{S},
 end
 
 # With `is_after_empty`, the match starts at this place and is not empty.
-function find_match₈₄₆₅(pattern::Regex, text::S, place::Int,
+function find_match₈₆₂₇(pattern::Regex, text::S, place::Int,
                         is_after_empty::Bool)::Union{Nothing,RegexMatch{String}} where {S<:Union{String,SubString{String}}}
     places = find_places(pattern, text, place, is_after_empty)
     if length(places) == 0
@@ -97,16 +97,16 @@ function find_match₈₄₆₅(pattern::Regex, text::S, place::Int,
 end
 
 # The part from a place up to the place `next`. It is a part of the first text, also for a match in a part.
-function make_match_part₈₄₆₆(text::String, first::Int, next::Int)::SubString{String}
+function make_match_part₈₅₉₉(text::String, first::Int, next::Int)::SubString{String}
     return SubString(text, first, prevind(text, next))
 end
 
-function make_match_part₈₄₆₆(text::SubString{String}, first::Int, next::Int)::SubString{String}
+function make_match_part₈₅₉₉(text::SubString{String}, first::Int, next::Int)::SubString{String}
     return SubString(text, first, prevind(text, next))
 end
 
 # The places of the first match from a place on, as `PatternSearch.slots` has them, or no places.
-function find_places₈₄₆₇(pattern::Regex, text::S, start::Int,
+function find_places₈₆₃₇(pattern::Regex, text::S, start::Int,
                          is_after_empty::Bool)::Vector{Int} where {S<:Union{String,SubString{String}}}
     size = ncodeunits(text)
     if start < 1 || start > size + 1
@@ -149,7 +149,7 @@ function find_places₈₄₆₇(pattern::Regex, text::S, start::Int,
 end
 
 # The place, or the next one with a byte that can start a character. No match starts before it, as in PCRE2.
-function skip_inner_bytes₈₄₆₈(text::S, start::Int)::Int where {S<:Union{String,SubString{String}}}
+function skip_inner_bytes₈₆₇₄(text::S, start::Int)::Int where {S<:Union{String,SubString{String}}}
     place = start
     while place <= ncodeunits(text) && (codeunit(text, place) & UInt8(192)) == UInt8(128)
         place = place + 1
@@ -158,7 +158,7 @@ function skip_inner_bytes₈₄₆₈(text::S, start::Int)::Int where {S<:Union{
 end
 
 # The first place from a place on that has a character, or the place after the text. After a byte that belongs to no character, no match starts before it, as in PCRE2.
-function find_right_character₈₄₆₉(text::S,
+function find_right_character₈₇₃₀(text::S,
                                   start::Int)::Int where {S<:Union{String,SubString{String}}}
     place = start
     while place <= ncodeunits(text)
@@ -172,13 +172,13 @@ function find_right_character₈₄₆₉(text::S,
 end
 
 # Whether the text can have no match, because it does not have the characters that each match has.
-function lacks_needed_text₈₄₇₀(pattern::Regex,
+function lacks_needed_text₈₅₇₄(pattern::Regex,
                                text::S)::Bool where {S<:Union{String,SubString{String}}}
     return ncodeunits(pattern.needed_text) > 0 && !occursin(pattern.needed_text, text)
 end
 
 # The first place from a place on where a match can start, or the place after the text.
-function find_first_byte₈₄₇₁(pattern::Regex, text::S,
+function find_first_byte₈₆₈₆(pattern::Regex, text::S,
                              start::Int)::Int where {S<:Union{String,SubString{String}}}
     size = ncodeunits(text)
     place = start
@@ -203,7 +203,7 @@ function find_first_byte₈₄₇₁(pattern::Regex, text::S,
     return place
 end
 
-function push_way!₈₄₇₂(search::PatternSearch{S}, first::Int, second::Int,
+function push_way!₈₇₄₁(search::PatternSearch{S}, first::Int, second::Int,
                        third::Int)::Nothing where {S}
     count = search.count
     if count + 3 > length(search.ways)
@@ -219,21 +219,21 @@ function push_way!₈₄₇₂(search::PatternSearch{S}, first::Int, second::Int
 end
 
 # Notes a place in a slot, and keeps its old value for a step back.
-function change_slot!₈₄₇₃(search::PatternSearch{S}, slot::Int, place::Int)::Nothing where {S}
+function change_slot!₈₇₁₄(search::PatternSearch{S}, slot::Int, place::Int)::Nothing where {S}
     push_way!(search, -slot, search.slots[slot], 0)
     search.slots[slot] = place
     return nothing
 end
 
 # Whether a character is the one of a repeat or in its set. The character is -1 for a byte that is no character.
-function is_wanted₈₄₇₄(pattern::Regex, item::Int, character::Int)::Bool
+function is_wanted₈₆₀₀(pattern::Regex, item::Int, character::Int)::Bool
     if item < 0
         return character == -1 - item
     end
     return character >= 0 && has_character(pattern.sets[item], character)
 end
 
-function has_character₈₄₇₅(set::CharacterSet, character::Int)::Bool
+function has_character₈₅₇₅(set::CharacterSet, character::Int)::Bool
     if character < 64
         return ((set.low >> character) & UInt64(1)) == UInt64(1)
     elseif character < 128
@@ -242,7 +242,7 @@ function has_character₈₄₇₅(set::CharacterSet, character::Int)::Bool
     return has_wide_character(set, character) != set.is_negated
 end
 
-function has_wide_character₈₄₇₆(set::CharacterSet, character::Int)::Bool
+function has_wide_character₈₆₃₉(set::CharacterSet, character::Int)::Bool
     ranges = set.ranges
     for index in 1:2:length(ranges)
         if ranges[index] <= character && character <= ranges[index + 1]
@@ -253,7 +253,7 @@ function has_wide_character₈₄₇₆(set::CharacterSet, character::Int)::Bool
 end
 
 # Goes through the steps from one of them on. The result is the place after the match, 0 without a match, or -1 when no other start can give a match.
-function run_steps!₈₄₇₇(search::PatternSearch{S}, pattern::Regex, first_step::Int,
+function run_steps!₈₇₃₈(search::PatternSearch{S}, pattern::Regex, first_step::Int,
                         start::Int)::Int where {S}
     text = search.text
     steps = pattern.steps
@@ -344,7 +344,7 @@ function run_steps!₈₄₇₇(search::PatternSearch{S}, pattern::Regex, first_
 end
 
 # Takes the characters of a repeat of one character or of one set. The result is the place after them, or 0 when they are too few.
-function run_repeat!₈₄₇₈(search::PatternSearch{S}, pattern::Regex, step::Int,
+function run_repeat!₈₇₄₀(search::PatternSearch{S}, pattern::Regex, step::Int,
                          start::Int)::Int where {S}
     text = search.text
     item = pattern.steps[step + 1]
@@ -408,7 +408,7 @@ function run_repeat!₈₄₇₈(search::PatternSearch{S}, pattern::Regex, step:
 end
 
 # Takes the last way that is left. The result is its step and its place. The step is 0 when no way is left, and -1 when the text has no match at all.
-function take_way!₈₄₇₉(search::PatternSearch{S}, pattern::Regex,
+function take_way!₈₆₉₀(search::PatternSearch{S}, pattern::Regex,
                        base::Int)::Tuple{Int,Int} where {S}
     while search.count > base
         search.tried_count = search.tried_count + 1
@@ -448,7 +448,7 @@ function take_way!₈₄₇₉(search::PatternSearch{S}, pattern::Regex,
 end
 
 # The end of a repeat that gives back its last character, or more of them when the next step needs a character of ASCII.
-function find_shorter_repeat₈₄₈₀(text::S, steps::Vector{Int}, step::Int, least_place::Int,
+function find_shorter_repeat₈₆₇₀(text::S, steps::Vector{Int}, step::Int, least_place::Int,
                                  last_place::Int)::Int where {S<:AbstractString}
     place = last_place - 1
     while (codeunit(text, place) & UInt8(192)) == UInt8(128)
@@ -464,7 +464,7 @@ function find_shorter_repeat₈₄₈₀(text::S, steps::Vector{Int}, step::Int,
 end
 
 # After a look or an atomic part, only the old values of the slots stay, so a later step back still brings them back.
-function keep_notes!₈₄₈₁(search::PatternSearch{S}, base::Int)::Nothing where {S}
+function keep_notes!₈₇₀₂(search::PatternSearch{S}, base::Int)::Nothing where {S}
     kept = base
     ways = search.ways
     for index in (base + 1):3:search.count
@@ -480,7 +480,7 @@ function keep_notes!₈₄₈₁(search::PatternSearch{S}, base::Int)::Nothing w
 end
 
 # The result is the place itself when the look allows it, 0 when it does not, and -1 as in `run_steps!`.
-function run_look!₈₄₈₂(search::PatternSearch{S}, pattern::Regex, step::Int,
+function run_look!₈₆₅₈(search::PatternSearch{S}, pattern::Regex, step::Int,
                        place::Int)::Int where {S}
     number = pattern.steps[step + 1]
     start = place
@@ -510,7 +510,7 @@ function run_look!₈₄₈₂(search::PatternSearch{S}, pattern::Regex, step::I
 end
 
 # The place after the text of a group that stands here again, or 0.
-function run_reference₈₄₈₃(search::PatternSearch{S}, group::Int, is_caseless::Bool,
+function run_reference₈₅₈₁(search::PatternSearch{S}, group::Int, is_caseless::Bool,
                            start::Int)::Int where {S}
     from = search.slots[2 * group + 1]
     stop = search.slots[2 * group + 2]
@@ -530,7 +530,7 @@ function run_reference₈₄₈₃(search::PatternSearch{S}, group::Int, is_case
 end
 
 # The place after the end of a line that stands here, or 0.
-function find_line_end₈₄₈₄(text::S, place::Int)::Int where {S<:AbstractString}
+function find_line_end₈₇₀₈(text::S, place::Int)::Int where {S<:AbstractString}
     character, next = read_code(text, place)
     if character == 13 && next <= ncodeunits(text) && codeunit(text, next) == UInt8(10)
         return next + 1
@@ -542,7 +542,7 @@ function find_line_end₈₄₈₄(text::S, place::Int)::Int where {S<:AbstractS
 end
 
 # The place of the character before a place, or 0 when none ends there.
-function find_character_before₈₄₈₅(text::S, place::Int)::Int where {S<:AbstractString}
+function find_character_before₈₇₂₉(text::S, place::Int)::Int where {S<:AbstractString}
     start = place - 1
     if start < 1
         return 0
@@ -557,7 +557,7 @@ function find_character_before₈₄₈₅(text::S, place::Int)::Int where {S<:A
     return start
 end
 
-function is_at_place₈₄₈₆(text::S, place::Int, which::Int)::Bool where {S<:AbstractString}
+function is_at_place₈₇₁₃(text::S, place::Int, which::Int)::Bool where {S<:AbstractString}
     size = ncodeunits(text)
     if which == PLACE_TEXT_START
         return place == 1
@@ -581,7 +581,7 @@ function is_at_place₈₄₈₆(text::S, place::Int, which::Int)::Bool where {S
            (which == PLACE_WORD_EDGE)
 end
 
-function is_word_character₈₄₈₇(character::Int)::Bool
+function is_word_character₈₅₈₉(character::Int)::Bool
     kind = find_character_kind(character)
     return kind >= 1 && kind <= 7
 end
@@ -609,7 +609,7 @@ function Base.getindex(found::RegexMatch{S},
 end
 
 # The number of the group with a name, or 0.
-function find_group₈₄₈₈(pattern::Regex, name::String)::Int
+function find_group₈₆₇₅(pattern::Regex, name::String)::Int
     for (group, other) in enumerate(pattern.names)
         if other == name && ncodeunits(name) > 0
             return group
