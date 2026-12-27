@@ -1,7 +1,7 @@
 # A power uses the instruction of the processor
 
 > **Status (2026-12-27):** a design. No code is written. The owner approved the build on a local branch on 2026-12-27, with two versions of the few functions in an executable for each x86-64 processor (section 3, point 4), and without a
-> land. The work waits for the measure of the start of `projectured` in section 2. All other choices here are proposals of the assistant. Section 4 has a smaller way, which needs a word of the owner. Decision 281 is kept for this plan.
+> land. The work waits for the measure of the start of `projectured` in section 2. All other choices here are proposals of the assistant. Section 4 has a smaller way, which needs a word of the owner. Decision 282 is kept for this plan.
 
 ## 1. The goal
 
@@ -66,4 +66,4 @@ Points 1 to 3 stay. In the code for each x86-64 processor, each `fma` tests a fl
 2. The operation in the checker and in the code, with the tests for its types and its bits.
 3. The library without its own `fma`, and the comparison of the powers, the logarithms and the sines with stock Julia.
 4. The code for each x86-64 processor, in the way that the owner chose, with the test of both versions.
-5. The new seed, the exact measures, and decision 281 in [architecture-decisions.md](../../documentation/design/architecture-decisions.md).
+5. The new seed, the exact measures, and decision 282 in [architecture-decisions.md](../../documentation/design/architecture-decisions.md).
