@@ -326,19 +326,21 @@ The trial is the branch `computed-constants-trial` (2026-12-27): this branch wit
 - **The copy of a constant uses no memory of C.** An end by the time limit in the middle of `malloc` could damage it. The copies have their places in the memory that a search uses for its open work.
 - **The constants can take a quarter of the memory of a run,** 1 GB of 4 GB.
 
-**The size of an executable.** The numbers are those of the run process with `--small`, without a program:
+**The size of an executable,** measured on 2026-12-27 after the merge of `main` with `commands` (`main` is 9d828cfd2, this branch is d75e0e3d1). The file only gives a number, as in the measure tool:
 
-| Runtime | Bytes | Against `main` | Code over the last page limit |
+| | `main` | This branch | The branch with `-z noseparate-code` |
 |---|---:|---:|---:|
-| `main` (80c05cd08) | 284,944 | | |
-| `commands` | 289,040 | + 1 page | |
-| this branch | 289,040 | + 1 page | |
-| the trial | 297,232 | + 3 pages | 393 bytes |
+| the file with `--small`, bytes | 290,907 | 299,099 (+2.8 %) | 295,003 (+1.4 %) |
+| the file without `--small`, bytes | 331,867 | 340,059 (+2.5 %) | 335,963 (+1.2 %) |
+| `giulia`, bytes | 861,624 | 879,152 (+2.0 %) | 875,056 (+1.6 %) |
+| from the start to the end, the middle one of 1,200 runs | 0.225 ms | 0.245 ms | 0.225 ms |
+| the same, instructions | 234,900 | 235,249 (+0.15 %) | 235,068 |
+| page faults of one run | 100 | 102 | 97 |
 
-- The parts add up, and the read-only data also passes a page limit. So after `commands`, this branch costs two pages: 8 kB, 2.8 % of the row "the size of a file that only gives a number, with `--small`". Its limit is 1 %.
-- The code of the constants became 1.5 kB smaller with the new copy and the mark `RARE`. This did not reach the page limit.
-- *Two options can give more back.* Both belong to no step of this plan. The linker option `-z noseparate-code` puts the parts into the file without the space between them: 289,040 bytes for the trial, two pages less. The option `-fno-asynchronous-unwind-tables` leaves out the tables that
-  only a debugger reads: 260,368 bytes, 12 % less.
+- The branch costs two pages of 4 kB in each file. The code is 1,449 bytes over a page limit, and the read-only data 528 bytes. The code of the constants became 1.5 kB smaller with the new copy and the mark `RARE`, and this did not reach the limit.
+- Four rows of `measure/record.tsv` get more than their limit of 1 %: the two files, `giulia`, and the small run process in `giulia`.
+- *Two options can give more back.* Both belong to no step of this plan, and the owner decides. The linker option `-z noseparate-code` puts the parts into the file without the space between them. The code and the read-only data then share a page that can run, and the start and the memory stay the same.
+  The option `-fno-asynchronous-unwind-tables` leaves out the tables that only a debugger reads: 12 % less, but a fault in the C code then has no list of its calls.
 
 **`NewServerTest` failed one time under load** (2026-12-27, `all(>(0), values(hits))` at line 4003, with 3, 0 and 3 hits). The check sends `SIGKILL` to a `collect` at random times, and each of three moments must get a hit in 40 tries. The moment without a hit was the short write into the store. The
 file passed two times alone and one time in the trial. If it fails again, it gets a number and a repair.
@@ -610,7 +612,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] The random programs of `orders` with constants, lists, tables, a write and circles of constants: 400 programs, no difference.
   - [x] The key press program with its constants as constants: 71 in the text of 2026-12-26, which had 73 in the text before. A draw needs no longer than with the form of the converter.
   - [x] A trial merge with the branches `call-without-a-meaning` and `commands` on a branch of its own, and the repair of what it found ("What the trial merge found" in section 4).
-  - [ ] The merge of `main`, one time, after the branches of three other sessions, then the new seed.
+  - [x] The merge of `main` 9d828cfd2 with `commands`: 1,047 checks of the seven near test files pass.
+  - [ ] The merge of the four lands that come before this branch, then the new seed and the exact measures.
   - [ ] The exact measures with this seed, at a time that the coordinator gives, and the tests on GitHub.
   - [ ] The land, with a new word of the owner. The question names the change of GAR-NO-GLOBAL-STATE and each row that is worse.
 - [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
@@ -788,7 +791,7 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 
 **What got larger, for the question about the land:**
 
-- *The smallest executable of the measure tool* by 1.4 % (287,256 to 291,352 bytes, one page). It has a row in `measure/record.tsv`: "the size of a file that only gives a number, with `--small`", with the record 286,811 bytes and a limit of 1 %. After `commands`, the cost is two pages (section 4).
+- *The smallest executable of the measure tool* by 2.8 % (290,907 to 299,099 bytes, two pages), and three more rows of `measure/record.tsv` with the size of a file (section 4, "The size of an executable"). Their limit is 1 %.
 - *The load of the library into a new store* by 2.1 % (5.33 G to 5.44 G instructions). `measure/record.tsv` has no row for it. Only the measure tool of the converter has one.
 
 The exact measures with the real seed decide both numbers.
