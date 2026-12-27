@@ -33,12 +33,15 @@ const LOOP_FUNCTIONS = """
     """
 
 const LOOP_ITEMS = ["[1, 2, 3, 4, 5]", "Any[1, \"a\", nothing]", "(1, \"b\", 2.5)", "\"aéb\"", "Int[]", "Dict(1 => 2)", "values(Dict(1 => 2))", "Set([4])", "2:3:20", "open_value([1, 2])"]
+const PARTITION_ITEMS = ["[1, 2, 3, 4, 5]", "1:5", "eachindex([1, 2, 3])", "Int[]", "[\"a\", \"b\"]", "2:2:8"]
 const LOOP_CALLS = [
-    ["take($items, $count)" for items in LOOP_ITEMS for count in (0, 1, 2, 9, -1)];
-    ["drop($items, $count)" for items in LOOP_ITEMS for count in (0, 1, 9, -1)];
+    ["$name($items, -1)" for name in ("take", "drop") for items in LOOP_ITEMS];
     ["flatten($items)" for items in ("[[1, 2], Int[], [3]]", "([1], \"ab\", (2.5, nothing))", "Any[[1], (2, 3), \"\"]", "Vector{Int}[]", "(values(Dict(1 => [7])), [[8], [9]])", "open_value([[1], [2]])", "[Int[], Int[]]", "\"ab\"")];
     ["countfrom()", "countfrom(5)", "countfrom(5, -2)", "take(countfrom(3), 2)", "take(drop([1, 2, 3, 4], 1), 2)", "flatten(take([[1], [2], [3]], 2))"];
-    ["partition($items, $count)" for items in ("[1, 2, 3, 4, 5]", "1:5", "eachindex([1, 2, 3])", "Int[]", "[\"a\", \"b\"]", "2:2:8") for count in (0, 1, 2, 5, 7)]]
+    ["partition($items, 0)" for items in PARTITION_ITEMS]]
+"A body that makes a loop with each count, so the program has fewer functions."
+write_count_body(name, items, counts) = "result = \"\"\nfor count in $counts\n    result = string(result, describe_loop($name($items, count)), \"|\")\nend\nreturn result"
+const COUNT_BODIES = [[write_count_body(name, items, "[0, 1, 2, 9]") for name in ("take", "drop") for items in LOOP_ITEMS]; [write_count_body("partition", items, "[1, 2, 5, 7]") for items in PARTITION_ITEMS]]
 const VISIT_ITEMS = ["[1, 2]", "(1, \"a\")", "\"aé\"", "values(Dict(1 => \"x\"))", "keys(Dict(1 => \"x\"))", "Dict(1 => \"x\")", "Set([3])", "1:3", "open_value([1, 2])", "open_value((1, \"a\"))", "open_value(values(Dict(1 => \"x\")))", "()",
                      "codeunits(\"ab\")", "eachsplit(\"a b\")", "(a = 1, b = 2)"]
 const LOOP_BODIES = [
@@ -46,7 +49,7 @@ const LOOP_BODIES = [
     "return string(length(partition([1, 2, 3], 2)))"]
 
 @testset "loops over the items of another collection" begin
-    bodies = [["return describe_loop($call)" for call in LOOP_CALLS]; ["return describe_visits($items)" for items in VISIT_ITEMS];
+    bodies = [["return describe_loop($call)" for call in LOOP_CALLS]; COUNT_BODIES; ["return describe_visits($items)" for items in VISIT_ITEMS];
               ["return describe_pairs($items, $others)" for (items, others) in zip(VISIT_ITEMS, circshift(VISIT_ITEMS, 1))]; LOOP_BODIES]
     @test compare_bodies(LOOP_LIBRARY, LOOP_FUNCTIONS, bodies; julia_head = "using Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
 end
