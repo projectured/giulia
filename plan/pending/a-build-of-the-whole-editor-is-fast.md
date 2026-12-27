@@ -98,3 +98,15 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
 | a method for another argument | 2.31 s | 0.83 s |
 | a method of `get_document_family` | 0.79 s | 0.28 s |
 | another type above the struct | 1.41 s | 0.45 s |
+
+## 6. The whole text without a change
+
+`giulia set --whole` with the text that the program has already needs 46.0 s, on 2026-12-28 at 5.0 GHz, with one processor, for the older text without its tests and a server without the stored list. It adds no state and no record.
+
+- **The cause:** the store has the number of a field, and the text has only its name, as in `circle.size`. So a function with such a field gets another content, is checked, and then gets its number and its old content back. In a program with four
+  functions, a second and a third edit with the same text change exactly the two functions that read a field. The editor has 1,573 such functions of 21,005. Their methods leave and come back, so the check also looks at each function that reads the
+  lists of these methods.
+- **The parts:** 86 % of the time is the work after the read of the text. The rest is about 6 s, which is an estimate of the time without this fault.
+- **The place of a repair:** `set_definition_text!` in [Binder.gl](../../compiler/Binder.gl) can take the stored numbers when the new definition is equal to the stored one with the names of the fields in place of their numbers. A function whose check has
+  another answer after the edit, or an error, must bind its names again, because the same edit can change the type of the value.
+- **State:** the repair is not built. It needs a word of the owner.
