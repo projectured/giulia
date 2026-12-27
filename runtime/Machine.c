@@ -1546,7 +1546,14 @@ static const Text **find_symbol_place(const char *bytes, int64_t count) {
     return &symbols[place];
 }
 
+// The symbols that the code asked for last, each one at the place that the address of its text gives. Most symbols are constants of the code, so the
+// address of the text finds the symbol with no hash. A text with another content can come to the same address, so the content decides.
+enum { RECENT_SYMBOL_ROOM = 1024 };
+static const Text *recent_symbols[RECENT_SYMBOL_ROOM];
+
 static const Text *find_symbol(char **table, const Text *text) {
+    const Text **recent = &recent_symbols[(uintptr_t)text / 8 % RECENT_SYMBOL_ROOM];
+    if (*recent && (*recent)->count == text->count && memcmp((*recent)->bytes, text->bytes, text->count) == 0) return *recent;
     if (memchr(text->bytes, 0, text->count)) stop(table, FAULT_SYMBOL, 0, 0);
     if (2 * (symbol_count + 1) > symbol_room) {
         const Text **old_symbols = symbols;
@@ -1569,7 +1576,7 @@ static const Text *find_symbol(char **table, const Text *text) {
         *place = symbol;
         symbol_count++;
     }
-    return *place;
+    return *recent = *place;
 }
 
 // ------------------------------------------------------------------------------------------------------- tuples in the place of an open type
@@ -1637,10 +1644,18 @@ static char *make_typed_tuple(char **table, int64_t type, int64_t count, const i
 
 static char *make_tuple(char **table, int64_t type, int64_t count, char *const *values) { return make_typed_tuple(table, type, count, NULL, values); }
 
+// The end of the last long walk, so a loop over a long tuple continues there and does not start again for each part. A search moves and frees values, so
+// it forgets this walk, and so does the start of a run. A run without pages has other times when its memory gets new values, so it keeps no walk.
+static TuplePart last_walk;
+enum { SHORT_WALK = 4 };                // the parts of a walk that is not worth the two copies
+
 static TuplePart walk_to_part(char **table, const Tuple *tuple, int64_t index) {
     TuplePart part = {.tuple = tuple};
+    bool is_long = index > SHORT_WALK && has_pages(get_machine(table));
+    if (is_long && last_walk.tuple == tuple && last_walk.index <= index) part = last_walk;
     while (part.index < index && find_next_part(table, &part)) {
     }
+    if (is_long) last_walk = part;
     return part;
 }
 
@@ -2126,7 +2141,8 @@ typedef struct {
 struct TypeReads {
     int64_t count, room, *items;
 };
-static TypeReads selection_reads;       // of the selection that the process makes now
+static TypeReads selection_reads;       // of the selection that the process makes now; empty in a run whose program never changes, where no type gets another description
+static bool is_program_fixed(void);
 
 static Selection *selections;
 static int64_t selection_room;          // a power of 2
@@ -2664,6 +2680,7 @@ static bool lacks_winner(const int64_t *rows, int64_t method_count, int64_t row_
 // this end. `winner` gets the word of the block after the entry of the method.
 static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry, const int64_t **winner) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
+    TypeReads *reads = is_program_fixed() ? NULL : &selection_reads;
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
@@ -2674,14 +2691,14 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         entries[method] = *word++;
         words[method] = word;
         if (methods[0] & FORMS_MARK) {
-            fits[method] = fits_method(table, word, types, count, &selection_reads, NULL);
+            fits[method] = fits_method(table, word, types, count, reads, NULL);
             word = skip_method(word, count);
             continue;
         }
         fits[method] = true;
         for (int64_t place = 0; place < count; place++) {
             int64_t accepted_count = *word++;
-            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count, &selection_reads)) fits[method] = false;
+            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count, reads)) fits[method] = false;
             word += accepted_count;
         }
     }
@@ -4963,6 +4980,7 @@ static void clear_marks(void) {
 static __attribute__((noinline)) bool search_pages(char **table, int64_t most_live) {
     __builtin_unwind_init();
     memory.limit = 0;
+    last_walk = (TuplePart){0};
     close_room(get_machine(table));
     find_held_values(table);
     clear_marks();
@@ -5281,6 +5299,7 @@ void start_run(Program *program, const CallStack *stack) {
     machine.handler = NULL;
     machine.exception = NULL;
     has_emptied_reference = false;
+    last_walk = (TuplePart){0};
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
     leave_scopes(machine.scoped_values, NULL);
