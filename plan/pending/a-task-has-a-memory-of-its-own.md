@@ -368,3 +368,20 @@ Written on 2026-12-27, before the first count of the whole program. The three li
 | the old values that a quick search reads again | their bytes | also the bytes in parts of 512 bytes | One write into an array with 100,000 elements must not count as a read of the whole array, because a build of C would keep a list of parts. The limit of C uses the whole values, as before. |
 
 A block **joins** when it puts a value that can change into an older value, at a place that does not use `make_beside`. A text, or a value with at most 64 bytes that can not change, is copied, as the model says. The free bytes of a block that joins count as nothing in the limit of A. The report also says how many of them the block around it frees.
+
+### 10.4 The results
+
+The measurement is not complete. This section gets each number when it is there.
+
+#### The price of the check that C needs
+
+Measured on 2026-12-27. Each program ran three times without and three times with a check at each place that writes a reference, and the table has the instructions of the middle run. The check is a stand-in: it compares two addresses, and it never finds an old value. A real check also notes the old value, so its price is a little higher in a program that writes into many old values.
+
+| The program | Writes of a reference | Instructions without the check | More instructions with it | For each write |
+| --- | --- | --- | --- | --- |
+| the compiler as a program | 2.7 million | 15.88 billion | 0.05 % | 3.1 |
+| a sort of 5,000 texts, 200 times | 17.6 million | 11.00 billion | 0.53 % | 3.3 |
+| a dictionary with 5,000 texts, 200 times: each text gets a value five times | 5.0 million | 2.45 billion | 0.98 % | 4.8 |
+| the worst case: a loop that only moves references in an array | 100.0 million | 1.50 billion | 13.3 % | 2.0 |
+
+So the first three stay below the limit of 2 %, and a loop that only moves references goes over it. The table counts instructions and not seconds. Only a write that can put a reference into a value needs a check: in the compiler, these are 2.7 of 421 million writes.
