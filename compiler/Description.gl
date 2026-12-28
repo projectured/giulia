@@ -699,22 +699,17 @@ function get_julia_union_name(program::Program, type::Int)::String
     return combine_texts(["Union{", join_texts(texts, ", "), "}"])
 end
 
-# The types of a union in the order that a print has: `Nothing` first, and then the others in the order of their texts with the names of now. The type itself has its members
-# in the order of their long numbers, which are random, so two stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes
-# the same order.
+# The types of a union in the order that a print has, with the names of now. The type itself has its members in the order of their long numbers, which are random, so two
+# stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes the same order.
 function list_shown_members(program::Program, type::Int)::Vector{Int}
     members = Int[]
     texts = String[]
-    first = 1                                # the first place that the order of the texts decides
     for member in get_member_types(program.names, type)
         text = get_order_text(program, member)
         push!(members, member)
         push!(texts, text)
         place = length(members)
-        if member == NAME_NOTHING_TYPE
-            first = place + 1
-        end
-        while place > first && is_before(text, texts[place - 1])
+        while place > 1 && is_shown_before(member, text, members[place - 1], texts[place - 1])
             members[place] = members[place - 1]
             texts[place] = texts[place - 1]
             place = place - 1
@@ -723,6 +718,16 @@ function list_shown_members(program::Program, type::Int)::Vector{Int}
         texts[place] = text
     end
     return members
+end
+
+# Whether a type stands before another one in the print of a union: `Missing` is the first one and `Nothing` the next one, and the others have the order of their texts.
+function is_shown_before(type::Int, text::String, other::Int, other_text::String)
+    if type == NAME_MISSING || other == NAME_MISSING
+        return type == NAME_MISSING
+    elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
+        return type == NAME_NOTHING_TYPE
+    end
+    return is_before(text, other_text)
 end
 
 # The text of a type that gives it its place in a union: that of the compiler, such as `NamedTuple{:a,Tuple{Int}}` for `@NamedTuple{a::Int64}`, with the names of now and with
