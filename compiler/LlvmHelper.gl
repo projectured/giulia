@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 180 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 194 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -147,16 +147,14 @@
 #   145    seed_numbers(table, seed)                     starts the numbers of the task again
 # `call_system` uses the next one:
 #   146    call_system(table, call, first, second, number, other)   calls a function of Linux for files, whose number is the place in `list_system_calls`
-# The open arenas of `Arena.gl` use the next ones and the entry 154. While no block of `run_in_arena` or `make_beside` is open, the entry 142 is null:
-#   142    page_memories                                 the number of the memory of each page, with 2 bytes for each one
-#   147    keep_reference(table, owner, value)           gives what a write puts into the value `owner`: the value, its copy, or the value after its arena joined
-#   148    start_arena_block(table, limit)               starts a block with an arena. `limit` is the number of `search_after`, or 0
-#   149    start_beside_block(table, owner)              starts a block whose new values lie in the memory of `owner`
-#   150    end_block(table, result, type)                ends the innermost block. `result` is the address of its result: of a value of the type with this number, of a
+# The open arenas of `Arena.gl` use the next five and the entries 154, 158 and 184. While no block of `run_in_arena` or `make_beside` is open, the entry 158 is null:
+#   148    keep_reference(table, owner, value)           gives what a write puts into the value `owner`: the value, its copy, or the value after its arena joined
+#   149    start_arena_block(table, limit)               starts a block with an arena. `limit` is the number of `search_after`, or 0
+#   150    start_beside_block(table, owner)              starts a block whose new values lie in the memory of `owner`
+#   151    end_block(table, result, type)                ends the innermost block. `result` is the address of its result: of a value of the type with this number, of a
 #                                                        reference with the number -1, and of nothing with 0
-#   151    search_arena(table)                           searches the innermost arena now
-#   152    set_search_limit(table, size)                 says how many bytes the run takes between two searches of the common memory
-# `write` into an `IOBuffer` uses the next one. The entry 158 is empty.
+#   152    search_arena(table)                           searches the innermost arena now
+# `write` into an `IOBuffer` uses the next one. `PlacedValue.gl` has the entries 142 and 147.
 #   153    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
 #   154    region_size                                   the bytes of all pages; the entry 197 has their address
 # The print of a value of an open type uses the next three. `runtime/ShownValue.h` has the questions.
@@ -170,8 +168,9 @@
 #                                                        has not the type of the field, it writes nothing and gives this type. With `types`, it does what
 #                                                        `write_field` does
 #   161    ask_fields(table, slot, question, asked, name)   gives the answer of a `FIELD_QUESTION_` of `FieldName.gl`
-#   162    list_field_names(table, slot, asked, tuple_type, symbol_type, takes_value)   gives an open tuple with the names of all fields of a type, or
-#                                                        with the names of the properties of the value `asked`
+#   162    list_field_names(table, slot, asked, tuple_type, symbol_type, takes_value, number_type)   gives an open tuple with the names of all fields of a type, or
+#                                                        with the names of the properties of the value `asked`. Those of a tuple are the numbers of its parts, and
+#                                                        the run ends for them when `number_type` is 0
 # `getfield(x, i)` and `isdefined(x, i)` with a number use the next one:
 #   163    take_field_at(table, slot, value, number, use)   gives the field at a place, as a `FIELD_USE_` of `FieldNumber.gl` says
 # The code of a method with type parameters that compiles one time for each type uses the next five and the entry 170. The entries 171 to 178 are empty.
@@ -196,9 +195,13 @@
 #   183    name_values(table, type, tuple_type, names, values, types)   gives an open tuple with names from a tuple of symbols and a list with the values
 # `new{typeof(a), typeof(b)}(a, b)` uses this one:
 #   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
-# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 184 to 186, 188 and 189 are empty.
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 185, 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
+# The use of a computed constant uses the next one, and the method that computes the value the two others:
+#   192    the list of the values: one address for each slot, which is null before the first use
+#   193    start_constant(table, slot, record)           starts the computation of a constant, or ends the run when the same one did not end yet
+#   194    keep_constant(table, slot, value)             puts the value into read-only memory and into the list, and gives the value there
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -258,6 +261,7 @@ const FAULT_OVERFLOW = 37                    # a text with a number that does no
 const FAULT_FIELD_BOUNDS = 38                # the number of a field that a value does not have: this number, and the address of the value
 const FAULT_KIND_COUNT = 38                  # of the kinds that can be an exception
 const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
+const FAULT_CONSTANT = 40                    # what a run can not do with a computed constant: the slot of its method, and a number of `enum ConstantFault`. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 const OPEN_HASH_PLACE = 173
@@ -297,6 +301,8 @@ const CALLED_FIELD_PLACE = 159
 # The place of the function for a question about a type, such as `supertype(T)`.
 const TYPE_QUESTION_PLACE = 190
 const LIST_TYPES_PLACE = 191
+# The place of the values of the computed constants, before those of the two functions for the computation of one.
+const CONSTANT_VALUES_PLACE = 192
 const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
 # The mark of a method in this list: the number of the newest entry at the start of the method, and the number of the entry up to which the values of the
 # method need no check before the next call.
@@ -325,6 +331,10 @@ const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
 const REFUSED_CONVERSION = 4
 const REFUSED_LIST = 5
+const REFUSED_KEYWORDS = 6
+# The same function gives the entry of a called value for a call with keywords.
+const CALL_WITH_KEYWORDS = 7
+const REFUSED_LIST_WITH_NAMES = 8           # `REFUSED_LIST` with the tuple of the keywords in the place of the count
 
 # How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -456,14 +466,16 @@ const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`
 const HELPER_MAKE_VAL_KEY = 137              # the 8 bytes of `Val(x)` for a value of an open type
 const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers 138 and 139 are empty
 const HELPER_LIST_TYPES = 141
-const HELPER_KEEP_REFERENCE = 142            # the check of a write in a program with arenas
-const HELPER_CHECK_REFERENCE = 143
-const HELPER_START_ARENA = 144               # the functions for the arenas, in the order of the machine
-const HELPER_START_BESIDE = 145
-const HELPER_END_BLOCK = 146
-const HELPER_SEARCH_ARENA = 147
-const HELPER_SET_SEARCH_LIMIT = 148
-const HELPER_COUNT = 148
+const HELPER_START_CONSTANT = 142
+const HELPER_KEEP_CONSTANT = 143
+const HELPER_KEEP_REFERENCE = 144            # the check of a write in a program with arenas
+const HELPER_CHECK_REFERENCE = 145
+const HELPER_START_ARENA = 146               # the functions for the arenas, in the order of the machine
+const HELPER_START_BESIDE = 147
+const HELPER_END_BLOCK = 148
+const HELPER_SEARCH_ARENA = 149
+const HELPER_SET_SEARCH_LIMIT = 150
+const HELPER_COUNT = 150
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
@@ -492,6 +504,7 @@ function get_helper_name(helper::Int)
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
              "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types",
+             "@start_constant", "@keep_constant",
              "@keep_reference", "@check_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit"]
     return names[helper]
 end
@@ -708,8 +721,8 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal i64 @ask_fields(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 2), "  %answer = call i64 %f(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name)\n  ret i64 %answer\n}\n"])
     elseif helper == HELPER_LIST_FIELD_NAMES
-        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value) alwaysinline #0 {\n",
-            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value)\n  ret ptr %names\n}\n"])
+        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value, i64 %number_type) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value, i64 %number_type)\n  ret ptr %names\n}\n"])
     elseif helper == HELPER_TAKE_FIELD_AT
         return combine_texts(["define internal ptr @take_field_at(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 4), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use)\n  ret ptr %field\n}\n"])
@@ -827,6 +840,12 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_LIST_TYPES
         return combine_texts(["define internal ptr @list_types(ptr %table, i64 %slot, ptr %asked, i64 %type, i64 %element) alwaysinline #0 {\n",
             read_machine(LIST_TYPES_PLACE), "  %list = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %type, i64 %element)\n  ret ptr %list\n}\n"])
+    elseif helper == HELPER_START_CONSTANT
+        return combine_texts(["define internal void @start_constant(ptr %table, i64 %slot, ptr %record) alwaysinline #0 {\n", read_machine(CONSTANT_VALUES_PLACE + 1),
+            "  call void %f(ptr %table, i64 %slot, ptr %record)\n  ret void\n}\n"])
+    elseif helper == HELPER_KEEP_CONSTANT
+        return combine_texts(["define internal ptr @keep_constant(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n", read_machine(CONSTANT_VALUES_PLACE + 2),
+            "  %kept = call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %kept\n}\n"])
     end
     return write_trace_helper(helper)
 end

@@ -50,11 +50,15 @@ function count_processors()
     return count
 end
 
-# The slot with a number of the program table, as a name in the memory. The numbers of the slots never change in a store.
+# The slot with a number of the program table, as a name in the memory, or 0. The numbers of the slots never change in a store.
 function find_slot_of_number(program::Program, number::Int)
     statement = prepare_shared_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
     bind_number!(statement, 1, number)
-    return load_name!(program, take_number!(statement))
+    name = take_number!(statement)
+    if name == 0
+        return 0
+    end
+    return load_name!(program, name)
 end
 
 # The machine code that a run needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a function of
@@ -248,6 +252,22 @@ function find_code_place(store::Store, key::Int, machine::Int)
     return place
 end
 
+# The table of the calls behind the block at a place of the code file, which this process holds the lock of.
+function read_call_table(store::Store, file::Int, place::Int)
+    statement = prepare_shared_query!(store, QUERY_BLOCK_SIZE, "SELECT size FROM code WHERE place = ?")
+    bind_number!(statement, 1, place)
+    size = take_number!(statement)
+    start = read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE)
+    table = read_number(start, 0, 4) + read_number(start, 4, 4)
+    return read_at(file, place + table, size - table)
+end
+
+# The sizes of the frames of the block at a place of the code file, which this process holds the lock of.
+function read_frame_sizes(file::Int, place::Int)
+    start = read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE)
+    return read_at(file, place + read_number(start, 0, 4), read_number(start, 4, 4))
+end
+
 # The text for LLVM of the code of a kind of the function in a slot, with the numbers of the slots that it calls. Only a request that writes can call this.
 function make_code_text!(program::Program, kind::Int, slot::Int)
     code = read_code(program, ask(program, kind, slot))
@@ -295,14 +315,16 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     compiled = Int[]
     caller_keys = Int[]
     works = CodeWork[]
+    work_places = make_number_map()          # the place in `works` of each key
     start_shared_writing!(store)
     for slot in slots
         slot_kind = get_slot_kind(program, kind, slot)
         push!(numbers, get_slot_number!(program, slot))
         key = store_question_answer!(program, slot_kind, slot)
         push!(keys, key)
-        if find_code_place(store, key, target.machine) < 0 && !has_code_work(works, key)
+        if find_code_place(store, key, target.machine) < 0 && find_value(work_places, key) == 0
             push!(works, CodeWork(key, make_code_text!(program, slot_kind, slot), slot))
+            set_value!(work_places, key, length(works))
             push!(compiled, slot)
         end
     end
@@ -310,8 +332,9 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
         signature = get_number!(program.names, text)
         caller_key = store_question_answer!(program, ASK_CALLER, signature)
         push!(caller_keys, caller_key)
-        if find_code_place(store, caller_key, target.machine) < 0 && !has_code_work(works, caller_key)
+        if find_code_place(store, caller_key, target.machine) < 0 && find_value(work_places, caller_key) == 0
             push!(works, CodeWork(caller_key, ask(program, ASK_CALLER, signature), 0))
+            set_value!(work_places, caller_key, length(works))
         end
     end
     end_shared_writing!(store)
@@ -389,15 +412,6 @@ end
 function has_no_place(places::Vector{Int})
     for place in places
         if place < 0
-            return true
-        end
-    end
-    return false
-end
-
-function has_code_work(works::Vector{CodeWork}, key::Int)
-    for work in works
-        if work.key == key
             return true
         end
     end

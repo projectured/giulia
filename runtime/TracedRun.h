@@ -63,6 +63,10 @@ typedef struct {
     Signature *signatures;
 } SideInput;
 
+// Each of the two regions of a side has the memory of a normal run. Behind it, the inner one has the memory of the constants.
+#define CONSTANT_SIZE ((size_t)1 << 30)
+#define REGION_SIZE (MEMORY_LIMIT + CONSTANT_SIZE)
+
 enum { DESCRIPTION_LIMIT = 2000, VALUE_ROOM = 300, FAULT_LIMIT = 400, RECENT_COUNT = 1024 };
 
 // A text for the report. Its end is missing when it is full.
@@ -80,6 +84,7 @@ typedef struct Side {
     SideMachine outer_machine, inner_machine;
     ScopedValues scoped_values;         // of both machines
     TouchedValues touched_values;       // of both machines
+    ConstantValues constant_values;     // of both machines; their memory is the end of the inner region
     TaskLine tasks;                     // of both machines
     Task *next_task;                    // when a call gives way: the task that goes on, which is no longer in the line
     char **partners;                    // for each 8 bytes of the inner region: the address of the same object in the other run, or NULL

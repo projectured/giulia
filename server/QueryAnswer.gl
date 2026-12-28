@@ -271,16 +271,19 @@ function write_comment_field!(writer::JsonWriter, comment::String)
     end
 end
 
-# The line of a definition in a list: its name with the types of its arguments, its result type, and the first line of its comment.
+# The line of a definition in a list: its name with the types of its arguments, its kind when it is no method, the result type of a method or of a computed constant, and the
+# first line of its comment.
 function describe_head(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     entry = make_json_writer()
     open_object!(entry)
     write_text_field!(entry, "slot", show_slot(bound, index))
-    if thing.kind == NODE_FUNCTION
-        write_open_field!(entry, "result", show_name(bound, ask_function_answer(bound, thing.slot).result_type))
-    else
+    if thing.kind != NODE_FUNCTION
         write_text_field!(entry, "kind", describe_kind(thing.kind))
+    end
+    slot = find_thing_code(bound, index)
+    if slot != 0
+        write_open_field!(entry, "result", show_name(bound, ask_function_answer(bound, slot).result_type))
     end
     write_comment_field!(entry, get_first_comment(bound, index))
     close_object!(entry)

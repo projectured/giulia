@@ -1234,4 +1234,92 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(answer, "[{\"call\": \"scale(4)\", \"expression\": null}, {\"call\": \"test_scale()\", \"expression\": \"scale(4)\"}]")
         end
     end
+
+    @testset "an error in a method of `convert` stops each function that has a place for it" begin
+        # The compiler knows the type of the place in the first two functions, and only the run finds it in the others.
+        places = ["known" => "disc.limit = value\n    return disc.limit.size", "result" => "return make_limit(value).size", "field" => "open_disc.limit = value\n    return disc.limit.size",
+                  "name" => "setproperty!(open_disc, name, value)\n    return disc.limit.size", "element" => "limits[1] = value\n    return limits[1].size", "push" => "push!(limits, value)\n    return limits[2].size",
+                  "value" => "write_by(push!, limits, value)\n    return limits[2].size",
+                  "struct" => "return Spot{T}(value).item.size", "array" => "return T[value][1].size", "typed" => "return give(T, value).size"]
+        make_functions(name, body) = """
+            function use_$name(disc::Disc, open_disc::Any, limits::Any, name::Symbol, ::Type{T}, value) where {T}
+                $body
+            end
+            function test_$name()
+                disc = Disc(Radius(1))
+                return use_$name(disc, disc, Radius[Radius(1)], :limit, Radius, 2) == 2
+            end
+            """
+        program = """
+            struct Radius
+                size::Int
+            end
+            mutable struct Disc
+                limit::Radius
+            end
+            struct Spot{T}
+                item::T
+            end
+            function make_limit(value)::Radius
+                return value
+            end
+            function give(::Type{T}, value)::T where {T}
+                return value
+            end
+            function write_by(action, items::Any, value::Any)
+                action(items, value)
+                return nothing
+            end
+            """ * join(make_functions(name, body) for (name, body) in places)
+        good, wrong = ("function Base.convert(::Type{Radius}, value::Int)\n    return Radius($part)\nend" for part in ("value", "value.length"))
+        names = sort(["test_$name" for (name, _) in places])
+        with_both_servers() do ask
+            find_blocked() = sort([String(test[1]) for test in eachmatch(r"\{\"test\": \"(test_\w+)\(\)\", \"error_in\"", ask("test"))])
+            @test contains(ask("set"; input = program * good), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": $(length(places)),")
+            answer = ask("set"; input = wrong)
+            @test count("\"message\"", answer) >= 1 && contains(answer, "convert(Type{Radius}, Int)") && !contains(answer, "fault in the server")
+            @test find_blocked() == names
+            @test contains(ask("set"; input = good), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": $(length(places)),")
+            # The program can also start with the error.
+            ask("delete", "convert(Type{Radius}, Int)"), ask("set"; input = wrong)
+            @test find_blocked() == names
+            @test contains(ask("set"; input = good), "\"passed\": $(length(places)),")
+        end
+    end
+
+    @testset "a `convert` that stops for the type of a place gives a warning at the place" begin
+        program = """
+            abstract type Length end
+            struct Radius <: Length
+                size::Int
+            end
+            function get_radius()::Radius
+                return 1
+            end
+            function make_list()
+                return Radius[1, 2]
+            end
+            function test_result()
+                return get_radius().size == 1
+            end
+            function test_list()
+                return length(make_list()) == 2
+            end
+            function test_nothing()
+                return true
+            end
+            """
+        good, wrong = ("function Base.convert(::Type{T}, value::Int) where {T<:Length}\n    return T($parts)\nend" for parts in ("value", "value, value"))
+        with_both_servers() do ask
+            find_warnings(answer) = [(found[1], found[2]) for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"([^\"]*), so the run stops there\"\}", answer)]
+            reason = "convert(Type{T}, Int) with T = Radius, line 2: Radius has 1 fields, it gets 2 values"
+            answer = ask("set"; input = program * wrong)
+            @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 1")
+            @test find_warnings(answer) == [("get_radius()", reason), ("make_list()", reason)]
+            @test contains(ask("explain", "test_result()"), "MethodError")
+            answer = ask("set"; input = good)
+            @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 3") && find_warnings(answer) == []
+            @test find_warnings(ask("set"; input = wrong)) == [("get_radius()", reason), ("make_list()", reason)]
+        end
+    end
 end

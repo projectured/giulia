@@ -84,6 +84,29 @@ const CLOSURE_PROGRAM = """
             end
         end, name = :tools)
     end
+
+    # Keywords in the call of a value, in a closure and in a local function.
+    function draw_all(draw::Function, tools::Vector{Tool}; options...)
+        size = 3
+        paint(text; width::Int = size, options...) = draw(text; width, options...)
+        function show!(; text, limit = text)     # the text
+            # Only its keywords.
+            return tools[1].show(text; limit, size = limit)
+        end
+        resize = (a, b::Int; size::Int, scale = size) -> a * size + b * scale
+        show!(; text = "a")
+        draw(; size)
+        each(tools; count = 2) do tool
+            tool.show(; limit = 1)
+        end
+        tools[2].show(1, 2; limit = 3) do key
+            push!(tools, key)
+            return key
+        end
+        pick = (; a = 1, b...) -> a
+        take = (; a) -> a
+        return [paint("text"; (width = 2,)...), resize(1, 2; size = 4), pick, take]
+    end
     """
 
 # Each form of a type parameter, of a type with something in braces, and of a name for a type.
@@ -118,6 +141,13 @@ const TYPE_PARAMETER_PROGRAM = """
     const Size = Int
 
     const Shapes = Union{Nothing,Box{<:Item},Vector}
+
+    # The type of a function stands at each place of a type.
+    function change(::typeof(double), verb::Union{Nothing,typeof(+)} = nothing; other::typeof(<) = <)::typeof(double)
+        verbs = Vector{typeof(double)}(undef, 1)
+        verb = verbs[1]::typeof(double) # as it is
+        return hasmethod(change, Tuple{typeof(double), typeof(verb)}) || Box{typeof(!)}(!) isa Box{<:typeof(double)}
+    end
 
     # The first value that fits.
     function find_value(boxes::Vector{Box{T}}, other::S, ::Type{T}; size::S = 3)::Union{Nothing,T} where {T, S<:Vector{T}} # or nothing
@@ -547,7 +577,7 @@ const PIECES = [
     "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{Symbol(\"a+b\")}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
     "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}", "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}", "::Box{:a}", "::Vector{:a}", "::Vector{<:Any}", "::x{Int}",
     "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
-    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
+    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "::typeof(x)", "::typeof(f)", "::typeof( + )", "::Vector{typeof(<)}", "::Union{typeof(f),Nothing}", "::typeof()", "::typeof(f, f)", "::typeof(Box{Int})", "::typeof(1)", "::Vector{<:typeof(÷)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
     "hasmethod(f, Tuple{Box{Int}})", "hasmethod(f, Tuple{<:Int})", "hasmethod(f, Tuple{Val{:a}, Type{Int}})", "hasmethod(f, Tuple{Int}) where T", "ccall((:f, L), Ptr{Box{Int}}, ())",
     "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
     "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",
@@ -607,3 +637,27 @@ function read_compiler_definitions()
     end
     return texts
 end
+
+"A function that gives the memory that only the process of the run has, in kB: the line `Private_Dirty:` of a file of Linux."
+const PRIVATE_MEMORY_FUNCTION = """
+    const LIBC = "libc.so.6"
+    function read_private_memory()
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/smaps_rollup", Int32(0))
+        bytes = Vector{UInt8}(undef, 4096)
+        count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4096)
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        index = 7
+        while !(bytes[index - 6] == UInt8('e') && bytes[index] == UInt8('y') && bytes[index + 1] == UInt8(':'))
+            index = index + 1
+        end
+        number = 0
+        for place in (index + 2):count
+            if bytes[place] == UInt8('k')
+                return number
+            elseif bytes[place] != UInt8(' ')
+                number = 10 * number + Int(bytes[place]) - 48
+            end
+        end
+        return -1
+    end
+    """

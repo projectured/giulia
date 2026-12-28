@@ -81,8 +81,8 @@ end
 function list_used_things(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     methods = Int[]
-    if thing.kind == NODE_FUNCTION
-        methods = list_called_methods(bound, thing.slot)
+    if find_thing_code(bound, index) != 0
+        methods = list_called_methods(bound, find_thing_code(bound, index))
     end
     found = make_distinct_numbers()
     for used in thing.uses
@@ -441,9 +441,9 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
                         caller = find_made_method(program, caller)
                     end
                     if caller != 0
-                        caller = find_slot_thing(bound, caller)
+                        caller = find_slot_method(bound, caller)
                     end
-                    if caller != 0 && load_thing!(bound, caller).kind == NODE_FUNCTION
+                    if caller != 0 && find_thing_code(bound, caller) != 0
                         add_number!(callers, caller)
                     end
                 end

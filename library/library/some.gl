@@ -48,3 +48,11 @@ function something₇₁₈₆(value::A, other::B, third::C, last::D) where {A, 
     end
     return something(value)
 end
+
+function Base.convert(::Type{Some{T}}, some::Some)::Some{T} where {T}
+    return Some{T}(some.value)
+end
+
+function Base.convert(::Type{Some{T}}, some::Some{T})::Some{T} where {T}
+    return some
+end

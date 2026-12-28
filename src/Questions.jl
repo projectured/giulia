@@ -112,31 +112,48 @@ function find_answered_slots!(questions::Questions, previous::Program)
         kinds = (Compiler.ASK_SOURCE, Compiler.ASK_LAYOUT, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
         names = Set(question.name for question in program.questions[program.answered] if question.kind in kinds)
         slots = [program.names.texts[name] for name in names]
+        # A computed constant has the errors of its method.
+        is_constant(name) = Compiler.has_slot_start(program.names, name, Compiler.CONSTANT_SLOT_START)
+        append!(slots, (program.names.texts[Compiler.get_constant_name(program, name)] for name in names if is_constant(name)))
     end
     empty!(program.answered)
     questions.listed = questions.known
     return slots
 end
 
-get_answer_kind(slot::String) = endswith(slot, ')') || is_exact_slot(slot) ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT
-get_answer_question(questions::Questions, slot::String) = get_question(questions, get_answer_kind(slot), slot)
+is_function_slot(slot::String) = endswith(slot, ')') || is_exact_slot(slot)
+
+"The kind and the slot of the question about the definition in a slot. The answer about a computed constant is that about its method."
+function find_answer_kind(questions::Questions, slot::String)
+    is_function_slot(slot) && return Compiler.ASK_FUNCTION, slot
+    (; program) = questions
+    number = Compiler.get_number!(program.names, slot)
+    Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_TREE, number))
+    code_slot = Compiler.find_code_slot(program, number)
+    return code_slot == number ? (Compiler.ASK_LAYOUT, slot) : (Compiler.ASK_FUNCTION, program.names.texts[code_slot])
+end
+
+get_answer_question(questions::Questions, slot::String) = get_question(questions, find_answer_kind(questions, slot)...)
 get_answer_text(questions::Questions, slot::String) = questions.program.answers.texts[get_answer_question(questions, slot).answer]
 
 find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.program.names.texts[name]
 
 """
 The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
-when it is a set of restrictions, a name for a type or a scoped value.
+when it is computed, a set of restrictions, a name for a type or a scoped value.
 """
 function make_check(questions::Questions, slot::String)
     (; program) = questions
     definition = questions.known.definitions[slot]
-    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing)
+    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing, nothing)
     number = Compiler.get_number!(program.names, slot)
     answer = read_answer(questions, slot)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
-    definition isa FunctionDefinition || return StructCheck(errors, obstacle)
+    if !(definition isa FunctionDefinition)
+        kind, code_slot = find_answer_kind(questions, slot)
+        return StructCheck(errors, obstacle, kind == Compiler.ASK_FUNCTION ? code_slot : nothing)
+    end
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
@@ -145,7 +162,7 @@ end
 
 function read_answer(questions::Questions, slot::String)
     (; program) = questions
-    return get_answer_kind(slot) == Compiler.ASK_FUNCTION ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) :
+    return first(find_answer_kind(questions, slot)) == Compiler.ASK_FUNCTION ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) :
            Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
 
@@ -256,15 +273,15 @@ is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
 constructor of a struct, a method of the language, a method of default values or for a number of values, a call with the parts of a tuple, a slot with keywords, an exact code of a method with type parameters, the
-code of a closure, or the first value of a scoped value.
+code of a closure, the first value of a scoped value, or the value of a computed constant.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
 """
 Whether the compiler makes the tree of a slot: a method of the language, a method of default values or for a number of values, a call with the parts of a tuple, a slot with keywords, an exact code of a
-method with type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
+method with type parameters, the code of a closure, the first value of a scoped value, or the value of a computed constant. A slot behind a call with values of open types has none.
 """
-has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
+has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.CONSTANT_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
     startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.REST_SLOT_START) || startswith(slot, Compiler.SPREAD_SLOT_START) ||
     !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
@@ -274,16 +291,19 @@ parenthesis outside its braces. The entry `boxed f(Vector) where {*}` of a code 
 """
 is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0 && !is_selection_slot(slot)
 
+"Whether an exact slot is that of the general code of a method, `f(Vector) where {*}`, which a call with values of open types runs."
+is_general_slot(slot::String) = endswith(slot, "*}")
+
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 
 """
-The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as
+The slots without a definition that the functions and the constants in some slots need, and the slots without a definition that the code of these needs in turn, such as
 the block and the entries behind a call with values of open types.
 """
 function get_made_slots(checks::Dict{String,Check}, slots)
     found = Set{String}()
-    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in get_needed_made_slots(check)]
+    waiting = [made_slot for slot in slots for made_slot in get_needed_made_slots(checks[slot])]
     while !isempty(waiting)
         slot = pop!(waiting)
         slot in found && continue
@@ -296,10 +316,11 @@ end
 
 """
 The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. This code can be
-behind another exact code whose method has an error, and then no called slot names it.
+behind another exact code whose method has an error, and then no called slot names it. A computed constant needs the slot of its value.
 """
 get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots);
                                                filter(is_exact_slot, [something(check.blocked_by, "")])]
+get_needed_made_slots(check::StructCheck) = check.value_slot === nothing ? String[] : [check.value_slot]
 
 """
 The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
@@ -311,11 +332,12 @@ function make_made_check(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
     called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
-    errors, warnings = CodeError[], CodeError[]
+    errors, warnings, result_type = CodeError[], CodeError[], nothing
     code_definition = Compiler.find_code_definition(program, number)
     if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
         # The text for LLVM has copies of small functions, with the slots that these call. The answer has only the calls of the function itself.
         answer = read_answer(questions, slot)
+        result_type = find_name(questions, answer.result_type)
         called_slots = program.names.texts[answer.called_slots]
         append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
         # The other slots have the errors and the warnings of their definitions.
@@ -328,7 +350,7 @@ function make_made_check(questions::Questions, slot::String)
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
     obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
-    return FunctionCheck(nothing, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
+    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
 end
 
 """
@@ -380,7 +402,7 @@ check_slot!(checks::Dict{String,Check}, program::Program, slot::String) = @lock 
         LAST_CHECKS[] = (checks, set_program!(Questions(), program))
     end
     questions = last(LAST_CHECKS[])
-    name = Compiler.get_number!(questions.program.names, slot)
-    Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, get_answer_kind(slot), name))
+    kind, answer_slot = find_answer_kind(questions, slot)
+    Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, kind, Compiler.get_number!(questions.program.names, answer_slot)))
     return checks[slot] = make_check(questions, slot)
 end

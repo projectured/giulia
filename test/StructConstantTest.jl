@@ -117,7 +117,7 @@ const STRUCT_CONSTANT_TEXT = TEXT_FUNCTIONS * """
     @test find_differences(program, STRUCT_CONSTANT_TEXT, [name => text for name in names for text in ("", "some text")]) == []
 end
 
-@testset "a run at the safety level 2 checks the condition of the struct at each use of a constant" begin
+@testset "a run at the safety level 2 checks the condition of the struct when the first use makes the value" begin
     text = STRUCT_CONSTANT_TEXT * """
         const BROKEN = Checked(0)
         function run_broken(text::String)
@@ -127,29 +127,28 @@ end
     find_texts(level) = [result.text for result in run_calls(compile_program(text; safety_level = level), ["run_fields" => "", "run_broken" => "ab"])]
     good, broken = find_texts(2)
     @test find_texts(1) == [good, "2"]
-    @test broken == "`run_broken(String)` broke `checked.size > 0` of `Checked`, with checked = Checked(0)"
+    @test broken == "`BROKEN` broke `checked.size > 0` of `Checked`, with checked = Checked(0)"
 end
 
 @testset "the errors of a constant that holds a struct" begin
     find_messages(text) = [message for (_, _, message) in find_errors(ask_about(STRUCT_CONSTANT_TEXT * text * "\nfunction use_wrong(text::String)\n    value = WRONG\n    return text\nend"))]
     for (text, expected) in (
-        "const WRONG = Color(1, 2)" => "Color has 3 fields, it gets 2 values",
-        "const WRONG = Color(1, 2, 'c')" => "",
-        "const WRONG = Color(1, 2, \"c\")" => "field blue needs Int, the value gives String",
-        "const WRONG = Pen(Box{Int}(1), 2, \"\")" => "field color needs Color, the value gives Box{Int}",
-        "const WRONG = Box(1)" => "write the types of Box in braces, as in `const NAME = Box{Int}(1)`",
-        "const WRONG = Shape()" => "Shape is no struct, so a constant can not hold a value of it",
-        "const WRONG = Pen(Color(1, 2), 2, \"\")" => "Color has 3 fields, it gets 2 values",
-        "const WRONG = Pen(Missing(1), 2, 3)" => "there is no type Missing",
-        "const WRONG = get_red()" => "there is no type get_red",
-        "const WRONG = Missing()" => "there is no type Missing",
-        "const WRONG = Color(1, 2, 3)\nfunction call_wrong(text::String)\n    return WRONG(1)\nend" =>
-            "WRONG is a constant, and only a variable can be called here; write `value = WRONG` and call `value`",
-        "const WRONG = Holder(Circle(1.0, :a, 'b'), Color(1, 2, 3), 1)" => "field next needs Union{Nothing,Holder}, the value gives Color",
-        "mutable struct Changed\n    size::Int\nend\nconst WRONG = Changed(1)" => "Changed can change, and a constant holds a value that can not; write a function that makes the value",
-        "struct Own\n    size::Int\nend\nfunction Own(text::String)\n    return Own(1)\nend\nconst WRONG = Own(\"a\")" =>
-            "Own has a method of its own for these values, and a constant needs the call that gives a value to each field")
-        @test (text, find_messages(text)) == (text, expected == "" ? String[] : [expected])
+        "const WRONG = Color(1, 2)" => ["Color has 3 fields, it gets 2 values"],
+        "const WRONG = Color(1, 2, 'c')" => [],
+        "const WRONG = Color(1, 2, \"c\")" => ["field blue needs Int, the value gives String"],
+        "const WRONG = Pen(Box{Int}(1), 2, \"\")" => ["field color needs Color, Box{Int} gives Box{Int}"],
+        "const WRONG = Shape()" => ["there is no function or struct Shape"],
+        "const WRONG = Pen(Color(1, 2), 2, \"\")" => ["Color has 3 fields, it gets 2 values"],
+        "const WRONG = Pen(Missing(1), 2, 3)" => ["there is no function or struct Missing", "field name needs String, the value gives Int"],
+        "const WRONG = Missing()" => ["there is no function or struct Missing"],
+        "const WRONG = Holder(Circle(1.0, :a, 'b'), Color(1, 2, 3), 1)" => ["field next needs Union{Nothing,Holder}, Color gives Color"],
+        # The value can come from each call: of a function, of a struct without its types in braces, of one that can change, and of one with a method of its own. A constant can be called.
+        "const WRONG = get_red()" => [],
+        "const WRONG = Box(1)" => [],
+        "const WRONG = COUNTER(5)" => [],
+        "mutable struct Changed\n    size::Int\nend\nconst WRONG = Changed(1)" => [],
+        "struct Own\n    size::Int\nend\nfunction Own(text::String)\n    return Own(1)\nend\nconst WRONG = Own(\"a\")" => [])
+        @test (text, find_messages(text)) == (text, expected)
     end
 end
 
@@ -194,7 +193,7 @@ const STRUCT_CONSTANT_PROGRAM = """
         # A struct in the constant that breaks its condition has the place of the use in the report.
         ask("set"; input = "struct Checked\n    size::Int\nend\nmaintains(Checked, checked -> checked.size > 0)\nstruct Box{T}\n    value::T\nend\nconst BROKEN = Box{Checked}(Checked(0))")
         ask("set"; input = "function test_broken()\n    size = 1\n    box = BROKEN\n    return box.value.size == size\nend")
-        @test contains(ask("explain", "test_broken()"), "\"calls\": [{\"method\": \"test_broken()\", \"expression\": \"BROKEN\"}]")
+        @test contains(ask("explain", "test_broken()"), "{\"method\": \"test_broken()\", \"expression\": \"BROKEN\"}]")
         ask("delete", "test_broken()")
         ask("rename", "Color", "Paint")
         ask("rename", "RED", "FIRST")

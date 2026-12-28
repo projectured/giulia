@@ -439,6 +439,8 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     bound = edit.bound
     names = bound.program.names
     tree = definition.tree
+    fields = Node[]
+    has_open_field = false
     for use in collect_uses(names, tree)
         if use.role == USE_OWNER
             thing = load_thing!(bound, owner)
@@ -447,6 +449,8 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
             use.node.name = find_defined_field!(bound, owner, use.node)
         elseif use.role == USE_FIELD
             bind_field_number!(bound, use.node)
+            push!(fields, use.node)
+            has_open_field = has_open_field || !is_thing_number(get_text(names, use.node.name))
         else
             index = find_used_thing!(bound, get_used_name(names, use))
             if index != 0
@@ -471,8 +475,54 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
         return 0
     end
     push!(bound.given_things, index)
-    set_definition_tree!(bound, index, tree, definition.notes)
+    if !edit.is_whole || !has_open_field || !keep_fields!(bound, index, definition, fields)
+        set_definition_tree!(bound, index, tree, definition.notes)
+    end
     return index
+end
+
+# Compare a definition of a whole text with the content of its thing. They are the same when they differ only in uses of fields that have a number in the content and
+# the name of this field in the text. Then the thing keeps its content, so the edit does not check it. Return whether it does. `uses` has the uses of fields in the definition.
+function keep_fields!(bound::BoundProgram, index::Int, definition::Definition, uses::Vector{Node})
+    names = bound.program.names
+    if load_thing!(bound, index).content == ""
+        return false
+    end
+    old_uses = Node[]
+    for use in collect_uses(names, read_content(bound, index).tree)
+        if use.role == USE_FIELD
+            push!(old_uses, use.node)
+        end
+    end
+    if length(old_uses) != length(uses)
+        return false
+    end
+    kept = KeptField[]
+    for place in 1:length(uses)
+        name = uses[place].name
+        number = old_uses[place].name
+        if name != number
+            if !is_thing_number(get_text(names, number)) || load_thing!(bound, get_thing!(bound, number)).name != name
+                return false
+            end
+            push!(kept, KeptField(index, old_uses[place].number, name))
+        end
+    end
+    written_names = Int[]
+    for place in 1:length(uses)
+        push!(written_names, uses[place].name)
+        uses[place].name = old_uses[place].name
+    end
+    if !has_definition_parts(load_thing!(bound, index), split_definition(names, definition.tree, definition.notes))
+        for place in 1:length(uses)
+            uses[place].name = written_names[place]
+        end
+        return false
+    end
+    for field in kept
+        push!(bound.kept_fields, field)
+    end
+    return true
 end
 
 # The method of a function with the slot of a tree. A new one goes into the group that the request names, or beside its function, and a method of the call of
@@ -607,10 +657,24 @@ function bind_open_names!(bound::BoundProgram)
     end
 end
 
-# The answer of the compiler about a method.
+# The slot with the code of a method or of the value of a computed constant, or 0 for another thing.
+function find_thing_code(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind == NODE_FUNCTION
+        return thing.slot
+    elseif thing.kind == NODE_CONSTANT
+        slot = find_code_slot(bound.program, thing.slot)
+        if slot != thing.slot
+            return slot
+        end
+    end
+    return 0
+end
+
+# The answer of the compiler about a method, or about the value of a computed constant.
 function read_method_answer(bound::BoundProgram, index::Int)
     program = bound.program
-    question = program.questions[get_question!(program, ASK_FUNCTION, load_thing!(bound, index).slot)]
+    question = program.questions[get_question!(program, ASK_FUNCTION, find_code_slot(program, load_thing!(bound, index).slot))]
     return read_function_answer(program, get_answer_text!(program, question.answer))
 end
 
@@ -624,9 +688,9 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
     if is_first
         for index in bound.given_things
             thing = load_thing!(bound, index)
-            if length(thing.open_fields) > 0 && thing.kind == NODE_FUNCTION
+            if length(thing.open_fields) > 0 && (thing.kind == NODE_FUNCTION || thing.kind == NODE_CONSTANT)
                 push!(users, index)
-                program.questions[get_question!(program, ASK_FUNCTION, thing.slot)].mark = mark
+                program.questions[get_question!(program, ASK_FUNCTION, find_code_slot(program, thing.slot))].mark = mark
             end
         end
     end
@@ -646,9 +710,11 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
     return users
 end
 
-# The method in a slot, or 0 for a slot without a definition.
+# The method or the computed constant with the code in a slot, or 0 for a slot without a definition.
 function find_slot_method(bound::BoundProgram, slot::Int)
-    if find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
+    if has_slot_start(bound.program.names, slot, CONSTANT_SLOT_START)
+        return find_slot_thing(bound, get_constant_name(bound.program, slot))
+    elseif find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
         return 0
     end
     return find_slot_thing(bound, slot)
@@ -683,6 +749,47 @@ function bind_open_fields!(bound::BoundProgram, users::Vector{Int})
     return has_changed
 end
 
+# Take the number from each kept use of a field that the text of the program shows with its number now, because it does not fit its object or because its struct has two
+# fields with this name. The text of the edit has only a name there, so the use gets its field by the type of its object. Return whether a content changed.
+function open_kept_fields!(bound::BoundProgram)
+    names = bound.program.names
+    fields = bound.kept_fields
+    bound.kept_fields = KeptField[]
+    has_changed = false
+    first = 1
+    while first <= length(fields)
+        index = fields[first].thing
+        last = first
+        while last < length(fields) && fields[last + 1].thing == index
+            last = last + 1
+        end
+        unfit = Int[]
+        if find_thing_code(bound, index) != 0
+            unfit = read_method_answer(bound, index).field_nodes
+        end
+        definition = read_content(bound, index)
+        is_open = false
+        for place in first:last
+            node = find_node(definition.tree, fields[place].node)
+            field = get_thing!(bound, node.name)
+            if has_number(unfit, node.number) || load_thing!(bound, field).owner == 0 || get_shown_name(bound, field) != get_text(names, fields[place].name)
+                node.name = fields[place].name
+                is_open = true
+            end
+        end
+        if is_open
+            set_definition_tree!(bound, index, definition.tree, definition.notes)
+            has_changed = true
+        else
+            for place in first:last
+                push!(bound.kept_fields, fields[place])
+            end
+        end
+        first = last + 1
+    end
+    return has_changed
+end
+
 # The place of the error at a node.
 function find_error(answer::FunctionAnswer, node::Int)
     for index in 1:length(answer.error_nodes)
@@ -705,6 +812,9 @@ function finish_edit!(bound::BoundProgram)
     end
     first = length(bound.program.answered) + 1
     update_program!(bound.program)
+    while open_kept_fields!(bound)
+        update_program!(bound.program)
+    end
     users = list_changed_field_users(bound, first, true)
     while bind_open_fields!(bound, users) && bound.fault == ""
         first = length(bound.program.answered) + 1

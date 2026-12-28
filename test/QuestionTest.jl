@@ -179,6 +179,104 @@ end
     @test ask_code(program) == ask_code(edited) != ""
 end
 
+const OPEN_CALLS = """
+    abstract type Shape end
+    struct Circle <: Shape
+        size::Int
+    end
+    struct Square <: Shape
+        size::Int
+    end
+    struct Label
+        text::String
+    end
+    function measure(shape::Circle)
+        return shape.size
+    end
+    function measure(shape::Square)
+        return shape.size + 1
+    end
+    function measure(shape::Circle, factor::Int)
+        return shape.size * factor
+    end
+    function draw(label::Label; size::Int = 1)
+        return size
+    end
+    function measure_any(value::Any)
+        return measure(value)
+    end
+    function measure_shape(shape::Shape)
+        return measure(shape)
+    end
+    function draw_any(value::Any)
+        return draw(value; size = 2)
+    end
+    function draw_all(values::Vector{Any})
+        return draw(values...)
+    end
+    function can_measure(value::Any)
+        return hasmethod(measure, Tuple{typeof(value)})
+    end
+    function add_any(value::Any)
+        return value + Circle(1)
+    end
+    function Base.:+(first::Label, second::Circle)
+        return second.size
+    end
+    """
+
+"Put definitions into a program. Return a function that gives the names of the questions of a kind that the program computed for this."
+function edit_program!(program, text)
+    empty!(program.computed)
+    reading = Compiler.read_definitions(text, program.names)
+    for (index, definition) in enumerate(reading.definitions)
+        Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
+    end
+    Compiler.update_program!(program)
+    return kind -> Set(get_name(program, question) for question in program.questions[program.computed] if question.kind == kind)
+end
+
+@testset "an edit makes a list of the methods that can fit a call again only when it can change the list" begin
+    program = Compiler.make_program()
+    edit_program!(program, OPEN_CALLS)
+    "Do an edit, and compare the lists that the compiler made and the bodies that it checked."
+    function check_edit(text, lists, bodies)
+        computed = edit_program!(program, text)
+        @test computed(Compiler.ASK_POSSIBLE_METHODS) == Set(lists)
+        @test computed(Compiler.ASK_BODY) == Set(bodies)
+    end
+    check_edit("function measure(shape::Square)\n    return shape.size + 2\nend\n", [], ["measure(Square)"])
+    # The list for a call with one value reads whether the second argument has a default value. It stays equal, so no caller is checked again.
+    check_edit("function measure(shape::Circle, factor::Int)\n    return shape.size + factor\nend\n", ["measure(Any)", "measure(Shape)"], ["measure(Circle, Int)"])
+    # A new method can change each list of its name. The list for a `Shape` stays equal.
+    check_edit("function measure(label::Label)\n    return 3\nend\n", ["measure(Any)", "measure(Shape)"], ["can_measure(Any)", "measure(Label)", "measure_any(Any)"])
+    check_edit("function draw(shape::Circle; size::Int = 1)\n    return size\nend\n", ["draw()", "draw(Any)", "draw(Any; size::Int)"],
+               ["draw(Circle)", "draw(Circle; size::Int)", "draw_all(Vector{Any})", "draw_any(Any)", "spread draw(Tuple)"])
+    check_edit("struct Line <: Shape\n    size::Int\nend\n", [], [])
+    # A `Square` is no `Shape` now. The selection of the call in `measure_shape` reads the list, and its result stays an `Int`. So the body of `measure_shape` keeps its answer.
+    get_list(call) = split(Compiler.ask(program, Compiler.ASK_POSSIBLE_METHODS, Compiler.get_number!(program.names, call)), '\n')
+    @test get_list("measure(Shape)") == ["measure(Circle)", "measure(Square)"]
+    check_edit("struct Square\n    size::Int\nend\n", ["measure(Shape)"], ["measure(Square)"])
+    @test get_list("measure(Shape)") == ["measure(Circle)"]
+    @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
+end
+
+@testset "the search for the callers of a function goes through the lists of the methods that can fit a call" begin
+    program = Compiler.make_program()
+    edit_program!(program, OPEN_CALLS)
+    "The functions that read one of the questions of a name."
+    function find_readers(name)
+        questions = Compiler.list_name_questions!(program, Compiler.get_number!(program.names, name))
+        @test allunique(questions)
+        readers = [program.questions[reader] for question in questions for reader in Compiler.load_readers!(program, question)]
+        return Set(get_name(program, reader) for reader in readers if Compiler.is_body_kind(reader.kind))
+    end
+    @test find_readers("measure") == Set(["can_measure(Any)", "measure_any(Any)", "measure_shape(Shape)"])
+    # The call in `draw_any` has a keyword, so its list comes from another list.
+    @test find_readers("draw") == Set(["draw_all(Vector{Any})", "draw_any(Any)", "spread draw(Tuple)"])
+    @test find_readers("+") == Set(["add_any(Any)"])
+end
+
 @testset "the search of the bytes that a call makes reads each method one time" begin
     # The search also waits for the facts of each method. So four times the methods need about four times the memory.
     function measure_search(count)

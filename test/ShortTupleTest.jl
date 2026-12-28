@@ -52,8 +52,8 @@ const TUPLE_ACTIONS = [
 const TUPLE_VALUES = ["()", "(7,)", "(7, 8)", "(7, 8, 9)", "(size = 7,)", "(7, \"a\")"]
 
 # The calls that stop because the language does not have what Julia does there: a variable keeps its type, and a field too.
-const LIMITED_CALLS = Dict("given_6" => "b is Int, part 2 of v gives String", "third_given_6" => "b is Int, part 2 of v gives String", "field_6" => "b is Int, part 2 of v gives String",
-                           "element_6" => "b is Int, part 2 of v gives String")
+const LIMITED_TEXT = "b is Int, part 2 of v gives String; write `b::Any = …` at its first value"
+const LIMITED_CALLS = Dict("given_6" => LIMITED_TEXT, "third_given_6" => LIMITED_TEXT, "field_6" => LIMITED_TEXT, "element_6" => LIMITED_TEXT)
 
 make_method(name, body) = "function $name(v::T, log::Vector{String}) where {T}\n$body\nend\n"
 

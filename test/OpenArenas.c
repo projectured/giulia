@@ -330,19 +330,19 @@ static int64_t thrown_number;
 // Throws the exception of the machine, as `jump_to_handler` does it.
 static _Noreturn void throw_value(void) {
     Catch *catch = (Catch *)machine.handler;
-    machine.handler = catch->handler.before;
+    machine.handler = get_handler_before(&catch->handler);
     leave_blocks(table, &catch->handler);
     longjmp(catch->place, 1);
 }
 
 // Runs a block that can end with an exception. The code of a `catch` continues with the exception in the machine.
 static __attribute__((noinline)) void run_block(int64_t kind, int64_t length, char *volatile *result, int64_t *result_number, const char *owner) {
-    Catch catch = {.handler = {.registers = {[2] = __builtin_frame_address(0)}, .before = machine.handler}};
+    Catch catch = {.handler = {.registers = {[2] = __builtin_frame_address(0)}, .before = (uintptr_t)machine.handler}};
     Frame *const kept_frames = frames;
     if (setjmp(catch.place) == 0) {
         machine.handler = &catch.handler;
         run_frame(kind, length, result, result_number, owner);
-        machine.handler = catch.handler.before;
+        machine.handler = get_handler_before(&catch.handler);
         return;
     }
     frames = kept_frames;

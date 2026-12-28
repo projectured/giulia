@@ -109,7 +109,8 @@ static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: case FAULT_FILE: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: case FAULT_FILE:
+    case FAULT_CONSTANT: return false;
     default: return true;
     }
 }
@@ -155,6 +156,11 @@ static void leave_measures(Machine *machine, const Handler *handler) {
             machine->active_measures[group] = machine->active_measures[group]->outer;
 }
 
+// Takes the computations of constants that an exception leaves out of the list. The next use of such a constant computes it again.
+static RARE void leave_constants(Machine *machine, const Handler *handler) {
+    while (machine->active_constants && is_left(machine->active_constants, handler)) machine->active_constants = machine->active_constants->outer;
+}
+
 // The scoped values.
 //
 // A `with` writes the address of a value into the list of the run, and the address before goes into the list of the changes. The list has a place for each
@@ -194,6 +200,19 @@ static void leave_scoped_values(char **table, int64_t count) {
 // Takes back the changes of each `with` that an exception leaves, or all changes without a handler.
 void leave_scopes(ScopedValues *scoped, const Handler *handler) {
     while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
+}
+
+// The computed constants. `ConstantValue.h` has the rest.
+
+static ConstantValues main_constant_values;
+
+static char *keep_constant(char **table, int64_t slot, char *value);
+static RARE void start_constant(char **table, int64_t slot, ConstantRecord *record) {
+    Machine *machine = get_machine(table);
+    for (const ConstantRecord *other = machine->active_constants; other; other = other->outer)
+        if (other->slot == slot) stop(table, FAULT_CONSTANT, slot, CONSTANT_NEEDS_ITSELF);
+    *record = (ConstantRecord){slot, machine->active_constants, machine->next};
+    machine->active_constants = record;
 }
 
 // The values whose conditions wait for a check.
@@ -366,8 +385,9 @@ static void leave_blocks(char **table, const Handler *handler);
 _Noreturn static void jump_to_handler(char **table) {
     Machine *machine = get_machine(table);
     Handler *handler = machine->handler;
-    machine->handler = handler->before;
+    machine->handler = get_handler_before(handler);
     leave_measures(machine, handler);
+    leave_constants(machine, handler);
     leave_scopes(machine->scoped_values, handler);
     leave_touched_values(&machine->touched_values->list, handler);
     leave_calls(machine->tasks->current, handler);
@@ -381,6 +401,7 @@ static WaitingCalls thrown_calls;
 
 // The code of the program that reads the tables of the calls, or NULL. Without tables, each list is empty.
 static AddWaitingCalls *read_waiting_calls;
+static bool lists_each_fault;
 
 static void add_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
     if (read_waiting_calls) read_waiting_calls(list, instruction, is_waiting, stack, end);
@@ -453,6 +474,11 @@ static bool has_julia_count(const char *type_name, int64_t count) {
     for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
         if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
     return false;
+}
+
+// Whether a function of the language that can be a value takes keywords in Julia.
+static bool has_julia_keywords(const char *type_name) {
+    return strcmp(type_name, "typeof(showerror)") == 0 || strcmp(type_name, "typeof(round)") == 0;
 }
 
 // The number at the start of a text, such as a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
@@ -574,6 +600,12 @@ static RARE void write_conversion_text(char **table, const char *value, int64_t 
     add_name_mark(type, NAME_WHOLE);
 }
 
+// Adds the names and the types of the keywords of a call, which are in a tuple with names, and the end of the call.
+static RARE void add_keyword_types(char **table, const Tuple *keywords);
+
+// Whether the text needs the keywords of the call, whose names only the run knows.
+static bool needs_keywords(void) { return method_text.size > 0 && method_text.bytes[method_text.size - 1] == ';'; }
+
 // Ends such a text with the types of the values of the refused call. Each other text stays as it is.
 static RARE void finish_method_text(char **table) {
     if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
@@ -634,17 +666,53 @@ __attribute__((visibility("hidden"))) const char *const *entry_stack;
 // The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
 static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
 
-// Lists the calls of a throw. The code that throws called the machine last.
-static void list_thrown_calls(const Handler *handler) {
-    thrown_calls.count = 0;
-    add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+// Whether a `catch` takes the exception that a throw in an executable gives to a handler. A program can throw often, so such a throw makes no list and keeps only the
+// first words of the stack (`keep_first_words`). Each other throw ends the run or the task, after each `finally`.
+static inline __attribute__((always_inline)) bool keeps_first_words(const Handler *handler) {
+    if (!lists_each_fault) return false;
+    while (handler && !has_catch(handler)) handler = get_handler_before(handler);
+    return handler;
 }
 
-// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function. The kept list ends with the call in this function, so
-// the function itself is not in the list a second time.
-static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const char *end) {
+// The count of a list that has only the first words of the stack, from the return address of the call that threw on. The words lie between the places of two words, so a
+// search for free memory in a frame with a copy of the list finds no address in it.
+enum { ONLY_FIRST_WORDS = -1, FIRST_WORD_COUNT = 4, FIRST_WORDS_PLACE = 4 };
+
+// The code wrote the first words just before, each one by itself. A read of two of them at once would have to wait for both writes, so the reads are volatile.
+static inline __attribute__((always_inline)) void keep_first_words(WaitingCalls *list, const void *words) {
+    list->count = ONLY_FIRST_WORDS;
+#pragma GCC unroll 4
+    for (int index = 0; index < FIRST_WORD_COUNT; index++) {
+        const char *word = ((const char *const volatile *)words)[index];
+        memcpy((char *)list->calls + FIRST_WORDS_PLACE + index * sizeof word, &word, sizeof word);
+    }
+}
+
+// Lists the calls of a throw. The code that throws called the machine last.
+static void list_thrown_calls(const Handler *handler) {
+    if (keeps_first_words(handler)) {
+        keep_first_words(&thrown_calls, entry_stack);
+    } else {
+        thrown_calls.count = 0;
+        add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+    }
+}
+
+// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function, up to the function with the handler. The kept list ends
+// with the call in this function, so the function itself is not in the list a second time. When the list has only the first words of the stack, it gives the calls
+// whose frames lie in these words. Nobody knows the calls between them and the function, so the call in the function has a negative number.
+static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const Handler *handler) {
+    bool has_gap = kept->count == ONLY_FIRST_WORDS;
     *list = *kept;
-    add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
+    if (has_gap) {
+        const char *words[FIRST_WORD_COUNT];
+        memcpy(words, (const char *)kept->calls + FIRST_WORDS_PLACE, sizeof words);
+        list->count = 0;
+        add_calls(list, words[0] - 1, true, words + 1, (const char *)(words + FIRST_WORD_COUNT));
+    }
+    int64_t index = list->count;
+    add_calls(list, *entry_stack - 1, has_gap, entry_stack + 1, get_throw_end(handler));
+    if (has_gap) list->calls[index].call *= -1;
 }
 
 // Lists the calls of each task that waits. The task that runs called the machine last, and each other one called it before the switch to the next task.
@@ -682,7 +750,9 @@ static RARE void write_undefined_text(char **table, int64_t type, const char *na
 // when the run changed an argument.
 static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
-    if (is_exception(kind)) fault.calls = thrown_calls;
+    // The fault of a constant has its list already, because its write can come from a signal.
+    if (lists_each_fault && !is_exception(kind) && kind != FAULT_WAIT && kind != FAULT_CONSTANT) list_thrown_calls(NULL);
+    if (is_exception(kind) || kind == FAULT_CONSTANT || lists_each_fault) fault.calls = thrown_calls;
     if (kind == FAULT_WAIT) list_waiting_tasks(get_machine(table)->tasks, &fault.tasks);
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
@@ -788,6 +858,11 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     }
     case FAULT_LANGUAGE_LIMIT: case FAULT_FILE: set_fault(strlen(fault_text)); break;
     case FAULT_WAIT: set_fault(sprintf(fault_text, "each task waits for another one")); break;
+    case FAULT_CONSTANT:
+        set_fault(0);
+        fault.first = first + second * CONDITION_PLACE_UNIT;
+        fault.second = 0;
+        break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
@@ -843,6 +918,8 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     if (is_exception(kind)) {
         leave_throws(table, kind, NULL);
         list_thrown_calls(machine->handler);
+    } else if (kind == FAULT_CONSTANT) {
+        list_thrown_calls(NULL);
     }
     if (machine->handler && is_exception(kind)) {
         thrown.kind = kind;
@@ -906,7 +983,9 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
         list_thrown_calls(handler);
     } else {
         thrown_calls.count = 0;
-        if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
+        // The stack pointer can be in the page without access, so nobody can read the first words, and they are 0.
+        if (keeps_first_words(handler)) thrown_calls = (WaitingCalls){.count = ONLY_FIRST_WORDS};
+        else if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
         write_fault(program->table, FAULT_STACK, 0, 0);
@@ -914,8 +993,9 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
     }
     machine.exception = make_empty_exception(&full_stack_exception, program->names, program->slot_count, FULL_STACK_TYPE);
     if (*(const int64_t *)full_stack_exception.header == 0) fail("the program has no type for the exception of a full stack");
-    machine.handler = handler->before;
+    machine.handler = get_handler_before(handler);
     leave_measures(&machine, handler);
+    leave_constants(&machine, handler);
     leave_scopes(machine.scoped_values, handler);
     leave_touched_values(&machine.touched_values->list, handler);
     if (machine.blocks) leave_blocks(program->table, handler);
@@ -974,6 +1054,9 @@ static void write_exponent_message(char *message, int64_t n) {
 }
 
 static const char *find_typed_part(char **table, const char *tuple, int64_t index, int64_t *type);
+
+// The number of the type that a `TypeError` expects. This field has the open type `Type`, so the address of the description lies in a box.
+static int64_t read_expected_type(const int64_t *fields) { return find_julia_part(*(const TypeDescription *const *)fields[2])->type; }
 
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
@@ -1046,9 +1129,9 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         end_run(table, FAULT_METHOD, fields[1], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
         if (has_text((const Text *)fields[0], "typeassert") && has_text((const Text *)fields[1], ""))
-            end_run(table, FAULT_TYPE, fields[3], find_julia_part((const TypeDescription *)fields[2])->type);
+            end_run(table, FAULT_TYPE, fields[3], read_expected_type(fields));
         if (has_text((const Text *)fields[0], "if") && has_text((const Text *)fields[1], ""))
-            end_run(table, FAULT_TYPE, fields[3], -find_julia_part((const TypeDescription *)fields[2])->type);
+            end_run(table, FAULT_TYPE, fields[3], -read_expected_type(fields));
     } else if (has_type_name(table, exception, "FieldError")) {
         const int64_t type = find_julia_part((const TypeDescription *)fields[0])->type;
         end_run(table, FAULT_FIELD, type, fields[1]);
@@ -1083,7 +1166,10 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 
 // Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
-    continue_calls(&thrown_calls, calls, get_throw_end(get_machine(table)->handler));
+    const Handler *handler = get_machine(table)->handler;
+    // When a `catch` takes the exception now, it also waited at the first throw. So the list has only the first words.
+    if (keeps_first_words(handler)) keep_first_words(&thrown_calls, (const char *)calls->calls + FIRST_WORDS_PLACE);
+    else continue_calls(&thrown_calls, calls, handler);
     continue_throw(table, exception);
 }
 
@@ -1717,9 +1803,18 @@ static int64_t find_named_part(char **table, const Tuple *tuple, const Text *nam
     return 0;
 }
 
+static int64_t find_exact_type(char **table, const char *value);
+static bool is_program_fixed(void);
+
+// Throws the `FieldError` of Julia, which has the exact type of the tuple. A run whose program can change makes no new type, so it returns.
+static RARE void throw_part_error(char **table, const Tuple *tuple, const Text *name) {
+    if (is_program_fixed()) stop(table, FAULT_FIELD, find_exact_type(table, (const char *)tuple), (int64_t)find_symbol(table, name));
+}
+
 static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
     int64_t index = find_named_part(table, tuple, name);
     if (index) return take_part(table, tuple, index);
+    throw_part_error(table, tuple, name);
     const char *names = read_part_names(table, tuple);
     if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
     else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
@@ -1918,10 +2013,11 @@ static char *make_call_list(char **table, const WaitingCalls *calls, int64_t typ
     return make_word(table, type, (int64_t)array);
 }
 
-// Makes the value of `catch_backtrace()` from the list that its `catch` kept.
+// Makes the value of `catch_backtrace()` from the list that its `catch` kept. It has no calls in an executable.
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
     WaitingCalls all;
     continue_calls(&all, calls, NULL);
+    if (calls->count == ONLY_FIRST_WORDS) all.count = 0;
     return make_call_list(table, &all, type, array_type);
 }
 
@@ -2108,6 +2204,7 @@ static void free_address(char **table, char *value) {
 // The number of `objectid` of an array or of a struct that can change: the next number of the run at the first ask. It lies in the other 31 bits
 // of the flags, so a move copies it with the value. After 2^31 - 1 numbers the numbers start again at 1. This does no harm, because an `IdDict`
 // compares the values too.
+static void write_constant_flags(ConstantValues *constants, char *value, uint32_t flags);
 static int64_t compute_object_number(char **table, char *value) {
     check_memory_change(table, "objectid");
     check_same_result(table, "objectid");
@@ -2115,7 +2212,7 @@ static int64_t compute_object_number(char **table, char *value) {
     if (!(*flags & ~C_ADDRESS_BIT)) {
         Machine *run = get_machine(table);
         run->object_count = run->object_count % ~C_ADDRESS_BIT + 1;
-        *flags |= run->object_count;
+        write_constant_flags(run->constant_values, value, *flags | run->object_count);
     }
     return *flags & ~C_ADDRESS_BIT;
 }
@@ -2155,6 +2252,9 @@ static const int64_t MADE_MARK = (int64_t)1 << 35;
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
 // The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
 static const int64_t MAP_MARK = (int64_t)1 << 38;
+// The bit there when the block has exact codes of its methods. The last word of the block is the count of the words before it that they need: for each code the place of its
+// method, its entry, and the type of each type parameter of the method.
+static const int64_t EXACT_CODES_MARK = (int64_t)1 << 39;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -2445,7 +2545,15 @@ static const char *find_selection_name(const char *names, int64_t number, int *s
     return name;
 }
 
-// Writes the text of Julia for a call that no method fits, or that is ambiguous. The first type of the call of a struct is that of the struct.
+// Whether only the run knows the names of the keywords in the call of a block.
+static RARE bool has_open_keywords(const char *call) {
+    static const char end[] = "; ...::NamedTuple)";
+    size_t size = strcspn(call, "\n");
+    return size >= sizeof end - 1 && strncmp(call + size - (sizeof end - 1), end, sizeof end - 1) == 0;
+}
+
+// Writes the text of Julia for a call that no method fits, or that is ambiguous. The first type of the call of a struct is that of the struct. A text that ends with a `;` still
+// needs the keywords of the call.
 static RARE void write_selection_text(char **table, int64_t methods_slot, const int64_t *types, int64_t count, bool is_ambiguous) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     const char *call = (const char *)methods + methods[2];
@@ -2455,6 +2563,10 @@ static RARE void write_selection_text(char **table, int64_t methods_slot, const 
         else add_name_mark(-methods_slot, NAME_FUNCTION);
         add_method_text(&method_text, "(");
         for (int64_t index = strncmp(call, "::(", 3) == 0; index < count; index++) add_argument_type(types[index]);
+        if (!is_ambiguous && has_open_keywords(call)) {
+            add_method_text(&method_text, ";");
+            return;
+        }
         add_name_mark(-methods_slot, NAME_KEYWORDS);
         add_method_text(&method_text, ")");
     } else {
@@ -2528,6 +2640,10 @@ static char *throw_refused_call(char **first, ...) {
     if (first != table) va_arg(rest, char **);
     if (refused_call.has_called) va_arg(rest, char *);
     for (int64_t index = 0; index < refused_call.count; index++) refused_call.values[index] = va_arg(rest, const char *);
+    if (needs_keywords()) {
+        method_text.size--;
+        add_keyword_types(table, va_arg(rest, const Tuple *));
+    }
     va_end(rest);
     if (refused_call.type) write_conversion_text(table, refused_call.values[0], refused_call.type);
     if (refused_call.range_types) refuse_range(table, refused_call.count, refused_call.values, refused_call.range_types);
@@ -2551,24 +2667,41 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
     return take_refused_call(table, count - has_called, has_called);
 }
 
-// Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception.
-_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, bool has_map_name) {
+static RARE void add_keyword_types(char **table, const Tuple *keywords) {
+    TuplePart part = {.tuple = keywords};
+    find_next_part(table, &part);
+    for (const char *name = read_part_names(table, keywords); find_next_part(table, &part);) {
+        int size = (int)strcspn(name, ",");
+        add_method_text(&method_text, "%s%.*s::", part.index == 2 ? "; " : ", ", size, name);
+        add_value_type(table, make_part_value(table, &part));
+        name += size + 1;
+    }
+    add_method_text(&method_text, ")");
+}
+
+// Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception. `keywords` is NULL when
+// the block has the names of the keywords.
+_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, const Tuple *keywords, bool has_map_name) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
     write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
     start_method_text("no method matching ");
-    add_name_mark(-methods_slot, NAME_FUNCTION);
-    add_method_text(&method_text, "(");
     TuplePart part = {.tuple = tuple};
     const char *values[tuple->count + 1];
     int64_t count = 0;
+    if (has_called && find_next_part(table, &part)) add_name_mark(get_type(make_part_value(table, &part)), NAME_CALLED);
+    else add_name_mark(-methods_slot, NAME_FUNCTION);
+    add_method_text(&method_text, "(");
     while (find_next_part(table, &part)) {
-        if (has_called && part.index == 1) continue;
         values[count] = make_part_value(table, &part);
         add_value_argument(table, values[count++]);
     }
     if (count == 2 && is_named_tuple(table, values[1])) refuse_open_map(table, methods_slot, has_map_name);
-    add_name_mark(-methods_slot, NAME_KEYWORDS);
-    add_method_text(&method_text, ")");
+    if (keywords) {
+        add_keyword_types(table, keywords);
+    } else {
+        add_name_mark(-methods_slot, NAME_KEYWORDS);
+        add_method_text(&method_text, ")");
+    }
     refuse_values(table, 0, count, values);
 }
 
@@ -2587,22 +2720,48 @@ static char *call_list_entry(char **table, const char *called, ...) {
 
 __attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
 
+// The entry of a value with a mark in the place of its count, or NULL.
+static char *find_marked_entry(char **table, const char *called, enum CallMark mark) {
+    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
+    if (!description->calls_place) return NULL;
+    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
+    for (int64_t index = 0; index < calls[0]; index++)
+        if (calls[1 + 2 * index] == mark) return table[calls[2 + 2 * index]];
+    return NULL;
+}
+
 // Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
 static bool find_list_entry(char **table, const char *called, int64_t count) {
-    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
-    if (!description->calls_place) return false;
-    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
-    for (int64_t index = 0; index < calls[0]; index++) {
-        if (calls[1 + 2 * index] != -1) continue;
-        listed_call.entry = (__typeof__(listed_call.entry))table[calls[2 + 2 * index]];
-        listed_call.count = count;
-        return true;
+    char *entry = find_marked_entry(table, called, CALL_WITH_EACH_COUNT);
+    if (!entry) return false;
+    listed_call.entry = (__typeof__(listed_call.entry))entry;
+    listed_call.count = count;
+    return true;
+}
+
+// Throws the `MethodError` of a call with keywords, whose called value takes none. `values` starts with the called one.
+_Noreturn static RARE void refuse_keywords(char **table, const char *const *values, int64_t count, const Tuple *keywords) {
+    const char *name = get_type_name(table, (int64_t)values[0]);
+    if (has_julia_keywords(name)) {
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s as a value with a keyword yet, and Julia has one", name);
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
-    return false;
+    if (write_call_reason(table, (int64_t)values[0], count - 1, false) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    if (method_text.bytes[method_text.size - 1] == '(') {
+        for (int64_t index = 1; index < count; index++) add_value_argument(table, values[index]);
+        add_keyword_types(table, keywords);
+    }
+    refuse_values(table, 0, count - 1, values + 1);
 }
 
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
+    if (kind == CALL_WITH_KEYWORDS || kind == REFUSED_KEYWORDS) {
+        const char *const *values = (const char *const *)first;
+        char *entry = kind == CALL_WITH_KEYWORDS ? find_marked_entry(table, values[0], CALL_WITH_NAMES) : NULL;
+        if (!entry) refuse_keywords(table, values, count, (const Tuple *)called);
+        return entry;
+    }
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
     if (kind == REFUSED_VALUE && fits_count && find_list_entry(table, (const char *)first, count)) return (char *)enter_call_list_entry;
@@ -2613,7 +2772,8 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
-    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, count == 1);
+    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, count == 1);
+    if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, first, (const Tuple *)called, (const Tuple *)count, false);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;
@@ -2701,6 +2861,13 @@ static bool lacks_winner(const int64_t *rows, int64_t method_count, int64_t row_
     return true;
 }
 
+// Ends the run when a method for which only the types in the value of a tuple say whether it fits could change the winner. It can not when the winner accepts fewer types, or when both have
+// the same code, as the two methods of the language for `convert`. `winner` is -1 when no method wins.
+static void check_tuple_selection(char **table, const int64_t *rows, int64_t row_size, int64_t method_count, const bool *needs_parts, const int64_t *entries, int64_t winner) {
+    for (int64_t method = 0; method < method_count; method++)
+        if (needs_parts[method] && (winner < 0 || (!has_method_bit(rows, row_size, winner, method) && entries[winner] != entries[method]))) stop_tuple_match(table);
+}
+
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
 // gives -1 when no method fits, and -2 with the text of the reason when two fit and none of them wins. The text then names the first two methods that fit
 // and that no other method that fits beats, as the compiler names them for exact types. When Julia can have a winner there, the run ends, and no `catch` takes
@@ -2710,15 +2877,16 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     TypeReads *reads = is_program_fixed() ? NULL : &selection_reads;
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
     int64_t row_size = (method_count + 63) / 64;
-    bool fits[method_count > 0 ? method_count : 1];
+    bool fits[method_count > 0 ? method_count : 1], needs_parts[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
     const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
+        needs_parts[method] = false;
         if (methods[0] & FORMS_MARK) {
-            fits[method] = fits_method(table, word, types, count, reads, NULL);
+            fits[method] = fits_method(table, word, types, count, reads, NULL, &needs_parts[method]) && !needs_parts[method];
             word = skip_method(word, count);
             continue;
         }
@@ -2740,6 +2908,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
             if (has_method_bit(rows, row_size, other, method)) loses = true;
         }
         if (wins) {
+            check_tuple_selection(table, rows, row_size, method_count, needs_parts, entries, method);
             *entry = entries[method];
             *winner = words[method];
             return method;
@@ -2753,6 +2922,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
             second = method;
         }
     }
+    check_tuple_selection(table, rows, row_size, method_count, needs_parts, entries, -1);
     if (first < 0) return -1;
     // Another method beats each of the others, but not the first one.
     for (int64_t method = 0; second < 0 && method < method_count; method++)
@@ -2980,6 +3150,7 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
 static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
+static const int64_t *get_kept_types(const int64_t *selected);
 
 // The entry of a row for types that two methods fit and where none wins.
 enum { NO_WINNER = -1 };
@@ -2997,6 +3168,25 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
     }
 }
 
+// The number of the type parameters of the method at a place of a block with forms.
+static int64_t count_method_parameters(const int64_t *methods, int64_t place) {
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
+    for (; place > 0; place--) word = skip_method(word + 1, methods[1]);
+    return word[1];
+}
+
+// The entry of the exact code that a block has for the method at `place` with the types `selected` of its type parameters, or `entry`, the general code. A type parameter that stands for
+// a tuple in the place of an open type has the type `Tuple` or `NamedTuple` here, and the block has a code for it only when the code does not depend on the exact type.
+static int64_t find_exact_entry(const int64_t *methods, int64_t place, const int64_t *selected, int64_t entry) {
+    const int64_t *end = methods + methods[2] / 8 - 1, *code = end - *end, *types = get_kept_types(selected);
+    while (code < end) {
+        int64_t count = count_method_parameters(methods, code[0]);
+        if (code[0] == place && memcmp(code + 2, types, count * sizeof *types) == 0) return code[1];
+        code += 2 + count;
+    }
+    return entry;
+}
+
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)`, of
 // `has f(T)` or of `properties f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
@@ -3012,10 +3202,12 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     int64_t found[count + 1];
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
-    if (find_winner(table, methods_slot, found, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
+    int64_t place = find_winner(table, methods_slot, found, count, &entry, &winner);
+    if (place == -2) entry = NO_WINNER;       // each such call needs the text of its reason
     if (known) return known;
     if (selection_record) add_to_record(table, select_slot, found, count);
     if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, found, count);
+    if (selected && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 
@@ -3080,32 +3272,58 @@ static bool can_have_own_method(const Text *fields) {
     return fields->count >= (int64_t)sizeof WRITE && (memcmp(end - strlen(READ), READ, strlen(READ)) == 0 || memcmp(end - strlen(WRITE), WRITE, strlen(WRITE)) == 0);
 }
 
-// Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description.
+// Whether the type of a description stands for the structs with each type in its braces, such as `Box`, or for each array.
+static bool is_open_struct(const JuliaPart *part) { return part->kind == VALUE_OPEN && part->count >= OPEN_STRUCT; }
+
+// The number of the fields of a struct that leaves a type parameter open, and the type number of each one, which stand behind the types in the braces.
+static const int64_t *find_open_fields(const TypeDescription *description) {
+    const BracesPart *braces = find_braces_part(description);
+    return (const int64_t *)(braces->parts + braces->count);
+}
+
+// The place in the description of a closure for the variable of a line. The lines have the order of the names, and the last one has the places, such as `+2 1`.
+static int64_t find_variable_place(const Text *fields, int64_t place) {
+    const char *number = strrchr(fields->bytes, HIDDEN_FIELD_MARK);
+    for (; number && place > 0; place--) number = strchr(number + 1, ' ');
+    if (!number) fail("a closure has more names of fields than places");
+    return read_count(number + 1) - 1;
+}
+
+// Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description or of `find_variable_place`. The entry of a field of a struct that leaves a type parameter
+// open is the address of the word before its type, so the type stands at the same place as in each other entry. A type of this form that the run made has no such words, and the address of
+// its description says that it has the field.
 static int64_t find_field_entry(const TypeDescription *description, const Text *fields, const Text *name) {
     const JuliaPart *part = find_julia_part(description);
     const char *line = fields->bytes, *end = line + fields->count;
-    int64_t found = NO_FIELD, count = description->kind == DESCRIPTION_TASK ? TASK_FIELD_COUNT : part->count;
+    bool is_open = is_open_struct(part), is_made = is_open && part->type > SLOT_LIMIT;
+    int64_t found = NO_FIELD, count = description->kind == DESCRIPTION_TASK ? TASK_FIELD_COUNT : is_made ? INT64_MAX : is_open ? *find_open_fields(description) : part->count;
     for (int64_t place = 0; line < end; place++) {
         const char *line_end = memchr(line, '\n', end - line);
         if (!line_end) line_end = end;
         if (*line != HIDDEN_FIELD_MARK && line_end - line == name->count + 1 && memcmp(line + 1, name->bytes, name->count) == 0) {
             if (*line == JULIA_FIELD_MARK) return JULIA_FIELD;
+            if (part->kind == VALUE_FUNCTION) return (int64_t)(part->fields + 2 * find_variable_place(fields, place));
             if (place >= count) fail("a type has more names of fields than fields");
             if (found != NO_FIELD) return MORE_FIELDS;
-            found = (int64_t)(part->fields + 2 * place);
+            found = (int64_t)(is_made ? (const int64_t *)description : is_open ? find_open_fields(description) + place : part->fields + 2 * place);
         }
         line = line_end + 1;
     }
     return found;
 }
 
+// The entry for a use with the name of the field in the text. Its code has the type of the fields of the structs with this name, and a variable of a closure can have another one.
+static int64_t refuse_variable(const TypeDescription *description, int64_t entry) {
+    return entry > MORE_FIELDS && find_julia_part(description)->kind == VALUE_FUNCTION ? JULIA_FIELD : entry;
+}
+
 // Ends the run for a value in which the search found no field that the program can use.
 _Noreturn static RARE void stop_search(char **table, const char *value, int64_t entry, const Text *name) {
     int64_t type = get_type(value);
     // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
-    if (entry == NO_FIELD && is_named_tuple(table, value))
-        stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
-    // The language has no `typeof` for a tuple in the place of an open type, and a `FieldError` holds the type.
+    bool has_part = entry == NO_FIELD && is_named_tuple(table, value) && find_named_part(table, (const Tuple *)value, name);
+    if (has_part) stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
+    if (entry == NO_FIELD && is_tuple(table, value)) throw_part_error(table, (const Tuple *)value, name);
     if (entry == NO_FIELD && is_tuple(table, value)) stop_field(table, "a value of %s has no field %s", get_type_name(table, (int64_t)value), name->bytes);
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
     if (entry == JULIA_FIELD) stop_field(table, "the language does not have the field %s of %s", name->bytes, name_type(table, type));
@@ -3123,7 +3341,8 @@ static int64_t find_used_entry(char **table, int64_t slot, const char *value) {
     key[1] = (int64_t)table[type];
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 2) : NULL;
     if (row && row->methods) return row->entry;
-    int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t entry = refuse_variable(description, find_field_entry(description, fields, name));
     if (selection_record) add_to_record(table, slot, &type, 1);
     add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
     return entry;
@@ -3329,7 +3548,7 @@ static void write_into_value(char **table, int64_t type, const char *owner, char
 
 static char *convert_value(char **table, int64_t type, char *value, const int64_t *types);
 
-// As Julia, converts the new value to the type of the field. Gives the value that the field then has.
+// As Julia, converts the new value to the type of the field. Gives the value that the field then has, or NULL as `convert_value` does.
 static char *write_found_field(char **table, const int64_t *field, const char *field_name, char *value, char *new_value, const int64_t *types) {
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
@@ -3339,6 +3558,7 @@ static char *write_found_field(char **table, const int64_t *field, const char *f
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);
     new_value = convert_value(table, field[1], new_value, types);
+    if (!new_value) return NULL;
     write_into_value(table, field[1], value, value + field[0], new_value);
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
     if (note_write) note_write(table, value, (field - part->fields) / 2 + 1, type);
@@ -3363,9 +3583,10 @@ static const Text *get_field_names(char **table, int64_t type) {
     return names[type];
 }
 
-// Julia has other fields of a task, of a `Base.Condition` and of an output than the language. A line without a name says so.
+// Julia has other fields of a task, of a `Base.Condition` and of an output than the language. A line without a name says so. In a closure with keywords, this line is only the second
+// function, whose name no program can write, so the search finds each other field.
 static void check_julia_fields(char **table, int64_t type, const Text *fields) {
-    if (strncmp(fields->bytes, "-\n", 2) == 0 || strstr(fields->bytes, "\n-\n"))
+    if ((strncmp(fields->bytes, "-\n", 2) == 0 || strstr(fields->bytes, "\n-\n")) && find_julia_part((const TypeDescription *)table[type])->kind != VALUE_FUNCTION)
         stop_field(table, "the language does not find the fields of %s by their names, because Julia has other fields there", name_type(table, type));
 }
 
@@ -3398,6 +3619,7 @@ static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const
 
 static const int64_t *find_called_part(char **table, int64_t slot, const char *value, const Text *symbol) {
     int64_t entry = find_called_entry(table, slot, get_type(value), symbol);
+    if (!symbol) entry = refuse_variable((const TypeDescription *)table[get_type(value)], entry);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, symbol ? symbol : get_machine(table)->names[slot]);
     return (const int64_t *)entry;
 }
@@ -3499,7 +3721,9 @@ static RARE FoundProperty find_property(char **table, int64_t list_slot, const i
         // The method of Julia itself takes the values that no own method takes.
     }
     if (symbol) check_julia_fields(table, type, fields);
-    return (FoundProperty){find_field_entry((const TypeDescription *)table[type], fields, name), NULL};
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t entry = find_field_entry(description, fields, name);
+    return (FoundProperty){symbol ? entry : refuse_variable(description, entry), NULL};
 }
 
 static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
@@ -3547,18 +3771,10 @@ static char *take_property(char **table, int64_t list_slot, char *value, char *n
     return make_open_value(table, field[1], value + field[0]);
 }
 
-// Whether the type of a description stands for the structs with each type in its braces, such as `Box`, or for each array.
-static bool is_open_struct(const JuliaPart *part) { return part->kind == VALUE_OPEN && part->count >= OPEN_STRUCT; }
-
-// Whether a description is that of a type without values of its own: an abstract type, `Any`, `Tuple`, `NamedTuple` or `Tuple{Int,Vararg{String}}`.
-static bool is_open_description(const TypeDescription *description) {
+// Whether a description is that of a type for which Julia gives no fields: an abstract type, `Any`, `Tuple`, `NamedTuple` or `Tuple{Int,Vararg{String}}`.
+static bool lacks_fields(const TypeDescription *description) {
+    if (is_open_struct(find_julia_part(description))) return false;
     return description->kind == DESCRIPTION_ABSTRACT || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_TUPLE || description->kind == DESCRIPTION_REPEATED;
-}
-
-// Julia has the fields of `Box` too, but the type of a field can be a type parameter there.
-static void check_type_parameters(char **table, const JuliaPart *part) {
-    if (is_open_struct(part))
-        stop_field(table, "the language does not find the fields of %s, which leaves a type parameter open", name_type(table, part->type));
 }
 
 // Puts a row for all names of a type into the record of a test, one time.
@@ -3612,6 +3828,7 @@ static int64_t find_entry_at(char **table, int64_t slot, int64_t type, int64_t n
         entry = JULIA_FIELD;
     } else {
         const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+        if (part->kind == VALUE_FUNCTION) place = find_variable_place(fields, place);
         if (place >= part->count) fail("a type has more names of fields than fields");
         entry = (int64_t)(part->fields + 2 * place);
     }
@@ -3637,6 +3854,7 @@ static char *take_field_at(char **table, int64_t slot, char *value, int64_t numb
         int64_t place;
         const char *name = find_field_line(get_field_names(table, type), number, &place) + 1;
         int size = (int)strcspn(name, "\n");
+        if (entry == JULIA_FIELD && size == 0) stop_field(table, "the language does not have all fields of %s", name_type(table, type));
         if (entry == JULIA_FIELD) stop_field(table, "the language does not have the field %.*s of %s", size, name, name_type(table, type));
         write_undefined_text(table, type, name, size);
         stop(table, FAULT_UNDEFINED, UNDEFINED_FIELD, 0);
@@ -3650,10 +3868,16 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
     if (entry == JULIA_FIELD) stop_field(table, "the language does not have the field %s of %s", name->bytes, name_type(table, type));
     if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
-    // All fields of a type of the language have the same mark.
-    if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK)
+    // All fields of a type of the language have the same mark. A closure can also have a variable in a `Core.Box`.
+    if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK || find_julia_part((const TypeDescription *)table[type])->kind == VALUE_FUNCTION)
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
-    const TypeDescription *description = (const TypeDescription *)table[((const int64_t *)entry)[1]];
+    const char *asked = table[type];
+    if (entry == (int64_t)asked)
+        stop_field(table, "the language does not find the type of the field %s of %s, which leaves a type parameter open, because no text of the program names this type", name->bytes,
+                   name_type(table, type));
+    int64_t field_type = ((const int64_t *)entry)[1];
+    if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
+    const TypeDescription *description = (const TypeDescription *)table[field_type];
     const int64_t *members = description->places + description->place_count + 1;
     if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !has_members(description))
         stop_field(table, "the field %s of %s has the type `Type`, which is no value in the language", name->bytes, name_type(table, type));
@@ -3664,17 +3888,15 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     const TypeDescription *description = (const TypeDescription *)asked;
     int64_t type;
     if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
-        const char *user = question == FIELD_QUESTION_DEFINED ? "isdefined" : "hasproperty";
         if (is_named_tuple(table, asked))
             return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_machine(table)->names[slot]) != 0;
-        if (is_tuple(table, asked)) stop_field(table, "`%s` takes no tuple in the place of an open type; test it with `isa` first", user);
+        if (is_tuple(table, asked)) return false;               // its parts have numbers and no names
         type = get_type(asked);
         // Julia hides the fields of an array.
         if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
     } else {
         type = find_julia_part(description)->type;
-        check_type_parameters(table, find_julia_part(description));
-        if (is_open_description(description)) {
+        if (lacks_fields(description)) {
             if (question == FIELD_QUESTION_HAS) return false;
             if (question == FIELD_QUESTION_COUNT) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
             stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, symbol ? symbol : get_machine(table)->names[slot]));
@@ -3710,15 +3932,38 @@ static char *list_part_names(char **table, const Tuple *tuple, int64_t tuple_typ
     return make_typed_tuple(table, tuple_type, count, types, values);
 }
 
-static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value) {
+// The names of the parts of a tuple without names: the numbers from 1 to `count`.
+static char *list_part_numbers(char **table, int64_t count, int64_t tuple_type, int64_t number_type) {
+    int64_t place = (get_values_place(count) + 7) & -8;
+    Tuple *numbers = (Tuple *)make_object(table, tuple_type, place + count * (int64_t)sizeof(int64_t));
+    numbers->count = count;
+    for (int64_t index = 0; index < count; index++) {
+        numbers->types[index] = number_type;
+        ((int64_t *)((char *)numbers + place))[index] = index + 1;
+    }
+    return (char *)numbers;
+}
+
+// Ends the run of a loop over the names themselves, whose variable has the type `Symbol`.
+_Noreturn static void stop_numbered(char **table, const char *type) {
+    stop_field(table, "the parts of %s have numbers and no names, and a loop over the names themselves takes symbols; give the names to a variable before the loop", type);
+}
+
+static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type) {
     if (takes_value && is_named_tuple(table, asked)) return list_part_names(table, (const Tuple *)asked, tuple_type, symbol_type);
-    if (takes_value && is_tuple(table, asked)) stop_field(table, "`propertynames` takes no tuple in the place of an open type; test it with `isa` first");
+    if (takes_value && is_tuple(table, asked)) {
+        int64_t part_count = count_shown_parts(table, (const Tuple *)asked);
+        if (part_count && !number_type) stop_numbered(table, get_type_name(table, (int64_t)asked));
+        return list_part_numbers(table, part_count, tuple_type, number_type);
+    }
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
     if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
-    check_type_parameters(table, part);
-    if (is_open_description(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
-    if (part->kind == VALUE_TUPLE) stop_field(table, "the parts of %s have numbers and no names", name_type(table, part->type));
+    if (lacks_fields(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
+    if (part->kind == VALUE_TUPLE) {
+        if (part->count && !number_type) stop_numbered(table, name_type(table, part->type));
+        return list_part_numbers(table, part->count, tuple_type, number_type);
+    }
     const Text *fields = read_field_names(table, slot, part->type);
     int64_t count = count_field_names(fields);
     if (count == 0) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
@@ -3734,7 +3979,8 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
             index--;
             continue;
         }
-        if (*line == JULIA_FIELD_MARK) stop_field(table, "the language does not have all fields of %s", name_type(table, part->type));
+        // A closure has the name of a variable in a `Core.Box`, and only the box is missing. The second function of a closure with keywords has no name here.
+        if (*line == JULIA_FIELD_MARK && (part->kind != VALUE_FUNCTION || line_end == line + 1)) stop_field(table, "the language does not have all fields of %s", name_type(table, part->type));
         _Alignas(Text) char room[sizeof(Text) + (line_end - line)];
         Text *name = (Text *)room;
         name->count = line_end - line - 1;
@@ -4060,17 +4306,19 @@ static bool is_found_type(const FoundType *found, const int64_t *form, const int
     return true;
 }
 
-// `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
-static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+// The entry for a form with some types, or the older one of its two entries, which stands first then.
+static FoundType *find_type_place(const int64_t *form, const int64_t *types, int64_t count) {
     uint64_t hash = (uint64_t)form;
     for (int64_t index = 0; index < count; index++) hash = hash * 31 + types[index];
     FoundType *found = found_types[hash * 0x9E3779B97F4A7C15 >> 56];
-    if (is_found_type(&found[0], form, types, count)) return found[0].type;
+    if (is_found_type(&found[0], form, types, count)) return found;
     FoundType second = found[1];
     found[1] = found[0];
     found[0] = second;
-    if (is_found_type(&found[0], form, types, count)) return found[0].type;
-    int64_t type = read_made_type(table, form, types, count);
+    return found;
+}
+
+static void set_found_type(FoundType *found, const int64_t *form, const int64_t *types, int64_t count, int64_t type) {
     if (found->room < count) {
         found->types = reallocate(found->types, count * sizeof *types);
         found->room = count;
@@ -4079,10 +4327,49 @@ static int64_t make_computed_type(char **table, const int64_t *form, const int64
     found->type = type;
     found->count = count;
     memcpy(found->types, types, count * sizeof *types);
-    return type;
 }
 
-static int64_t make_type(char **table, const int64_t *form, const int64_t *types) { return make_computed_type(table, form, types, PARAMETER_LIMIT); }
+// `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
+static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+    FoundType *found = find_type_place(form, types, count);
+    if (!is_found_type(found, form, types, count)) set_found_type(found, form, types, count, read_made_type(table, form, types, count));
+    return found->type;
+}
+
+// The last types that the forms of the general codes gave, with the list of the types of the type parameters. Equal lists have one address.
+typedef struct {
+    const int64_t *form, *selected;
+    int64_t type;
+} FormResult;
+
+static FormResult form_results[FOUND_PLACE_COUNT][2];
+
+static int64_t make_type(char **table, const int64_t *form, const int64_t *selected) {
+    FormResult *found = form_results[((uint64_t)form * 31 + (uint64_t)selected) * 0x9E3779B97F4A7C15 >> 56];
+    if (found[0].form == form && found[0].selected == selected) return found[0].type;
+    FormResult second = found[1];
+    if (second.form != form || second.selected != selected) second = (FormResult){form, selected, read_made_type(table, form, selected, PARAMETER_LIMIT)};
+    found[1] = found[0];
+    found[0] = second;
+    return second.type;
+}
+
+// The list of the types of the type parameters for a call in which one of them stands for a tuple in the place of an open type. `marked` is the list of the selection, and `values` has
+// the value at each place of the call whose type is open there, or NULL. The exact types of the tuples give each type parameter its type.
+static const int64_t *complete_selected_types(char **table, const int64_t *marked, const char *const *values) {
+    const KeptTypes *kept = (const KeptTypes *)((const char *)marked - TUPLE_LIST_MARK - offsetof(KeptTypes, types));
+    int64_t types[kept->count + 1];
+    for (int64_t place = 0; place < kept->count; place++) {
+        types[place] = kept->call_types[place];
+        if (types[place] & TYPE_VALUE_MARK || is_part_value(types[place]) || !is_any_tuple(table, types[place])) continue;
+        if (!values[place]) stop_match(table, "a type parameter as a type, when its value is a tuple in the place of an open type,");
+        types[place] = find_exact_type(table, values[place]);
+    }
+    FoundType *found = find_type_place(kept->call_types, types, kept->count);
+    if (!is_found_type(found, kept->call_types, types, kept->count))
+        set_found_type(found, kept->call_types, types, kept->count, (int64_t)keep_selected_types(table, kept->method, types, kept->count));
+    return (const int64_t *)found->type;
+}
 
 // The next use of a form reads the types of the program again, because the program changed.
 void forget_known_types(void) {
@@ -4091,10 +4378,19 @@ void forget_known_types(void) {
     // A write to an empty type would give the process a page of memory for it. A run that stopped inside `read_made_type` can leave the first type of a place empty and the second one not.
     for (int64_t place = 0; place < FOUND_PLACE_COUNT; place++)
         for (int64_t index = 0; index < 2; index++)
-            if (found_types[place][index].form != NULL) found_types[place][index].form = NULL;
+            if (found_types[place][index].form != NULL || form_results[place][index].form != NULL) found_types[place][index].form = form_results[place][index].form = NULL;
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"
+#if !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
+#include "JoinedType.h"
+#include "PromotedType.h"
+#if !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 // An element that has no value yet ends the run, as an index of it does.
 void check_element(char **table, const Array *array, const char *element) {
@@ -4114,14 +4410,15 @@ _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
 _Static_assert(offsetof(Machine, is_subtype) == 140 * sizeof(void *), "the test of a value for a type in braces reads the wrong place");
-_Static_assert(offsetof(Machine, page_memories) == 141 * sizeof(void *) && offsetof(Machine, keep_reference) == 146 * sizeof(void *) &&
-               offsetof(Machine, region_size) == 153 * sizeof(void *) && offsetof(Machine, region) == 196 * sizeof(void *),
+_Static_assert(offsetof(Machine, page_memories) == 157 * sizeof(void *) && offsetof(Machine, keep_reference) == 147 * sizeof(void *) &&
+               offsetof(Machine, region_size) == 153 * sizeof(void *) && offsetof(Machine, region) == 199 * sizeof(void *) && offsetof(Machine, set_search_limit) == 183 * sizeof(void *),
                "the check of a write reads the wrong place");
 _Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
 _Static_assert(offsetof(Machine, make_computed_type) == 186 * sizeof(void *), "the code of `new{typeof(a)}(a)` calls `make_computed_type` at the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
 _Static_assert(offsetof(Machine, ask_type) == 189 * sizeof(void *), "the code calls `ask_type` at the wrong place");
 _Static_assert(offsetof(Machine, list_types) == 190 * sizeof(void *), "the code calls `list_types` at the wrong place");
+_Static_assert(offsetof(Machine, constants) == 191 * sizeof(void *), "the use of a computed constant reads the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -4202,6 +4499,8 @@ MAKE_ENTRY(take_field_at, "");
 MAKE_ENTRY(take_property, "");
 MAKE_ENTRY(ask_type, "");
 MAKE_ENTRY(list_types, "");
+MAKE_ENTRY(start_constant, "");
+MAKE_ENTRY(keep_constant, "");
 MAKE_ENTRY(make_type, "");
 MAKE_ENTRY(make_computed_type, "");
 MAKE_ENTRY(make_struct, "");
@@ -4271,6 +4570,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .list_field_names = enter_list_field_names, .take_field_at = enter_take_field_at, .take_property = enter_take_property, .ask_type = enter_ask_type, .list_types = enter_list_types,
                      .keep_reference = enter_keep_reference, .start_arena_block = enter_start_arena_block, .start_beside_block = enter_start_beside_block, .end_block = enter_end_block,
                      .search_arena = enter_search_innermost_arena, .set_search_limit = enter_set_search_limit,
+                     .start_constant = enter_start_constant, .keep_constant = enter_keep_constant, .constant_values = &main_constant_values,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 
@@ -4286,7 +4586,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 // only a value with a mark of the last search counts, because a value without one was dead then. A block of elements counts with all its
 // room, so a place behind the last element holds 0 or a value that lives.
 
-enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
+enum { SYSTEM_PAGE = 4096, PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
 enum { HELD_ROOM = 1 << 16 };          // the first size of the list of the held values, which grows with the stacks of the tasks
 static const int64_t SMALLEST_SEARCH_SIZE = (int64_t)64 << 20, LARGEST_SEARCH_SIZE = (int64_t)256 << 20, LARGEST_DELAY = (int64_t)1 << 30;
@@ -4643,6 +4943,8 @@ static void mark_waiting_values(SearchThread *thread) {
 // Sets a sign of a page, which only changes from false to true during the marks. So two threads can set it at the same time.
 static inline void set_sign(bool *sign) { atomic_store_explicit((_Atomic bool *)sign, true, memory_order_relaxed); }
 
+#include "ConstantValue.h"
+
 // The page of a value whose address C has does not move. C has the address of the elements of an array, so the page of its block does not move
 // either.
 static void fix_pages(char *value, const TypeDescription *description) {
@@ -4663,7 +4965,7 @@ static int open_pagemap(void) {
     return file;
 }
 
-enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32, NO_FILE = -2 };
+enum { PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32, NO_FILE = -2 };
 
 // Sets `is_zero` for each page of 4 KB of the `count` from `start` on that is the page of zeros of the kernel. The kernel maps this page where a
 // process read memory that it never wrote, for example the room of a block of elements that the search follows, and `/proc/self/pagemap`
@@ -5910,6 +6212,8 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     memory.held = map_memory(HELD_ROOM * sizeof *memory.held, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     machine.allocate = enter_allocate_in_pages;
     machine.next = machine.end = NULL;
+    // No search runs during a copy, so the copies have their places in its list.
+    prepare_constants(size, (uint32_t *)search_threads[0].work);
 }
 
 // Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
@@ -5927,6 +6231,8 @@ void start_run(Program *program, const CallStack *stack) {
     machine.stop_delays = 0;
     is_stop_asked = false;
     read_waiting_calls = program->add_waiting_calls;
+    lists_each_fault = program->lists_each_fault;
+    thrown_calls.count = 0;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;
     machine.handler = NULL;
@@ -5935,12 +6241,17 @@ void start_run(Program *program, const CallStack *stack) {
     last_walk = (TuplePart){0};
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
+    machine.active_constants = NULL;
+    machine.needed_type = NULL;         // the limit of the time can end a run between the write of this type and the call of `convert`
     leave_scopes(machine.scoped_values, NULL);
     close_arenas(&machine);
     start_tasks(&machine, stack);
     clear_fault();
+    map_constants(&machine, program->slot_count);
+    close_constants(machine.constant_values);
     if (is_region_kept && has_kept_run) return;
     has_kept_run = is_region_kept;
+    clear_constants(machine.constant_values);
     machine.checks_left = get_first_checks();
     if (!memory.is_used) {
         char *kept_end = machine.region + KEPT_SIZE;
@@ -6043,6 +6354,8 @@ const char *get_fault_reason(int64_t *size) {
                          slot, place, (int)fault.size, fault.text);
     else if (fault.kind == FAULT_DECLARES && place == FACT_MAKES_NOTHING)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run made a value", slot, place);
+    else if (fault.kind == FAULT_CONSTANT)
+        count = snprintf(reason, sizeof reason, "the constant in the slot %" PRId64 " has the fault %" PRId64, slot, place);
     else if (fault.kind == FAULT_DECLARES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the function `%.*s`",
                          slot, place, (int)fault.size, fault.text);

@@ -276,10 +276,11 @@ end
 # ---------------------------------------------------------------------------------------------------------------------------- the helpers
 
 # The entries of the machine for the arenas, as `runtime/Runtime.h` has them.
-const PAGE_MEMORIES_PLACE = 142
-const KEEP_REFERENCE_PLACE = 147             # the functions for the start and the end of a block and for the search follow it
+const KEEP_REFERENCE_PLACE = 148             # the functions for the start and the end of a block and for the search follow it
 const REGION_SIZE_PLACE = 154
-const REGION_PLACE = 197
+const PAGE_MEMORIES_PLACE = 158
+const SET_SEARCH_LIMIT_PLACE = 184
+const REGION_PLACE = 200
 # What the end of a block gets in place of the number of a type.
 const BLOCK_END_ADDRESS = "-1"
 const BLOCK_END_PLAIN = "0"
@@ -349,7 +350,10 @@ function write_block_helper(helper::Int)
     if arguments != ""
         arguments = combine_texts([", ", arguments])
     end
-    entry = make_number_text(KEEP_REFERENCE_PLACE + helper - HELPER_START_ARENA)
+    place = KEEP_REFERENCE_PLACE + 1 + helper - HELPER_START_ARENA
+    if helper == HELPER_SET_SEARCH_LIMIT
+        place = SET_SEARCH_LIMIT_PLACE
+    end
     if helper == HELPER_START_BESIDE || helper == HELPER_END_BLOCK
         # While no block is open, all new values lie in the common memory, so a `make_beside` changes nothing and opens no block. Its end then finds no open block.
         return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {
@@ -357,7 +361,7 @@ start:
 ", read_machine(PAGE_MEMORIES_PLACE), "  %has_block = icmp ne ptr %f, null
   br i1 %has_block, label %open, label %done
 open:
-  %entry = getelementptr ptr, ptr %m, i64 ", entry, "
+  %entry = getelementptr ptr, ptr %m, i64 ", make_number_text(place - 1), "
   %change = load ptr, ptr %entry
   call void %change(ptr %table", arguments, ")
   br label %done
@@ -366,6 +370,6 @@ done:
 }
 "])
     end
-    return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {\n", read_machine(KEEP_REFERENCE_PLACE + 1 + helper - HELPER_START_ARENA),
+    return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {\n", read_machine(place),
         "  call void %f(ptr %table", arguments, ")\n  ret void\n}\n"])
 end
