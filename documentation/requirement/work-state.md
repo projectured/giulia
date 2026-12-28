@@ -17,7 +17,7 @@ it and gives the sign.
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
 | 1 | `functions-and-keywords` | Giulia operation functions | `typeof(f)` at each place of a type, keywords in a call of a function that is a value, and the repair of fault 281 | its last checks |
-| 2 | `macro-forms-next` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, and the repair of fault 277 | place 1 |
+| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | place 1 |
 | 3 | `lists-in-brackets` with `names-of-function-types` | Giulia ranges and lists | `[f(x) for x in items if …]` and `nameof(typeof(f))` | place 2 |
 | 4 | `store-without-order` | Giulia compiler parallelism | a store that does not depend on the order of the work | place 3 |
 | 5 | `time-limit-sets-a-mark` | Giulia memory management | the search for free memory on many threads, and the repair of fault 262 | place 3; it has conflicts with `main` |
@@ -43,7 +43,6 @@ The owner approved the work on these branches. Each land still needs its own wor
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
 | `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
-| `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | built: 15.8 % fewer cycles in three slow test sets of the editor. It waits for the word for its land; the proposal is one land together with `macro-forms-next`. |
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
@@ -92,6 +91,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | --- | --- | --- |
 | 113, 192, 281 | `functions-and-keywords` | place 1 |
 | 238, 248, 274, 277 | `macro-forms-next` | place 2 |
+| 282 | `selection-rows` (in work) | place 2 |
 | 262 | `time-limit-sets-a-mark` | place 5 |
 | 225, 226, 228, 229 | `simple-spellings` | its land |
 | 91, 98, 101, 102, 107, 114, 117, and a clearer message for 106 | `third-shared-entry` | its land. Fault 270 is the same as 117. |
@@ -121,7 +121,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
-| 282 | a time limit that ends a run while the table of the selected methods grows leaves a wrong size, so the next run can read behind the table. The branch of 262 covers it, except for a run that comes to no check for 1 s. | read in the code; no run showed it |
 
 **A program that Julia takes, and Giulia refuses.**
 
