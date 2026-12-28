@@ -421,6 +421,11 @@ end
 "The print of a function that returns a value."
 print_value(value) = Compiler.print_definitions(read_text("function f(items::Vector{Int})\n return $value\nend"))
 
+@testset "a pair behind the `if` of a list from a rule keeps its parentheses" begin
+    text = "function f(items::Vector{Int})\n    return [x for x in items if (x => 1)]\nend\n"
+    @test Compiler.print_definitions(read_text(text)) == text
+end
+
 @testset "a long list from a rule has a line for each loop and each test" begin
     long = "[combine_two_values(first_value, second_value) for first_value in list_the_first_values(items) if is_wanted_value(first_value) for second_value in list_the_second_values(first_value)]"
     printed = print_value(long)

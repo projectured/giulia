@@ -1364,7 +1364,7 @@ function parse_rule!(parser::Parser, element::Node)::Node
     if is_keyword(next, NAME_IF)
         take_token!(parser)
         skip_new_lines!(parser)
-        condition = parse_operation!(parser, RANK_PAIR)
+        condition = parse_operation!(parser, RANK_CONDITIONAL)                # Julia takes no `=>` here
         skip_new_lines!(parser)
     end
     inner = make_inner_statement(element, NODE_ADD, [element])
