@@ -3728,6 +3728,49 @@ What the 122 lists cost, with 8 processors, for the text and all its tests:
 
 By the rule of this section, the work stops here, because one of the two conditions does not hold. The owner decides if the time is enough.
 
+### The whole editor on 2026-12-28: the choice of a method in the start, and the values of a key
+
+Measured with the fourth build of the whole ProjecturEd as an executable (Giulia ed57a2ff6), in a hidden window where the processor draws. Other jobs ran beside it, so differences below 10 % say nothing. A copy of the run process with
+counters stood in front of the same program, so no new build was necessary.
+
+**The start.** The first picture comes after 719 ms, the middle of 10 starts. Until then the run makes 2.3 million choices in 1,762 kinds of calls, and 3.0 million look ups in the table. 67 % of the look ups ask the same as the look up
+before for this call. 7,304 rows are new. All choices together need about 130 ms. Two ways make them cheaper, and both together save less than 10 % of the start, so none is built:
+
+| Way | It saves in the start |
+|---|---|
+| the executable keeps the rows of a trial start | at most 30 ms, the time of the new rows |
+| each call keeps its last row | about 15 to 25 ms, an estimate |
+
+**A key press** in a JSON file of 1,004 lines, with the caret in a text:
+
+| | letter | back | right | left |
+|---|---:|---:|---:|---:|
+| from the key to the new picture, the middle | 22 ms | 35 ms | 30 ms | 23 ms |
+| memory for new values, the mean of 10 | 39 MB | 52 MB | 46 MB | 39 MB |
+
+A search for free memory starts after 256 MB of new values, so about each seventh key waits for one. It needs 242 ms, the middle of 14. In a file of 14 lines on the screen, a key needs 16 to 18 ms and a wait 44 to 74 ms.
+
+**One function makes about half of the memory of a letter:** `compute_font_path`, which finds the file of a font (52 % of the bytes and 23 % of the time of a key without a search). It compares the name of the family with that of each font
+of the editor:
+
+```julia
+function _is_same_family(a::AbstractString, b::AbstractString)
+    ncodeunits(a) == ncodeunits(b) || return false
+    for (x, y) in zip(a, b)
+        lowercase(x) == lowercase(y) || return false
+    end
+    true
+end
+```
+
+In Julia it allocates nothing, and `test/platform/document/FontFaceTest.jl` of ProjecturEd checks this. Julia compiles it for two values of the type `String`. Giulia has one code for each `AbstractString`, so each character, each place and each
+pair of them is a value in a box: 462,000 characters, 446,000 numbers and 197,000 tuples in one key, for the whole key. The converter also writes `zip(collect(a), collect(b))`, because a `zip` takes only an array or a tuple behind its first list.
+
+- **The way that fits this plan:** a type parameter for each of the two arguments, written by the converter, and a line `precompile` with two times `String`. The exact code makes no box. At most, it saves the 52 % of the bytes and the 23 % of
+  the time, and the waits come half as often. This is a bound and not a measure.
+- **`zip` with a text behind its first list** saves only the arrays of `collect`, about 11 % of the bytes.
+- **Not measured:** the bytes of the same key in Julia, a computer with a graphics card, and other kinds of files.
+
 ### An idea: the text names the lists
 
 This is a proposal of the assistant of 2026-12-26. Nothing is built or decided. The owner can decide it after the trial.
