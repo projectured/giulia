@@ -43,7 +43,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
-| `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
+| `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches: 1.3 to 1.7 s in the whole editor, and 60 to 71 s before | all three steps are built, and the last checks run. Then the question for the land comes. |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
 | `memory-profile` | Giulia memory profiler | steps 3 and 4 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md): the memory of a function and of the server. Then a design without code: which values stay alive, and what holds them. | the memory of a function is built; the server is in work |
 | `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. |
@@ -81,6 +81,7 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
   list below can be gone. One run makes the list exact.
 - **The memory of the tests that hold the whole compiler.** It grows with each feature: `KeptBoundTest` needs 4,700 of its 5,000 MB. The next raise is no repair, so the cause needs a look.
 - **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
+- **A `test` request keeps its answers.** One test of the editor needs 12 to 16 s each time, and 91 % of it is the plan of the test, which goes away with the copy of the server. The design is not written yet.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 
 ## The open faults
