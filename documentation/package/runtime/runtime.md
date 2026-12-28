@@ -152,7 +152,8 @@ name. So a call that finds its row there reads no description, no name and no bl
 
 - **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
   method, and a call with more numbers than the key can hold always ask the table of selections.
-- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles.
+- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
+  behind this table in the same memory, so a program with few calls writes into no more pages.
 - **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
   made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).
 - **They hold only for the program table of the run.** The two tables of a traced run have other code for the same slots, so a traced run asks only the table of selections.

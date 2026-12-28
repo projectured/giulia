@@ -6563,8 +6563,10 @@ selections each time. The search needed 14.8 % of the cycles of three slow sets 
 descriptions of the types, to make the hash of their addresses and to compare the key in a second array. Now a small table with numbers as keys, the near rows, comes first
 ([how it works](../package/runtime/runtime.md#the-near-rows)).
 
-- **What it gives:** the three sets need 17.6 % fewer instructions and 13.7 % fewer cycles. The small run process gets 1,472 bytes larger.
+- **What it gives:** the three sets need 19.7 % fewer instructions, and 9 to 14 % fewer cycles. The small run process gets 704 bytes larger.
 - **All near rows end at each change that can change an answer.** A near row does not know what its answer depends on. Such a change is rare in a run, and the table of selections still has the rows that stay valid.
+- **The table of selections is now the rare way,** so its functions have the mark `RARE`, and the C compiler makes them small. Without this, the code of the run process grew over the end of a page, and each executable got 4,096 bytes larger.
+- **Rejected: a fixed place for the 1,024 near rows.** Their 32 kB lay between the small variables of the run process, so a program wrote into 8 kB more.
 - **Rejected: the key in the row of the table of selections.** It saves the read of the second array, but the hash and the descriptions stay.
 - **Rejected: the last row at the place of the call.** It needs other code for each call, so each executable gets larger.
 - **Rejected: one counter for the changes of all types.** No search of an executable checks a type, so nothing can go away there.

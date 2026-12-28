@@ -30,7 +30,8 @@ description, no name and no block of methods.
 - **Each row has one place.** A new row takes the place of the old one.
 - **The near rows know nothing about a change.** The numbers stay when a type gets another description. So each new run, each new entry and each new name of a program empties them. They hold only for the program
   table of the run. A traced run has two tables with other code for the same slots, so it uses only the table of selections.
-- **The room grows with the table of selections,** from 64 to 1,024 places of 32 bytes. A program with few rows writes into one page.
+- **The room grows with the table of selections,** from 64 to 1,024 places of 32 bytes, and lies behind it in the same memory. A program with few rows writes into no more pages.
+- **The slow ways are rare functions now,** so the C compiler makes them small, and an executable gets no page more.
 
 **Rejected:**
 - *The key in the row of the table of selections.* It saves the read of the second array, but the hash and the descriptions stay.
@@ -59,6 +60,9 @@ The three sets as one executable, with only the run process changed, on 2026-12-
 
 | | Before | With the near rows |
 | --- | ---: | ---: |
-| instructions, in millions | 78,754 | 64,899 (−17.6 %) |
-| cycles, in millions | 23,343 | 20,138 (−13.7 %) |
-| code of the small run process, in bytes | 296,446 | 297,918 (+1,472) |
+| instructions, in millions | 78,822 | 63,278 (−19.7 %) |
+| cycles, in millions, the lowest | 21,783 | 19,862 (−8.8 %) |
+| cycles, in millions, the middle | 26,597 | 22,981 (−13.6 %) |
+| the small run process of `main` 6990641d9, in bytes | 346,496 | 347,200 (+704) |
+
+The cycles change much with the other work of the computer. An earlier version, in 4 runs with less other work, needed 12.9 % fewer cycles at the lowest and 13.7 % fewer in the middle.
