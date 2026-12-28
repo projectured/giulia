@@ -6375,7 +6375,8 @@ of the processor. The processor then waits for the memory. So the search holds t
 
 - **The problem:** the language had only `String(copy(bytes))` and `IOBuffer()`. A buffer took a text, a byte or an array of bytes, one in a call, and no function could read it. The converter of ProjecturEd wrote other code for each such call.
 - **`String(bytes)` is a change of the array.** It counts as one for the restrictions, for the conditions of a struct and for the length that a loop knows, as `push!` does. An array with an open type gets the same change in the run process.
-- **An `IOBuffer` has three fields of the one of Julia:** `data`, `ptr` and `writable`. One place is for the reads and the writes, as in Julia. The usual write goes to the end of the bytes and tests this first.
+- **One place is for the reads and the writes,** as in Julia. The field `place` is 0 while a buffer that takes writes stands at its end. So the usual write has one test and changes no field.
+- **Rejected:** the field `ptr` with the numbers of Julia. Each write then tested two fields and moved `ptr`, and a write of one byte needed 44 instructions.
 - **`IOBuffer(text)` and `IOBuffer(bytes)` are methods of the language.** So a call with a value of an open type selects one of them in the run, or a method of the library, such as the one for a `SubString`.
 - **The reads are in the library.** Those that a file and a program share are now for `Union{InputStream,IOBuffer}`, and a buffer has its own method of the three functions that take the bytes.
 - **A program can add a method of `write` for each call that the language does not compute.** Before, its first value had to be a text. The library uses this for a character, a symbol, a number and several values, for each type below `IO`.
@@ -6383,5 +6384,6 @@ of the processor. The processor then waits for the memory. So the search holds t
   In a comparison of the 700 floats around each power from 10^-323 to 10^308, all counts from 10^-22 to 10^22 are those of `log10`. For the other powers, 193 counts of about 440,000 differ, at most one for each power.
 - **Rejected:** an own type of the library for a buffer that a program reads. `print`, `show` and `IOContext` know the `IOBuffer` of the language, and the name must be the one of Julia.
 - **Rejected:** the writes of other values in the language. They are 60 lines of the library, and each one is made from the write of bytes.
-- **Cost:** a write into an `IOBuffer` tests its place and moves it.
+- **Cost:** a write of one byte into a buffer needs 22 instructions, and 15 before. A write of a short text needs 78 and 90 before, and a `print(io, number, ", ")` 869 and 2,190 before, because the print has no copy of the write of a text now. The run process is 5 kB larger,
+  and so is each executable.
 - **Shown by:** [ByteTextTest.jl](../../test/ByteTextTest.jl), [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl) and [NumberTextTest.jl](../../test/NumberTextTest.jl), which compare each rule with stock Julia.

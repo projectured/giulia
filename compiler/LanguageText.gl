@@ -9,20 +9,18 @@
 # An `IOContext` gives a text to an own type byte for byte too, also when the type has a method for a text.
 const WRITE_METHODS = """
     function write(io::IOBuffer, text::String)
-        if !io.writable || io.ptr <= length(io.data)
+        if io.place != 0
             return write_over(io, text)
         end
         append_text(io.data, text)
-        io.ptr = io.ptr + ncodeunits(text)
         return ncodeunits(text)
     end
 
     function write(io::IOBuffer, byte::UInt8)
-        if !io.writable || io.ptr <= length(io.data)
-            return write_over(io, String(UInt8[byte]))
+        if io.place != 0
+            return write_byte_over(io, byte)
         end
         push!(io.data, byte)
-        io.ptr = io.ptr + 1
         return 1
     end
 
@@ -75,7 +73,7 @@ const TAKE_METHODS = """
         end
         bytes = io.data
         io.data = UInt8[]
-        io.ptr = 1
+        io.place = 0
         return bytes
     end
     """
@@ -95,19 +93,27 @@ const BUFFER_METHODS = """
 
 # A write that adds nothing at the end of a buffer: into a buffer that takes no write, or after a `seek`, where the new bytes take the places of others.
 const BUFFER_FUNCTIONS = """
+    function write_byte_over(io::IOBuffer, byte::UInt8)::Int
+        return write_over(io, String(UInt8[byte]))
+    end
+
     function write_over(io::IOBuffer, text::String)::Int
         if !io.writable
             throw(ArgumentError("ensureroom failed, IOBuffer is not writeable"))
         end
+        place = io.place
         for index in 1:ncodeunits(text)
-            byte = codeunit(text, index)
-            if io.ptr <= length(io.data)
-                io.data[io.ptr] = byte
+            if place <= length(io.data)
+                io.data[place] = codeunit(text, index)
             else
-                push!(io.data, byte)
+                push!(io.data, codeunit(text, index))
             end
-            io.ptr = io.ptr + 1
+            place = place + 1
         end
+        if place > length(io.data)
+            place = 0
+        end
+        io.place = place
         return ncodeunits(text)
     end
     """

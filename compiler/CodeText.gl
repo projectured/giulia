@@ -9,6 +9,10 @@
 # does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
+# The nodes of the test for the place of a buffer in the `write` of a byte. They do not count, so a program copies this write. It has no copy of the write of a text, because a print of a
+# number and a text needs 869 instructions without the copy and 1,557 with it.
+const PLACE_TEST_SIZE = 10
+
 # The attributes of the code of a function and of a copy of it. The word `expressions` says that each call in the code belongs to an expression of the function,
 # which `ASK_CALL_NODES` gives. The other functions of a module have calls without an expression: a caller, a helper and the code of a made slot.
 const FUNCTION_ATTRIBUTES = " #0 \"expressions\" "
@@ -33,6 +37,9 @@ function compute_copy(program::Program, slot::Int)
     setting = ask(program, ASK_SETTING, get_number!(program.names, "copy limit"))
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
+    end
+    if has_slot_start(program.names, slot, "language write(IOBuffer, UInt8)")
+        limit = limit + PLACE_TEST_SIZE
     end
     if tree.kind != NODE_FUNCTION
         return ""

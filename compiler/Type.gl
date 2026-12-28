@@ -312,8 +312,8 @@ end
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
 # `runtime/Runtime.h`, each one with 8 bytes. A `TaskFailedException` holds the task that failed.
-# `abstract type IO end` is above each value that takes the bytes of a print, and an `IOBuffer` keeps them in its field `data`. Its field `ptr` is the place of the next byte, for a read and
-# for a write, and `writable` is false for the buffer of `IOBuffer(text)`. An `IOContext` gives them to `io`, which is no `IOContext`. It adds one key with its value to those of `next`, and `typeinfo` is the type that the place around a
+# `abstract type IO end` is above each value that takes the bytes of a print, and an `IOBuffer` keeps them in its field `data`. Its field `place` is the place of the next byte, for a read and
+# for a write, or 0 for a buffer that takes writes and stands at its end. `writable` is false for the buffer of `IOBuffer(text)`. An `IOContext` gives them to `io`, which is no `IOContext`. It adds one key with its value to those of `next`, and `typeinfo` is the type that the place around a
 # value already shows.
 function make_defined_type_tree(names::TextTable, name::Int)
     if name == NAME_WEAK_REFERENCE
@@ -347,7 +347,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_IO_BUFFER
         fields = [make_node(NODE_SUPERTYPE, NAME_IO, Node[])]
         add_field!(fields, names, "data", get_vector_type(names, NAME_UINT8))
-        add_field!(fields, names, "ptr", NAME_INT)
+        add_field!(fields, names, "place", NAME_INT)
         add_field!(fields, names, "writable", NAME_BOOL)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     elseif name == NAME_IO_CONTEXT

@@ -342,7 +342,7 @@ const WHOLE_TEXT = """
                           "bytes = Base.take!(io)", "z = IO[io, open]", "z = open isa IOBuffer", "print(io, name, x, 'a', nothing)")
             @test (statement, errors_of(statement)) == (statement, [])
         end
-        for statement in ("z = IOBuffer(name)", "z = IOBuffer(UInt8[1])", "z = IOBuffer(y)", "z = io.data", "z = io.ptr + 1", "io.ptr = 1", "z = io.writable && x > 1", "z = String(UInt8[1])")
+        for statement in ("z = IOBuffer(name)", "z = IOBuffer(UInt8[1])", "z = IOBuffer(y)", "z = io.data", "z = io.writable && x > 1", "z = String(UInt8[1])")
             @test (statement, errors_of(statement)) == (statement, [])
         end
         for values in ("name, name", "; read = true")

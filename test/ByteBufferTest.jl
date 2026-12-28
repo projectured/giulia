@@ -60,7 +60,7 @@ function write_twice(first, last)
     described = describe_buffer(io)
     rest = read(io, String)
     write(io, "end")
-    return string(count, described, rest, io.ptr, String(take!(io)), describe_buffer(io), io.ptr, io.writable)
+    return string(count, described, rest, String(take!(io)), describe_buffer(io), io.writable)
 end
 
 function read_after_print(value)

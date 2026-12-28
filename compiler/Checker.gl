@@ -3927,7 +3927,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     if node.name == NAME_IO_BUFFER && length(node.children) == 0
         # The bytes of a new buffer, the place of the next one, and whether the buffer takes writes.
         push!(node.children, make_inner_node(node, NODE_EMPTY_ARRAY, 0, [make_node(NODE_NAME, NAME_UINT8, Node[])]))
-        push!(node.children, make_inner_node(node, NODE_INTEGER, 1, Node[]))
+        push!(node.children, make_inner_node(node, NODE_INTEGER, 0, Node[]))
         push!(node.children, make_inner_node(node, NODE_BOOL, 1, Node[]))
     end
     types = Int[]

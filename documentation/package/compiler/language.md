@@ -625,7 +625,8 @@ end
 - **The bytes that went out before an exception stay** in the output.
 - **The library writes each other value:** a character, a number, a symbol, an array of numbers, and several values in one call ([library.md](../library/library.md#the-writes-of-other-values)). A program can add a method of `write` for each call that no method
   of the language takes, such as `Base.write(io::IO, label::Symbol)`.
-- **A buffer has the fields `data`, `ptr` and `writable` of Julia,** when the compiler knows that the value is an `IOBuffer`. `ptr` is the place of the next byte, for a read and for a write. `length(io.data)` is the count of the bytes here, and Julia has more room there.
+- **A buffer has the fields `data` and `writable` of Julia,** when the compiler knows that the value is an `IOBuffer`. `length(io.data)` is the count of the bytes here, and Julia has more room there. In place of the field `ptr` of Julia, it has `place`, which is 0 at the end of a
+  buffer that takes writes. Only the library reads it, and `position(io)` gives the place in both languages.
 - **`IOBuffer(bytes)` reads the array itself,** so a change of an element shows in the buffer, as in Julia. A change of its length shows here too, and not in Julia.
 
 ## The print of a value

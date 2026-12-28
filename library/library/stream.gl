@@ -502,35 +502,39 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------- the reads of a buffer
 #
-# The bytes of an `IOBuffer` are in `data`, and `ptr` is the place of the next one, for a read and for a write. A read of a buffer never waits.
+# The bytes of an `IOBuffer` are in `data`, and `place` is the place of the next one, for a read and for a write. It is 0 for a buffer that got a write and stands at its end. A read of a buffer never waits.
 function has_byte!₇₀₄₆(stream::IOBuffer)::Bool
-    return stream.ptr <= length(stream.data)
+    return stream.place != 0 && stream.place <= length(stream.data)
 end
 
 function peek₇₀₄₈(stream::IOBuffer)::UInt8
     if !has_byte!(stream)
         throw(EOFError())
     end
-    return stream.data[stream.ptr]
+    return stream.data[stream.place]
 end
 
 function read₆₈₃₈(stream::IOBuffer, ::Type{UInt8})::UInt8
     byte = peek(stream)
-    stream.ptr = stream.ptr + 1
+    stream.place = stream.place + 1
     return byte
 end
 
 function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOBuffer, count::Int)
-    last = min(length(stream.data), stream.ptr + count - 1)
-    for place in stream.ptr:last
-        push!(bytes, stream.data[place])
+    if has_byte!(stream)
+        last = min(length(stream.data), stream.place + count - 1)
+        for place in stream.place:last
+            push!(bytes, stream.data[place])
+        end
+        stream.place = last + 1
     end
-    stream.ptr = last + 1
     return nothing
 end
 
 function put_back!₈₉₃₂(stream::IOBuffer, bytes::Vector{UInt8})::Nothing
-    stream.ptr = stream.ptr - length(bytes)
+    if length(bytes) > 0
+        stream.place = stream.place - length(bytes)
+    end
     return nothing
 end
 
@@ -551,12 +555,15 @@ function eachline₆₈₄₀(stream::IOBuffer; keep::Bool = false)::Vector{Stri
 end
 
 function position₇₀₃₆(stream::IOBuffer)::Int
-    return stream.ptr - 1
+    if stream.place == 0
+        return length(stream.data)
+    end
+    return stream.place - 1
 end
 
 # A place outside of the buffer is the nearest one in it, as in Julia.
 function seek₇₀₃₈(stream::IOBuffer, place::Int)::IOBuffer
-    stream.ptr = max(0, min(place, length(stream.data))) + 1
+    stream.place = max(0, min(place, length(stream.data))) + 1
     return stream
 end
 
