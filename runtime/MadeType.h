@@ -1092,6 +1092,9 @@ typedef struct KeptTypes {
 // The lowest bit in the address of such a list. A code that uses its type parameters as types tests it at its start.
 enum { TUPLE_LIST_MARK = 1 };
 
+// The place of the types of such a list, without the mark.
+static const int64_t *get_kept_types(const int64_t *selected) { return (const int64_t *)((uintptr_t)selected & ~(uintptr_t)TUPLE_LIST_MARK); }
+
 static KeptTypes *kept_types;
 
 // The types that a selection found for the type parameters of the method that wins: 0 for one without a type. The code of the method reads the list as long as

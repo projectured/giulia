@@ -3120,6 +3120,7 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
 static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
+static const int64_t *get_kept_types(const int64_t *selected);
 
 // The entry of a row for types that two methods fit and where none wins.
 enum { NO_WINNER = -1 };
@@ -3144,12 +3145,13 @@ static int64_t count_method_parameters(const int64_t *methods, int64_t place) {
     return word[1];
 }
 
-// The entry of the exact code that a block has for the method at `place` with the types `selected` of its type parameters, or `entry`, the general code.
+// The entry of the exact code that a block has for the method at `place` with the types `selected` of its type parameters, or `entry`, the general code. A type parameter that stands for
+// a tuple in the place of an open type has the type `Tuple` or `NamedTuple` here, and the block has a code for it only when the code does not depend on the exact type.
 static int64_t find_exact_entry(const int64_t *methods, int64_t place, const int64_t *selected, int64_t entry) {
-    const int64_t *end = methods + methods[2] / 8 - 1, *code = end - *end;
+    const int64_t *end = methods + methods[2] / 8 - 1, *code = end - *end, *types = get_kept_types(selected);
     while (code < end) {
         int64_t count = count_method_parameters(methods, code[0]);
-        if (code[0] == place && memcmp(code + 2, selected, count * sizeof *selected) == 0) return code[1];
+        if (code[0] == place && memcmp(code + 2, types, count * sizeof *types) == 0) return code[1];
         code += 2 + count;
     }
     return entry;
