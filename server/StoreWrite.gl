@@ -744,6 +744,18 @@ function is_same_list(numbers::Vector{Int}, others::Vector{Int})
     return true
 end
 
+function is_same_word_list(words::Vector{Int32}, others::Vector{Int32})
+    if length(words) != length(others)
+        return false
+    end
+    for index in 1:length(words)
+        if words[index] != others[index]
+            return false
+        end
+    end
+    return true
+end
+
 # Whether the definition of an answer has an error, or needs one with an error.
 function has_fault(program::Program, question::Question)
     text = get_answer_text!(program, question.answer)

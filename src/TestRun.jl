@@ -352,7 +352,8 @@ function read_type_slots(slots::Dict{Int,String}, words::Vector{Int})
             count = Compiler.get_val_word(word)
             size = cld(count, 8)
             name = String(reinterpret(UInt8, words[place+1:place+size])[1:count])
-            push!(types, string(Compiler.TYPE_SLOT_START, "Val{:", name, "}"))
+            names = CompilerInJulia.make_names()
+            push!(types, string(Compiler.TYPE_SLOT_START, "Val{", CompilerInJulia.make_symbol_part(names, CompilerInJulia.get_number!(names, name)), "}"))
             place += size
         else
             push!(types, string(Compiler.TYPE_SLOT_START, "Val{", Compiler.print_val_word(word), "}"))

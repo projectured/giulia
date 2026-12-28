@@ -2696,14 +2696,14 @@ static void append_record_row(char **table, int64_t select_slot, const int64_t *
     selection_record[0] = used + 2 + count;
 }
 
-// A symbol with another character than a letter, a digit, `_` and `!` can have a text that no slot can hold.
+// Whether the name of a type can have a symbol in its braces, by the same rule as `can_be_symbol_part` in `compiler/Type.gl`. The record leaves a very long one out too.
 enum { LONGEST_SYMBOL_NAME = 1 << 10 };
 
-static bool has_plain_name(const Text *symbol) {
-    if (symbol->count == 0 || symbol->count > LONGEST_SYMBOL_NAME) return false;
+static bool can_be_in_braces(const Text *symbol) {
+    if (symbol->count > LONGEST_SYMBOL_NAME) return false;
     for (int64_t index = 0; index < symbol->count; index++) {
         unsigned char byte = symbol->bytes[index];
-        if (!isalnum(byte) && byte != '_' && byte != '!' && byte < 128) return false;
+        if (byte < 32 || byte == 127 || strchr("{},\"\\$", byte)) return false;
     }
     return true;
 }
@@ -2719,11 +2719,11 @@ static int64_t write_type_words(int64_t *words, int64_t type) {
     if (words) words[0] = type;
     if (!is_part_value(type) || get_val_kind(type) != VAL_SYMBOL) return 1;
     const Text *symbol = (const Text *)get_val_word(type);
-    if (!has_plain_name(symbol)) return 0;
+    if (!can_be_in_braces(symbol)) return 0;
     int64_t count = (symbol->count + 7) / 8;
     if (words) {
-        words[0] = make_val_word(VAL_SYMBOL, symbol->count);
         words[count] = 0;
+        words[0] = make_val_word(VAL_SYMBOL, symbol->count);
         memcpy(words + 1, symbol->bytes, symbol->count);
     }
     return 1 + count;

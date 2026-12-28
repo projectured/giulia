@@ -355,9 +355,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             function read_kind(value::Val{:dark})
                 return 2
             end
+            function test_named_symbol()
+                return read_kind(hide(Val(Symbol(string("a", "-b"))))) == 2
+            end
             function test_symbol()
                 count_parts(hide((hide(1), hide("one"), hide(1.5))))
-                return read_kind(hide(Val(Symbol(string("a", "-b"))))) == 2
+                return read_kind(hide(Val(Symbol(string("a", ",b"))))) == 2
             end
             function test_memory()
                 return length(Vector{Int}(undef, 1000000000000)) == 1
@@ -365,7 +368,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_symbol()\", \"test_time_over()\"]"
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
-        check_answers(answers) = contains(answers[1], "\"ran_count\": 6") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        check_answers(answers) = contains(answers[1], "\"ran_count\": 7") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
         @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
         mktempdir() do folder
             with_new_server(folder) do send
@@ -1066,7 +1069,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 "named" => ("wrap((size = find_number(), name = 1))", "Box{@NamedTuple{size::Float64,name::Int}}"),
                 "nested" => ("wrap(wrap(find_text()))", "Box{Box{String}}"),
                 "union" => ("make_places(find_text())", "Vector{Union{Nothing,Box{String}}}"),
-                "type" => ("wrap(typeof(wrap(find_text())))", "Box{DataType}")]
+                "type" => ("wrap(typeof(wrap(find_text())))", "Box{DataType}"),
+                "symbol" => ("find_symbol()", "Val{Symbol(\"no-name\")}")]
         program = """
             struct Box{T}
                 value::T
@@ -1082,6 +1086,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             end
             function find_text()::Any
                 return "a"
+            end
+            function find_symbol()::Any
+                return Val(Symbol(string("no", "-name")))
             end
             function describe(value)
                 return 1
@@ -1101,8 +1108,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     code, answer = send("set", name; input = "function describe(value::$type)\n    return 2\nend\n")
                     @test code == 0 && contains(answer, "\"test\": \"test_$name()\", \"outcome\": \"failed\"") && endswith(answer, "\"ran_count\": 1}}\n")
                 end
+                # Each test makes a `Box`, but that of the symbol.
                 code, answer = send("set", "main"; input = "struct Box{T}\n    value::T\n    is_new::Bool\nend\nfunction wrap(value::T) where {T}\n    return Box{T}(value, true)\nend\n")
-                @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && endswith(answer, "\"ran_count\": $(length(made))}}\n")
+                @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && endswith(answer, "\"ran_count\": $(length(made) - 1)}}\n")
             end
         end
     end
