@@ -454,17 +454,18 @@ function list_called_families(program::Program)
     return families
 end
 
-# The slots that the run can reach because of the answer of a question, or an empty list.
+# The slots that the run can reach because of the answer of a question, or an empty list. A question without a valid answer is one that this program does not need, such as a question that
+# only a record of another program names.
 function list_reached_slots!(program::Program, number::Int, has_own_property::Bool)
     names = program.names
     question = program.questions[number]
-    if question.kind == ASK_RESULT_TYPE
+    if get_question_state(program, number) != STATE_VALID
+        return Int[]
+    elseif question.kind == ASK_RESULT_TYPE
         if has_slot_start(names, question.name, SELECT_SLOT_START)
             return list_unasked_codes(program, get_inner_slot(names, question.name), get_answer_text!(program, question.answer))
         end
         return [question.name]
-    elseif get_question_state(program, number) != STATE_VALID
-        return Int[]
     elseif is_body_kind(question.kind) && has_own_property
         return list_used_codes(program, question.answer)
     elseif question.kind == ASK_FUNCTION
