@@ -959,8 +959,8 @@ void prepare_calls(size_t memory_size);
 void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
-bool has_made_types(void);
-bool has_unnamed_selection(void);
+void record_made_types(void);
+bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
@@ -1016,6 +1016,8 @@ void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 bool has_type_name(char **table, const char *value, const char *type_name);
+// Puts the name of a type into the record of a test, because a text of the run has it.
+void record_type_name(char **table, int64_t type);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
 
@@ -1027,6 +1029,8 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void use_test_clock(bool is_test);
+void note_outside_use(void);
+bool was_outside_used(void);
 int64_t read_run_clock(TaskLine *tasks);
 void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);

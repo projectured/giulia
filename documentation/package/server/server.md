@@ -157,9 +157,9 @@ this program, and reads from the store only what the holder does not have.
   the types have that the run can make (`ask_run_names!`), because the names of their fields depend on them. The answers of the compiler for this stay
   in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
   the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
-  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
+  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
-  also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
+  also the tests with a kept result, and with `--again-outside` only those whose kept result can be old. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
   writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
 
 ## The commands that need more than one request

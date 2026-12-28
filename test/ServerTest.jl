@@ -442,18 +442,16 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
         end
         with_server() do server
             set_without_tests(server, "main", WEAK_REFERENCE_TESTS)
-            tests = ["[\"test_empty()\", \"test_held()\"]", "[\"test_empty()\"]", "[\"test_empty()\"]"]
-            for ran in tests
-                answer = ask_server(server, "test", "main").text
-                @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
-            end
+            answers = [ask_server(server, "test", "main").text for _ in 1:2]
+            @test startswith(answers[1], "{\"passed\": 2, \"problems\": []") && endswith(answers[1], "\"ran\": [\"test_empty()\", \"test_held()\"]}\n")
+            @test startswith(answers[2], "{\"passed\": 2, \"can_be_old_count\": 1, \"problems\": []") && endswith(answers[2], "\"ran\": []}\n")
         end
     end
 
-    @testset "a test that uses the memory of C runs each time" begin
+    @testset "the result of a test that uses the memory of C can be old" begin
         with_server() do server
             set_without_tests(server, "main", C_MEMORY_PROGRAM)
-            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"outside_count\": 1, \"problems\": [], ")
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
             @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end

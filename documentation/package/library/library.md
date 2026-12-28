@@ -932,7 +932,7 @@ end
   No `catch` takes this end. A link and a `..` can name another place too.
 - **The folders above,** `/tmp` and `/`, exist for `stat` and its questions, such as `isdir`, and for `realpath`, so that `mkpath` and `cp` work.
 - **A test can write 1 GB,** and the write that comes above it ends the test. The folder can lie in the memory of the machine.
-- **A test that declares `outside_effect`** uses the files of the machine. It runs each time.
+- **A test that declares `outside_effect`** uses the files of the machine. Its result can be old then.
 
 ### The files of the machine in a test
 

@@ -11,6 +11,7 @@ const PROCESSOR_OPTION = "--processor"       # `build` makes code for the proces
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
+const OLD_AGAIN_OPTION = "--again-outside"   # `test` runs the tests whose kept result can be old
 const MESSAGE_OPTION = "--message"           # the text for the commit of git comes after it
 
 # Answer one request. A request that fails changes nothing.
@@ -64,6 +65,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
     elseif command == "test" && length(remove_text(parameters, "--all")) == 1
         return answer_tests(store, holder, remove_text(parameters, "--all")[1], level, read_answer_limit(parameters))
+    elseif command == "test" && has_text(parameters, OLD_AGAIN_OPTION) && length(remove_text(remove_text(parameters, "--all"), OLD_AGAIN_OPTION)) == 1
+        branch = remove_text(remove_text(parameters, "--all"), OLD_AGAIN_OPTION)[1]
+        return answer_old_tests_again(store, holder, branch, level, read_answer_limit(parameters))
     elseif command == "test" && has_text(parameters, AGAIN_OPTION) && parameters[1] != AGAIN_OPTION
         named_tests = remove_text(remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), "--all")
         return answer_tests_again(store, holder, parameters[1], named_tests, level, read_answer_limit(parameters))

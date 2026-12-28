@@ -531,7 +531,7 @@ function end_change_answer(changes::ChangeAnswer, bound::BoundProgram, number::I
     runs_tests = is_tested && !has_test_results(move.check)
     tests = make_json_writer()
     if runs_tests
-        tests = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], room, make_no_candidate(), changes.lost_uses)).value
+        tests = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, false, Int[], room, make_no_candidate(), changes.lost_uses)).value
     end
     open_uses = sort_lost_uses(choose_uses(changes.lost_uses, false))
     texts = sort_lost_uses(choose_uses(changes.lost_uses, true))
