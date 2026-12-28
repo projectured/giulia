@@ -391,10 +391,16 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------- the types of the values
 
+# Whether the node of a value has its type where `find_value_type!` gave none, because an unknown type stands in the type. A call that never comes back also has a type in its
+# node, `nothing`, but only for its code: no value has this type.
+function keeps_unknown_type(checker::FunctionChecker, node::Node, type::Int)
+    return type == 0 && checker.hides_types && node.type != 0 && names_unknown_type(checker.program.names, node.type)
+end
+
 # The type of a value when the check knows the kind of the value, also when an unknown type stands in its braces: `Vector{#T {Any}}`. Else 0. `type` is what
 # `find_value_type!` gave for the node.
 function get_checked_type(checker::FunctionChecker, node::Node, type::Int)
-    if type == 0 && checker.hides_types && node.type != 0 && !is_open_type(checker.program, node.type)
+    if keeps_unknown_type(checker, node, type) && !is_open_type(checker.program, node.type)
         return node.type
     end
     return type
@@ -402,7 +408,7 @@ end
 
 # The type of a value for a place that takes each type, such as a variable: the hidden type when the check knows nothing about the value.
 function get_kept_type(checker::FunctionChecker, node::Node, type::Int)
-    if type == 0 && checker.hides_types && node.type != 0
+    if keeps_unknown_type(checker, node, type)
         return node.type
     end
     return hide_missing_type(checker, type)

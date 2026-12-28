@@ -1769,9 +1769,18 @@ static int64_t find_named_part(char **table, const Tuple *tuple, const Text *nam
     return 0;
 }
 
+static int64_t find_exact_type(char **table, const char *value);
+static bool is_program_fixed(void);
+
+// Throws the `FieldError` of Julia, which has the exact type of the tuple. A run whose program can change makes no new type, so it returns.
+static RARE void throw_part_error(char **table, const Tuple *tuple, const Text *name) {
+    if (is_program_fixed()) stop(table, FAULT_FIELD, find_exact_type(table, (const char *)tuple), (int64_t)find_symbol(table, name));
+}
+
 static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
     int64_t index = find_named_part(table, tuple, name);
     if (index) return take_part(table, tuple, index);
+    throw_part_error(table, tuple, name);
     const char *names = read_part_names(table, tuple);
     if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
     else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
@@ -3160,9 +3169,9 @@ static int64_t find_field_entry(const TypeDescription *description, const Text *
 _Noreturn static RARE void stop_search(char **table, const char *value, int64_t entry, const Text *name) {
     int64_t type = get_type(value);
     // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
-    if (entry == NO_FIELD && is_named_tuple(table, value))
-        stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
-    // The language has no `typeof` for a tuple in the place of an open type, and a `FieldError` holds the type.
+    bool has_part = entry == NO_FIELD && is_named_tuple(table, value) && find_named_part(table, (const Tuple *)value, name);
+    if (has_part) stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
+    if (entry == NO_FIELD && is_tuple(table, value)) throw_part_error(table, (const Tuple *)value, name);
     if (entry == NO_FIELD && is_tuple(table, value)) stop_field(table, "a value of %s has no field %s", get_type_name(table, (int64_t)value), name->bytes);
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
     if (entry == JULIA_FIELD) stop_field(table, "the language does not have the field %s of %s", name->bytes, name_type(table, type));
@@ -4110,17 +4119,19 @@ static bool is_found_type(const FoundType *found, const int64_t *form, const int
     return true;
 }
 
-// `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
-static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+// The entry for a form with some types, or the older one of its two entries, which stands first then.
+static FoundType *find_type_place(const int64_t *form, const int64_t *types, int64_t count) {
     uint64_t hash = (uint64_t)form;
     for (int64_t index = 0; index < count; index++) hash = hash * 31 + types[index];
     FoundType *found = found_types[hash * 0x9E3779B97F4A7C15 >> 56];
-    if (is_found_type(&found[0], form, types, count)) return found[0].type;
+    if (is_found_type(&found[0], form, types, count)) return found;
     FoundType second = found[1];
     found[1] = found[0];
     found[0] = second;
-    if (is_found_type(&found[0], form, types, count)) return found[0].type;
-    int64_t type = read_made_type(table, form, types, count);
+    return found;
+}
+
+static void set_found_type(FoundType *found, const int64_t *form, const int64_t *types, int64_t count, int64_t type) {
     if (found->room < count) {
         found->types = reallocate(found->types, count * sizeof *types);
         found->room = count;
@@ -4129,10 +4140,49 @@ static int64_t make_computed_type(char **table, const int64_t *form, const int64
     found->type = type;
     found->count = count;
     memcpy(found->types, types, count * sizeof *types);
-    return type;
 }
 
-static int64_t make_type(char **table, const int64_t *form, const int64_t *types) { return make_computed_type(table, form, types, PARAMETER_LIMIT); }
+// `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
+static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+    FoundType *found = find_type_place(form, types, count);
+    if (!is_found_type(found, form, types, count)) set_found_type(found, form, types, count, read_made_type(table, form, types, count));
+    return found->type;
+}
+
+// The last types that the forms of the general codes gave, with the list of the types of the type parameters. Equal lists have one address.
+typedef struct {
+    const int64_t *form, *selected;
+    int64_t type;
+} FormResult;
+
+static FormResult form_results[FOUND_PLACE_COUNT][2];
+
+static int64_t make_type(char **table, const int64_t *form, const int64_t *selected) {
+    FormResult *found = form_results[((uint64_t)form * 31 + (uint64_t)selected) * 0x9E3779B97F4A7C15 >> 56];
+    if (found[0].form == form && found[0].selected == selected) return found[0].type;
+    FormResult second = found[1];
+    if (second.form != form || second.selected != selected) second = (FormResult){form, selected, read_made_type(table, form, selected, PARAMETER_LIMIT)};
+    found[1] = found[0];
+    found[0] = second;
+    return second.type;
+}
+
+// The list of the types of the type parameters for a call in which one of them stands for a tuple in the place of an open type. `marked` is the list of the selection, and `values` has
+// the value at each place of the call whose type is open there, or NULL. The exact types of the tuples give each type parameter its type.
+static const int64_t *complete_selected_types(char **table, const int64_t *marked, const char *const *values) {
+    const KeptTypes *kept = (const KeptTypes *)((const char *)marked - TUPLE_LIST_MARK - offsetof(KeptTypes, types));
+    int64_t types[kept->count + 1];
+    for (int64_t place = 0; place < kept->count; place++) {
+        types[place] = kept->call_types[place];
+        if (types[place] & TYPE_VALUE_MARK || is_part_value(types[place]) || !is_any_tuple(table, types[place])) continue;
+        if (!values[place]) stop_match(table, "a type parameter as a type, when its value is a tuple in the place of an open type,");
+        types[place] = find_exact_type(table, values[place]);
+    }
+    FoundType *found = find_type_place(kept->call_types, types, kept->count);
+    if (!is_found_type(found, kept->call_types, types, kept->count))
+        set_found_type(found, kept->call_types, types, kept->count, (int64_t)keep_selected_types(table, kept->method, types, kept->count));
+    return (const int64_t *)found->type;
+}
 
 // The next use of a form reads the types of the program again, because the program changed.
 void forget_known_types(void) {
@@ -4141,7 +4191,7 @@ void forget_known_types(void) {
     // A write to an empty type would give the process a page of memory for it. A run that stopped inside `read_made_type` can leave the first type of a place empty and the second one not.
     for (int64_t place = 0; place < FOUND_PLACE_COUNT; place++)
         for (int64_t index = 0; index < 2; index++)
-            if (found_types[place][index].form != NULL) found_types[place][index].form = NULL;
+            if (found_types[place][index].form != NULL || form_results[place][index].form != NULL) found_types[place][index].form = form_results[place][index].form = NULL;
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"

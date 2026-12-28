@@ -2185,6 +2185,8 @@ function make_open_value_steps()::Vector{OpenStep}
         OpenStep("function compare_held(holder::Tuple{Holder,Int}, other::Tuple{Holder,Int})\n return holder !== other\nend", STEP_OPEN_USE, "!=="),
         OpenStep("function get_number(value::Any)\n return objectid(value)\nend", STEP_OPEN_USE, "objectid"),
         OpenStep("function get_part_number(holder::Holder)\n return objectid(holder)\nend", STEP_OPEN_USE, "objectid"),
+        # The value can be a tuple, whose type the run process finds from its parts.
+        OpenStep("function has_number(value::Any)\n return typeof(value) === Int\nend", STEP_OPEN_USE, "typeof"),
         OpenStep("function has_description(value::Any)\n return hasmethod(describe, Tuple{typeof(value)})\nend", STEP_OPEN_USE, "hasmethod")]
 end
 
@@ -2267,7 +2269,7 @@ function make_exact_method_texts()::Vector{String}
         "function set_union_field(object::Union{Nothing,Place}, text::String)\n object.value = text\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
         "function make_place(value::Any)\n return Place(value)\nend",
-        "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
+        "function compare_exact(value::Any, shape::Shape)\n return value === 1 || value === nothing || typeof(shape) === Box\nend",
         "function add_twice(count::Int)\n add = (value::Int) -> value + count\n return add(add(1))\nend",
         combine_texts(["function count_items(values::Vector{Int})\n count = 0\n step = () -> begin\n  count = count + length(values)\n end\n step()\n",
                        " return count\nend"]),

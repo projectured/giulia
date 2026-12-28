@@ -2922,6 +2922,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
        tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker, node)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+    elseif name == NAME_TYPEOF && node.children[1].type != 0 && (is_run_tuple(program, node.children[1].type) || can_be_open_tuple(program, node.children[1].type))
+        # The run process finds the type of a tuple from its parts. A tuple with a part of an open type goes into a box for this question.
+        add_box!(facts, checker, node.children[1].type, NAME_ANY, node.children[1])
+        add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)
     if name == NAME_UNSAFE_STRING

@@ -191,7 +191,7 @@ The process keeps a table of the types that it knows, by the name before the bra
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
-- **`make_type` keeps the last types that it gave,** by the address of the form and the types of the type parameters. A loop that makes the same types again reads no form, which takes about half of the
+- **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
 - **An element of a new array and a field that a `new` leaves out** are 0, or `nothing` when the type is a union with `Nothing` and no type of the union is or holds an address in Julia. Only the run knows the type, so
@@ -206,6 +206,18 @@ with the name `Box` looks: the calls of its values, the limits of the type param
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
 - **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
 - **A row in the record of a test** never has a made type, because the next process gives the number to another type. The next run makes this selection again.
+
+#### The exact type of a tuple
+
+A tuple in the place of an open type holds the type of each part, and no number of its own type ([decision 151](../../design/architecture-decisions.md#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). `find_exact_type` in
+[MadeType.h](../../../runtime/MadeType.h) gives this number from the types of the parts, and makes the type when no text of the program names it. Three places ask for it:
+
+- **`typeof(value)`** asks with the question `TYPE_QUESTION_OF_VALUE` when the value is a tuple.
+- **A general code whose type parameter stands for such a tuple** asks at its start with `TYPE_QUESTION_SELECTED`. The address of its list has the lowest bit set (`TUPLE_LIST_MARK`). `complete_selected_types` takes the types of the selection and the
+  values of the call, finds the exact types of the tuples, and gives the address of the list for these types. The process keeps this list like each other one.
+- **A name that no part has** throws a `FieldError` with this type, when the program of the run can not change.
+
+A made type of a struct or of a tuple with names has the names of its fields too, so `fieldnames(typeof(value))` and `hasfield(typeof(value), name)` find them (`find_made_fields`).
 
 A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds in the table, and stops when a word or the name is not that of the compiler. The random rounds
 `type-parameters` use it.

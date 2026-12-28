@@ -93,12 +93,32 @@ rule adds a slot or a type:
 
 - **The builder keeps a method when it is not sure.** A test such as `x isa Circle` names the type, so `Circle` counts as made.
 - **A build refuses the same programs as a run.** An error in a method that the file does not have still stops the build. Without this, an edit in another place could bring an old error.
-- **A list method of the library needs an own list.** The language computes `length`, `==`, `iterate` and four other functions itself for each array ([the own methods](../compiler/language.md#the-own-methods-of-an-operation)). So a method of them for `AbstractVector` is in the file only when the program also makes a value of its own types that the method takes.
+- **A list method of the library needs a value for which the language computes nothing.** The language computes `length`, `==`, `iterate` and five other functions itself for each array
+  ([the own methods](../compiler/language.md#the-own-methods-of-an-operation)). So a method of them for `AbstractVector` is in the file only when the program can make a value that needs the method: one of its own types, or one for which the
+  language computes nothing. For example, the run process computes `items[2]` for an array, but it computes no `items[]` and no `items[[1, 3]]`. The builder asks the same function as the
+  check of a program, `has_language_meaning`.
 - **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
-- **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
+- **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
+  methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
   with ``internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.``
 - **The text does not cover a missing block of data.** The run process reads some slots as data, such as the lists of types and the blocks `forms`. When one of them is not in the file, the run can end with a signal and no text.
 - **An open `getindex` or `setindex!` keeps the text of its index.** The error of an index that is no number shows the index, such as `invalid index: Level(2, "b") of type Level`. So the code names a slot `ended T` (`find_index_end`), and the builder keeps it.
+
+### The time of the search
+
+The whole editor has about 130,000 functions, and its open calls can select many thousands of methods. A comparison of each of these methods with each made type would need most of the time of the build. So the builder compares as few pairs as it can:
+
+- **Methods that wait for the same thing share one search.** A `PlaceSearch` stands for a pair of types: that of a place in the call, and that of the method at this place. It compares each made type one time, and each `WaitingMethod` has the numbers of its searches.
+- **A search looks only at the made types with the names of its place.** A value can be at a place only when the name of its type, or of a type above it, is the name of the type of the place. So `MadeTypes` has a list of made types for each name. A place for `Shape` never
+  meets a `String`. A union has the names of its members, all tuples share one name, and a place of the type `Any` meets each made type. `list_place_names` gives the names of a place, and `list_made_names` those of a made type.
+  **A new rule of `can_meet` needs a look at these two functions:** when a value fits a place and the two have no name in common, the builder leaves out a method that a run needs.
+- **The lists keep what they read.** `list_direct_names!` reads the slots of a code one time, and `can_write_end!` keeps the slots whose code it knows.
+
+The row "a build without an edit, 2000 methods behind open calls" of [run-measures.jl](../../../test/run-measures.jl) guards this. Two times as many methods need 2.1 to 2.3 times as many instructions:
+
+| Methods behind open calls | 1,000 | 2,000 | 4,000 |
+| --- | --- | --- | --- |
+| Instructions of a build without an edit, on 2026-12-27 | 0.56 G | 1.20 G | 2.79 G |
 
 A new form of the language needs a rule here and a program in [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl) in two cases: it makes a value in an open place and its code does not name the type, or the code of an open call names a new kind of slot.
 
@@ -213,7 +233,7 @@ The print of a value is code of the language ([machine-code.md](../compiler/mach
    stands for all types, and the file then has no other of these functions.
 3. **The run process calls the function** before the run leaves its stack, so the value is still in memory. `write_end_text` of [Executable.c](../../../runtime/Executable.c) finds it by the type of the value. The function calls `showerror` with a buffer. When
    `showerror` throws, a `catch` in the function gives the name of the type and the type of the second exception.
-4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error (`can_write_end`). The program itself does not call this `show`, so
+4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error (`can_write_end!`). The program itself does not call this `show`, so
    the build does not stop for it.
 
 A run in `giulia` prints such a value in C, so a test compiles nothing for the slot `ended NoLabel`. A file that can end only with a fault, or with the text of an `error`, has no print of a value.
