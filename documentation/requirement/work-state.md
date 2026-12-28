@@ -16,8 +16,8 @@ it and gives the sign.
 
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
-| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | its exact run and all 54 kinds; the near tests pass |
-| 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | its exact run and all 54 kinds; the near tests pass |
+| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | the repair of four differences that the random comparisons found: the load of a store, the reader, the printer and one warning. Then one more seed. |
+| 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | the repaired commit of place 2; its exact run has no row over 2 % |
 | 4 | `lists-in-brackets` with `names-of-function-types`, `library-log` and `memory-profile` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, and `giulia profile --memory` | the joined commit of place 3 |
 | 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 4 |
 
