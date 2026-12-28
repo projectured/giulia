@@ -43,7 +43,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
 | `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
-| `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | in work; it stops when it saves less than 5 % in four test sets of the editor |
+| `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | built: 15.8 % fewer cycles in three slow test sets of the editor. It waits for the word for its land; the proposal is one land together with `macro-forms-next`. |
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
@@ -121,6 +121,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
+| 282 | a time limit that ends a run while the table of the selected methods grows leaves a wrong size, so the next run can read behind the table. The branch of 262 can cover it. | read in the code; no run showed it |
 
 **A program that Julia takes, and Giulia refuses.**
 
@@ -179,7 +180,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 282 |
+| fault | 283 |
 | decision | 299 |
 | kind of a question | 55 |
 | kind of a node | 70 |
