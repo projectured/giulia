@@ -51,7 +51,24 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
   - [x] **The variable** (fault 259), and the form `limit::Any = 1`
     ([decision 285](../../documentation/design/architecture-decisions.md#the-variable)). The cause of fault 259 was a first value whose type only the run knows in part: `[first[1]]` and then a
     `Union{Nothing,Vector{Int}}`. 3,200 random programs with a written type are equal to Julia.
-  - [ ] **The measures,** and the list of the forms of the converter that can go away.
+  - [x] **The list of the forms of the converter that can go away,** in the table below. The converter does not change in this step.
+  - [ ] **The measures:** no build and no run gets slower.
+
+  I counted the uses in the text that the converter made of the whole platform with its tests, 27,018 functions, on 2026-12-28 at 02:15. The lines are those of `tool/converter` at 7819ce177, with their comments.
+
+  | Form of the converter | Uses | Lines | What takes its place |
+  | --- | ---: | ---: | --- |
+  | `list_values` and `make_value_list`, for `[a, b]` with variables | 48 | 28 | `[a, b]`, as in the source |
+  | `has_two_structs` and `find_made_struct`, which write `collect_shared((a, b))` | 34 | 19 | `[a, b]`. Its type is now that of Julia also for two types of one family, which `collect_shared` does not give |
+  | four branches of `write_list!`, and the form `:open_list` with its two messages and its reason | | 8 | nothing |
+  | `x = open_value(first)`, for a variable whose later value has another type | 670 | 0 | `x::Any = first`. The lines of the converter change their form and stay |
+  | **Together** | **752** | **55** | |
+
+  - **`open_name!`, `write_first_value!` and the set `opened_names` stay,** because P8 keeps the case: Giulia refuses the variable first, and the converter writes the type then. Only the first line gets the type, also when the first value comes
+    from two branches: a second `x::Any = value` is an error in Julia and in Giulia. The function `open_value` stays too, because a part, an argument and a target of an index use it.
+  - **The converter drops the type of `x::Type = value` in the source** and has the reason `:type_assertion` for it. It can write the form as it stands now. No function of the editor has such a variable today, so this frees no definition.
+  - **The 607 calls of `narrow_list` and `narrow_filled_list` stay after this step.** They are lists from a comprehension, and these get the type of Julia with the branch `ranges-and-lists`. After its land, these two functions,
+    `narrow_to_first`, `collect_shared` and `find_shared_type` can go, 66 lines more.
 
 ### Part 3: functions of the library with the results of Julia
 

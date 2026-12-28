@@ -381,9 +381,10 @@ I ran small programs in stock Julia and in Giulia (3e5588f5c). Julia accepts eac
 |---|---|
 | a loop, a range with an open end, `enumerate`, an index, a write to an index, an operation, a call, `a, b = value`, `f(items...)`, a condition | accepted, and the run decides |
 | a method that calls itself, without a written result type | refused |
-| a variable, or the results of a method, with two types | refused: "x is Int, the value gives String" |
-| `x::Any = 1`, a variable with a written type | refused |
-| `[Circle(1), Square(2)]` and `[1, "a"]` | refused; with open values, the run ends |
+| a variable with two types | refused, and the message names the form: "x is Int, the value gives String; write `x::Any = …` at its first value". A later type that contains the first one makes the variable wider, as in Julia |
+| the results of a method with two types | refused: "the result of f(Int) is Int, the value gives String". The message does not name the form `::Any` yet |
+| `x::Any = 1`, a variable with a written type | accepted since the branch `places-with-two-types` |
+| `[Circle(1), Square(2)]` and `[1, "a"]` | accepted since the branch `places-with-two-types`, with the type of Julia; with open values, the run finds it |
 | a call of a method that always throws, as a value | refused: "gives no value" |
 
 So this plan has no change for a loop, an index, a call and an operation. In the table `ANSWER_FORMS` of the converter, no definition of the program uses the forms for `:open_loop`, `:open_parts`, `:open_list` and `:open_zip` any more. Six definitions use the form for `:open_operation`.
@@ -787,10 +788,11 @@ Counted in the converter at caa3c7382, with the comments of each function. Anoth
 |---|---|---:|---|
 | constants | `find_computed_constants!` 12, `has_same_value_again` 19, the branch in `write_constant!` 7; `StartConstant.jl` 45, on the branch `json-window` (e32fd0f9d) | 83 | 73 functions in the text, and the list `start_constants` of the rules |
 | methods that call themselves, or always throw | `write_missing_result!` 33, `find_stopping_functions!` 23, `never_returns` 17, `ends_with_throw` 6, the circles in `write_other_forms!` 7 | 86 | 3 of the 11 entries of `ANSWER_FORMS` |
-| places with two types | `narrow_list` 7, `narrow_to_first` 10, `find_shared_type` 13, and 3 calls | 33 | 1 entry |
+| places with two types | `list_values` 19, `make_value_list` 9, `find_made_struct` 13, `has_two_structs` 6, and 8 lines of `write_list!` and its messages, counted again at 7819ce177 in [the converter gets smaller](the-converter-of-projectured-gets-smaller.md) | 55 | 1 entry |
+| lists from a comprehension, on the branch `ranges-and-lists` | `narrow_list` 18, `narrow_filled_list` 7, `narrow_to_first` 7, `collect_shared` 21, `find_shared_type` 13 | 66 | |
 | local functions | `join_local_methods` 17, `join_methods` 30, the support for its error 9 | 56 | 1 |
 | the small functions | `iscntrl` 4, `isspace` 10, `write_in_base` 26, which is not needed today | 40 | 3 |
-| **This plan** | | **298** | |
+| **This plan** | | **386** | |
 | plan A, for comparison | `ElementType.jl` 161, `ListFunctions.gl` 486 without the 30 lines above | 617 | |
 
 - **`open_name!` 6, `write_first_value!` 11 and `open_value` 4 change their form and stay,** because P8 keeps one case.
@@ -938,6 +940,9 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   [the comparison by rounds](#an-edit-in-a-circle-the-comparison-by-rounds) from its start, as the assistant recommends. *Needs* step 2 of
   [the compiler names all](the-compiler-names-all-and-never-picks-one.md).
 - [ ] **Step 7: places with two types** (P8, P9). *Done when* each row of the first table of section 5 is accepted or has its message with the form to write. *Needs* nothing.
+  - [x] The variable and the array, as step 3 of [the converter gets smaller](the-converter-of-projectured-gets-smaller.md)
+    ([decision 285](../../documentation/design/architecture-decisions.md#285-the-array-and-the-variable-whose-values-have-two-types)).
+  - [ ] The message about the results of a method names the form `::Any` behind the arguments.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
 
