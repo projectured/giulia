@@ -198,7 +198,7 @@ The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is o
 an edit in a copy of a process write few pages of memory
 ([decision 94](../../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
 
-The compiler lists the questions that it computed, and those that got another record or another input (`computed` and `answered`). A server
+The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A server
 visits only the slots of these questions
 ([decision 16](../../design/architecture-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)).
 

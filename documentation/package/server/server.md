@@ -354,6 +354,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
+| `GIULIA_ORDER_SEED` | 0 | for the tests: a number above 0 mixes the order in which a request finds its answers. The answers and the store stay the same ([store.md](store.md)). |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
 | `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
 
@@ -368,6 +369,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
 | [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [StateOrder.gl](../../../server/StateOrder.gl) | the order in which a check writes its states |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the machine code of the functions of a program in the code file |

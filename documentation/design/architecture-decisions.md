@@ -6366,3 +6366,17 @@ of the processor. The processor then waits for the memory. So the search holds t
 - **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
   about the same for an array.
 - **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.
+
+## 290. The store does not depend on the order of the work
+
+**Built** ([StateOrder.gl](../../server/StateOrder.gl)). **The owner** agreed on 2026-12-27 that this step of [the check on many processors](../../plan/pending/the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory) comes first. **The form: a proposal.**
+When many threads check a program, the answers come in another order each time. The store must be the same each time, because the numbers in it choose the numbers of the slots and the bytes of the code file.
+
+- **The rule:** a check writes its states in the order of a walk. The walk starts at the questions that the request asked, in the order in which it asked them, and goes to all that they read, in the order of their records. Both orders come from the program alone. For example, the result types of
+  `draw_button` and `draw_window` get their numbers from the order of the two methods in the program, also when the type of `draw_window` was ready first.
+- **An answer that nobody reads gets no state.** A computation that stops at a missing answer can ask a question that its last run does not ask. Which questions these are depends on the order of the work. In a program of about 5,500 functions, 17 and 29 of 122,800 states differed for this reason
+  in two mixed orders. The next request that needs such an answer computes it.
+- **A question that has a state in the store always gets its new one,** also when nobody reads it any more. Without it, the next request would read the answer from before the edit.
+- **What stays outside of the walk,** the inputs with a text that nobody reads and the old states, comes in the order of the hashes of the names. The numbers of the names can not give the order, because a name that the compiler makes gets its number in the order of the work.
+- **Rejected:** a sort of all states by their names. It needs the texts of all names, and the walk needs only the records.
+- **Shown by:** the random comparison `orders` ([OrderComparison.jl](../../test/OrderComparison.jl)). The variable `GIULIA_ORDER_SEED` mixes the order in which a request finds its answers.

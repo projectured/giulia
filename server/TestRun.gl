@@ -390,7 +390,24 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
             fault, calls, tasks))
         place = start + div(size + 7, 8)
     end
-    return results
+    return order_results(results, tests)
+end
+
+# The results of some tests in the order of the tests. Many processes run them, and the results come in the order in which the tests end. The numbers that the store gives to
+# the names and the runs of the results must not depend on this order.
+function order_results(results::Vector{TestResult}, tests::Vector{Int})
+    places = make_number_map()
+    for index in 1:length(results)
+        set_value!(places, results[index].test, index)
+    end
+    ordered = TestResult[]
+    for test in tests
+        place = find_value(places, test)
+        if place != 0
+            push!(ordered, results[place])
+        end
+    end
+    return ordered
 end
 
 # The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types. The slot

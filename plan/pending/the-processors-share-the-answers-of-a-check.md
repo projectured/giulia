@@ -497,15 +497,16 @@ The answers themselves, about 0.3 GB, are one time in the common part. So the la
 
 **The form: threads with one memory, and three rules of the copies.** The memory decides, and not the time. The search on many threads takes away the largest reason against threads, and it gives nothing to copies, because their processors all have work already.
 
-**The check of the whole editor,** about 22,050 definitions. Only the first row is measured. The gain of the fetch ahead comes from a run beside other work (marks of 9.3 s in place of 25.1 s), and its number on a quiet computer is open:
+**The check of the whole editor,** about 22,050 definitions. Only the first row is measured. The gain of the fetch ahead comes from runs beside other work, where all searches needed 40 % less time. On a quiet computer this gives 20 s of searches in place of 33 s (calculated). All times are from before [the methods that can fit a call](../../documentation/package/compiler/questions.md) become an answer of the store, which makes the check much shorter. So the limits of the probe in step 3 are ratios to one thread:
 
 | | Time | Largest memory |
 |---|---|---|
-| one process today | 88 s | 2.2 GB |
+| one process before the fetch ahead | 88 s | 2.2 GB |
+| one process, and the search fetches ahead | 75 s | 2.2 GB |
 | 8 copies, the form of the probe | 25 to 28 s | about 9 GB |
-| 8 copies, and the search fetches ahead | 20 to 23 s | about 9 GB |
-| 8 threads with the search of today | 42 s | about 2.2 GB |
-| 8 threads, and the search fetches ahead | 28 s | about 2.2 GB |
+| 8 copies, and the search fetches ahead | 20 to 24 s | about 9 GB |
+| 8 threads with the search before the fetch ahead | 42 s | about 2.2 GB |
+| 8 threads, and the search fetches ahead | 29 s | about 2.2 GB |
 | **8 threads, and the search fetches ahead and runs on 8 threads** | **15 s, and 24 s with more losses** | **about 2.2 GB** |
 
 - **The copies** come from section 3.8: 3.1 to 3.6 times as fast as one process, with 4.1 times its memory. Nobody measured the fetch ahead with 8 processes, which share one path to the memory.
@@ -544,7 +545,7 @@ end
 
 1. [ ] **The store does not depend on the order of the work.** This is step 2 of section 7 without a change. It runs on one thread. It starts when the search that fetches ahead is on `main`.
 2. [ ] **The state of a computation gets an object of its own,** `Worker`, apart from `Program`. It starts at the same time, runs on one thread and changes no byte of a store. No exact measure of an edit gets worse by more than 0.5 %.
-3. [ ] **A probe with threads,** on a branch that never lands, when the run process has threads. It checks the whole editor with 1, 2, 4 and 8 threads. **It stops and goes back to the owner** when 8 threads need more than 22 s, which is 4 times as fast as today, when they need more than 1.5 times the memory of one thread, or when
+3. [ ] **A probe with threads,** on a branch that never lands, when the run process has threads. It checks the whole editor with 1, 2, 4 and 8 threads. **It stops and goes back to the owner** when 8 threads are less than 4 times as fast as one thread of the same program, when they need more than 1.5 times its memory, or when
    a program with one thread gets more than 2 % slower.
 4. [ ] **The check and the plan of the tests on many threads,** with the proof of section 8 for threads.
 
