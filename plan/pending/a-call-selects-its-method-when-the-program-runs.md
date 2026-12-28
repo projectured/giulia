@@ -3354,8 +3354,11 @@ type of a value stay out. The exact code in place of the general code (the rest 
 
 ### Two designs for the test sets of ProjecturEd
 
-These are proposals of the assistant of 2026-12-28. Nothing of them is built, and each one waits for its own word of the owner. The counts come from the fifth run of the platform tests of ProjecturEd and from the
-kernel tests. Stock Julia gives the results in the two examples. The costs are estimates; no build shows them.
+The owner approved on 2026-12-28 that both are built on a branch, in this order, without a land. The counts come from the fifth run of the platform tests of ProjecturEd and from the kernel tests. Stock Julia gives the results
+in the two examples. The branch is `fields-of-open-types`, made from `editor-build-group` 7289091e0.
+
+- [x] Design 1: `fieldnames`, `fieldcount`, `hasfield` and `fieldtype`.
+- [ ] Design 2: `Box{V}(value)`.
 
 **Design 1: the fields of a type that leaves a type parameter open** (a part of step 4.4)
 
@@ -3363,14 +3366,23 @@ kernel tests. Stock Julia gives the results in the two examples. The costs are e
     type = Page
     fieldnames(type), hasfield(type, :size), fieldtype(type, :title)     # Julia: (:title, :size, :list), true, Item
 
-- *Today:* the check refuses the call with `Page` in the text, and the run stops: "the language does not find the fields of Page, which leaves a type parameter open".
+- *Before:* the check refused the call with `Page` in the text, and the run stopped: "the language does not find the fields of Page, which leaves a type parameter open".
 - *The run:* `fieldnames`, `fieldcount` and `hasfield` read only the names of the definition. The compiler has them for a type that the run makes (`make_made_field_names`), and gives them to the run for `Page` too.
-- *`fieldtype` belongs to it,* because `convert_document_to_object` asks it for each name. The type of a field has the limit in each open place: `Item` for `title::A`, `Any` without a limit, `Vector` for `list`.
+- *`fieldtype` belongs to it,* because `convert_document_to_object` asks it for each name. An open type parameter gives its limit: `Item` for `title::A`, and `Any` without a limit.
 - *Stays a stop:* `fieldtype` where Julia gives a type with a `where` that the language has not, such as `Tuple{A,Int} where {A<:Item}`, and the fields of `Vector`, `UnionAll` and `DataType`, which only Julia has.
-- *Time:* as for `Box{Int}`: one row for each type at the first question, then one look up. *Size:* only a program that asks for fields has the names. The complete test program has 375 such structs with 1,468 fields:
-  about 12 kB of names and 12 kB of field types.
-- *Gain:* 20 test sets of the platform stop first at this message. A second stop can stand behind it, so the number of the sets that pass is not known. Three more sets ask for the fields of `UnionAll` or `DataType`,
-  and this design does not help them.
+- *Time:* as for `Box{Int}`: one row for each type at the first question, then one look up.
+- *Gain:* 34 test sets of the platform and 23 of the formats stop at this message, by the count of 2026-12-28. A second stop can stand behind it, so the number of the sets that pass is not known.
+
+**What the build of design 1 decided** (choices of the assistant):
+
+- *Where the types stand:* the description of `Page` has the number of its fields and the type number of each one behind the types in the braces. The names stand where the names of `Page{Int,Int}` stand.
+- *Which types `fieldtype` gives:* a type parameter gives its limit. Julia puts a `where` around each other type that names one, such as `Union{Nothing,B} where B`. The check refuses it, and a run ends there. `Vector{T}` gives `Vector`,
+  because `Vector{T} where T` is the type `Vector` itself. The name must be the one of the definition of `Vector`: for `list::Vector{B}` of `Page`, Julia gives a type that prints as `Vector` and is not `===` to it, so this is a stop.
+- *A type that the run made and no text names,* such as `Couple{Label}`, has its names, and `fieldtype` ends the run with its own reason.
+- *Size:* the descriptions name the types of the fields, so an executable reaches them. A program beside the library has 142 functions in place of 139 and 512 bytes more. A program with a dictionary has 541 as before and 64 bytes
+  more. The bound in `ExecutableSlotsTest` is 25 in place of 20. No measure of the whole editor exists.
+- *A fault of `main` that this step repairs:* an array type that the run made had no fields. `fieldcount(Vector{T})` gave 0 for such a type, and Julia gives 2.
+- *Stays open:* `Dict`, `Set` and other types of the library have other fields in Julia, for `Dict` as for `Dict{String,Int}`.
 
 **Design 2: `Box{V}(value)` when an own method and the default constructor can both take the call** (the stop that step 3.5 left)
 
