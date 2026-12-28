@@ -40,12 +40,16 @@ const REPORTED_TEXT = """
                 fill_memory(12)
             end
         elseif mode == "exception"
-            run_in_arena() do
-                try
-                    run_in_arena(() -> throw(Fault(make_name(number))))
-                catch exception
-                    exception isa Fault && fill_memory(12)
+            try
+                run_in_arena() do
+                    fill_memory(12)
+                    run_in_arena() do
+                        fill_memory(12)
+                        throw(Fault(make_name(number)))
+                    end
                 end
+            catch exception
+                exception isa Fault && (old.name = exception.name)
             end
         elseif mode == "inner"
             run_in_arena() do
