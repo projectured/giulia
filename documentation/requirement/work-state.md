@@ -18,10 +18,11 @@ it and gives the sign.
 | --- | --- | --- | --- | --- |
 | 1 | `functions-and-keywords` | Giulia operation functions | `typeof(f)` at each place of a type, keywords in a call of a function that is a value, and the repair of fault 281 | its exact run; all 54 kinds passed |
 | 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | place 1 |
-| 3 | `lists-in-brackets` with `names-of-function-types`, `library-log` and `memory-profile` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, and `giulia profile --memory` | the joined commit of place 2 |
-| 4 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 2 |
+| 3 | `tests-after-a-change` with `build-plan-done` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | the joined commit of place 2 |
+| 4 | `lists-in-brackets` with `names-of-function-types`, `library-log` and `memory-profile` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, and `giulia profile --memory` | the joined commit of place 3 |
+| 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 3 |
 
-Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. Of the places 3 and 4, the one that is ready first goes first. The owner approved on 2026-12-28 that the two branches of place 4 land as one, when all tests pass and no measure is more than 2 % worse.
+Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. Of the places 4 and 5, the one that is ready first goes first. The owner approved on 2026-12-28 that the two branches of place 5 land as one, when all tests pass and no measure is more than 2 % worse.
 
 **Losses that the owner accepted for these lands,** against the record on `main`. A larger one is a new question.
 
@@ -42,10 +43,9 @@ The owner approved the work on these branches. Each land still needs its own wor
 
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
-| `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches: 1.3 to 1.7 s in the whole editor, and 60 to 71 s before | all three steps are built, and the last checks run. Then the question for the land comes. |
-| `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 4 |
+| `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 5 |
 | no branch yet | Giulia memory profiler | two things: the types of a method stay for the next call (`check_tuple_selection!`), which can make the first check of the whole editor up to 16 % faster; and `giulia profile --live`, the values that stay alive and what holds them | started on 2026-12-28 |
-| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 4. |
+| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
 | `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
@@ -57,7 +57,7 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 
 | Branch | Session | What it holds | Land |
 | --- | --- | --- | --- |
-| `third-shared-entry` | Giulia team | step 2 of [the copy between two stores](../../plan/pending/a-store-copies-the-versions-of-another-store.md), short answers of `compare`, and repairs of seven faults | approved on 2026-12-25. Its place is after place 4, because the editor and its speed go first. It has conflicts with `main` in 26 files. First, the test of each fault runs on `main`, and a part that `main` does not need goes away. |
+| `third-shared-entry` | Giulia team | step 2 of [the copy between two stores](../../plan/pending/a-store-copies-the-versions-of-another-store.md), short answers of `compare`, and repairs of seven faults | approved on 2026-12-25. Its place is after place 5, because the editor and its speed go first. It has conflicts with `main` in 26 files. First, the test of each fault runs on `main`, and a part that `main` does not need goes away. |
 | `old-value-list` | Giulia update struct | step 3 of [a changed struct in a live program](../../plan/pending/a-live-program-takes-a-changed-struct.md): the list of old values, and the repair of fault 118 | approved on 2026-12-25. Its place is after `third-shared-entry`. |
 | `function-values` | Giulia restrictions | the repairs of the faults 97, 100 and 119 | no word yet |
 | `function-argument-sets` | Giulia restrictions | step 3 of [the restrictions of a function](../../plan/pending/a-function-keeps-a-set-of-restrictions.md); it holds two commits of `function-values` | not finished |
@@ -95,7 +95,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 113, 192, 281 | `functions-and-keywords` | place 1 |
 | 238, 248, 274, 277 | `macro-forms-next` | place 2 |
 | 282 | `selection-rows` | place 2 |
-| 262 | `time-limit-sets-a-mark` | place 4 |
+| 262 | `time-limit-sets-a-mark` | place 5 |
 | 225, 226, 228, 229 | `simple-spellings` | its land |
 | 91, 98, 101, 102, 107, 114, 117, and a clearer message for 106 | `third-shared-entry` | its land. Fault 270 is the same as 117. |
 | 118 | `old-value-list` | its land |
