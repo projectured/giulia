@@ -235,11 +235,13 @@ The names of the selections of a test, from the numbers of each row: its slot, t
 block `methods f(T)` stands for its name in a text of the run.
 """
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
-    selections = Set{String}()
+    selections = read_made_types!(slots, numbers)
     place = 1
     while place <= length(numbers)
         select, count = numbers[place], numbers[place+1]
-        if slots[select] == Compiler.VALUE_FIELD_SLOT
+        if select == 0
+            # The row of a made type, which `read_made_types!` read.
+        elseif slots[select] == Compiler.VALUE_FIELD_SLOT
             # The name that the run looked for stands behind the type: the count of its bytes, and the bytes.
             name = count == 1 ? "" : String(reinterpret(UInt8, numbers[place+4:place+1+count])[1:numbers[place+3]])
             push!(selections, make_found_name(name, slots[numbers[place+2]]))
@@ -252,6 +254,79 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     end
     return selections
 end
+
+# The kinds of a made type, as `KEY_BRACES` and the others in `runtime/MadeType.h`.
+@enum MadeKind made_braces = 1 made_union made_tuple made_named_tuple made_open_tuple
+
+"""
+Give each type that a test made its slot in `slots`, from the rows with the slot 0. The slots of these types are in the record of the test, because a change of a struct changes each
+type with its name. The names that a text of the run has of them are there too.
+"""
+function read_made_types!(slots::Dict{Int,String}, numbers::Vector{Int})
+    found = Set{String}()
+    names = CompilerInJulia.make_names()
+    place = 1
+    while place <= length(numbers)
+        select, count = numbers[place], numbers[place+1]
+        if select == 0
+            slot = string(Compiler.TYPE_SLOT_START, names.texts[read_made_type(names, slots, numbers[place+3:place+1+count])])
+            slots[numbers[place+2]] = slot
+            push!(found, slot)
+            union!(found, list_shown_names(slot))
+        end
+        place += 2 + count
+    end
+    return found
+end
+
+"The type that a test made, from the words of its row: the kind, the name before the braces or the names of the parts, and the parts."
+function read_made_type(names, slots::Dict{Int,String}, words::Vector{Int})
+    kind = MadeKind(words[1])
+    if kind == made_union
+        return CompilerInJulia.make_union_type(names, read_made_parts(names, slots, words[2:end], false))
+    elseif kind == made_open_tuple
+        parts = read_made_parts(names, slots, words[2:end], false)
+        parts[end] = CompilerInJulia.make_repeated_part(names, parts[end])
+        return CompilerInJulia.make_tuple_type(names, parts)
+    elseif kind == made_braces
+        return CompilerInJulia.make_braces_type(names, read_family(names, slots, words[2]), read_made_parts(names, slots, words[3:end], true))
+    elseif kind == made_tuple
+        return CompilerInJulia.make_tuple_type(names, read_made_parts(names, slots, words[2:end], true))
+    end
+    is_limited, size = words[2] == 1, words[3]
+    start = 4 + cld(size, 8)
+    part_names = String(reinterpret(UInt8, words[4:start-1])[1:size])
+    type = CompilerInJulia.make_tuple_type(names, read_made_parts(names, slots, words[start:end], true))
+    return CompilerInJulia.make_named_tuple_type(names, CompilerInJulia.split_type_list(names, part_names * "}", 1), is_limited ? CompilerInJulia.make_limit(names, type) : type)
+end
+
+"""
+The number in `names` of each part in some words: a type, or a value such as `3` or `:name`. With `has_marks`, a mark stands before each part: 1 when the part is the limit with this type.
+"""
+function read_made_parts(names, slots::Dict{Int,String}, words::Vector{Int}, has_marks::Bool)
+    parts = Int[]
+    place = 1
+    while place <= length(words)
+        is_open = has_marks && words[place] == 1
+        first = place + has_marks
+        place = first + count_type_words(words[first])
+        text = chopprefix(only(read_type_slots(slots, words[first:place-1])), Compiler.TYPE_SLOT_START)
+        is_value = words[first] >= Compiler.PART_VALUE_SYMBOL_START
+        part = CompilerInJulia.get_number!(names, String(is_value ? chop(text; head = length("Val{"), tail = 1) : text))
+        push!(parts, is_open ? CompilerInJulia.make_limit(names, part) : part)
+    end
+    return parts
+end
+
+"The name before the braces of a made type, which has a number of its own for an array."
+function read_family(names, slots::Dict{Int,String}, number::Int)
+    number == CompilerInJulia.FAMILY_VECTOR && return CompilerInJulia.NAME_VECTOR
+    number == CompilerInJulia.FAMILY_ABSTRACT_ARRAY && return CompilerInJulia.NAME_ABSTRACT_ARRAY
+    return CompilerInJulia.get_number!(names, String(chopprefix(slots[number], Compiler.TYPE_SLOT_START)))
+end
+
+"The count of the words of a type in a row. The bytes of a symbol are behind its first word."
+count_type_words(word::Int) = Compiler.is_symbol_word(word) ? 1 + cld(Compiler.get_val_word(word), 8) : 1
 
 """
 The slots of the types of the values in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`. A `Val` has its 8 bytes, with the count of
