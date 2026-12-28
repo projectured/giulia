@@ -1268,7 +1268,7 @@ const WRONG_BODIES = [
     "a, b, c = get_pair()\nreturn a" => ["get_pair() gives Tuple{Int,String}, which has fewer than 3 parts"],
     "a, b = 5\nreturn a" => ["only a tuple, a pair or an array gives its parts, the value gives Int"],
     "a, b = \"xy\"\nreturn a" => ["only a tuple, a pair or an array gives its parts, the value gives String"],
-    "a, b = get_pair()\na, b = b, a\nreturn a" => ["a is Int, b gives String", "b is String, a gives Int"],
+    "a, b = get_pair()\na, b = b, a\nreturn a" => ["a is Int, b gives String; write `a::Any = …` at its first value", "b is String, a gives Int; write `b::Any = …` at its first value"],
     "p = Point(1)\np.x, b = get_pair()\nreturn b" => ["Point is no `mutable struct`, so its fields can not change"],
     "c = Cell(1)\nb, c.value = get_pair()\nreturn b" => ["field value is Int, part 2 of get_pair() gives String"],
     "v = [1]\nv[1], v[2] = 1, \"a\"\nreturn v" => ["the element is Int, the value gives String"],

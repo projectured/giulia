@@ -37,12 +37,12 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
 | --- | ---: | --- | --- |
 | a type parameter whose value is a tuple, in the place of an open type | 227 | built on `type-of-an-open-tuple`; it lands with the fast build | [part 6.2b of the values](the-language-gets-the-values-of-julia.md) |
 | `typeof` of a tuple in the place of an open type | 12 | the same | the same |
-| an array of values with different types that only the run knows | 8 | planned, not built | P9 of [the code of Julia as it is](the-language-takes-more-code-of-julia-as-it-is.md), step 7 |
-| a variable whose later value has a wider type than its first value (fault 259) | 1 method | planned in part | the same step 7 |
+| an array of values with different types that only the run knows | 8 | on `main` since 2026-12-28 (decision 285) | P9 of [the code of Julia as it is](the-language-takes-more-code-of-julia-as-it-is.md), step 7 |
+| a variable whose later value has a wider type than its first value (fault 259) | 1 method | on `main` since 2026-12-28 (decision 285) | the same step 7 |
 
 - [ ] **Step 2:** the two forms of the tests, 227 and 12, run on the commit of the fast build. *Done when* each form has a small program in the tests and the replacement by hand is named as not needed, or the gap that stays has a number.
   *Who:* "Giulia executable".
-- [ ] **Step 3:** the array and the variable. P8 stays: `limit = 1` and then `limit = "none"` is an error that names the form `limit::Any = 1`. New is only the case where the type of the later value contains the type of the first one, as
+- [x] **Step 3:** the array and the variable. P8 stays: `limit = 1` and then `limit = "none"` is an error that names the form `limit::Any = 1`. New is only the case where the type of the later value contains the type of the first one, as
   `Vector{Int}` and then `Union{Nothing,Vector{Int}}`: the variable gets the wider type, as in Julia. *Who:* "Giulia plain tuples", after the land of `own-convert`.
   *Work:* the branch `places-with-two-types`. Its parts:
   - [x] **The array:** `[a, b]` has the type of stock Julia for values with known and with open types
@@ -91,8 +91,8 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
 | --- | ---: | --- |
 | `String(bytes)` for a `Vector{UInt8}` | 6 | the language takes only `String(copy(bytes))`, because Julia empties the array. The new form must empty it too |
 | `eachindex(text)` with one value | 3 | on `main` since f18521cf3; the count comes from an older `main` |
-| `range` with `length`, for whole numbers | | not built. The form for `Float64` is not in this plan |
-| `Base.Fix1` and `Base.Fix2` | | the library has the struct `Fix2`; a program cannot name it yet |
+| `range` with `length`, for whole numbers | | on `main` since 2026-12-28. The form for `Float64` is not in this plan |
+| `Base.Fix1` and `Base.Fix2` | | the library has both structs since 2026-12-28, with the names `Fix1` and `Fix2` |
 | `round` with `sigdigits`, `tryparse(Bool, …)` | | not built. Both are parts of the language, so the compiler changes |
 | `IOBuffer(text)`; `write` of a character, a number or several values into an `IOBuffer` | | not built. The checker refuses them, so the compiler changes |
 

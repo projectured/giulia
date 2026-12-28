@@ -383,8 +383,8 @@ I ran small programs in stock Julia and in Giulia (3e5588f5c). Julia accepts eac
 | a method that calls itself, without a written result type | refused |
 | a variable with two types | refused, and the message names the form: "x is Int, the value gives String; write `x::Any = …` at its first value". A later type that contains the first one makes the variable wider, as in Julia |
 | the results of a method with two types | refused: "the result of f(Int) is Int, the value gives String". The message does not name the form `::Any` yet |
-| `x::Any = 1`, a variable with a written type | accepted since the branch `places-with-two-types` |
-| `[Circle(1), Square(2)]` and `[1, "a"]` | accepted since the branch `places-with-two-types`, with the type of Julia; with open values, the run finds it |
+| `x::Any = 1`, a variable with a written type | accepted since 2026-12-28 (decision 285) |
+| `[Circle(1), Square(2)]` and `[1, "a"]` | accepted since 2026-12-28 (decision 285), with the type of Julia; with open values, the run finds it |
 | a call of a method that always throws, as a value | refused: "gives no value" |
 
 So this plan has no change for a loop, an index, a call and an operation. In the table `ANSWER_FORMS` of the converter, no definition of the program uses the forms for `:open_loop`, `:open_parts`, `:open_list` and `:open_zip` any more. Six definitions use the form for `:open_operation`.
