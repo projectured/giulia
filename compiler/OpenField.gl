@@ -366,6 +366,11 @@ function list_marked_names(program::Program, type::Int)
         for method in list_property_methods(program, type)
             push!(texts, combine_texts([HIDDEN_FIELD_MARK, method]))
         end
+    elseif is_open_struct(program, type)
+        # No value has the type `Box`, so the names of the own methods for its properties are not necessary.
+        for field in ask_stored_layout(program, get_type_name(names, type)).field_names
+            push!(texts, combine_texts([READ_FIELD_MARK, ask_shown_name(program, field)]))
+        end
     elseif is_closure_type(names, type)
         # In Julia, each variable from outside that a closure uses is a field of it.
         for variable in ask_layout(program, type).field_names
@@ -406,9 +411,78 @@ function count_julia_fields(program::Program, type::Int)
     return count
 end
 
+# The type of each field of a struct that leaves a type parameter open, as `fieldtype(Box, name)` of Julia gives it, or 0 for a type that is no value of the language. An open type parameter
+# stands for its limit, so `value::T` gives `Any`. Julia puts a `where` around each other type that names one. The result has no `where` in its name only when it is a type such as `Vector`,
+# whose own type parameters have the same names, the same limits and the same order.
+function list_open_field_types(program::Program, type::Int)
+    names = program.names
+    name = get_type_name(names, type)
+    parameters = list_type_parameters(program, name)
+    parts = get_type_parts(names, type)
+    filled = Int[]
+    for index in 1:length(parameters)
+        parameter_name = get_text(names, parameters[index].name)
+        limit = replace_parameters(names, parameters[index].children[1].name, parameters, filled)
+        if index <= length(parts) && !is_limit(names, parts[index])
+            push!(filled, parts[index])
+            continue
+        elseif index <= length(parts)
+            # The type parameter of `Box{<:Item}` has no name in the text.
+            parameter_name = make_number_text(index)
+            if get_limit_type(names, parts[index]) != NAME_ANY
+                limit = get_limit_type(names, parts[index])
+            end
+        end
+        push!(filled, make_unknown_type(names, parameter_name, limit))
+    end
+    types = Int[]
+    for field_type in list_field_types(ask_tree(program, name))
+        push!(types, find_opened_type(program, replace_parameters(names, field_type, parameters, filled), filled))
+    end
+    return types
+end
+
+# The type that Julia gives for a type of a field with open type parameters, or 0. `filled` has the parameters of the struct in their order, each one as an unknown type or as its type.
+function find_opened_type(program::Program, type::Int, filled::Vector{Int})::Int
+    names = program.names
+    if is_unknown_type(names, type)
+        return find_opened_type(program, get_unknown_limit(names, type), filled)
+    elseif !names_unknown_type(names, type)
+        return type
+    end
+    name = get_type_name(names, type)
+    parameters = list_type_parameters(program, name)
+    parts = get_type_parts(names, type)
+    if length(parameters) != length(parts)
+        return 0
+    end
+    first_types = Int[]
+    last_place = 0
+    for index in 1:length(parts)
+        if last_place == 0 && !names_unknown_type(names, parts[index])
+            push!(first_types, parts[index])
+            continue
+        end
+        limit = replace_parameters(names, parameters[index].children[1].name, parameters, parts)
+        place = find_number_place(filled, parts[index])
+        if place <= last_place || parts[index] != make_unknown_type(names, get_text(names, parameters[index].name), limit)
+            return 0
+        end
+        last_place = place
+    end
+    if length(first_types) == 0
+        return name
+    end
+    found = make_braces_type(names, name, first_types)
+    if !gives_first_types(program, found)
+        return 0
+    end
+    return found
+end
+
 # The fields that Julia gives to a type of the language, and that no layout has.
 function list_julia_fields(names::TextTable, type::Int)
-    if is_vector_type(names, type)
+    if get_type_name(names, type) == NAME_VECTOR
         return ["ref", "size"]
     elseif type == NAME_DATA_TYPE
         return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]

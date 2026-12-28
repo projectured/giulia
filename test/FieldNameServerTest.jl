@@ -1290,3 +1290,100 @@ const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfu
         edit_and_check([], [], "delete", "read_view")
     end
 end
+
+# A struct type without its type parameters. The tests ask for the fields of `Case`, and no value of a test has a type with this name.
+const OPEN_STRUCT_STORE_PROGRAM = """
+    abstract type Shape end
+    struct Ring <: Shape
+        size::Int
+    end
+    struct Case{T<:Shape}
+        content::T
+        count::Int
+    end
+    struct Pack{T}
+        value::T
+    end
+    function hide(type::Type)::Any
+        return type
+    end
+    function list_types(type::Type)
+        text = ""
+        for name in fieldnames(type)
+            text = string(text, name, " ", fieldtype(type, name), " ")
+        end
+        return text
+    end
+    function has_content(type::Type)
+        return hasfield(type, :content)
+    end
+    function test_known()
+        return hasfield(Case, :content) && fieldtype(Case, :content) === Shape && fieldcount(Case) == 2
+    end
+    function test_types()
+        return list_types(hide(Case)) == "content Shape count Int64 "
+    end
+    function test_content()
+        return has_content(hide(Case)) && !has_content(hide(Pack))
+    end
+    function test_pack()
+        return list_types(hide(Pack)) == "value Any "
+    end
+    function show_types(arguments::Vector{String})::Int
+        text = list_types(hide(Case))
+        for name in arguments
+            text = string(text, hasfield(hide(Case)::Type, Symbol(name)), " ")
+        end
+        println(text)
+        return 0
+    end
+    """
+
+@testset "an edit of a struct with type parameters runs the tests that asked for the fields of its name" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = OPEN_STRUCT_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
+        find_ran_count(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
+        change(text) = (answer = ask("set"; input = text); (find_ran_count(answer), find_broken_tests(ask("test"))))
+        # The symbols beside `Case` are uses of the field.
+        answer = ask("rename", "Case.content", "shape")
+        @test (find_ran_count(answer), find_broken_tests(ask("test"))) == (2, ["test_content", "test_types"])
+        @test contains(ask("show", "test_known"), "hasfield(Case, :shape) && fieldtype(Case, :shape) === Shape")
+        @test contains(ask("uses", "Case.shape"), "hasfield(Case, :shape)")
+        ask("rename", "Case.shape", "content")
+        @test find_broken_tests(ask("test")) == []
+        # The type of a field, the limit of a type parameter, and the number of the fields.
+        @test change("struct Case{T<:Shape}\n    content::T\n    count::String\nend\n")[2] == ["test_types"]
+        @test change("struct Case{T}\n    content::T\n    count::Int\nend\n")[2] == ["test_known", "test_types"]
+        @test change("struct Case{T<:Shape}\n    content::T\nend\n")[2] == ["test_known", "test_types"]
+        @test change("struct Case{T<:Shape}\n    content::T\n    count::Int\nend\n")[2] == []
+        # A struct that the tests of `Case` do not ask for.
+        @test change("struct Pack{T}\n    value::T\n    count::Int\nend\n") == (1, ["test_pack"])
+        # The struct loses its type parameter.
+        @test change("struct Case\n    content::Shape\n    count::Int\nend\n")[2] == ["test_pack"]
+        # The use holds the number of a field that is gone.
+        @test contains(ask("set"; input = "struct Case{T<:Shape}\n    count::Int\n    other::T\nend\n"), "Case has no field content")
+    end
+end
+
+@testset "an instance and an executable find the fields of a struct type without its type parameters" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = OPEN_STRUCT_STORE_PROGRAM)) == 0
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "reason", get(answer, "errors", answer)))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            @test evaluate("kept = hide(Case)", "list_types(kept)", "fieldnames(hide(kept)::Type)", "fieldtype(Case, :content)", "fieldcount(Pack)") ==
+                  ["Case", "\"content Shape count Int64 \"", "(:content, :count)", "Shape", "1"]
+            path = joinpath(folder, "show-types")
+            @test first(send("build", "main", "show_types(Vector{String})", path)) == 0
+            @test read(`$path content none`, String) == "content Shape count Int64 true false \n"
+            send("rename", "main", "Case.content", "shape")
+            send("set", "main"; input = "struct Case{T}\n    shape::T\n    count::Vector{T}\n    more::String\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("list_types(kept)", "fieldcount(hide(kept)::Type)", "hasfield(hide(kept)::Type, Symbol(\"content\"))") == ["\"shape Any count Vector more String \"", "3", "false"]
+            @test first(send("build", "main", "show_types(Vector{String})", path)) == 0
+            @test read(`$path content shape`, String) == "shape Any count Vector more String false true \n"
+            send("stop", "a")
+        end
+    end
+end

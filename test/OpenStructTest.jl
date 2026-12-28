@@ -217,11 +217,7 @@ const HELD_TYPES = """
 end
 
 @testset "the text names a struct type without its type parameters where the language has no answer" begin
-    refusals = ["return fieldnames(Box)" => "`fieldnames` takes no Box without a type for each type parameter yet",
-                "return hasfield(Cell, :count)" => "`hasfield` takes no Cell without a type for each type parameter yet",
-                "return fieldcount(Two)" => "`fieldcount` takes no Two without a type for each type parameter yet",
-                "return fieldtype(Box, :value)" => "`fieldtype` takes no Box without a type for each type parameter yet",
-                "return supertype(Vector)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
+    refusals = ["return supertype(Vector)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
                 "return supertype(Two)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language",
                 "return Box{<:Item}" => "the type Box{<:Item} as a value" * Compiler.NOT_CHECKED_YET,
                 "return supertype(Box)" => "`supertype` takes no Box, because the type above it in Julia is AbstractBox with the type parameters of Box, which is no value in the language",
@@ -235,10 +231,7 @@ end
 end
 
 @testset "the run ends where the language has no answer for a struct type without its type parameters" begin
-    ends = ["fieldnames(hide(Box)::Type)" => "the language does not find the fields of Box, which leaves a type parameter open",
-            "fieldcount(hide(Cell)::Type)" => "the language does not find the fields of Cell, which leaves a type parameter open",
-            "hasfield(hide(Box)::Type, :value)" => "the language does not find the fields of Box, which leaves a type parameter open",
-            "get_type_without_braces(hide(Tuple{Vararg{Int}})::Type)" => "`get_type_without_braces` takes no Tuple{Vararg{Int64}} yet",
+    ends = ["get_type_without_braces(hide(Tuple{Vararg{Int}})::Type)" => "`get_type_without_braces` takes no Tuple{Vararg{Int64}} yet",
             "get_type_without_braces(hide(Ptr{Int})::Type)" => "`get_type_without_braces` takes no Ptr{Int64} yet",
             "get_type_without_braces(hide(Union{Int,String})::Type)" => "`get_type_without_braces` takes no union, as in Julia",
             # No `catch` takes this end, because Julia makes the struct.
@@ -247,6 +240,134 @@ end
             "supertype(hide(Vector)::Type)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
             "supertype(hide(Two)::Type)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language"]
     text, runs = make_call_program(OPEN_STRUCTS, ["string($(first(pair)))" for pair in ends])
+    results = run_calls(compile_program(text), runs)
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+# The fields of a struct type without its type parameters. An open type parameter stands for its limit in the type of a field.
+const FIELD_FORMS = """
+    abstract type AbstractCell{T} end
+    struct Cell2{T} <: AbstractCell{T}
+        value::T
+    end
+    struct Row{S,T<:Vector{S}}
+        first::S
+        rest::T
+    end
+    struct Line{T,R<:Vector{T}}
+        first::T
+        rest::R
+    end
+    struct Couple{S,T}
+        first::S
+        second::T
+    end
+    struct CellList{T,C<:AbstractCell}
+        items::Vector{C}
+        size::Int
+    end
+    struct Empty{T}
+    end
+    mutable struct Forms{T,V,A<:Item,C<:AbstractCell,D<:AbstractCell{T},E<:Union{Nothing,Int}}
+        any::T
+        limit::A
+        cell::C
+        limited::D
+        number::Int
+        maybe_number::E
+        list::Vector{T}
+        named::Cell2{T}
+        half::Couple{Int,T}
+        cells::CellList{Int,C}
+        exact::Vector{Item}
+        union::Union{Nothing,String}
+        unrelated::Couple
+        partial::Couple{Int}
+        tuple::Tuple{Int,Any}
+    end
+    mutable struct Hidden{T,V,A<:Item}
+        other_list::Vector{V}
+        limited_list::Vector{A}
+        pair::Couple{T,V}
+        same::Couple{V,V}
+        other_half::Couple{T,Int}
+        maybe::Union{Nothing,T}
+        tuple::Tuple{T,Int}
+        nested::Vector{Vector{T}}
+        limited_cell::Cell2{A}
+    end
+    struct Turned{T,S}
+        pair::Couple{S,T}
+    end
+    struct Holder{T}
+        row::Row{T}
+        type::T
+    end
+    function list_types(type::Type)
+        found = \"\"
+        for name in fieldnames(type)
+            found = string(found, name, " ", fieldtype(type, name), " ", typeof(fieldtype(type, name)), "; ")
+        end
+        return string(found, fieldcount(type))
+    end
+    function ask_field(type::Type, name::Symbol)
+        return string(hasfield(type, name), " ", catch_call(() -> string(fieldtype(type, name))), " ", catch_call(() -> string(fieldtype(type, name) === hide(fieldtype(type, name)))))
+    end
+    function list_own(::Type{T}) where {T}
+        found = string(fieldcount(T), hasfield(T, :value), hasfield(T, :none))
+        for name in fieldnames(T)
+            found = string(found, " ", name, " ", fieldtype(T, name) === Any)
+        end
+        return found
+    end
+    function make_vector_type(::T) where {T}
+        return Vector{T}
+    end
+    function count_made(::T) where {T}
+        return string(fieldcount(Vector{T}), hasfield(Vector{T}, :size), hasfield(Vector{T}, :none), fieldcount(Vector{Cell2{T}}), fieldnames(Couple{T,Int}), fieldtype(Couple{T,Int}, :first))
+    end
+    function get_part(::Vector{T}) where {T}
+        return T
+    end
+    function make_open_couples(::T) where {T}
+        return Couple{T}[]
+    end
+    """
+
+@testset "the fields of a struct type without its type parameters" begin
+    program = OPEN_STRUCTS * FIELD_FORMS
+    names = ["Box", "Cell", "Two", "Fixed", "Cell2", "Row", "Line", "Couple", "Couple{Int}", "CellList", "CellList{Int}", "Empty", "Forms", "Hidden", "Turned", "Box{Int}", "Label"]
+    calls = [replace(question, "#" => value) for name in names for value in (name, "hide($name)::Type") for question in ("fieldnames(#)", "fieldcount(#)", "hasfield(#, :value)", "hasfield(#, :none)")]
+    append!(calls, ["list_types($value)" for name in ("Box", "Cell", "Two", "Fixed", "Cell2", "Line", "Couple", "Couple{Int}", "Empty", "Forms", "Box{Int}") for value in (name, "hide($name)")])
+    append!(calls, ["ask_field($value, :$field)" for (name, field) in ("Box" => "value", "Box" => "none", "Forms" => "cells", "Forms" => "half", "Line" => "rest", "Label" => "size", "AbstractBox" => "value")
+                    for value in (name, "hide($name)")])
+    append!(calls, ["list_own($name)" for name in ("Box", "Cell", "Couple{Int}", "Box{Int}")])
+    forms = ["any", "limit", "cell", "limited", "number", "maybe_number", "list", "named", "half", "cells", "exact", "union", "unrelated", "partial", "tuple"]
+    append!(calls, ["fieldtype(Forms, :$field)" for field in forms], ["typeof(fieldtype(Forms, :$field))" for field in forms], ["fieldtype(hide(Forms)::Type, :$field)" for field in forms])
+    append!(calls, ["fieldtype(Forms, :list) === Vector", "fieldtype(Forms, :named) === Cell2", "fieldtype(hide(Forms)::Type, :half) === hide(Couple{Int})", "fieldtype(Forms, :cells) === CellList{Int}",
+                    "Box{Int}(1).value isa fieldtype(Box, :value)", "Label(1) isa fieldtype(hide(Cell)::Type, :value)", "1 isa fieldtype(hide(Cell)::Type, :value)"])
+    append!(calls, ["count_made(1)", "count_made(\"a\")"])
+    append!(calls, ["fieldcount(Vector)", "fieldcount(hide(Vector)::Type)", "hasfield(Vector, :size)", "hasfield(hide(Vector)::Type, :size)", "hasfield(hide(Vector)::Type, :none)", "hasfield(Vector, :none)",
+                    "fieldcount(make_vector_type(hide(Label(1)))::Type)", "hasfield(make_vector_type(hide(Label(1)))::Type, :ref)", "catch_call(() -> fieldtype(hide(Box)::Type, :none))",
+                    "catch_call(() -> fieldnames(hide(NamedTuple)::Type))", "catch_call(() -> fieldcount(hide(Tuple)::Type))",
+                    # The run makes the type `Couple{Label}`, because no text names it.
+                    "fieldnames(get_part(make_open_couples(hide(Label(1))))::Type)", "fieldcount(get_part(make_open_couples(hide(Label(1))))::Type)",
+                    "hasfield(get_part(make_open_couples(hide(Label(1))))::Type, :second)", "hasfield(get_part(make_open_couples(hide(Label(1))))::Type, :none)"])
+    @test find_call_differences(program, ["string($call)" for call in calls]) == []
+end
+
+@testset "the type of a field that has a `where` in Julia is no value yet" begin
+    program = OPEN_STRUCTS * FIELD_FORMS
+    fields = ["Hidden" => name for name in ("other_list", "limited_list", "pair", "same", "other_half", "maybe", "tuple", "nested", "limited_cell")]
+    push!(fields, "Turned" => "pair", "Holder" => "row", "Row" => "rest", "CellList" => "items")
+    found = [last(error) for (type, field) in fields for error in find_errors(ask_about("$(program)function run(text::String)\nreturn fieldtype($type, :$field)\nend\n"))]
+    @test found == ["the type of the field $field of $type has a `where` in Julia" * Compiler.NOT_CHECKED_YET for (type, field) in fields]
+    ends = ["fieldtype(hide($type)::Type, :$field)" => "the type of the field $field of $type has a `where` in Julia, and it is no value in the language yet" for (type, field) in fields]
+    push!(ends, "fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second)" =>
+          "the language does not find the type of the field second of Couple{Label}, which leaves a type parameter open, because no text of the program names this type",
+          "fieldnames(hide(Vector)::Type)" => "the language does not have all fields of Vector", "fieldtype(hide(Vector)::Type, :size)" => "the language does not have the field size of Vector")
+    text, runs = make_call_program(program, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
@@ -373,12 +494,10 @@ end
     definitions = "struct Row{S,T<:Vector{S}}\n    items::T\nend\n"
     refusals = ["return CellList{Int,<:AbstractCell}" => "the type CellList{Int,<:AbstractCell} as a value" * Compiler.NOT_CHECKED_YET, "return Row{Int}" => "the type Row{Int} as a value" * Compiler.NOT_CHECKED_YET,
                 "return Union{Nothing,Row{Int}}" => "the type Union{Nothing,Row{Int}} as a value" * Compiler.NOT_CHECKED_YET,
-                "return fieldnames(CellList{Int})" => "`fieldnames` takes no CellList{Int} without a type for each type parameter yet",
                 "return supertype(Three{Int})" => "`supertype` takes no Three{Int}, because the type above it in Julia is AbstractPair{Int} with the type parameters of Three{Int}, which is no value in the language"]
     found = [body => [last(error) for error in find_errors(ask_about("$(PARTIAL_TYPES)$(definitions)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
     @test found == [body => [message] for (body, message) in refusals]
     ends = ["supertype(hide(Three{Int})::Type)" => "`supertype` takes no Three{Int64}, because the type above it in Julia is AbstractPair{Int64} with the type parameters of Three{Int64}, which is no value in the language",
-            "fieldcount(hide(CellList{Int})::Type)" => "the language does not find the fields of CellList{Int64}, which leaves a type parameter open",
             "get_type_without_braces(hide(AbstractVector{Int})::Type)" => "`get_type_without_braces` takes no AbstractVector{Int64} yet"]
     text, runs = make_call_program(PARTIAL_TYPES, ["string($(first(pair)))" for pair in ends])
     @test [result.text for result in run_calls(compile_program(text), runs)] == last.(ends)

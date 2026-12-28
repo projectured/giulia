@@ -1977,7 +1977,9 @@ end
 
 - **`T` is each value of the type `DataType`, `UnionAll`, `Union` or `Type`:** the name of a type, `typeof(value)`, a variable, or a field such as `write.cell_type`.
 - **What the compiler knows is an error before the run,** and no exception: `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and `fieldnames(Item)` with the abstract type `Item`.
-- **A struct without its type parameters gives no fields yet.** `fieldnames(Box)`, `fieldcount(Box)`, `hasfield(Box, name)` and `fieldtype(Box, name)` are refused, and `fieldnames(Box{Int})` has its answer.
+- **A struct without its type parameters has the fields of its definition,** as in Julia: `fieldnames(Box)`, `fieldcount(Box)` and `hasfield(Box, name)`, also for `Pair{Int}` of a `Pair{S,T}`. In `fieldtype(Box, name)`, a type parameter stands
+  for its limit: `Any` for `value::T`, and `Item` for `value::A` with `A<:Item`. A type such as `Vector{T}` gives `Vector` when its open type parameters have the names, the limits and the order of the definition of `Vector`.
+  Julia writes each other type of a field with a `where`, such as `Union{Nothing,T} where T`. This is no value in the language yet, so the call has an error, and a run ends when only it knows the type.
 - **A symbol in the text beside its struct is a use of the field.** `getfield(label, :size)` with `label::Label` is `label.size`, and `hasfield(Label, :size)` is `true` already when the function compiles. A new name of the field is
   the new name in such a symbol, and `uses` finds it. When the struct loses the field, each such use has an error, also in `hasfield` and `isdefined`.
 - **A symbol without a known struct,** as in `getfield(item, :size)` with `item::Item`, keeps its name, and finds the field as [`item.size`](#a-field-of-a-value-of-an-open-type) does. `hasfield(Label, :depth)` is `false` when `Label`

@@ -87,7 +87,7 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     if !is_good
         return 0
     elseif node.name == NAME_FIELDTYPE && type != 0 && node.children[2].kind == NODE_FIELD_NAME
-        return get_type_of_type(checker.program, get_layout!(checker, type).field_types[node.children[2].target])
+        return get_type_of_type(checker.program, get_asked_layout!(checker, type).field_types[node.children[2].target])
     elseif node.name == NAME_FIELDTYPE
         # Only the run knows whether the type of the field is a `DataType`.
         return NAME_TYPE_TYPE
@@ -153,6 +153,18 @@ function get_asked_type(program::Program, node::Node)
     return type
 end
 
+# The names and the types of the fields of the type that a call asks for. A field of a struct that leaves a type parameter open can have the type 0, as `list_open_field_types` says.
+function get_asked_layout!(checker::FunctionChecker, type::Int)
+    program = checker.program
+    if !is_open_struct(program, type)
+        return get_layout!(checker, type)
+    end
+    layout = make_layout(false)
+    layout.field_names = ask_stored_layout(program, get_type_name(program.names, type)).field_names
+    layout.field_types = list_open_field_types(program, type)
+    return layout
+end
+
 # Why the language has no answer about the fields of a type where Julia has one, or "". The type is 0 when only the run knows it.
 function describe_asked_fault(program::Program, name::Int, type::Int)
     names = program.names
@@ -161,17 +173,16 @@ function describe_asked_fault(program::Program, name::Int, type::Int)
         return ""
     end
     text = get_text(names, type)
+    is_open = is_open_type(program, type) && !is_open_struct(program, type) && get_type_name(names, type) != NAME_VECTOR
     if has_other_fields(type)
         return combine_texts([user, " takes no ", text, ", because Julia has other fields there than the language"])
     elseif is_function_type(names, type)
         return combine_texts([user, " takes no type of a function"])
-    elseif !asks_value_fields(name) && leaves_part_open(program, type) && get_definition_kind(program, type) != NODE_ABSTRACT_TYPE
-        return combine_texts([user, " takes no ", text, " without a type for each type parameter yet"])
     elseif name == NAME_HASFIELD || name == NAME_ISDEFINED || name == NAME_HASPROPERTY || hides_fields(names, name, type)
         return ""
-    elseif is_open_type(program, type) && name == NAME_FIELDTYPE
+    elseif is_open && name == NAME_FIELDTYPE
         return combine_texts([text, " has no field"])
-    elseif is_open_type(program, type)
+    elseif is_open
         return combine_texts([user, " needs the type of a struct, ", text, " does not have a definite number of fields"])
     elseif name == NAME_FIELDCOUNT
         return ""
@@ -222,14 +233,18 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         end
     end
     place = 0
-    if struct_type != 0 && (is_named_tuple_type(names, struct_type) || !is_plain_or_address(names, struct_type) && !is_vector_type(names, struct_type) &&
-                            has_layout(program, struct_type)) && !is_hidden_field(struct_type, get_text(names, name.name))
-        layout = get_layout!(checker, struct_type)
+    if struct_type != 0 && (is_named_tuple_type(names, struct_type) || is_open_struct(program, struct_type) || !is_plain_or_address(names, struct_type) &&
+                            !is_vector_type(names, struct_type) && has_layout(program, struct_type)) && !is_hidden_field(struct_type, get_text(names, name.name))
+        layout = get_asked_layout!(checker, struct_type)
         place = find_number_place(layout.field_names, name.name)
         if place == 0 && !is_bound
             place = find_shown_field!(checker, name, struct_type, layout)
         end
         if place < 0
+            return false
+        elseif place != 0 && node.name == NAME_FIELDTYPE && layout.field_types[place] == 0
+            add_check_error!(checker, name, combine_texts(["the type of the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has a `where` in Julia",
+                NOT_CHECKED_YET]))
             return false
         elseif place != 0 && node.name == NAME_FIELDTYPE && stands_only_in_text(program, layout.field_types[place])
             field_type = get_text(names, layout.field_types[place])
@@ -775,7 +790,7 @@ function write_field_question!(writer::LlvmWriter, node::Node)
     if node.name == NAME_FIELDCOUNT
         name = CalledName(combine_texts(["\$", make_number_text(add_slot!(checker, get_number!(program.names, VALUE_FIELD_SLOT)))]), "0")
     elseif type != 0 && node.children[2].kind == NODE_FIELD_NAME && node.name == NAME_FIELDTYPE
-        return write_type_value!(writer, get_layout!(checker, type).field_types[node.children[2].target])
+        return write_type_value!(writer, get_asked_layout!(checker, type).field_types[node.children[2].target])
     elseif type != 0 && node.children[2].kind == NODE_FIELD_NAME
         return get_flag_text(!hides_fields(program.names, node.name, type) && has_named_field(program, type, node.children[2]))
     else

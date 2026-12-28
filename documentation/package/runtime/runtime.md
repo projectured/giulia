@@ -217,7 +217,8 @@ A tuple in the place of an open type holds the type of each part, and no number 
   values of the call, finds the exact types of the tuples, and gives the address of the list for these types. The process keeps this list like each other one.
 - **A name that no part has** throws a `FieldError` with this type, when the program of the run can not change.
 
-A made type of a struct or of a tuple with names has the names of its fields too, so `fieldnames(typeof(value))` and `hasfield(typeof(value), name)` find them (`find_made_fields`).
+A made type of a struct or of a tuple with names has the names of its fields too, so `fieldnames(typeof(value))` and `hasfield(typeof(value), name)` find them (`find_made_fields`). A made type of an array has `ref` and `size`, the two
+fields of an array in Julia.
 
 A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds in the table, and stops when a word or the name is not that of the compiler. The random rounds
 `type-parameters` use it.
@@ -271,6 +272,10 @@ The variables that a closure uses are names of fields with this mark, because Ju
 record of a test then holds the type and the bytes of the name, because a symbol is an address of this process: `found size(Label)`. A name that the struct does not have is in the record too, so a field with this name repeats the test.
 `fieldnames` and `fieldcount` put the type alone into the record: `found (Label)`, whose key is the list of all names. A mark before each name says that a type of the language, such as `ArgumentError`, can have other types of its fields in Julia,
 so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
+
+A struct that leaves a type parameter open, such as `Box`, has the names of the fields of its definition. Its description has no places of fields, because no value has this type. Behind the types in the braces, it has the number of the
+fields and the type number of each one, which the compiler finds with `list_open_field_types`. The number 0 stands for a type that has a `where` in Julia, and `fieldtype` ends the run there. A type of this form that the run made, such as
+`Pair{Label}` that no text names, has only the names: `fieldtype` ends the run with a reason of its own.
 A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. Only `take_property` reads these lines, as the next section says.
 `getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries for a value whose struct has no own method. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
 For a tuple with names, a use of the type `Any` gets the part from `take_named_part`, and `hasproperty` and `propertynames` read the names in the tuple. The run looks for the part at each read, because the names are in the value and not in its type.
