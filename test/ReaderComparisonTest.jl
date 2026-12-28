@@ -78,6 +78,15 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     definitions = ["function f$(replace(head, "@" => name))\n return 1\nend" for head in heads for name in names]
     @test compare_readers(definitions).different == 0
     @test compare_readers(definitions).accepted == 8
+    # A list from a rule: the text before it, its element, its loops, and the text behind it. In brackets, a new line can stand before each `for` and each `if`.
+    loops = [" for x in a", "\n for x in a", " for x in a if b", " for x in a\n if b", " for x in a if x || b", " for (x, y) in a", " for (x, y) in a if x", " for x = a", " for x in a for y in x if y", " for x in a if b for y in x",
+             " for x in a, y in b", " for x in a\n if b\n for y in b", " for x in a:b", " for x in (a, b)", " for x in a if b, a", " for x in a b", " for", " for x", " for x in", " if a", " for x in a if", " for x in a for y in b for z in x if z"]
+    elements = ["x", "x + y", "f(x)", "(x, y)", "[x]", "[y for y in x]", "y -> x", "-x", "x -y", "a && x", "x = y", "@async f(x)", "x, y", "", "x ? a : b", "x:y", "x..."]
+    rules = ["function f(a, b)\n return $start[$element$loop]$rest\nend" for start in ("", "Int", "Vector{Int}", "a", "f(a)", "Int ") for element in elements for loop in loops for rest in ("", "[1]", ".x", "(a)", " + a")]
+    @test compare_readers(rules).different == 0
+    @test compare_readers(rules).accepted > 1500
+    kept = ["function f(a, b)\n return $start[$element$loop]\nend" for start in ("", "Int") for element in elements[1:8] for loop in loops[1:10]]
+    @test compare_readers(kept) == (; accepted = length(kept), rejected = 0, stricter = 0, different = 0)
     # An operator alone is a value.
     places = ["x = @", "x = @ # c", "x = f(@, a)", "x = f(a, @)", "x = f(a; b = @)", "x = [@, a]", "x = (@, a)", "x = (@)", "x = (@)(a, b)", "x = y -> @", "return @", "@", "a < b && return @"]
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]

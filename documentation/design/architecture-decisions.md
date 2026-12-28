@@ -6534,3 +6534,21 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
   `Union{Nothing,Vector{Int}}` was an error (fault 259).
 - **Rejected: a type for a variable of the instance.** In Julia, a global with a type changes each later value. Here each request gives such a variable a new type, so a written type would promise what the next request does not keep.
 - **Shown by:** [VariableTypeTest.jl](../../test/VariableTypeTest.jl). Random programs with 24 types and 22 values, in ten forms such as a branch, a loop and a closure, give the results and the exceptions of stock Julia.
+
+## 288. An empty list from a rule has the type that the compiler knows
+
+`[x + 0.5 for x in items]` is a list from a rule. When it has an element, its type comes from the elements, as in Julia. When it has none, Julia takes the type that its own type analysis finds for the element. **The user** decided on 2026-12-28 that
+Giulia takes the type that its compiler knows. So the two can differ:
+
+| The list, with `items = Any[]` | Julia | Giulia |
+| --- | --- | --- |
+| `[x + 0.5 for x in items]` | `Vector{Any}` | `Vector{Float64}` |
+| `[string(x) for x in items]` | `Vector{Any}` | `Vector{String}` |
+| `[x for x in items for y in 1:2 if x isa Int]` | `Vector{Any}` | `Vector{Int}` |
+| `[x for x in items]`, `[(x, 1) for x in items]`, `[x for x in items if x isa Int]` | the same type in both | |
+
+- **The reason, from the assistant.** The type of Julia comes from its type analysis, which can change with each version of Julia. Giulia would need a copy of this analysis, with the methods and the rules of Julia.
+- **A program that needs one type writes it:** `Any[x + 0.5 for x in items]`.
+- **A test compares the lists with an element with stock Julia,** and the empty lists with a table of the types of Giulia ([ListRuleTest.jl](../../test/ListRuleTest.jl)).
+
+**Rejected:** `Vector{Any}` for each empty list of an open type. It is not the type of Julia for `[(x, 1) for x in items]`.

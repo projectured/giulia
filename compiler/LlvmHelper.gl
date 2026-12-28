@@ -169,7 +169,8 @@
 #   165    make_struct(table, type, values, count, types)   gives a struct of a type from the `count` values of its first fields, which are values of open types; when a
 #                                                        field has no value, `nothing` stands behind the values
 #   166    make_array(table, type, count, filler)        gives an array of a type with some elements without a value
-#   167    collect_values(table, type, values, count, types)   gives an array of a type with some values
+#   167    collect_values(table, type, values, count, types)   gives an array of a type with some values; with a negative type, `values` is the array with the elements
+#                                                        of a list from a rule, and their nearest type gives the type of the list
 #   168    selected_types                                the types that the last selection of a method found for its type parameters, or null
 # `isa` and the place of a tuple whose count of parts only the run knows use this one too:
 #   169    holds_value(table, type, value)               whether a value of an open type is one of a type

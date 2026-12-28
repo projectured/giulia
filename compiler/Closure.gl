@@ -327,6 +327,10 @@ function scan_node!(scan::ClosureScan, node::Node)
     elseif node.kind == NODE_CLOSURE
         scan_closure!(scan, node)
         return
+    elseif node.kind == NODE_LIST_RULE
+        # The first child is a type.
+        scan_node!(scan, node.children[2])
+        return
     elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node)
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA

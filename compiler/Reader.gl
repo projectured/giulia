@@ -1602,10 +1602,12 @@ function check_declared_values!(reader::PathReader, statement::Node, assigned::V
     check_no_closure!(reader, statement)
 end
 
-# A merge gives the arguments in the conditions the names of the other side, and the arguments of a closure could then hide them.
+# A merge gives the arguments in the conditions the names of the other side, and the arguments of a closure and the variables of a list from a rule could then hide them.
 function check_no_closure!(reader::PathReader, statement::Node)
-    if has_closure(statement)
+    if has_node_kind(statement, NODE_CLOSURE)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no closure; write a function, and call it there")
+    elseif has_node_kind(statement, NODE_LIST_RULE)
+        add_code_error!(reader.reading, statement, "a condition and a `declares` hold no list from a rule; write a function, and call it there")
     end
 end
 
@@ -1647,7 +1649,7 @@ function check_not_variable!(reader::PathReader, name::Int, node::Node)
     end
 end
 
-# Collect the names that a part of a function assigns, with the names of its local functions. The variables of a closure are its own.
+# Collect the names that a part of a function assigns, with the names of its local functions. The variables of a closure and those of a list from a rule are their own.
 function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_ASSIGNMENT || node.kind == NODE_FOR && node.name == 0
         for place in list_given_places(node)
@@ -1658,7 +1660,7 @@ function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node
     elseif (node.kind == NODE_FOR || (node.kind == NODE_TRY || node.kind == NODE_CLOSURE) && node.name != 0) && !has_number(variables, node.name)
         push!(variables, node.name)
     end
-    if node.kind == NODE_CLOSURE
+    if node.kind == NODE_CLOSURE || node.kind == NODE_LIST_RULE
         return
     end
     is_call = node.kind == NODE_CALL || node.kind == NODE_LIST_CALL || node.kind == NODE_VALUE_CALL
@@ -1844,6 +1846,17 @@ function give_value!(reader::PathReader, name::Int, node::Node)
     return variable
 end
 
+# Check the values that a `for` goes through. Only there, `enumerate(items)` and `zip(items, others)` can stand.
+function check_loop_values!(reader::PathReader, values::Node, assigned::Vector{Bool})
+    if !is_joined_call(values)
+        check_expression!(reader, values, assigned)
+        return
+    end
+    for value in values.children
+        check_expression!(reader, value, assigned)
+    end
+end
+
 # A loop can end before its first pass. So after it, only the variables that had a value before it have one on each path. The variable
 # of a `for` is a new one in each pass, and it hides another one with its name.
 function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
@@ -1855,14 +1868,7 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_name!(reader.reading, node.name, node.line)
             check_variable_name!(reader.reading, node.name, node.line)
         end
-        values = node.children[1]
-        if is_joined_call(values)
-            for value in values.children
-                check_expression!(reader, value, assigned)
-            end
-        else
-            check_expression!(reader, values, assigned)
-        end
+        check_loop_values!(reader, node.children[1], assigned)
         if node.name != 0
             body_assigned[give_value!(reader, node.name, node)] = true
         else
@@ -1970,6 +1976,36 @@ function add_part_variables!(reader::PathReader, assigned::Vector{Bool}, names::
     end
 end
 
+# Check a list from a rule. The values of a loop see the variables of the loops before it, and the element sees them all. Behind the list, they do not exist.
+function check_list_rule!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.children[1].kind != NODE_NONE
+        check_inner_type!(reader, node.children[1])
+    end
+    outer_count = length(reader.variables)
+    inner = copy(assigned)
+    part = node.children[2]
+    while part.kind != NODE_ADD
+        if part.kind == NODE_FOR
+            check_loop_values!(reader, part.children[1], inner)
+        else
+            check_expression!(reader, part.children[1], inner)
+        end
+        if part.kind == NODE_FOR && part.name != 0
+            check_name!(reader.reading, part.name, part.line)
+            check_variable_name!(reader.reading, part.name, part.line)
+            add_path_variable!(reader, inner, part.name, true)
+        elseif part.kind == NODE_FOR
+            for place in list_given_places(part)
+                add_path_variable!(reader, inner, place.name, false)
+                check_part_name!(reader, place, inner)
+            end
+        end
+        part = part.children[2].children[1]
+    end
+    check_expression!(reader, part.children[1], inner)
+    remove_path_variables!(reader, outer_count)
+end
+
 # Check the arguments and the paths of a closure. It can start as soon as it is made, so it sees the variables that have a value there. What it
 # assigns can happen later or never, so `assigned` stays.
 function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
@@ -2035,7 +2071,7 @@ end
 function check_default_value!(reader::PathReader, arguments::Vector{Node}, index::Int, assigned::Vector{Bool})
     reading = reader.reading
     value = arguments[index].children[2]
-    if has_closure(value)
+    if has_node_kind(value, NODE_CLOSURE)
         add_code_error!(reading, value, "a closure in the default value of an argument of a closure is not in the language yet")
         return
     end
@@ -2142,6 +2178,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         for value in node.children
             check_expression!(reader, value, assigned)
         end
+    elseif node.kind == NODE_LIST_RULE
+        check_list_rule!(reader, node, assigned)
     elseif node.kind == NODE_EMPTY_ARRAY
         check_inner_type!(reader, node.children[1])
     elseif node.kind == NODE_CALL

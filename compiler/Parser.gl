@@ -1238,7 +1238,14 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
         end
         push!(values, value)
         skip_new_lines!(parser)
-        if is_sign(get_token(parser), NAME_COMMA)
+        if length(values) == 1 && end_name == NAME_RIGHT_BRACKET && is_keyword(get_token(parser), NAME_FOR)
+            # Behind the first `for`, a space or a new line ends no value, as behind a `,`.
+            parser.is_in_brackets = false
+            parser.parentheses = 1
+            values[1] = parse_rule!(parser, values[1])
+            skip_new_lines!(parser)
+            is_list = values[1].kind == NODE_FOR && is_sign(get_token(parser), end_name)
+        elseif is_sign(get_token(parser), NAME_COMMA)
             parser.is_in_brackets = false
             parser.parentheses = 1
             take_token!(parser)
@@ -1258,6 +1265,82 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
     return is_list
 end
 
+const SPLAT_RULE_FORM = "`...` can not stand behind the element of a list from a rule; write a second `for`, as in `[x for items in lists for x in items]`"
+const MATRIX_RULE_FORM = "a `,` between two loops of a list makes a matrix, which is not in the language yet; write a second `for`, which makes one list"
+
+# Read the head of one loop, such as `name in items` or `(a, b) in pairs`, up to a `,`, a second `for`, an `if` or the end of the line. The result is a `NODE_FOR` with a `NODE_NONE`
+# in the place of its block, or only a `NODE_NONE` when here is no head of a loop.
+function parse_loop_head!(parser::Parser)::Node
+    start = get_token(parser)
+    name = 0
+    parts = Node[]
+    if is_sign(start, NAME_LEFT_PARENTHESIS)
+        push!(parts, parse_parentheses!(parser))
+    elseif take_token!(parser).kind == TOKEN_NAME
+        name = start.name
+    end
+    no_block = make_node(NODE_NONE, 0, Node[])
+    sign = get_token(parser)
+    if name == 0 && (length(parts) == 0 || !has_only_names(parts[1])) || !is_sign(sign, NAME_IN) && !is_sign(sign, NAME_ASSIGN)
+        return no_block
+    end
+    take_token!(parser)
+    skip_new_lines!(parser)
+    values = parse_operation!(parser, RANK_PIPE)
+    return finish_node(parser, start, NODE_FOR, name, join_nodes([values, no_block], parts))
+end
+
+# The loops of a list from a rule, which start here with a `for`: one `for` or more, each one with an `if` behind it or without one. The result is the outermost loop, and
+# its innermost block adds the element, whose text stands before the loops.
+function parse_rule!(parser::Parser, element::Node)::Node
+    start = take_token!(parser)
+    if element.kind == NODE_SPLAT
+        return finish_other(parser, start, SPLAT_RULE_FORM)
+    end
+    skip_new_lines!(parser)
+    loop = parse_loop_head!(parser)
+    if loop.kind != NODE_FOR
+        return finish_other(parser, start, LOOP_FORM)
+    end
+    skip_new_lines!(parser)
+    next = get_token(parser)
+    if is_sign(next, NAME_COMMA)
+        return finish_other(parser, start, MATRIX_RULE_FORM)
+    end
+    condition = make_node(NODE_NONE, 0, Node[])
+    if is_keyword(next, NAME_IF)
+        take_token!(parser)
+        skip_new_lines!(parser)
+        condition = parse_operation!(parser, RANK_PAIR)
+        skip_new_lines!(parser)
+    end
+    inner = make_inner_statement(element, NODE_ADD, [element])
+    if is_keyword(get_token(parser), NAME_FOR)
+        inner = parse_rule!(parser, element)
+        if inner.kind != NODE_FOR
+            return inner
+        end
+    end
+    if condition.kind != NODE_NONE
+        inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_inner_statement(condition, NODE_BLOCK, Node[])])
+    end
+    loop.children[2] = make_inner_statement(inner, NODE_BLOCK, [inner])
+    return loop
+end
+
+# A statement that stands at the place of a node in the text.
+function make_inner_statement(place::Node, kind::Int, children::Vector{Node})
+    return Node(kind, 0, children, place.first, place.last, place.line, 0, 0, 0)
+end
+
+# The message for a list in brackets that the parser does not know: that of its loops, when they are the fault.
+function get_list_fault(parser::Parser, values::Vector{Node})
+    if length(values) == 1 && values[1].kind == NODE_OTHER
+        return get_text(parser.names, values[1].name)
+    end
+    return NOT_IN_LANGUAGE
+end
+
 # What follows a value in `[…]`: the parts of an index, or the elements of an array after their type. A name without a part is the empty array `T[]` here. Only
 # the reader knows the variables, and only the checker knows the types of the program.
 function parse_index!(parser::Parser, start::Token, object::Node)::Node
@@ -1268,6 +1351,10 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
     parser.is_in_index = was_in_index
     if is_list && length(values) == 0 && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
+    elseif is_list && length(values) == 1 && values[1].kind == NODE_FOR && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
+        return finish_node(parser, start, NODE_LIST_RULE, 0, [object, values[1]])
+    elseif is_list && length(values) == 1 && values[1].kind == NODE_FOR
+        return finish_other(parser, start, "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`")
     elseif is_list
         children = [object]
         for value in values
@@ -1613,9 +1700,11 @@ function parse_sign_value!(parser::Parser)::Node
     elseif start.name == NAME_LEFT_BRACKET
         values = Node[]
         if !parse_list!(parser, values, NAME_RIGHT_BRACKET, false)
-            return finish_other(parser, start, NOT_IN_LANGUAGE)
+            return finish_other(parser, start, get_list_fault(parser, values))
         elseif length(values) == 0
             return finish_other(parser, start, "write the type of the elements before `[]`, as `Int[]`")
+        elseif values[1].kind == NODE_FOR
+            return finish_node(parser, start, NODE_LIST_RULE, 0, [make_node(NODE_NONE, 0, Node[]), values[1]])
         end
         return finish_node(parser, start, NODE_ARRAY, 0, values)
     elseif start.name == NAME_LEFT_BRACE

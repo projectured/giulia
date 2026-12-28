@@ -1378,6 +1378,8 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         return write_while!(writer, node)
     elseif node.kind == NODE_FOR
         write_for!(writer, node)
+    elseif node.kind == NODE_ADD
+        write_added_element!(writer, node, write_load_variable!(writer, node.target), writer.checker.variable_types[node.target], node.children[1])
     elseif node.kind == NODE_RETURN
         write_return!(writer, node)
         return false
@@ -2349,6 +2351,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_list_array!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY
         return write_array!(writer, node)
+    elseif node.kind == NODE_LIST_RULE
+        return write_list_rule!(writer, node)
     elseif node.kind == NODE_CLOSURE
         return write_closure!(writer, node)
     elseif node.kind == NODE_TYPED_VALUE
@@ -2783,6 +2787,29 @@ function write_array!(writer::LlvmWriter, node::Node)
         add_line!(writer, ["store ", type, " ", values[index], ", ptr ", address, ELEMENT_KIND])
     end
     return array
+end
+
+const EMPTY_RULE_FORM = "an empty list from a rule, when its element never comes, is not in the language yet; write the type of the elements before the `[`"
+
+# A list from a rule: an empty array in its hidden variable, the loops, whose innermost block adds each element, and then the array.
+function write_list_rule!(writer::LlvmWriter, node::Node)
+    note_node!(writer, node)
+    type = writer.checker.variable_types[node.target]
+    array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 0, i64 0)"])
+    write_store_variable!(writer, node.target, array)
+    outer = writer.node
+    writer.node = node.children[2].number
+    write_statement!(writer, node.children[2])
+    writer.node = outer
+    if node.type == NAME_NOTHING
+        # Each pass stops, so only a list without a pass comes here.
+        write_limit_call!(writer, write_constant_text!(writer, EMPTY_RULE_FORM))
+    end
+    values = write_load_variable!(writer, node.target)
+    if type != node.type && node.type != NAME_NOTHING
+        return write_run_rule!(writer, node, values)
+    end
+    return values
 end
 
 # `Vector{T}(undef, count)`.

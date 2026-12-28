@@ -2352,19 +2352,19 @@ knows for the element. Decision 288 comes into the architecture decisions togeth
 - *When it applies:* only when the list has no element and the compiler of Giulia does not know one exact type. A list with an element has the type of stock Julia.
 - *The reason, from the assistant:* the type of stock Julia comes from its type analysis, and Julia itself does not promise it. A copy of that analysis needs all methods of `+` and of each other function, with the rules of Julia for their results.
 - *Rejected:* `Vector{Any}` for each empty list of an open type. It is the type of Julia for `[string(x) for x in Any[]]`, and it is wrong for `[(x, 1) for x in Any[]]`.
-- *What stock Julia gives,* with `items = Any[]`, measured on 2026-12-28. The type of Giulia comes into the last column with step B4.
+- *What stock Julia gives,* with `items = Any[]`, and what Giulia gives, measured on 2026-12-28. `ListRuleTest.jl` has these lists.
 
 | The list | Stock Julia | Giulia |
 | --- | --- | --- |
-| `[x for x in items]`, `[[x] for x in items]` | `Vector{Any}` | |
+| `[x for x in items]` | `Vector{Any}` | the same |
 | `[x + 0.5 for x in items]` | `Vector{Any}` | `Vector{Float64}` |
-| `[string(x) for x in items]`, `[length(x) for x in items]`, `[x == 1 for x in items]` | `Vector{Any}` | |
-| `[(x, 1) for x in items]` | `Vector{Tuple{Any, Int64}}` | |
-| `[(i, x) for (i, x) in enumerate(items)]` | `Vector{Tuple{Int64, Any}}` | |
-| `[x::Int for x in items]`, `[x for x in items if x isa Int]` | `Vector{Int64}` | |
+| `[string(x) for x in items]` | `Vector{Any}` | `Vector{String}` |
+| `[(x, 1) for x in items]` | `Vector{Tuple{Any, Int64}}` | the same |
+| `[(i, x) for (i, x) in enumerate(items)]` | `Vector{Tuple{Int64, Any}}` | the same |
+| `[x::Int for x in items]`, `[x for x in items if x isa Int]` | `Vector{Int64}` | the same |
 | `[x for x in items for y in 1:2 if x isa Int]` | `Vector{Any}` | `Vector{Int64}` |
-| `[Label(x) for x in items]` | `Vector{Label}` | |
-| `[keep_large(x) for x in Int[]]`, where `keep_large` gives an `Int` or `nothing` | `Vector{Union{Nothing, Int64}}` | |
+| `[Label(string(x)) for x in items]` | `Vector{Label}` | the same |
+| `[keep_large(x) for x in Int[]]`, where `keep_large` gives an `Int` or `nothing` | `Vector{Union{Nothing, Int64}}` | the same |
 
 #### What the converter can drop
 
@@ -2403,7 +2403,7 @@ These are counts in the converted program of the whole editor of 2026-12-28, 02:
 The number is fixed.
 
 - [x] **B1: this text,** and the test with the cases of the table and of the 601 loops. Before the land of `places-with-two-types`, no code changes.
-- [ ] **B2: the merge.** After that land, `main` comes into this branch, and then the difference `c8d6fd4a5..191d086b3`: the parser, the checker, the printer, the reader and the run process. It has no file of the library. The form without
+- [x] **B2: the merge.** Done on 2026-12-28, after `two-types-and-ranges` (93fbf6ff8). After that land, `main` comes into this branch, and then the difference `c8d6fd4a5..191d086b3`: the parser, the checker, the printer, the reader and the run process. It has no file of the library. The form without
   brackets (ea71c391e) stays outside, because four of its checks fail. A trial merge on 2026-12-28 had conflicts in 13 files.
   - *A rule of the old code goes away.* The checker did not use the test of an `if` for the type of the element (`WHOLE_TYPES_TEST`), because a comment said that Julia does not use it. Stock Julia uses it for one loop. So the compiler takes
     the type behind the test, as for each other `if`. Such a list then has an exact type, and it needs no `Any[]` and no search for its type. The program, with equal results in stock Julia 1.12.7 and 1.14.0-beta2:
@@ -2421,7 +2421,11 @@ The number is fixed.
     typeof(list_values(Union{Nothing,Int}[]))   # Vector{Int64}
     typeof(list_twice(Any[]))                   # Vector{Any}: with a second loop, Julia does not use the test, and Giulia does
     ```
-- [ ] **B3: one function for the type of a list.** `places-with-two-types` brings `runtime/JoinedType.h` with `join_types`, and `find_element_type` for `[a, b]` with open values. A list from a rule widens its type with `promote_typejoin`, and
+  - *Found by the merge:* `enumerate(items)` and `zip(items, others)` were errors in a list from a rule, because the reader took them only in a `for`. Both now use one function (`check_loop_values!`). `[x... for x in a]` is an error, as in Julia. The
+    message "no pass of this list gives an element" stood also at a list whose loop calls a function with an error; now it stands only at a list without a pass.
+- [x] **B3: one function for the type of a list.** Done on 2026-12-28: `widen_element_type` stands beside `promote_types` in `runtime/PromotedType.h`, and both use the same functions for `Nothing`. The code gives both the same list of types.
+  The compiler gives the list a type above each type of the run: `Vector{<:Item}` for elements below `Item` (`find_joined_limit`).
+  The text before the merge: `places-with-two-types` brings `runtime/JoinedType.h` with `join_types`, and `find_element_type` for `[a, b]` with open values. A list from a rule widens its type with `promote_typejoin`, and
   `[a, b]` promotes its values. So `widen_element_type` and `collect_rule` come beside them, and `join_types` stands one time.
 - [ ] **B4: the comparison.** `ListRuleTest.jl` with stock Julia, with exact and with open types; the empty lists with the type of Giulia written in the test; and random lists from a rule in `RandomLanguageProgram.jl`.
 - [ ] **B5: the seed, the exact measures and the comparison of the library.** No row can be more than 2 % worse than `main` without a word of the user. A program without a list from a rule keeps its code.

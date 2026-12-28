@@ -231,12 +231,14 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         end
     elseif kind == NODE_FOR
         parts = copy(list_loop_values(node))
+    elseif kind == NODE_LIST_RULE
+        push!(parts, node.children[2])
     elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
         push!(parts, node.children[1])
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY || kind == NODE_LIST_ARRAY ||
-           kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT || kind == NODE_COMMAND
+           kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT || kind == NODE_COMMAND || kind == NODE_ADD
         add_arguments!(parts, node, 1)
     elseif kind == NODE_SPLAT_NAMED_TUPLE
         for source in list_named_sources(node)
@@ -1246,9 +1248,14 @@ end
 
 # The same with a pointer to the text of the reason, which the code can select.
 function write_limit_text_stop!(writer::LlvmWriter, reason::String)
+    write_limit_call!(writer, reason)
+    add_line!(writer, ["unreachable"])
+end
+
+# The call that ends the run with a reason, a pointer to its text. What stands around it knows that it never comes back.
+function write_limit_call!(writer::LlvmWriter, reason::String)
     address = add_value!(writer, ["ptrtoint ptr ", reason, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
-    add_line!(writer, ["unreachable"])
 end
 
 # The object that an `end` asks for its last index, which is also the first value of a call of `lastindex`, or the node itself when it is no `end`.

@@ -723,7 +723,9 @@ function check_function_once!(checker::FunctionChecker)
             if argument.kind == NODE_KEYWORD
                 user = "the keyword "
             end
+            count = length(checker.variables)
             check_fits!(checker, typed.children[2], type, combine_texts([user, get_text(program.names, typed.name)]))
+            remove_variables!(checker, count)
         end
         add_argument!(checker, typed.name, type)
     end
@@ -865,6 +867,21 @@ function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     push!(checker.whole_reads, 0)
     push!(checker.box_scopes, NO_BOX)
     return index
+end
+
+# Remove the variables behind the first `count`, such as those of a list from a rule in a default value. The method `default f(Int)` computes this value with variables of its own.
+function remove_variables!(checker::FunctionChecker, count::Int)
+    while length(checker.named_variables) > 0 && checker.named_variables[end] > count
+        pop!(checker.named_variables)
+    end
+    while length(checker.variables) > count
+        pop!(checker.variables)
+        pop!(checker.variable_depths)
+        pop!(checker.variable_types)
+        pop!(checker.now_types)
+        pop!(checker.whole_reads)
+        pop!(checker.box_scopes)
+    end
 end
 
 # Give a new variable of a scope its box when a closure shares it.
@@ -1428,6 +1445,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         # A local function is a variable that gets the closure.
         type = find_value_type!(checker, statement)
         statement.target = assign_variable!(checker, statement, statement.name, get_kept_type(checker, statement, type), 0)
+    elseif statement.kind == NODE_ADD
+        statement.type = find_value_type!(checker, statement.children[1])
     elseif statement.kind == NODE_REQUIRES
         check_condition!(checker, statement.children[1], "`requires`")
     elseif statement.kind == NODE_DECLARES && length(checker.open_scopes) > 0
@@ -2102,6 +2121,8 @@ function skip_code!(checker::FunctionChecker, node::Node)
         skip_variable!(checker, node.name)
         skip_field_uses!(checker, node)
         return
+    elseif node.kind == NODE_LIST_RULE
+        add_variable!(checker, 0, 0)
     elseif (node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME) && is_thing_number(get_text(checker.program.names, node.name))
         add_field_use!(checker, node, 0)
     end
@@ -2241,6 +2262,11 @@ function cut_value!(checker::FunctionChecker, node::Node)::Node
     if node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR) && !can_hold(checker, node.children[1], node.name == NAME_AND)
         return cut_value!(checker, node.children[1])
     elseif node.kind == NODE_CLOSURE
+        return node
+    elseif node.kind == NODE_LIST_RULE
+        kept = Node[]
+        cut_statement!(checker, node.children[2], kept)
+        node.children[2] = kept[1]           # the loop, or the values of a loop that has no pass
         return node
     end
     for index in 1:length(node.children)
@@ -2760,6 +2786,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_index_type!(checker, node)
     elseif node.kind == NODE_TYPED_ARRAY
         type = find_typed_array_type!(checker, node)
+    elseif node.kind == NODE_LIST_RULE
+        type = find_list_rule_type!(checker, node)
     elseif node.kind == NODE_LAST_INDEX
         type = find_last_index_type!(checker, node)
     elseif node.kind == NODE_NONE
@@ -3130,6 +3158,72 @@ function find_typed_array_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return open_code_type(checker, get_vector_type(names, type))
+end
+
+# The type of the statement that adds an element, while no pass came to it.
+const UNSEEN_ELEMENT = -1
+
+# The type of a list from a rule. The hidden variable of the list exists around the loops, and each pass adds an element to the list. The elements have the written type, or the exact type
+# that the rule gives. Julia finds another type for a rule with more than one: the nearest type of the elements that the run makes.
+function find_list_rule_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    written = node.children[1]
+    loop = node.children[2]
+    element = 0
+    if written.kind != NODE_NONE
+        element = find_type!(checker, written.name, written)
+        if element != 0 && !check_inner_union!(checker, element, written)
+            element = 0
+        elseif element != 0 && is_run_type(checker, element)
+            add_check_error!(checker, node, combine_texts(["a list from a rule with the type ", get_text(names, element), " needs a type that the compiler knows; write `", get_text(names, element),
+                "[]` and `push!`"]))
+            element = 0
+        end
+    end
+    count = length(checker.error_nodes)
+    never_count = length(checker.never_calls)
+    variable = add_variable!(checker, 0, 0)
+    node.target = variable
+    added = get_added_element(loop)
+    value = node
+    if added.kind == NODE_ADD
+        added.target = variable
+        added.type = UNSEEN_ELEMENT
+        value = added.children[1]
+    end
+    check_for!(checker, loop)
+    is_unseen = added.kind == NODE_ADD && added.type == UNSEEN_ELEMENT
+    if is_unseen
+        added.type = 0
+    end
+    found = 0
+    if added.kind == NODE_ADD
+        found = added.type
+    end
+    if written.kind != NODE_NONE
+        if element != 0 && found != 0 && !(is_address_type(names, found) && is_address_type(names, element))
+            check_placed_value!(checker, value, found, element, "this list")
+        end
+    elseif has_stop(loop) && found == 0
+        # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
+        checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
+        return NEVER
+    elseif is_unseen && length(checker.error_nodes) == count && !checker.has_unknown_types && length(checker.never_calls) == never_count
+        add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
+    elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found)
+        # The passes put the elements into an `Any[]`, and behind them the run process makes the list with the nearest type of the elements.
+        checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
+        return find_run_array_type(program, find_joined_limit(program, found))
+    else
+        element = found
+    end
+    if element == 0
+        return 0
+    end
+    type = get_vector_type(names, element)
+    checker.variable_types[variable] = type
+    return type
 end
 
 # Whether the compiler makes the tree of the function for some keywords.

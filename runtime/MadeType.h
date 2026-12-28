@@ -1264,8 +1264,34 @@ static int64_t make_vector_type(char **table, int64_t type) {
     return vector;
 }
 
-// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
+static int64_t widen_element_type(char **table, int64_t type, int64_t other, const int64_t *types);
+
+// The list from a rule, from an array with its elements as values of the type `Any`. As `collect` of Julia, it has the type of the first element, and a wider one from each element on that
+// does not fit. `type` is the type of a list without elements.
+static Array *collect_rule(char **table, int64_t type, const Array *values, const int64_t *types) {
+    char *const *elements = (char *const *)values->elements;
+    int64_t element = 0, last_type = 0;
+    for (int64_t index = 0; index < values->count; index++) {
+        int64_t found = find_value_type(table, elements[index]);
+        if (found == last_type) continue;
+        last_type = found;
+        if (ready_count < made_count) complete_new_types(table);
+        if (!element) element = found;
+        else if (!is_type_below(table, found, element, NULL)) element = widen_element_type(table, element, found, types);
+    }
+    if (element) type = make_vector_type(table, element);
+    else element = find_julia_part((const TypeDescription *)table[type])->count;
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    mark_type(table, type);
+    Array *array = make_undefined_array(table, type, values->count, description->size, NULL);
+    for (int64_t index = 0; index < values->count; index++) write_open_value(table, element, array->elements + index * description->size, elements[index]);
+    return array;
+}
+
+// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it. For a list from a rule, the type is that
+// of the list without elements as a negative number, `values` is an array with the elements, and `types` are those of `runtime/PromotedType.h`.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
+    if (type < 0) return collect_rule(table, -type, (const Array *)values, types);
     if (!type) {
         ElementTypes found = {0};
         for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index]);

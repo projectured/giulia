@@ -59,15 +59,32 @@ function collect_closure_variables(names::TextTable, node::Node, outer::Vector{I
     return variables
 end
 
-# Add the variables of each closure in a node.
-function add_closure_variables!(variables::Vector{Int}, names::TextTable, node::Node)
+# Add the variables that one `for` of a list from a rule makes. An `if` in the list makes none.
+function add_loop_variables!(variables::Vector{Int}, part::Node)
+    if part.kind == NODE_FOR && part.name != 0
+        push!(variables, part.name)
+    elseif part.kind == NODE_FOR
+        for place in list_given_places(part)
+            push!(variables, place.name)
+        end
+    end
+end
+
+# Add the variables of each closure and of each list from a rule in a node.
+function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_CLOSURE
         for name in collect_closure_variables(names, node, Int[])
             push!(variables, name)
         end
+    elseif node.kind == NODE_LIST_RULE
+        part = node.children[2]
+        while part.kind != NODE_ADD
+            add_loop_variables!(variables, part)
+            part = part.children[2].children[1]
+        end
     end
     for child in node.children
-        add_closure_variables!(variables, names, child)
+        add_inner_variables!(variables, names, child)
     end
 end
 
@@ -193,6 +210,19 @@ end
 function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if node.kind == NODE_EMPTY_ARRAY
         add_type_uses!(uses, names, node.children[1], variables)
+        return
+    elseif node.kind == NODE_LIST_RULE
+        if node.children[1].kind != NODE_NONE
+            add_type_uses!(uses, names, node.children[1], variables)
+        end
+        inner = copy(variables)
+        part = node.children[2]
+        while part.kind != NODE_ADD
+            collect_block_uses!(uses, names, part.children[1], inner)
+            add_loop_variables!(inner, part)
+            part = part.children[2].children[1]
+        end
+        collect_block_uses!(uses, names, part.children[1], inner)
         return
     elseif node.kind == NODE_NAME
         if has_braces(names, node.name)

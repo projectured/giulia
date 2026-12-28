@@ -3,7 +3,7 @@
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
 const RULE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "fold.gl", "number.gl", "list.gl", "range.gl", "array.gl",
-                                                   "function.gl", "text.gl", "character.gl", "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl", "iterator.gl"]), "\n")
+                                                   "function.gl", "text.gl", "character.gl", "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl", "iterator.gl", "view.gl"]), "\n")
 # The lists without an element whose type only the run knows, for `items = Any[]`, with the type of each one. This is the type that the compiler of Giulia knows for the element. Stock Julia takes
 # the type that its own type analysis finds: `Vector{Any}` for `[x + 0.5 for x in items]`.
 const EMPTY_LISTS = [

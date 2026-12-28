@@ -565,6 +565,10 @@ function describe_value(value)
     elseif head === :vect
         check(!isempty(args))
         return join_parts("array", map(describe_call_value, args)...)
+    elseif head === :comprehension
+        return join_parts("rule", "-", describe_rule(only(args)))
+    elseif head === :typed_comprehension
+        return join_parts("rule", describe_type(args[1]), describe_rule(args[2]))
     elseif head === :tuple && (length(args) == 1 && Meta.isexpr(args[1], :parameters) || any(part -> Meta.isexpr(part, (:(=), :kw)), args))
         return join_parts("named", describe_named_parts(args)...)
     elseif head === :tuple
@@ -711,6 +715,30 @@ function describe_call_keyword_name(keyword)
     return describe_name(keyword.args[1])
 end
 
+"The loops of a list from a rule: the outermost one, whose innermost block adds the element. The tree of Julia has the next loop as the element of the outer one."
+function describe_rule(rule)
+    if Meta.isexpr(rule, :flatten)
+        outer = only(rule.args)
+        return describe_rule_loop(outer.args[2:end], describe_rule(outer.args[1]))
+    end
+    check(Meta.isexpr(rule, :generator))
+    return describe_rule_loop(rule.args[2:end], join_parts("add", describe_value(rule.args[1])))
+end
+
+function describe_rule_loop(heads, inner)
+    check(length(heads) == 1)                                    # two loops with a `,` between them make a matrix
+    head = only(heads)
+    if Meta.isexpr(head, :filter)
+        check(length(head.args) == 2)
+        inner = join_parts("if", describe_value(head.args[1]), join_parts("block", inner), join_parts("block"))
+        head = head.args[2]
+    end
+    check(Meta.isexpr(head, :(=), 2) && (head.args[1] isa Symbol || Meta.isexpr(head.args[1], :tuple)))
+    name, values = head.args
+    name isa Symbol || return join_parts("for", "", describe_value(values), join_parts("block", inner), describe_part_names(name))
+    return join_parts("for", describe_variable(name), describe_value(values), join_parts("block", inner))
+end
+
 "The parts of `(width = 3,)` or of `(; width, size.height, depth = 4, options...)`. Only behind the `;`, a variable or a field gives its name, and a list can stand."
 function describe_named_parts(args)
     is_behind_sign = Meta.isexpr(args[1], :parameters)
@@ -815,6 +843,8 @@ function describe_node(names, node)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
+    kind == Compiler.NODE_LIST_RULE && return join_parts("rule", parts...)
+    kind == Compiler.NODE_ADD && return join_parts("add", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
     kind == Compiler.NODE_LAST_INDEX && return "(end)"
     kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind == Compiler.NODE_NAME ? "empty" : "index", parts...)

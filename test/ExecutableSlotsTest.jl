@@ -567,6 +567,47 @@ const SOURCES = [
             return [first, second]
         end
         """, "items = Item[Label(1), Sheet(2)]\n    println(name_kind(wrap(items[1], items[1])))\n    println(name_kind(wrap(items[2], items[2])))", "labels 2\nsheets 2\n"),
+    ("a list from a rule whose elements only the run knows", """
+        abstract type Item
+        end
+
+        struct Label <: Item
+            number::Int
+        end
+
+        struct Sheet <: Item
+            number::Int
+        end
+
+        @noinline function name_kind(value::Vector{Label})::String
+            return string("labels ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Item})::String
+            return string("items ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Union{Nothing,Int}})::String
+            return string("numbers or nothing ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Real})::String
+            return string("real numbers ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Tuple{Int,Item}})::String
+            return string("pairs ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector)::String
+            return string("others ", length(value))
+        end
+
+        @noinline function keep_values(values::Vector{Any})
+            return [value for value in values if value !== 'a']
+        end
+        """, "for values in [Any[Label(1), 'a'], Any[Label(1), Sheet(2)], Any[1, nothing, 'a'], Any[1, 2.5], Any[(1, Label(1)), (2, Sheet(1))], Any['b'], Any[1, \"a\"]]\n        println(name_kind(keep_values(values)))\n    end",
+     "labels 1\nitems 2\nnumbers or nothing 2\nreal numbers 2\npairs 2\nothers 1\nothers 2\n"),
     ("the exception of a name and of a type that only the run knows", """
         @noinline function name_kind(value::TypeError)::String
             return string("type error of ", value.func)
