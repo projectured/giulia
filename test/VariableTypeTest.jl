@@ -20,6 +20,8 @@ const VARIABLE_PROGRAM = TEXT_FUNCTIONS * """
     struct Box{T}
         content::T
     end
+    struct Absent
+    end
     function Base.convert(::Type{Radius}, value::Int)
         return Radius(value)
     end
@@ -123,6 +125,9 @@ end
               "    x = [hide(1)]\n    x = find_sizes(0)\n    if x === nothing\n        return \"no sizes\"\n    end\n    return describe(length(x))\n",
               "    x = Box(hide(1))\n    x = nothing\n    x = Box(2)\n    return describe(x)\n",
               "    x = nothing\n    x = 1\n    return describe(x)\n",
+              # A test tells the type of the first value.
+              "    size = hide(nothing)::Union{Nothing,Int}\n    if size === nothing\n        x = size\n        x = 0\n        return describe(x)\n    end\n    return describe(size)\n",
+              "    size = hide(Absent())::Union{Absent,Int}\n    if size isa Absent\n        x::Union{Absent,Int} = size\n        x = 0\n        return describe(x)\n    end\n    return describe(size)\n",
               "    x = Circle(1)\n    x = hide(Square(2))::Shape\n    return describe(x)\n",
               "    x = hide(Circle(1))::Union{Nothing,Shape}\n    x = Square(2)\n    return describe(x)\n"]
     different, refused = find_variable_differences(bodies)
@@ -137,6 +142,8 @@ find_messages(lines) = [error[3] for error in find_errors(ask_about(VARIABLE_LIB
     @test find_messages(["limit = 1", "limit = \"none\"", "return limit"]) == ["limit is Int, the value gives String; write `limit::Any = …` at its first value"]
     @test find_messages(["shape = Circle(1)", "shape = Square(1)", "return shape"]) == ["shape is Circle, Square gives Square; write `shape::Shape = …` at its first value"]
     @test find_messages(["limit = nothing", "limit = 1", "limit, other = text, 2", "return other"]) == ["limit is Union{Nothing,Int}, text gives String; write `limit::Any = …` at its first value"]
+    @test find_messages(["size = hide(1)::Union{Absent,Int}", "if size isa Absent", "    first = size", "    first = 0", "end", "return count"]) ==
+          ["first is Absent, the value gives Int; write `first::Any = …` at its first value"]
     @test find_messages(["count = text", "return count"]) == ["count is Int, text gives String; give the new value another name"]
     @test find_messages(["for index in 1:3", "    index = text", "end", "return count"]) == ["index is Int, text gives String; give the new value another name"]
     @test find_messages(["limit::Float64 = 1", "limit = text", "return limit"]) == ["limit is Float64, text gives String"]
