@@ -445,6 +445,7 @@ typedef struct Task {
 // A block of `run_in_arena` or of `make_beside` that runs. `Machine` has the innermost one of the task that runs. `Arena.h` describes the memories.
 typedef struct Block {
     struct Block *before;               // the block around it. For a record without a block, the next one of these
+    struct Block *beside;               // the innermost block of `make_beside` from this one outwards, or NULL
     const char *frame;                  // an address behind the frame of the function that started the block, and before the frames of its later calls
     int64_t taken;                      // the bytes that the run took at its start
     int64_t limit;                      // the number of `search_after`, or 0
@@ -454,6 +455,7 @@ typedef struct Block {
     int32_t first_page, last_page;      // which can be `NO_PAGE`, and go on in the pages of its memory behind `last_page` in the chain
     uint16_t memory;                    // the number of the memory that takes the new values while this block is the innermost one
     uint16_t arena;                     // that of its open arena, or 0
+    uint16_t innermost_arena;           // that of the innermost open arena from this block outwards, or 0
     bool wants_arena;                   // of `run_in_arena`
     bool is_beside;                     // of `make_beside`
     bool starts_chain;                  // of `make_beside`: the common memory has a chain of its new pages until the end of the block

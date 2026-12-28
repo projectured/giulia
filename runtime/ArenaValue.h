@@ -14,16 +14,17 @@ static bool is_memory_tested(void) { return memory.values_between_searches || me
 static RARE void join_arenas(Machine *run, uint16_t from, uint16_t to) {
     const int64_t first_depth = get_depth(to);
     int64_t last_depth = get_depth(from);
-    for (const Block *block = run->blocks; block;) {
-        const int64_t depth = get_depth(block->memory), around = get_depth(find_innermost_arena(block->before));
+    // From the first block on that has no arena inside of `to` around it, nothing changes.
+    for (const Block *block = run->blocks; block && get_depth(block->innermost_arena) > first_depth;) {
+        const int64_t depth = get_depth(block->memory), around = get_depth(get_innermost_arena(block->before));
         const bool joins_more = block->is_beside && depth > first_depth && depth <= last_depth && around > last_depth;
         if (joins_more) last_depth = around;
         block = joins_more ? run->blocks : block->before;
     }
     MemoryRecord *target = &memory_records[to];
     note_room(run);
-    for (Block *block = run->blocks; block; block = block->before) {
-        if (block->arena == COMMON_MEMORY || get_depth(block->arena) > last_depth || get_depth(block->arena) <= first_depth) continue;
+    for (Block *block = run->blocks; block && get_depth(block->innermost_arena) > first_depth; block = block->before) {
+        if (block->arena == COMMON_MEMORY || get_depth(block->arena) > last_depth) continue;
         MemoryRecord *record = &memory_records[block->arena];
         const int64_t size = record->since + record->live;
         if (to != COMMON_MEMORY) set_arena_counts(target, target->since + record->since, target->live + record->live);
@@ -33,16 +34,16 @@ static RARE void join_arenas(Machine *run, uint16_t from, uint16_t to) {
             else memory.pages[target->last_page].next_page = record->first_page;
             target->last_page = record->last_page;
         }
-        set_arena_counts(record, 0, 0);
-        record->next = NULL;
-        record->state = MEMORY_JOINED;
-        record->joined = to;
+        note_joined(record, to);
         block->arena = COMMON_MEMORY;
         block->opens_at = memory.taken + (is_memory_tested() ? 0 : size > LEAST_ARENA_SIZE ? size : LEAST_ARENA_SIZE);
         memory.joined_size += size;
         memory.join_count++;
     }
-    for (Block *block = run->blocks; block; block = block->before) block->memory = find_joined_memory(block->memory);
+    for (Block *block = run->blocks; block && block->innermost_arena != to && block->innermost_arena != COMMON_MEMORY; block = block->before) {
+        block->memory = find_joined_memory(block->memory);
+        block->innermost_arena = find_joined_memory(block->innermost_arena);
+    }
     if (memory_records[memory.current].state == MEMORY_JOINED) {
         run->next = NULL;               // the page of the room keeps the number of the arena
         enter_memory(run, to);
@@ -51,8 +52,7 @@ static RARE void join_arenas(Machine *run, uint16_t from, uint16_t to) {
 
 // Joins each arena that loose values can refer to with the memory of these values. After it, no value is loose.
 static RARE void join_loose_blocks(Machine *run) {
-    for (const Block *block = run->blocks; block; block = block->before)
-        if (has_loose_values(block)) join_arenas(run, find_innermost_arena(block->before), block->memory);
+    for (const Block *block; (block = find_loose_block(run));) join_arenas(run, get_innermost_arena(block->before), block->memory);
     memory.has_common_chain = false;
 }
 
@@ -193,8 +193,8 @@ static char *copy_unchanging(char **table, char *value, uint16_t to);
 
 // Whether a block needs the chain of a memory as it is, because it knows a page of it.
 static bool is_chain_used(const Machine *run, uint16_t number) {
-    const Block *block = run->blocks;
-    while (block && !(block->memory == number && has_loose_values(block))) block = block->before;
+    const Block *block = get_beside_block(run->blocks);
+    while (block && !(block->memory == number && has_loose_values(block))) block = get_beside_block(block->before);
     return block != NULL;
 }
 
@@ -403,7 +403,7 @@ static void end_innermost_block(char **table, char *data, const int64_t *places,
         must_join = !copy_result(table, data, places, place_count, &memory_records[arena]);
     }
     if (must_join) {
-        join_arenas(run, arena, find_innermost_arena(block->before));
+        join_arenas(run, arena, get_innermost_arena(block->before));
         drop_block(run);
         return;
     }
@@ -434,7 +434,7 @@ static RARE void leave_blocks(char **table, const Handler *handler) {
     Machine *run = get_machine(table);
     while (run->blocks && is_left(run->blocks->frame, handler)) {
         const uint16_t arena = run->blocks->arena;
-        if (arena != COMMON_MEMORY && !run->exception && has_thrown_value(get_depth(arena))) join_arenas(run, arena, find_innermost_arena(run->blocks->before));
+        if (arena != COMMON_MEMORY && !run->exception && has_thrown_value(get_depth(arena))) join_arenas(run, arena, get_innermost_arena(run->blocks->before));
         end_innermost_block(table, (char *)&run->exception, &place, run->exception != NULL);
     }
     // The exception can come from a function that let another memory take the new values.
@@ -457,9 +457,7 @@ void leave_lost_blocks(Block *blocks) {
         before = block->before;
         if (block->arena != COMMON_MEMORY) {
             MemoryRecord *record = &memory_records[block->arena];
-            set_arena_counts(record, 0, 0);
-            record->state = MEMORY_JOINED;
-            record->joined = COMMON_MEMORY;
+            note_joined(record, COMMON_MEMORY);
         }
         block->before = memory.free_block;
         memory.free_block = block;
@@ -470,7 +468,7 @@ void leave_lost_blocks(Block *blocks) {
 static RARE void close_arenas(Machine *run) {
     run->blocks = memory.free_block = NULL;
     run->page_memories = NULL;
-    memory.block_room = 0;
+    memory.block_room = memory.next_look = 0;
     memory.has_common_chain = false;
     if (memory.record_count == 0) return;
     close_room(run);
@@ -478,10 +476,7 @@ static RARE void close_arenas(Machine *run) {
         MemoryRecord *record = &memory_records[number];
         if (record->state != MEMORY_OPEN) continue;
         memory.since += record->since + record->live;
-        set_arena_counts(record, 0, 0);
-        record->next = NULL;
-        record->state = MEMORY_JOINED;
-        record->joined = COMMON_MEMORY;
+        note_joined(record, COMMON_MEMORY);
     }
     if (memory.current != COMMON_MEMORY) enter_memory(run, COMMON_MEMORY);
 }

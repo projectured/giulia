@@ -4347,7 +4347,9 @@ typedef struct {
     uint16_t current;                   // the number of the memory that takes the new values
     uint16_t free_record;               // the first free one of the records that arenas had, or 0
     int64_t record_count;               // the largest number that an arena had, or 0
+    int64_t joined_count;               // so many arenas joined since the last walk over all pages, so their records are not free yet
     int64_t ended_page;                 // the first page of the chain that the ended blocks left behind, or `NO_PAGE`
+    int64_t next_look;                  // `find_due_arena` looks at the arenas when the run took so many bytes
     int64_t arena_since, arena_live;    // the bytes that the open arenas without a limit of their own took after their last searches, and those that lived then
     int64_t search_turn;                // with a setting of the tests: which memory the next search covers
     bool has_no_arenas;                 // the setting `GIULIA_ARENAS=0`: each block runs as a plain call

@@ -239,6 +239,26 @@ static int64_t make_value(char *volatile *place) {
     return number;
 }
 
+// `push!` into the array of a node, whose first call makes the array. The value goes into it `count` times.
+static void push_into_node(char *volatile owner, char *volatile value, int64_t new_number, int64_t count) {
+    Node *node = (Node *)owner;
+    Known *list = &known[node->number];
+    if (!node->more) {
+        const uint16_t before = enter_memory_of(&machine, owner);
+        Array *array = make_undefined_array(table, NODES, 0, 8, NULL);
+        leave_memory(&machine, before);
+        node->more = array;
+        list->more_count = 0;
+    }
+    for (; count > 0; count--) {
+        char *volatile kept = check_write((char *)node->more, value);
+        if (node->more->count == node->more->room) grow_array(table, node->more, 8);
+        ((char **)node->more->elements)[node->more->count++] = kept;
+        if (list->more_count == list->more_room) list->more = realloc(list->more, (list->more_room = 2 * list->more_room + 8) * sizeof *list->more);
+        list->more[list->more_count++] = new_number;
+    }
+}
+
 static void write_into_node(void) {
     char *volatile owner, *volatile value = NULL;
     const int64_t number = pick_of_type(&owner, NODE);
@@ -254,23 +274,8 @@ static void write_into_node(void) {
         known[number].parts[side] = new_number;
         return;
     }
-    // `push!` into the array of the node, whose first call makes the array
-    Known *list = &known[number];
-    if (!node->more) {
-        const uint16_t before = enter_memory_of(&machine, owner);
-        Array *array = make_undefined_array(table, NODES, 0, 8, NULL);
-        leave_memory(&machine, before);
-        node->more = array;
-        list->more_count = 0;
-    }
     // A long array has pages of its own.
-    for (int64_t count = draw(has_large_values ? 20 : 500) || list->more_count > 1000 ? 1 : 2500; count > 0; count--) {
-        char *volatile kept = check_write((char *)node->more, value);
-        if (node->more->count == node->more->room) grow_array(table, node->more, 8);
-        ((char **)node->more->elements)[node->more->count++] = kept;
-        if (list->more_count == list->more_room) list->more = realloc(list->more, (list->more_room = 2 * list->more_room + 8) * sizeof *list->more);
-        list->more[list->more_count++] = new_number;
-    }
+    push_into_node(owner, value, new_number, draw(has_large_values ? 20 : 500) || known[number].more_count > 1000 ? 1 : 2500);
 }
 
 static void drop_elements(void) {
@@ -421,7 +426,15 @@ static void run_steps(Frame *frame, int64_t length) {
 static __attribute__((noinline)) void run_frame(int64_t kind, int64_t length, char *volatile *result, int64_t *result_number, const char *owner) {
     Frame frame = {.before = frames, .kind = kind, .numbers = {NONE, NONE, NONE, NONE, NONE, NONE}};
     if (kind == FRAME_ARENA) start_arena_block(table, draw(8) ? 0 : 1 << draw(20)), arenas++;
-    if (kind == FRAME_BESIDE) start_beside_block(table, owner);
+    if (kind == FRAME_BESIDE) {
+        // The new values of some blocks start directly behind the elements of a full array, and then the array gets one more.
+        const bool has_full_array = !draw(3);
+        if (has_full_array) push_into_node((char *)owner, NULL, NONE, 1);
+        const Array *more = ((const Node *)owner)->more;
+        if (has_full_array) push_into_node((char *)owner, NULL, NONE, more->room - more->count);
+        start_beside_block(table, owner);
+        if (has_full_array) push_into_node((char *)owner, NULL, NONE, 1);
+    }
     frames = &frame;
     run_steps(&frame, length);
     const int index = draw(WORD_COUNT);

@@ -190,10 +190,20 @@ static void release_record(uint16_t number) {
     memory.free_record = number;
 }
 
+// An arena joins a memory. Its pages keep its number, so its record stays until a walk over all pages wrote the other one.
+static RARE void note_joined(MemoryRecord *record, uint16_t to) {
+    set_arena_counts(record, 0, 0);
+    record->next = NULL;
+    record->state = MEMORY_JOINED;
+    record->joined = to;
+    memory.joined_count++;
+}
+
 // The caller knows that no page has the number of an arena that joined.
 static RARE void release_joined_records(void) {
     for (int64_t number = memory.record_count; number > 0; number--)
         if (memory_records[number].state == MEMORY_JOINED) release_record((uint16_t)number);
+    memory.joined_count = 0;
 }
 
 static void empty_chain(MemoryRecord *record) {
@@ -231,30 +241,32 @@ static RARE int64_t link_pages(const Machine *run, int64_t arena) {
     return live;
 }
 
-// The memory of the innermost block with an open arena, or the common memory.
-static uint16_t find_innermost_arena(const Block *block) {
-    while (block && block->arena == COMMON_MEMORY) block = block->before;
-    return block ? block->arena : COMMON_MEMORY;
-}
+// The innermost open arena from a block outwards, or the common memory.
+static uint16_t get_innermost_arena(const Block *block) { return block ? block->innermost_arena : COMMON_MEMORY; }
+
+// The innermost `make_beside` from a block outwards, or NULL. Most programs have few of them, so a walk over them needs less time than one over all blocks.
+static const Block *get_beside_block(const Block *block) { return block ? block->beside : NULL; }
 
 // The new values of a `make_beside` lie in the memory of its owner, and the code can give them references to values of the younger arenas around the block. The end of the block looks at all of
 // them and makes each reference right, as the check of a write does. Until then, the values are loose: a search of such an arena would not see these references. So this search does not start,
 // and before a search of all memories, the arenas join the memory of the owner.
-static bool has_loose_values(const Block *block) { return block->is_beside && get_depth(find_innermost_arena(block->before)) > get_depth(block->memory); }
+static bool has_loose_values(const Block *block) { return block->is_beside && get_depth(get_innermost_arena(block->before)) > get_depth(block->memory); }
 
 static const Block *find_loose_block(const Machine *run) {
-    const Block *block = run->blocks;
-    while (block && !has_loose_values(block)) block = block->before;
+    const Block *block = get_beside_block(run->blocks);
+    while (block && !has_loose_values(block)) block = get_beside_block(block->before);
     return block;
 }
 
 // The arena that needs a search now, or the common memory for none. An arena with a limit of its own needs one when it took so many bytes, and as many as live in it. The others
 // need one when all of them together took as many bytes as the common memory with their live bytes takes between two searches. Then the search covers the one of the task that runs
-// that took the most, when this one took at least 1 MB and as many bytes as live in it.
+// that took the most, when this one took at least 1 MB and as many bytes as live in it. When none did, the next look comes after 1 MB more, because a deep program can have many
+// small arenas.
 static RARE uint16_t find_due_arena(const Machine *run) {
     const MemoryRecord *current = &memory_records[memory.current];
     const bool has_limit = current->limit > 0;
-    if (has_limit ? current->since < current->limit || current->since < current->live : memory.arena_since < compute_search_size(memory.arena_live)) return COMMON_MEMORY;
+    if (has_limit ? current->since < current->limit || current->since < current->live
+                  : memory.taken < memory.next_look || memory.arena_since < compute_search_size(memory.arena_live)) return COMMON_MEMORY;
     uint16_t arena = COMMON_MEMORY;
     for (const Block *block = run->blocks; block && !has_loose_values(block); block = block->before) {
         const MemoryRecord *record = &memory_records[block->arena];
@@ -263,7 +275,9 @@ static RARE uint16_t find_due_arena(const Machine *run) {
         if (!has_limit && record->limit == 0 && (arena == COMMON_MEMORY || record->since > memory_records[arena].since)) arena = block->arena;
     }
     const int64_t since = memory_records[arena].since;
-    return arena != COMMON_MEMORY && since >= LEAST_ARENA_SIZE && since >= memory_records[arena].live ? arena : COMMON_MEMORY;
+    if (arena != COMMON_MEMORY && since >= LEAST_ARENA_SIZE && since >= memory_records[arena].live) return arena;
+    if (!has_limit) memory.next_look = memory.taken + LEAST_ARENA_SIZE;
+    return COMMON_MEMORY;
 }
 
 // With a setting of the tests, each search takes its turn: first that of the common memory, then those of the arenas of the task that runs, from the innermost one on.
@@ -280,7 +294,7 @@ static RARE uint16_t choose_tried_arena(const Machine *run) {
 // The number of a free record, or that of the common memory when 65,535 records are in use.
 static uint16_t take_record(Machine *run) {
     enum { LAST_RECORD = MEMORY_COUNT - 1 };
-    if (memory.free_record == COMMON_MEMORY && memory.record_count == LAST_RECORD) {
+    if (memory.free_record == COMMON_MEMORY && memory.record_count == LAST_RECORD && memory.joined_count > 0) {
         join_loose_blocks(run);         // they know pages of the chains as they are
         free_ended_pages();
         link_pages(run, COMMON_MEMORY);
@@ -296,9 +310,9 @@ static __attribute__((noinline)) void open_arena(Machine *run) {
     Block *block = run->blocks;
     const uint16_t number = take_record(run);
     if (number == COMMON_MEMORY) return;
-    const int64_t depth = get_depth(find_innermost_arena(block->before)) + 1;
+    const int64_t depth = get_depth(get_innermost_arena(block->before)) + 1;
     memory_records[number] = (MemoryRecord){.state = MEMORY_OPEN, .depth = (int32_t)depth, .first_page = NO_PAGE, .last_page = NO_PAGE, .limit = block->limit};
-    block->arena = block->memory = number;
+    block->arena = block->memory = block->innermost_arena = number;
     enter_memory(run, number);
 }
 
@@ -325,7 +339,7 @@ static Block *add_block(char **table, const char *frame) {
     if (block) memory.free_block = block->before;
     else if (memory.block_room < BLOCK_ROOM) block = &memory.blocks[memory.block_room++];
     else stop(table, FAULT_STACK, 0, 0);
-    *block = (Block){.before = run->blocks, .frame = frame, .taken = memory.taken, .first_touch = run->touched_values->list.newest->number, .memory = memory.current};
+    *block = (Block){.before = run->blocks, .frame = frame, .taken = memory.taken, .first_touch = run->touched_values->list.newest->number, .memory = memory.current, .innermost_arena = get_innermost_arena(run->blocks), .beside = (Block *)get_beside_block(run->blocks)};
     run->blocks = block;
     run->page_memories = memory.page_memories;
     return block;
@@ -348,6 +362,7 @@ static void start_beside_block(char **table, const char *owner) {
     if (!has_pages(run)) return;
     Block *block = add_block(table, __builtin_frame_address(0));
     block->is_beside = true;
+    block->beside = block;
     block->memory = find_memory(owner);
     enter_memory(run, block->memory);
     MemoryRecord *record = &memory_records[block->memory];
@@ -362,8 +377,8 @@ static void start_beside_block(char **table, const char *owner) {
 
 // Whether the new values of an open `make_beside` start at the next free byte. Then no array grows to there in its place, because the end of the block walks from value to value.
 static RARE bool starts_block(const Machine *run) {
-    const Block *block = run->blocks;
-    while (block && !(block->is_beside && block->first_page == memory.room_page && get_page_start(memory.room_page) + block->first_used == run->next)) block = block->before;
+    const Block *block = get_beside_block(run->blocks);
+    while (block && !(block->first_page == memory.room_page && get_page_start(memory.room_page) + block->first_used == run->next)) block = get_beside_block(block->before);
     return block != NULL;
 }
 
