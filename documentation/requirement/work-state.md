@@ -3,7 +3,8 @@
 > **Kind:** what · **For:** developer · **Status:** current · **Stands on:** [plan-map.md](plan-map.md), [delivery-roadmap.md](delivery-roadmap.md)
 
 This document says what the coordinator of the agents must know to go on: which branch lands next, which branches are in work, which faults are open, and which numbers are free. It has the
-state of 2026-12-28, 19:47. [The plan map](plan-map.md) has the state of each plan.
+state of 2026-12-28, 19:47. [The plan map](plan-map.md) has the state of each plan, and
+[the areas of the work](../guide/work-areas.md) say what the coordinator and each other agent do.
 
 **How it stays right:** the coordinator changes it when something lands, starts, or gets an answer, and commits it on the branch `plan-map`. It goes to `main` together with the plan map. So the newest
 one is on the branch `plan-map` of the computer of the owner. A line whose work is done goes away: the plans and the commits hold the history.
@@ -41,7 +42,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
 | `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
-| `names-of-function-types` | Giulia executable | `nameof(typeof(f))` | built; one measure with the converted editor is open |
+| `names-of-function-types` | Giulia executable | `nameof(typeof(f))` | built, and the navigator tests of the editor pass with it. It waits for the word for its land; the proposal is one land together with `lists-in-brackets`. |
 | `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | in work; it stops when it saves less than 5 % in four test sets of the editor |
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
