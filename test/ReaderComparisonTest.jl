@@ -108,6 +108,9 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_statements("$place::$type = $value" for place in ("c", "a", "_", "a.b", "a[1]", "f(a)", "(c)", "(c, a)", "1", "Int") for type in types for value in ("1", "a -> a", "b = 1", "1, 2")).different == 0
     @test compare_statements("c::$type = $value" for type in types[1:5] for value in ("1", "(1, 2)", "f(a)", "[a]")) == (; accepted = 20, rejected = 0, stricter = 0, different = 0)
     @test compare_statements(["c::Int, a = 1, 2", "a, c::Int = 1, 2", "g(() -> (c::Int = 1))", "if a\n c::Int = 1\nend", "a && (c::Int = 1)", "x = (c::Int = 1)", "return c::Int = 1", "c::Int += 1", "c :: Int = 1", "c::Int\n= 1"]).different == 0
+    # The type of a function, and of `Base.Condition`, whose name has the `Base.`. Each other name with a module has no type here.
+    @test compare_statements("c::$type = 1" for type in ("typeof(f)", "typeof(Base.Condition)", "Vector{typeof(Base.Condition)}", "Union{Int,typeof(Base.Condition)}")) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
+    @test compare_statements("c::typeof($name) = 1" for name in ("Base.isempty", "Base._wait2", "Random.seed!", "Base.length", "Core.Int", "a.b", "Base.Condition()", "1")).different == 0
     # `Union` alone is a type and a value, and no name of a variable or of a function.
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)

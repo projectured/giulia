@@ -358,7 +358,7 @@ end
 "A type. The reader knows no variables, so `typeof(f)` is the type of a function here also when `f` is a variable."
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
-    Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && type.args[2] isa Symbol && return string("Typeof {", describe_value(type.args[2]), "}")
+    Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && (type.args[2] isa Symbol || is_condition_type(type.args[2])) && return string("Typeof {", describe_value(type.args[2]), "}")
     type isa Symbol && return (check(!(type in (:Ptr, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
