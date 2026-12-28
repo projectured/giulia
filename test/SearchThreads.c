@@ -2,7 +2,8 @@
 //
 //   search-threads random <seed> <count>         random graphs of values: nodes, arrays with holes, long arrays, chains and trees. The last number of the line that it prints is a
 //                                                sum over the place of each value after each search, so it is the same with each number of threads
-//   search-threads processors <numbers> <count>  the number of the threads that each of `count` long searches chooses, for each of the numbers of free processors, such as `8,1,8`
+//   search-threads processors <numbers> <count>  how many threads of a real step got a processor, and the number of the threads that each of `count` long searches chooses, for each of the
+//                                                numbers of free processors, such as `8,1,8`
 //   search-threads times <shape> <count>         the time of the marks for `tree`, `chain`, `array` and `mixed` with 1, 2, 4 and 8 threads, in ms
 //
 // `GIULIA_CHECK_MEMORY` and `GIULIA_SEARCH_THREADS` count as in each run process. The test compiles it a second time with `-fsanitize=thread`, which finds two threads that use one place of
@@ -215,9 +216,18 @@ static void run_times(const char *shape, int64_t count) {
     printf("\n");
 }
 
-// Each step takes 10 ms, and its threads share the free processors.
+static void work_for_some_time(SearchThread *thread) {
+    (void)thread;
+    for (const int64_t end = read_steady_time() + 10000000; read_steady_time() < end;) {}
+}
+
+// First some real steps of two threads, until both have a processor for the whole step. Then steps of 10 ms whose threads share the free processors.
 static void show_thread_counts(const char *numbers, int64_t count) {
-    const int64_t time = 10000000;
+    enum { MOST_STEPS = 200 };
+    for (int turn = 0; turn < MOST_STEPS && together.useful_threads != 2; turn++) run_together(table, 2, work_for_some_time);
+    printf("a step on 2 threads: %" PRId64 "\n", together.useful_threads);
+    together.useful_threads = 0;
+    const int64_t time = 10000;
     for (const char *number = numbers; *number; number += strspn(number, "0123456789"), number += *number == ',') {
         const int64_t free = read_count(number);
         printf("%" PRId64 " free:", free);

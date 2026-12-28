@@ -38,7 +38,7 @@ end
         @testset "a search has as many threads as free processors, also when the free processors become fewer or more" begin
             result = run_search_program(`$path processors 8,3,1,8 12`, 8, "GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing)
             @test result.is_good
-            @test split(result.output, '\n'; keepempty = false) == ["8 free: 8 8 8 8 8 8 8 8 8 8 8 8", "3 free: 8 3 3 3 3 3 3 3 3 6 3 3",
+            @test split(result.output, '\n'; keepempty = false) == ["a step on 2 threads: 2", "8 free: 8 8 8 8 8 8 8 8 8 8 8 8", "3 free: 8 3 3 3 3 3 3 3 3 6 3 3",
                                                                     "1 free: 3 1 1 1 1 1 1 1 1 2 1 1", "8 free: 1 1 1 1 1 1 2 4 8 8 8 8"]
         end
 

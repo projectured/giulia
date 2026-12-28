@@ -4498,7 +4498,7 @@ typedef struct {
     int64_t *live, live_values;
     char **table;
     pthread_t thread;
-    int64_t processor_time;             // of the last shared step, in ns
+    int64_t processor_time;             // of the last shared step, in microseconds
     // With helpers: the values that another thread can take. The count is 0 while only this thread uses the place, and -1 while another one takes the values.
     _Alignas(128) _Atomic int64_t shared_count;
     char *shared[SHARED_VALUES];
@@ -4854,9 +4854,9 @@ static void *run_helper(void *thread) {
 }
 
 // Finds how many threads of a shared step got a processor. A thread of a step always has work or looks for some, so it waits only for a processor. With 7/8 of the time, all
-// threads had one. Else only as many are useful as processors worked for the step. A short step says nothing.
+// threads had one. Else only as many are useful as processors worked for the step. A short step says nothing. Both times are in microseconds.
 static void note_useful_threads(int64_t count, int64_t processor_time, int64_t time) {
-    enum { SHORT_STEP = 1000000 };      // in ns
+    enum { SHORT_STEP = 1000 };
     if (time < SHORT_STEP) return;
     together.useful_threads = count;
     if (8 * processor_time >= 7 * count * time) return;
@@ -4892,7 +4892,7 @@ static void run_together(char **table, int64_t count, void (*step)(SearchThread 
         pthread_join(search_threads[number].thread, NULL);
         processor_time += search_threads[number].processor_time;
     }
-    note_useful_threads(started, processor_time, read_steady_time() - start);
+    note_useful_threads(started, processor_time, (read_steady_time() - start) / 1000);
     pthread_attr_destroy(&attributes);
     sigprocmask(SIG_SETMASK, &before, NULL);
 }
