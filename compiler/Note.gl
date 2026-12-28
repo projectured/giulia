@@ -105,7 +105,9 @@ end
 # Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value. A value that
 # runs one time has its mark in the place where it runs.
 function has_mark(text::String, node::Node)
-    if !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
+    if node.first == 0 || peek_byte(text, node.first) != 64
+        return false
+    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
         return false
     end
     for child in node.children
@@ -332,7 +334,7 @@ end
 # Whether the text of a method or of a closure is `name(x) = value` or `x -> value`. It has no `end` of its own, but the value can have one.
 function has_short_text(reader::NoteReader, node::Node)
     block = node.children[3]
-    return length(block.children) > 0 && block.last == node.last || get_text_part(reader.text, node.last - 2, node.last) != "end"
+    return length(block.children) > 0 && block.last == node.last || !has_text_at(reader.text, node.last - 2, "end")
 end
 
 # Whether a block has one statement that can stand behind the `=` of a method or behind the `->` of a closure: a `return` with a value, an assignment, or a call of
