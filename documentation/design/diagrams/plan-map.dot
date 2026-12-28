@@ -10,7 +10,7 @@ digraph plan_map {
   SF [label="The simple forms of Julia\n0 of 4 steps\n(step 1 is in work)"];
   M [label="Macros\n1 of 6 steps\n(in work)"];
   CP [label="The check on all processors\n1 of 5 steps\n(step 4 is almost done)"];
-  MJ [label="More code of Julia as it is\n0 of 9 steps\n(in work)"];
+  MJ [label="More code of Julia as it is\n3 of 9 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
   TL [label="The limits of the tests\n1 of 5 steps\n(in work)"];

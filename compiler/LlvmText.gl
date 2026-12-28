@@ -1714,7 +1714,7 @@ end
 # before it in the list of the machine follows, and three words of the machine as they are at the start of the `try`: the delays of a stop, and the two
 # for the active declarations.
 const HANDLER_TYPE = "[9 x ptr]"
-const HANDLER_BEFORE = 5
+const HANDLER_BEFORE = 5                     # the handler before it in the list, and for the handler of a `finally` the address plus 1
 const HANDLER_STOP_DELAYS = 6
 const MACHINE_HANDLER = 31                   # the entry of the machine for the last handler
 
@@ -1819,7 +1819,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     if has_catch
         pop_handler!(writer)
         if body_continues
-            leave_handler!(writer, catch_handler)
+            leave_handler!(writer, catch_handler, false)
         end
     end
     if body_continues
@@ -1853,7 +1853,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         pop_handler!(writer)
         if continues
             add_label!(writer, "finally", number)
-            leave_handler!(writer, finally_handler)
+            leave_handler!(writer, finally_handler, true)
             continues = write_finally!(writer, finally_block, finally_handler)
             if continues
                 add_line!(writer, ["br label %after_try", number])
@@ -1902,6 +1902,9 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     add_line!(writer, ["store ptr ", stack, ", ptr ", get_handler_word!(writer, handler, 2)])
     place = get_machine_entry!(writer, MACHINE_HANDLER)
     before = add_value!(writer, ["load ptr, ptr ", place])
+    if finally_block.kind == NODE_BLOCK
+        before = add_value!(writer, ["getelementptr i8, ptr ", before, ", i64 1"])
+    end
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
     copy_machine_words!(writer, handler, true)
     write_try_number!(writer, handler)
@@ -1946,8 +1949,11 @@ function pop_handler!(writer::LlvmWriter)
 end
 
 # Take a handler out of the list of the machine, on a way out of its `try` that is no throw.
-function leave_handler!(writer::LlvmWriter, handler::String)
+function leave_handler!(writer::LlvmWriter, handler::String, is_finally::Bool)
     before = add_value!(writer, ["load ptr, ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
+    if is_finally
+        before = add_value!(writer, ["getelementptr i8, ptr ", before, ", i64 -1"])
+    end
     add_line!(writer, ["store ptr ", before, ", ptr ", get_machine_entry!(writer, MACHINE_HANDLER)])
 end
 
@@ -1956,8 +1962,8 @@ end
 function leave_handlers!(writer::LlvmWriter, loop::Int)
     place = length(writer.handlers)
     while place >= 1 && (loop == 0 || writer.handler_loops[place] == loop)
-        leave_handler!(writer, writer.handlers[place])
         finally_block = writer.finally_blocks[place]
+        leave_handler!(writer, writer.handlers[place], finally_block.kind == NODE_BLOCK)
         if finally_block.kind == NODE_BLOCK
             catches = writer.catches
             writer.catches = String[]

@@ -26,11 +26,12 @@ The file is the small run process with a program behind its end:
 | Part | What it holds |
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run. A build with `--small` leaves out the names of its functions. |
-| the list | thirteen 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, the count of the texts at the end, and the instruction sets that the code can use. Then a slot and a place for each block. |
+| the list | fourteen 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, the count of the texts at the end, the instruction sets that the code can use, and the size of the part with the sizes of the frames. Then a slot and a place for each block. The highest 32 bits of a place in the code hold the first size of the frame ([below](#the-calls-that-waited-at-a-fault)). |
 | the texts at the end | for each type whose value can end the run: the number of the type, or 0 for each type, and the slot of the function that gives the text of such a value ([below](#the-text-of-a-value-that-ends-the-run)) |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, the line `safety` with the safety level, and the line `processor` with the name of the processor in LLVM |
 | the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
+| the sizes of the frames | for each block whose frame has more than one size, and for the code that calls the start function: the other sizes, each with its place ([below](#the-calls-that-waited-at-a-fault)) |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
 
@@ -188,11 +189,38 @@ With the variable `GIULIA_SEARCH_REPORT`, each end but a crash also adds a line 
 ([memory.md](memory.md#the-report-about-the-searches)).
 
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
-sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
+sends names the source. After a fault, the line also has [the calls that waited](#the-calls-that-waited-at-a-fault). An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 
 An executable has the clock and the random numbers of the system, and a test has those of a test ([tasks.md](tasks.md#the-line)). The run ends when the start
 function ends, also while other tasks sleep or wait. A task that fails says nothing when no task waits for it, as in Julia.
 [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl) shows both.
+
+## The calls that waited at a fault
+
+After a fault, the second line has the calls that waited, as numbers, and `giulia explain-fault` gives their names ([decision 279](../../design/architecture-decisions.md#279-an-executable-writes-the-places-of-the-calls-and-the-store-names-them)):
+
+```text
+$ ./editor 2> errors.txt; cat errors.txt
+editor: the index 5 is outside, the number of elements is 4
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+$ giulia explain-fault editor < errors.txt
+{"program": 12, "calls": [{"method": "find_label(Vector{Label}, Int)", "expression": "items[place]"}, {"method": "draw(Window)", "expression": "find_label(items, 5)"}, …]}
+```
+
+- **A call is a slot and a place.** `512:1a` is the function with the slot 512, and the byte 26 of its code, in hexadecimal digits, is the first one behind the call. The innermost call comes first. A line has the first 15 calls and the last 5, and `(of 130)` at
+  its end is the count of all calls. When each task waits for another one, ` |` stands between the calls of two tasks.
+- **The file has the size of each frame and no other table** ([FrameSizes.gl](../../../server/FrameSizes.gl)). The run process goes from a return address to the next one with it ([FrameSizes.h](../../../runtime/FrameSizes.h)), so the list has only calls that wait. A size is the count of the words
+  between the stack pointer and the return address. The first size of a block lies in unused bits of its entry in the list, so a function with only one size needs no byte. Each other size needs one or two bytes: behind an instruction that pushes an argument, behind the call that
+  takes such arguments, and at a small function that LLVM puts behind the function of the block. In the instructions at the start of a function that push registers, the run process counts the pushes. So the size is exact at each instruction, also when the stack gets full between two
+  pushes. The run process reads the sizes at the first fault, so a start does not pay for them. The server makes the sizes of a block when it compiles the block, and the store keeps them behind the code
+  ([CodeBlock.gl](../../../server/CodeBlock.gl)). So a build only copies them.
+- **The command compares the code.** `explain-fault` opens the program of the file and gets the code of each function in the line. When the code in the file has other bytes, it gives no names ([FaultPlace.gl](../../../server/FaultPlace.gl)). This comes when another
+  store built the file, or another version of Giulia.
+- **A throw that a `catch` takes keeps only the first four words of the stack,** because a program can throw often. When the `catch` throws the exception again and the run ends, these words give the first call, and the second one when the first frame is small. Then two points stand for the calls that nobody
+  knows, and the calls from the function with the `catch` on follow: `calls 512:1a ..98:41 3:120`. The answer then has the field `unknown_calls_after`, which is the number of the calls before the gap. After a full stack, it is 0. `catch_backtrace()` gives a value without calls.
+- **A `finally` does not lose a call.** The code marks the handler of a `finally` in the list of the handlers. When only such handlers wait, no `catch` can take the exception, so the throw makes the complete list.
+- **A task that fails** also keeps its complete list. So the line of a wait for this task has the calls of the task.
+- **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more ([runtime.md](runtime.md#the-calls-that-waited)). So a task whose only call is `wait(condition)` at its end has no calls in the line: `calls 511:8a 504:599 |`.
 
 ## The text of a value that ends the run
 
@@ -261,5 +289,6 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
   small file that runs.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
+- A start function that ends with `return nothing` is refused: the message says that it gives `Nothing`. A function that ends with `return` or without a `return` is accepted.
 - The region of memory, the stack of 8 MB with its reserve and the search for free memory are those of each run ([memory.md](memory.md)).
 - Step 5 of the plan is open: the editor as an executable. Tasks on one thread and files work. Processes, sockets and threads wait for the parts of the language.

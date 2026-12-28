@@ -374,7 +374,7 @@ static void leave_calls(TaskRecord *record, const Handler *handler) {
 // the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
-    machine->handler = handler->before;
+    machine->handler = get_handler_before(handler);
     leave_measures(machine, handler);
     leave_constants(machine, handler);
     leave_scopes(machine->scoped_values, handler);
@@ -389,6 +389,7 @@ static WaitingCalls thrown_calls;
 
 // The code of the program that reads the tables of the calls, or NULL. Without tables, each list is empty.
 static AddWaitingCalls *read_waiting_calls;
+static bool lists_each_fault;
 
 static void add_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
     if (read_waiting_calls) read_waiting_calls(list, instruction, is_waiting, stack, end);
@@ -642,17 +643,53 @@ __attribute__((visibility("hidden"))) const char *const *entry_stack;
 // The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
 static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
 
-// Lists the calls of a throw. The code that throws called the machine last.
-static void list_thrown_calls(const Handler *handler) {
-    thrown_calls.count = 0;
-    add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+// Whether a `catch` takes the exception that a throw in an executable gives to a handler. A program can throw often, so such a throw makes no list and keeps only the
+// first words of the stack (`keep_first_words`). Each other throw ends the run or the task, after each `finally`.
+static inline __attribute__((always_inline)) bool keeps_first_words(const Handler *handler) {
+    if (!lists_each_fault) return false;
+    while (handler && !has_catch(handler)) handler = get_handler_before(handler);
+    return handler;
 }
 
-// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function. The kept list ends with the call in this function, so
-// the function itself is not in the list a second time.
-static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const char *end) {
+// The count of a list that has only the first words of the stack, from the return address of the call that threw on. The words lie between the places of two words, so a
+// search for free memory in a frame with a copy of the list finds no address in it.
+enum { ONLY_FIRST_WORDS = -1, FIRST_WORD_COUNT = 4, FIRST_WORDS_PLACE = 4 };
+
+// The code wrote the first words just before, each one by itself. A read of two of them at once would have to wait for both writes, so the reads are volatile.
+static inline __attribute__((always_inline)) void keep_first_words(WaitingCalls *list, const void *words) {
+    list->count = ONLY_FIRST_WORDS;
+#pragma GCC unroll 4
+    for (int index = 0; index < FIRST_WORD_COUNT; index++) {
+        const char *word = ((const char *const volatile *)words)[index];
+        memcpy((char *)list->calls + FIRST_WORDS_PLACE + index * sizeof word, &word, sizeof word);
+    }
+}
+
+// Lists the calls of a throw. The code that throws called the machine last.
+static void list_thrown_calls(const Handler *handler) {
+    if (keeps_first_words(handler)) {
+        keep_first_words(&thrown_calls, entry_stack);
+    } else {
+        thrown_calls.count = 0;
+        add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+    }
+}
+
+// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function, up to the function with the handler. The kept list ends
+// with the call in this function, so the function itself is not in the list a second time. When the list has only the first words of the stack, it gives the calls
+// whose frames lie in these words. Nobody knows the calls between them and the function, so the call in the function has a negative number.
+static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const Handler *handler) {
+    bool has_gap = kept->count == ONLY_FIRST_WORDS;
     *list = *kept;
-    add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
+    if (has_gap) {
+        const char *words[FIRST_WORD_COUNT];
+        memcpy(words, (const char *)kept->calls + FIRST_WORDS_PLACE, sizeof words);
+        list->count = 0;
+        add_calls(list, words[0] - 1, true, words + 1, (const char *)(words + FIRST_WORD_COUNT));
+    }
+    int64_t index = list->count;
+    add_calls(list, *entry_stack - 1, has_gap, entry_stack + 1, get_throw_end(handler));
+    if (has_gap) list->calls[index].call *= -1;
 }
 
 // Lists the calls of each task that waits. The task that runs called the machine last, and each other one called it before the switch to the next task.
@@ -690,7 +727,9 @@ static RARE void write_undefined_text(char **table, int64_t type, const char *na
 // when the run changed an argument.
 static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
-    if (is_exception(kind) || kind == FAULT_CONSTANT) fault.calls = thrown_calls;
+    // The fault of a constant has its list already, because its write can come from a signal.
+    if (lists_each_fault && !is_exception(kind) && kind != FAULT_WAIT && kind != FAULT_CONSTANT) list_thrown_calls(NULL);
+    if (is_exception(kind) || kind == FAULT_CONSTANT || lists_each_fault) fault.calls = thrown_calls;
     if (kind == FAULT_WAIT) list_waiting_tasks(get_machine(table)->tasks, &fault.tasks);
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
@@ -921,7 +960,9 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
         list_thrown_calls(handler);
     } else {
         thrown_calls.count = 0;
-        if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
+        // The stack pointer can be in the page without access, so nobody can read the first words, and they are 0.
+        if (keeps_first_words(handler)) thrown_calls = (WaitingCalls){.count = ONLY_FIRST_WORDS};
+        else if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
         write_fault(program->table, FAULT_STACK, 0, 0);
@@ -929,7 +970,7 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
     }
     machine.exception = make_empty_exception(&full_stack_exception, program->names, program->slot_count, FULL_STACK_TYPE);
     if (*(const int64_t *)full_stack_exception.header == 0) fail("the program has no type for the exception of a full stack");
-    machine.handler = handler->before;
+    machine.handler = get_handler_before(handler);
     leave_measures(&machine, handler);
     leave_constants(&machine, handler);
     leave_scopes(machine.scoped_values, handler);
@@ -1098,7 +1139,10 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 
 // Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
-    continue_calls(&thrown_calls, calls, get_throw_end(get_machine(table)->handler));
+    const Handler *handler = get_machine(table)->handler;
+    // When a `catch` takes the exception now, it also waited at the first throw. So the list has only the first words.
+    if (keeps_first_words(handler)) keep_first_words(&thrown_calls, (const char *)calls->calls + FIRST_WORDS_PLACE);
+    else continue_calls(&thrown_calls, calls, handler);
     continue_throw(table, exception);
 }
 
@@ -1933,10 +1977,11 @@ static char *make_call_list(char **table, const WaitingCalls *calls, int64_t typ
     return make_word(table, type, (int64_t)array);
 }
 
-// Makes the value of `catch_backtrace()` from the list that its `catch` kept.
+// Makes the value of `catch_backtrace()` from the list that its `catch` kept. It has no calls in an executable.
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
     WaitingCalls all;
     continue_calls(&all, calls, NULL);
+    if (calls->count == ONLY_FIRST_WORDS) all.count = 0;
     return make_call_list(table, &all, type, array_type);
 }
 
@@ -5431,6 +5476,8 @@ void start_run(Program *program, const CallStack *stack) {
     machine.stop_delays = 0;
     is_stop_asked = false;
     read_waiting_calls = program->add_waiting_calls;
+    lists_each_fault = program->lists_each_fault;
+    thrown_calls.count = 0;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;
     machine.handler = NULL;

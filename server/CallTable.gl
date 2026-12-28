@@ -7,8 +7,8 @@
 # the inner copy first, and then the call of the function itself. A call is its place among the calls in the text for LLVM of its function, from 1, or 0 when
 # this function has no expressions, as the code of a made slot. `ASK_CALL_NODES` of the compiler gives the expression at each place.
 #
-# The table follows the block. It is a list of numbers that are not negative, each one with 7 bits in a byte, the lowest bits first. The highest bit of a
-# byte says that the number goes on. The table has two parts:
+# The table is the last part of a stored block (`CodeBlock.gl`). It is a list of numbers that are not negative, each one with 7 bits in a byte, the lowest bits
+# first. The highest bit of a byte says that the number goes on. The table has two parts:
 #   the frames   the number of the rows, and for each row the bytes from the place of the row before it, and one more than the words of 8 bytes that lie between
 #                the stack pointer and the return address of the function from this place on. It is 0 where a function with a frame of more than 32 KB touches
 #                the pages of its frame one after the other, because the distance changes there with each page.
@@ -61,10 +61,9 @@ const LINE_SET_UNIT = 12
 const LINE_END = 1                           # the instructions after `LINE_EXTENDED`
 const LINE_SET_PLACE = 2
 
-# Add the table of the calls of a block. `sections` have their places in the block, and `chains` is the list with the chains of the calls.
-function append_call_table!(bytes::Vector{UInt8}, object::Vector{UInt8}, sections::Vector{ObjectSection}, chains::Vector{Int})
-    starts = Int[]
-    frames = drop_pop_rows(drop_equal_rows(read_frame_rows!(starts, object, sections), false))
+# Add the table of the calls of a block. `sections` have their places in the block, `frames` are the rows of the first part, `starts` are the places of the functions
+# in the block, and `chains` is the list with the chains of the calls.
+function append_call_table!(bytes::Vector{UInt8}, object::Vector{UInt8}, sections::Vector{ObjectSection}, frames::TableRows, starts::Vector{Int}, chains::Vector{Int})
     append_packed_number!(bytes, length(frames.places))
     place = 0
     for index in 1:length(frames.places)
@@ -150,7 +149,7 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ frames
 
-# The words between the stack pointer and the return address at each place of the code. `starts` gets the place of each function in the block.
+# The words between the stack pointer and the return address at each place of the code. `starts` gets the place of each function in the block, in their order.
 function read_frame_rows!(starts::Vector{Int}, object::Vector{UInt8}, sections::Vector{ObjectSection})
     rows = TableRows(Int[], Int[])
     index = find_section(sections, FRAME_SECTION)
@@ -167,12 +166,22 @@ function read_frame_rows!(starts::Vector{Int}, object::Vector{UInt8}, sections::
             place = find_named_place(object, sections, index, reader.place - section.first)
             reader.place = reader.place + 8
             skip_bytes!(reader, take_packed_number!(reader))
-            push!(starts, place)
+            add_start!(starts, place)
             read_function_frames!(rows, reader, last, place)
         end
         reader.place = last
     end
     return rows
+end
+
+function add_start!(starts::Vector{Int}, place::Int)
+    push!(starts, place)
+    index = length(starts)
+    while index > 1 && starts[index - 1] > place
+        starts[index] = starts[index - 1]
+        index = index - 1
+    end
+    starts[index] = place
 end
 
 # Read the instructions of the frames of one function, which starts at `start`.

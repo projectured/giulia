@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-27, 21:47. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-28, 05:07. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 37 open plans in the pictures have 203 steps: 92 are done and on `main`, and 111 are open. The port of the editor is a
+The 37 open plans in the pictures have 203 steps: 95 are done and on `main`, and 108 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -18,7 +18,7 @@ picture does not show which other plan.
 ## What can start now
 
 The JSON editor is done since 2026-12-27: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia, and a person tested it in a real window. The owner decided that it gets no new
-feature. The goal is now the whole ProjecturEd as one executable of Giulia. These steps wait for no other step, and nobody works on them:
+feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-28, 558 of 656 test sets of the kernel pass, and 972 of 1,474 of the platform. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
 
 | Step | Plan |
 | --- | --- |
@@ -77,7 +77,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Name | Plan |
 | --- | --- |
 | Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md) |
+| Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), [a fault in an executable names its place](../../plan/pending/a-fault-in-an-executable-names-its-place.md) |
 
 ## A live program
 
@@ -164,6 +164,7 @@ those of `main`.
 | on `main` | Loop over an array 1 | Done: ten loops, compared with stock Julia. The notes about the kinds of memory are on `main` too. |
 | on `main`, `line-codes` | B5 | The first part of four is done, and the second one is built: a line such as `precompile(peek, (Cell{Any},))` in the text names the types for which a method gets a code of its own, and the compiler checks the line. With the second part, the codes, a key press of the JSON editor needs 18 % fewer instructions, and a draw 11 % fewer. |
 | on `main` | More code of Julia 3 | Three groups of small functions for texts, lists and numbers are done. The functions that remain free no test and few methods. |
+| on `main` | More code of Julia 1, 2, 5 | A constant can have a value that the program computes at its first use, such as `const NAMES = make_names()`, and nothing can change this value. A type can have its own `convert`, as in Julia. The third branch of this land repairs an error that stayed hidden after an edit. |
 | on `main` | More code of Julia 6 | The probe is done: after an edit in a circle of functions, the compiler can compare its old solution round by round. The old solution stays for 94 % of the edits of the compiler, and an edit then needs 2.5 checks in place of 117. |
 | on `main` | A2 | Done: a tuple whose names only the run knows, and `merge` of two tuples with names. |
 | on `main` | outside of the pictures | Done: a call that means nothing in the language, such as `values[[1, 3, 3]]` or `isless` of two tuples, asks the library for a method, as in Julia. |
@@ -178,16 +179,17 @@ those of `main`.
 | on `main` | outside of the pictures | Done: a call with values that only the run knows needs less time, so an executable starts faster. The type of a tuple from such values is right too. |
 | on `main` | A5 | Done: `Sys.username()`, as in Julia. |
 | on `main` | All processors 4 | Done: with 32 processors, the longest share of the work is at most 1.24 times the mean. The first `set` of the program for one key press needs the same time as with 16 processors, about 20 s. |
-| on `main` | Own memory 2 | The measurement before the step is done, and the plan compares the ways to spend less time in the search for free memory. The owner decided the order: the search first fetches the next values before their use, which is in work on a branch, and then comes the design of a search on many threads. The open arenas come after both. |
+| on `main` | Own memory 2 | The measurement before the step is done, and the plan compares the ways to spend less time in the search for free memory. The owner decided the order. The first change is on `main`: the search fetches the next values before their use. The second one, a search on many threads, is built on `search-on-many-threads`: the first check of the whole ProjecturEd takes 66 s in place of 81 s with 8 processors. The open arenas come after it. |
 | on `main` | outside of the pictures | A new plan: [a matrix is a type of the library](../../plan/pending/a-matrix-is-a-type-of-the-library.md), and it works as in Julia. The owner decided the design. No step is started. |
 | on `main` | outside of the pictures | Done: ten more repairs of faults with one new seed, such as a wrong `x ^ 2` near zero, a print of a union, and a store that a new `giulia` makes ready again. |
-| `computed-constants`, `own-convert`, `hidden-errors` | More code of Julia 1, 2, 5 | Built on the branches. A constant can have a value that the program computes at its first use, such as `const NAMES = make_names()`, and nothing can change this value. A type can have its own `convert`, as in Julia. The third branch repairs an error that stayed hidden after an edit. They are the first pair of the roadmap, so they get one new seed together. The owner decides about their land. |
-| `fault-place` | outside of the pictures | Built on the branch: an executable that stops with an error writes the calls that waited, as numbers, and `giulia explain-fault <file>` names them. The smallest file gets 4 kB larger. It comes after the first pair, with a seed of its own. The owner approved the land. |
-| `editor-build-speed` | the numbers | Built on the branch: a build of the whole ProjecturEd that needs no new machine code takes 31 s in place of more than 10 minutes, with one processor. The first build with 8 processors is not measured yet. It is in the third pair. |
-| `function-types`, with `line-codes` | B5 | Built on the branch: `typeof(f)` is the type of a function at each place of a type, so a method can select by a function that it gets. It holds the exact codes of B5 too. It is the second pair. |
+| `fault-place` | outside of the pictures | Built on the branch: an executable that stops with an error writes the calls that waited, as numbers, and `giulia explain-fault <file>` names them. The smallest file gets 4 kB larger. It gets a seed of its own. The owner approved the land, and it is the next one. |
+| `possible-methods-kept`, with three more branches | the numbers | Built on the branches. The first build of the whole ProjecturEd, from an empty store to the file, takes 270 s with 8 processors, and a new method of a function with many methods 1.2 s. The store keeps the list of the methods that a call can select, so the first check needs about 40 % fewer instructions. The land also holds `type-of-an-open-tuple`: `typeof` of a tuple that only the run knows. The owner approved it. |
+| `exact-codes-for-each-method` | B5 | The owner decided on 2026-12-28 that each method gets exact machine code without a mark in the text, as in Julia. A trial with the JSON editor: a draw needs 11 % fewer instructions and a key 8 % fewer, and the file is not larger. The whole ProjecturEd is measured next, and then the owner sees the design. |
+| `store-without-order` | All processors 3 | Built on the branch: two preparations for a check with threads. The store has the same rows in each order of the work, and a check has an object of its own for what a thread needs. |
+| `keywords-of-values` | More code of Julia | Built on the branch: a call of a function that is a value takes keywords, and a closure can have them. When only the run knows the function, such a call takes less than 1 µs. |
+| `function-types`, with `line-codes` | B5 | Built on the branch: `typeof(f)` is the type of a function at each place of a type, so a method can select by a function that it gets. It holds the exact codes of B5 too. It is the second pair, and it also takes three repairs of the server. |
 | `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, `Union{}` as a type and as a value, and `MethodError(f, args)`. |
 | `macro-forms` | Macros 2 | Built on the branch: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`, and its result is a value of the type `Code`. No macro runs yet. The reader agrees with the parser of Julia for 40,989 random programs. The owner approved the land. It is in the fourth pair. |
-| `library-gaps` | A5 | Built on the branch: 16 methods of the library that the whole editor calls and that `main` does not have. The owner approved the land. It comes after the first pair. |
 | on `main` | Shared answers 5 and 1 | Done: the sorted rows of the table that names the readers, and the probe. Copies of the process check the whole editor at most 3.6 times faster with 8 processors, and the limit was 4. The owner decided on 2026-12-27 that threads with one memory do this work, and not copies. A probe with limits comes first, and it does not wait for the open arenas. |
 | on `main` | Own memory 1 | Done: a model of the rules, which 1.5 million random programs did not break, and a small C program for the times. There, 8 threads with own memories are 4.7 times as fast as 8 threads with one memory and one search. A search on many threads would take most of this gain away, so the owner decides after the new measurement. |
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
