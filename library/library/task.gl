@@ -5,6 +5,10 @@
 struct EOFError₅₉ <: Exception
 end
 
+function Base.showerror(io::IO, exception::EOFError)
+    print(io, "EOFError: read end of file")
+end
+
 # A wait for a condition or a `notify` of it by a task that does not have its lock.
 struct ConcurrencyViolationError₆₀ <: Exception
     msg₈₃::String

@@ -5634,7 +5634,7 @@ the work. The points about the made slots and about the order of the methods are
 - **`String(text)` is a part of the language,** and gives the text itself with no call. The run already did this for a value of an open type, so both ways agree.
 - **A method takes only a type whose values are no text and no bytes:** a symbol, a number, a character, and an array of them that is no `Vector{UInt8}`. So no method changes what the language does, and
   the compiler needs no rule for a method that competes with the language.
-- **For an open type, the run looks at the value first.** A text is the result. For bytes it ends the run, because `String(bytes)` empties the array in Julia. For each other value it selects a method.
+- **For an open type, the run looks at the value first.** A text is the result. Bytes give their text, and the array is empty after it ([decision 286](#286-stringbytes-empties-the-array-and-an-iobuffer-knows-the-place-of-its-next-byte)). For each other value it selects a method.
 - **Rejected:** `String(name)` of a symbol in the language, as `Symbol(text)` is. The list of characters needs a method in each case, and the method for a symbol is one line with `string(name)`.
 - **Rejected:** a method for each type, as `item in items` allows. Then a program could give `String(text)` another meaning.
 - **Shown by:** [ConversionTest.jl](../../test/ConversionTest.jl), which compares each kind of value with stock Julia, with known and with open types.
@@ -6366,3 +6366,22 @@ of the processor. The processor then waits for the memory. So the search holds t
 - **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
   about the same for an array.
 - **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.
+
+## 286. `String(bytes)` empties the array, and an `IOBuffer` knows the place of its next byte
+
+**Built** ([Checker.gl](../../compiler/Checker.gl), [LanguageText.gl](../../compiler/LanguageText.gl), [Reader.gl](../../compiler/Reader.gl), [OpenOperation.h](../../runtime/OpenOperation.h), [library/stream.gl](../../library/library/stream.gl),
+[library/write.gl](../../library/library/write.gl)). **The owner** asked on 2026-12-28 for these functions with the results of Julia, so that ProjecturEd needs no other form of them. **The form: a proposal.**
+[language.md](../package/compiler/language.md#an-output) and [library.md](../package/library/library.md#the-reads-of-a-buffer) have the rules for a program.
+
+- **The problem:** the language had only `String(copy(bytes))` and `IOBuffer()`. A buffer took a text, a byte or an array of bytes, one in a call, and no function could read it. The converter of ProjecturEd wrote other code for each such call.
+- **`String(bytes)` is a change of the array.** It counts as one for the restrictions, for the conditions of a struct and for the length that a loop knows, as `push!` does. An array with an open type gets the same change in the run process.
+- **An `IOBuffer` has three fields of the one of Julia:** `data`, `ptr` and `writable`. One place is for the reads and the writes, as in Julia. The usual write goes to the end of the bytes and tests this first.
+- **`IOBuffer(text)` and `IOBuffer(bytes)` are methods of the language.** So a call with a value of an open type selects one of them in the run, or a method of the library, such as the one for a `SubString`.
+- **The reads are in the library.** Those that a file and a program share are now for `Union{InputStream,IOBuffer}`, and a buffer has its own method of the three functions that take the bytes.
+- **A program can add a method of `write` for each call that the language does not compute.** Before, its first value had to be a text. The library uses this for a character, a symbol, a number and several values, for each type below `IO`.
+- **`round(x; sigdigits)` counts the digits as Julia does,** also for a float just below a power of 10, where the logarithm of Julia rounds up. The language has no logarithm, so it computes this one case with the distance to the power.
+  In a comparison of the 700 floats around each power from 10^-323 to 10^308, all counts from 10^-22 to 10^22 are those of `log10`. For the other powers, 193 counts of about 440,000 differ, at most one for each power.
+- **Rejected:** an own type of the library for a buffer that a program reads. `print`, `show` and `IOContext` know the `IOBuffer` of the language, and the name must be the one of Julia.
+- **Rejected:** the writes of other values in the language. They are 60 lines of the library, and each one is made from the write of bytes.
+- **Cost:** a write into an `IOBuffer` tests its place and moves it.
+- **Shown by:** [ByteTextTest.jl](../../test/ByteTextTest.jl), [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl) and [NumberTextTest.jl](../../test/NumberTextTest.jl), which compare each rule with stock Julia.

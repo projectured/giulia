@@ -185,6 +185,10 @@ function Base.write(io::IO, part::SubString{String})::Int
     return write(io, String(part))
 end
 
+function Base.IOBuffer(part::SubString{String})::IOBuffer
+    return IOBuffer(String(part))
+end
+
 function Base.Symbol(part::SubString{String})::Symbol
     return Symbol(String(part))
 end

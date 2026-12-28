@@ -155,7 +155,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eof`, `peek`, `read(file)`, `read(file, count)`, `read(file, String)`, `read(file, UInt8)`, `read(file, Int32)`, `readline`, `readlines`, `eachline`, `readuntil` | its bytes from the position on |
 | | `write` of a text, a byte or bytes, `print(file, …)`, `println(file, …)` | what goes into it |
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
-| [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each stream of the library: a file, a process, `stdout`, `stderr` and `devnull`, and no `IOBuffer` |
+| | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `isreadable`, `iswritable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
+| [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
+| | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
 | [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
@@ -725,11 +727,47 @@ end
 - **`peek(file)`** gives the next byte. A program can add a method for a type of its own, such as `function peek(shelf::Shelf)`.
 - **`read(file, Type)`** takes the types `String`, `UInt8` and `Int32`, and the compiler knows the type of the result. The first byte of an `Int32` is its lowest one. At the end of the file, both numbers throw an `EOFError`, and the bytes that are too few
   for an `Int32` stay there for the next read. Only `stdin` loses them, because it keeps no bytes.
-- **`write(file, first, second, others...)`** writes each value and gives the count of all bytes. A value is a text, a character, a byte or an array of bytes. An `IOBuffer` takes [one value](../compiler/language.md#an-output) in a call.
+- **`write(file, first, second, others...)`** writes each value and gives the count of all bytes. [Each value](#the-writes-of-other-values) that a `write` alone takes can stand there.
 - **A pipe and a terminal** have no position, so `position` and `seek` throw a `SystemError`.
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
-- **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, a `write` of a number that is no byte, and the keyword `lock` of `open`.
+- **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
+
+### The reads of a buffer
+
+`IOBuffer(text)` and `IOBuffer(bytes)` give [a buffer](../compiler/language.md#an-output) whose bytes a program reads as those of a file:
+
+```julia
+function count_long_lines(text::String)::Int
+    count = 0
+    for line in eachline(IOBuffer(text))
+        if length(line) > 80
+            count = count + 1
+        end
+    end
+    return count
+end
+```
+
+- **The reads are those of an open file,** with the same results and exceptions. The value in `IOBuffer(…)` can have an open type, and it can be a `SubString`.
+- **A read and a write use one place,** as in Julia. After a `write`, a read finds nothing until a `seekstart(io)`. After a `seek`, a write takes the places of the bytes that are there.
+- **A place outside of the buffer** is the nearest one in it, for `seek` and for `skip`.
+- **What is missing:** `mark`, `reset`, `truncate`, `close`, `bytesavailable` and `copy` of a buffer.
+
+### The writes of other values
+
+`write(io, value)` gives the count of the bytes that go out, for each `IO`:
+
+| Value | Its bytes |
+| --- | --- |
+| a `Char`, a `Symbol` | those of its text |
+| a number | the bytes that it has in memory, the lowest one first. `write(io, 1)` writes 8 bytes. |
+| a `Bool` | one byte, 0 or 1 |
+| a `Vector` of numbers | those of each number |
+| several values | those of each value, one after the other |
+
+- **An own type below `IO`** needs only a `write` of a byte, and gets all of these.
+- **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, and of a tuple.
 
 ### The standard streams
 

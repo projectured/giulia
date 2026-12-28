@@ -601,7 +601,7 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && takes_language_call(names, node, parameters)
+    if !has_own_place && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
         advice = ""
         if node.name == NAME_STRING
             advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
@@ -780,12 +780,11 @@ function needs_program_method(name::Int, count::Int)
            name == NAME_CMD_GEN || count == 1 && compares_with_one(name)
 end
 
-# Whether a method is one of `write` whose first argument is a `String`, the path of a file. The language writes only into an `IO`, so such a call has no meaning
-# in the language. The library has the methods.
-function writes_to_path(node::Node)
-    arguments = node.children[1].children
-    return node.name == NAME_WRITE && length(arguments) > 0 && arguments[1].kind == NODE_TYPED_NAME && arguments[1].children[1].kind == NODE_NAME &&
-           arguments[1].children[1].name == NAME_STRING
+# Whether the language writes a value into an output with one of its own methods (`WRITE_METHODS`): a text, a byte or an array of bytes into an `IO`. `firsts` and `seconds` have the types
+# that the two arguments of a method take. The library has the methods for each other value, for several values and for the path of a file.
+function writes_language_value(names::TextTable, firsts::Vector{Int}, seconds::Vector{Int})
+    return (has_number(firsts, NAME_IO_BUFFER) || has_number(firsts, NAME_IO_CONTEXT)) &&
+           (has_number(seconds, NAME_STRING) || has_number(seconds, NAME_UINT8) || has_number(seconds, get_vector_type(names, NAME_UINT8)))
 end
 
 # Whether a method of a function of the language takes a call that the language computes. With default values, it takes calls with fewer values too.
@@ -798,6 +797,9 @@ function takes_language_call(names::TextTable, node::Node, parameters::Vector{No
             continue
         elseif argument.kind != NODE_NAME && argument.kind != NODE_TYPED_NAME
             # An argument for the rest of the values takes calls with each count of values.
+            if node.name == NAME_WRITE
+                return length(accepted) < 2 || length(accepted) == 2 && can_have_meaning(names, NAME_WRITE, accepted, 2)
+            end
             return !needs_program_method(node.name, 2) || node.name == NAME_EACHINDEX
         end
         types = Int[]
@@ -822,7 +824,9 @@ end
 # Whether the language computes a call of a function with `count` values, of which each one has one of the types at its place.
 function can_have_meaning(names::TextTable, name::Int, accepted::Vector{Vector{Int}}, count::Int)
     operation = find_open_operation(name, count)
-    if count == 0 || operation == 0
+    if name == NAME_WRITE && count > 0
+        return count == 2 && writes_language_value(names, accepted[1], accepted[2])
+    elseif count == 0 || operation == 0
         return true
     elseif name == NAME_EACHINDEX
         # A `for` gives `eachindex(items)` a meaning for each array.
@@ -871,7 +875,8 @@ function add_written_types!(types::Vector{Int}, names::TextTable, type::Node, pa
     end
 end
 
-# Add the exact types of the language below a type to a list. One type of a kind stands for all: an array of bytes and another array, a tuple with one part, and an address.
+# Add the exact types of the language below a type to a list. One type of a kind stands for all: an array of bytes and another array, a tuple with one part, an
+# address, and an `IOBuffer` for each output.
 function add_exact_types!(types::Vector{Int}, names::TextTable, type::Int)
     family = get_type_name(names, get_c_meaning(type))
     count = length(types)
@@ -889,6 +894,9 @@ function add_exact_types!(types::Vector{Int}, names::TextTable, type::Int)
     end
     if type == NAME_ANY || family == NAME_NAMED_TUPLE
         push!(types, make_named_tuple_type(names, [NAME_LENGTH], make_tuple_type(names, [NAME_INT])))
+    end
+    if type == NAME_ANY || family == NAME_IO
+        push!(types, NAME_IO_BUFFER)
     end
     if family == NAME_PTR
         push!(types, NAME_POINTER)
@@ -927,7 +935,7 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_LASTINDEX || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_IO_BUFFER || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -2625,8 +2633,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_NAMED_TUPLE
         add_code_error!(reader.reading, node, NAMED_TUPLES_ARE)
     elseif node.name == NAME_IO_BUFFER
-        if length(node.children) > 0
-            add_code_error!(reader.reading, node, "`IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)`")
+        if length(node.children) > 1 || length(node.children) == 1 && node.children[1].kind == NODE_KEYWORD
+            add_code_error!(reader.reading, node, "`IOBuffer` takes a text or an array of bytes and no keyword")
         end
     elseif node.name == NAME_SHOW
         if length(node.children) != 2

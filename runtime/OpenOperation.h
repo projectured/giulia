@@ -1468,10 +1468,15 @@ static char *compute_change(char **table, bool has_method, const Operand *operan
     int64_t type = types[place], kind = operand->kind;
     if (place == TYPE_STRING) {
         if (kind == VALUE_TEXT) return operand->value;
-        // The code of `String(bytes)` empties the array, so the run process does not do it for a value of an open type.
-        if (has_method && !is_array_of(table, operand, VALUE_UINT8)) return NULL;
-        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_UINT8) || is_array_of(table, operand, VALUE_CHAR) ||
-                      is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
+        if (is_array_of(table, operand, VALUE_UINT8)) {
+            Array *bytes = (Array *)operand->value;
+            Text *text = make_text(table, bytes, type);
+            bytes->count = 0;
+            note_array_write(table, operand, 0);
+            return (char *)text;
+        }
+        if (has_method) return NULL;
+        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_CHAR) || is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
     }
     if (place == TYPE_SYMBOL) {
         if (kind == VALUE_SYMBOL) return operand->value;

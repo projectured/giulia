@@ -4830,7 +4830,6 @@ function test_checker_finds_the_errors_of_the_counts_of_values()
         StatementCase("y = length(v, v)", "`length` needs 1 value"), StatementCase("y = Int32(x, x)", "`Int32` needs 1 value"),
         StatementCase("y = round(Int, 1.0, 1.0)", "`round` needs 1 or 2 values, as in `round(x)` and `round(Int, x)`"),
         StatementCase("y = length(v; is_deep = true)", "`length` takes a keyword only with a method of the program"),
-        StatementCase("y = String(UInt8[])", "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia"),
         StatementCase("y = Bool(x)", "`Bool(x)` of a number is not in the language; write `x != 0`"),
         StatementCase("y = v[1, 2]", index), StatementCase("y = v[]", index), StatementCase("v[1, 2] = 3", index),
         StatementCase("y = push!(v, 1)", "push! gives no value"), StatementCase("y = isless(s)", "`isless` needs 2 values")]) == ""

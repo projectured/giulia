@@ -38,7 +38,6 @@ changes_value(call) = call in ("push!(a, b)", "a[c] = b")
 "The calls that the checker refuses although the language computes them, each with the start of its message. The run process computes them for values of an open type, but the last value of a call needs a type that fits."
 const REFUSED_CALLS = [
     ("Bool(a)", "`Bool(x)` of a number is not in the language; write `x != 0`"),
-    ("String(a)", "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia"),
     ("Symbol(a)", "Symbol needs String"),
     ("a[b]", "an index needs Int"),
     ("a[c] = b", "the element is T"),
@@ -79,7 +78,7 @@ end
 @testset "the run process computes a call for which the language computes something, and no other one" begin
     calls = [(name, call, count) for (name, call, count) in list_meaning_calls() if count < 3]
     errors = find_check_errors(ask_about(join("function check_$index(a::Any, b::Any)\n" * write_meaning_body(call) for (index, (_, call, _)) in enumerate(calls))))
-    @test [calls[index][2] for index in sort!(collect(keys(errors)))] == ["Bool(a)", "String(a)"]
+    @test [calls[index][2] for index in sort!(collect(keys(errors)))] == ["Bool(a)"]
     calls = [call for (index, call) in enumerate(calls) if !haskey(errors, index)]
     choose(lines) = join("    if number == $index\n        $line\n    end\n" for (index, line) in enumerate(lines))
     text = """

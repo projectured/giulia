@@ -141,9 +141,38 @@ end
     end
 end
 
+# `log10` of Julia decides how many digits stand before the point, so the values near a power of 10 show each difference.
+@testset "a number with a count of its first digits" begin
+    random = Xoshiro(3)
+    parts, calls = String[TEXT_FUNCTIONS], Pair{String,String}[]
+    counts = string([1:18; 0; -1; -5; 40; typemax(Int); -typemax(Int)])
+    for type in (Float64, Float32)
+        powers = type == Float64 ? [-323:29:308; -4:23] : [-45:7:38; -4:12]
+        values = [move(type(10.0^power), step) for power in powers for (move, step) in ((prevfloat, 1), (prevfloat, 2), (prevfloat, 40), (nextfloat, 0), (nextfloat, 1))]
+        floats = ["$type($(Float64(value)))" for value in filter(isfinite, values)]
+        append!(floats, list_floats(random, type), ["$type(1.0) / $type(0.0)", "$type(0.0) / $type(0.0)"])
+        for (number, part) in enumerate(Iterators.partition(floats, 60))
+            push!(parts, write_walk("round_$(type)_$number", "[$(join(part, ", "))]", counts, "[1]", "string(round(value; sigdigits = first))"))
+            push!(calls, "round_$(type)_$number" => "")
+        end
+    end
+    for type in WHOLE_TYPES
+        near = [value for power in 0:18 for value in (10^power - 1, 10^power) if value <= typemax(getglobal(Base, Symbol(type)))]
+        values = "[$(join([list_whole_values(random, type); type == "Bool" ? String[] : "$type(" .* string.(near) .* ")"], ", "))]"
+        push!(parts, write_walk("round_$type", values, counts, "[1]", "string(round(value; sigdigits = first))"))
+        push!(calls, "round_$type" => "")
+    end
+    push!(parts, write_walk("round_open", "Any[1.255, 999.9999999999999, 999.99994f0, 0.0012345, 15, 99999, UInt8(15), Int8(-15), true, UInt64(7), Int32(3), \"a\", 'a', nothing, -0.0f0]", "[1, 2, 3, 13, -1]", "[1]",
+                            "string(round(value; sigdigits = first), \" \", typeof(round(value; sigdigits = first)))"))
+    push!(calls, "round_open" => "")
+    for is_direct in (false, true)
+        @test find_different_lines(join(parts, "\n"), calls; is_direct) == []
+    end
+end
+
 @testset "the errors of the calls with keywords" begin
     errors_of(statement) = [message for (_, _, message) in find_errors(ask_about("function f(text::String, x::Int, y::Float64, z::Any)\n $statement\n return x\nend"))]
-    for statement in ("a = string(x; base = 16)", "a = string(z; pad = x)", "a = round(y; digits = x)", "a = round(z; digits = 2)", "a = round(x; digits = 2) + 1.5", "a = ncodeunits(string(true; pad = 2))")
+    for statement in ("a = string(x; base = 16)", "a = string(z; pad = x)", "a = round(y; digits = x)", "a = round(z; digits = 2)", "a = round(x; digits = 2) + 1.5", "a = round(z; sigdigits = x) + round(y; sigdigits = 3)", "a = ncodeunits(string(true; pad = 2))")
         @test (statement, errors_of(statement)) == (statement, [])
     end
     @test only(errors_of("a = string(y; base = 16)")) == "`string` takes the keywords `base` and `pad` only with a whole number, y gives Float64"
@@ -152,8 +181,10 @@ end
     @test only(errors_of("a = string(x; base = z)")) == "the keyword `base` of `string` needs a value of an exact type, z gives Any; test it with `isa` first"
     @test only(errors_of("a = round(y; digits = y)")) == "the keyword `digits` of `round` needs Int, y gives Float64"
     @test only(errors_of("a = round(text; digits = 1)")) == "`round` needs a number, text gives String"
-    @test only(errors_of("a = round(y; sigdigits = 1)")) == "`round` takes only the keyword `digits` with one number, as in `round(x; digits = 2)`"
-    @test only(errors_of("a = round(Int, y; digits = 1)")) == "`round` takes only the keyword `digits` with one number, as in `round(x; digits = 2)`"
+    @test only(errors_of("a = round(y; sigdigits = y)")) == "the keyword `sigdigits` of `round` needs Int, y gives Float64"
+    for values in ("Int, y; digits = 1", "Int, y; sigdigits = 1", "y; base = 2", "y; digits = 1, sigdigits = 1")
+        @test only(errors_of("a = round($values)")) == "`round` takes only the keyword `digits` or `sigdigits` with one number, as in `round(x; digits = 2)`"
+    end
     for statement in ("a = string(x; width = 2)", "a = string(x, x; base = 2)", "a = string(; base = 2)")
         @test_throws "`string` takes only the keywords `base` and `pad` with one value" errors_of(statement)
     end

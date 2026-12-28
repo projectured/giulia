@@ -342,7 +342,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         for index in 1:length(node.children)
             add_array_steps!(checker, BREAK_GIVE, node, list_array_reads(checker, held, get_argument(node.children[index])), index)
         end
-    elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
+    elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST || node.name == NAME_STRING)
         add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[1]), 0)
     elseif node.kind == NODE_CALL && (node.name == NAME_SETFIELD || node.name == NAME_SETPROPERTY && !calls_method(node)) && length(node.children) == 3
         use = make_field_use(node)

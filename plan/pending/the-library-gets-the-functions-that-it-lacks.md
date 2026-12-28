@@ -79,6 +79,19 @@ not show the types, so a number with a star is an upper limit.
 - **Entry 10,** `convert`, belongs to the branch `own-convert`, which gives the values of Julia for the calls of the probe. What stays open there is in its text of language.md.
 - **`vcat(Pair{Int,Any}[1 => 2], [3 => 4])`** needs the change of a pair at a place, so it belongs to `own-convert` too.
 
+## Bytes and buffers
+
+Step 5 of the plan of the smaller converter, on the local branch `bytes-and-buffers`. It changes the compiler, the run process and the library, so its land needs a new seed.
+[Decision 286](../../documentation/design/architecture-decisions.md#286-stringbytes-empties-the-array-and-an-iobuffer-knows-the-place-of-its-next-byte) has the reasons.
+
+- [x] **`String(bytes)`** gives the text and empties the array, also for a value of an open type.
+- [x] **`IOBuffer(text)` and `IOBuffer(bytes)`** with the reads of an open file. ProjecturEd has three such calls, each one `eachline(IOBuffer(text))` with a value of an open type.
+- [x] **`write` of a character, a symbol, a number, a `Bool`, an array of numbers and several values** into each `IO`.
+- [x] **`round(x; sigdigits)`** and **`parse(Bool, text)`** with `tryparse`.
+- [x] **Found on the way:** the library printed an `EOFError` as `EOFError()`, and Julia prints `EOFError: read end of file`.
+- [ ] **The new seed and the exact measure.** `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
+- **What can go away in the converter:** its form `:emptied_list` with `take_text!` for `String(bytes)`, and its forms for a `write` of another value and for a buffer of a text.
+
 ## Outside of this list
 
 - **Packages of Julia:** `Dates`, `TOML`, `Serialization`, the logs, and the reader JuliaSyntax. Each one is a question of its own.

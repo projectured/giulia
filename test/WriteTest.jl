@@ -342,8 +342,14 @@ const WHOLE_TEXT = """
                           "bytes = Base.take!(io)", "z = IO[io, open]", "z = open isa IOBuffer", "print(io, name, x, 'a', nothing)")
             @test (statement, errors_of(statement)) == (statement, [])
         end
-        @test_throws "line 2: `IOBuffer(name)`: `IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)`" errors_of("z = IOBuffer(name)")
-        @test errors_of("z = io.data") == [(2, "the field data of IOBuffer is not for a program: `Base.take!(io)` gives the bytes")]
+        for statement in ("z = IOBuffer(name)", "z = IOBuffer(UInt8[1])", "z = IOBuffer(y)", "z = io.data", "z = io.ptr + 1", "io.ptr = 1", "z = io.writable && x > 1", "z = String(UInt8[1])")
+            @test (statement, errors_of(statement)) == (statement, [])
+        end
+        for values in ("name, name", "; read = true")
+            @test_throws "`IOBuffer` takes a text or an array of bytes and no keyword" errors_of("z = IOBuffer($values)")
+        end
+        @test only(errors_of("z = IOBuffer(x)")) |> last |> contains("IOBuffer(Int)")
+        @test only(errors_of("z = io.size")) |> last |> contains("IOBuffer has no field size")
         for statement in ("print(io, [x])", "print(open, 1, y)", "show(io, y)", "show(open, [x])", "print(y)", "z = repr(y)")
             @test (statement, errors_of(statement)) == (statement, [])
         end
@@ -351,7 +357,6 @@ const WHOLE_TEXT = """
         @test_throws "line 2: `print(io, x)`: this call gives no value" errors_of("z = print(io, x)")
         @test only(errors_of("write(io, x)")) |> last |> contains("write(IOBuffer, Int)")
         @test errors_of("z = String(name)") == []                       # the text itself, as in Julia
-        @test only(errors_of("z = String(UInt8[x])")) |> last |> contains("String(copy(bytes))")
         # A program has no name for the call that adds a text to an array.
         @test only(errors_of("append_text!(UInt8[], name)")) |> last |> contains("append_text!")
         @test errors_of("append_text!(x)"; more = "function append_text!(x::Int)\n return x\nend\n") == []

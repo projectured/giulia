@@ -3259,7 +3259,7 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
         return find_open_wait_type!(checker, node, slot, types)
     end
     is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types) || reads_open_tuple(program, name, types)
-    if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
+    if (is_in_place || name == NAME_BOOL || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
        length(find_possible_methods(program, slot)) == 0
         return NO_METHOD
     end
@@ -3747,7 +3747,7 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         return find_open_use_type!(checker, node, type)
     end
     type = struct_type
-    if type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != "" &&
+    if type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && type != NAME_IO_BUFFER && describe_missing_field(type, get_text(names, node.name)) != "" &&
        !has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, node.name), " of ", get_text(names, type), " ",
             describe_missing_field(type, get_text(names, node.name))]))
@@ -3882,7 +3882,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     if node.name == NAME_PIPE
         # A statement such as `text |> add`.
         return find_operation_type!(checker, node)
-    elseif is_listed_name(node.name)
+    elseif is_listed_name(node.name) || node.name == NAME_IO_BUFFER && length(node.children) == 1
         return find_listed_call_type!(checker, node)
     elseif node.name == NAME_SHOW
         return find_show_type!(checker, node)
@@ -3890,7 +3890,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_shown_error_type!(checker, node)
     elseif is_print_name(node.name)
         return find_print_type!(checker, node)
-    elseif takes_methods(node.name) && !is_property_name(node.name) && !lists_properties(node.name)
+    elseif takes_methods(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && node.name != NAME_IO_BUFFER
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)
@@ -3925,8 +3925,10 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     end
     program = checker.program
     if node.name == NAME_IO_BUFFER && length(node.children) == 0
-        # The bytes of a new buffer.
+        # The bytes of a new buffer, the place of the next one, and whether the buffer takes writes.
         push!(node.children, make_inner_node(node, NODE_EMPTY_ARRAY, 0, [make_node(NODE_NAME, NAME_UINT8, Node[])]))
+        push!(node.children, make_inner_node(node, NODE_INTEGER, 1, Node[]))
+        push!(node.children, make_inner_node(node, NODE_BOOL, 1, Node[]))
     end
     types = Int[]
     has_error = false
@@ -4654,35 +4656,49 @@ function find_digits_type!(checker::FunctionChecker, node::Node)
     return find_helper_type!(checker, node, [type, NAME_INT, NAME_INT])
 end
 
-# `round(x; digits = 2)` becomes a call of a function of `NUMBER_FUNCTIONS`. A whole number gives a `Float64`, as in Julia.
+# `round(x; digits = 2)` or `round(x; sigdigits = 2)` becomes a call of a function of `NUMBER_FUNCTIONS`. A whole number gives a `Float64`, as in Julia.
 function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     names = program.names
-    if length(types) != 2 || get_text(names, node.children[2].name) != "digits"
-        add_check_error!(checker, node, "`round` takes only the keyword `digits` with one number, as in `round(x; digits = 2)`")
+    keyword = get_text(names, node.children[2].name)
+    if length(types) != 2 || keyword != "digits" && keyword != "sigdigits"
+        add_check_error!(checker, node, "`round` takes only the keyword `digits` or `sigdigits` with one number, as in `round(x; digits = 2)`")
         return 0
+    end
+    kind = "digits"
+    if keyword == "sigdigits"
+        kind = "significant"
     end
     value = node.children[1]
     digits = get_argument(node.children[2])
     type = types[1]
-    check_found_type!(checker, digits, types[2], NAME_INT, "the keyword `digits` of `round`")
+    check_found_type!(checker, digits, types[2], NAME_INT, combine_texts(["the keyword `", keyword, "` of `round`"]))
     if type == 0
         return 0
     elseif is_open_type(program, type)
         if length(find_possible_methods(program, get_slot!(names, NAME_ROUND, [type]))) > 0
-            add_check_error!(checker, node, combine_texts(["the program has a method of `round`, so `round(x; digits = 2)` needs a value whose type the compiler knows, ",
+            add_check_error!(checker, node, combine_texts(["the program has a method of `round`, so `round(x; ", keyword, " = 2)` needs a value whose type the compiler knows, ",
                 describe_value(checker, value), " gives ", get_text(names, type), "; test the type first, as in `x isa Float64`"]))
             return 0
         end
-        node.name = get_number!(names, "%round_open_digits")
+        node.name = get_number!(names, combine_texts(["%round_open_", kind]))
     elseif check_real_type!(checker, value, type, "round") == 0
         return 0
     elseif type == NAME_FLOAT32
-        node.name = get_number!(names, "%round_single_digits")
+        node.name = get_number!(names, combine_texts(["%round_single_", kind]))
     else
-        node.name = get_number!(names, "%round_digits")
-        value = make_converted_node(value, type, NAME_FLOAT64)
-        type = NAME_FLOAT64
+        # The first digits of a whole number are those of the number itself, which a float does not always hold.
+        wide = NAME_FLOAT64
+        if kind == "significant" && type == NAME_UINT64
+            kind = "large_significant"
+            wide = NAME_UINT64
+        elseif kind == "significant" && type != NAME_FLOAT64
+            kind = "whole_significant"
+            wide = NAME_INT
+        end
+        node.name = get_number!(names, combine_texts(["%round_", kind]))
+        value = make_converted_node(value, type, wide)
+        type = wide
     end
     node.children = [value, digits]
     if types[2] != NAME_INT
@@ -4879,12 +4895,18 @@ function find_number_type_argument!(checker::FunctionChecker, value::Node, user:
     return 0
 end
 
-# `parse(T, text)` gives a number of the type `T`, and `tryparse(T, text)` such a number or `nothing`. The run process writes the number into the room for
+# `parse(T, text)` gives a number of the type `T` or a `Bool`, and `tryparse(T, text)` such a number or `nothing`. The run process writes the number into the room for
 # the parts of a text.
 function find_parsed_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     user = get_text(names, node.name)
-    type = find_number_type_argument!(checker, node.children[1], user, true)
+    first = node.children[1]
+    type = NAME_BOOL
+    if first.kind == NODE_NAME && first.name == NAME_BOOL
+        first.type = NAME_DATA_TYPE
+    else
+        type = find_number_type_argument!(checker, first, user, true)
+    end
     check_type_of!(checker, node.children[2], NAME_STRING, user)
     if checker.text_size == 0
         checker.text_size = 1
@@ -4916,21 +4938,14 @@ end
 
 # A type as a function changes a number or a character into this type, as in Julia: a character is its code point here. `String` takes
 # bytes, and `Symbol` a text.
-# `String(copy(bytes))` makes a text, and `String(text)` is the text itself.
+# `String(bytes)` takes the bytes out of the array, and `String(text)` is the text itself.
 function find_conversion_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
     value = node.children[1]
-    if node.name == NAME_STRING && (type == 0 || type == NAME_STRING)
-        return NAME_STRING
-    elseif node.name == NAME_STRING && type != get_vector_type(names, NAME_UINT8)
-        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, NAME_STRING, [type])),
-            "; `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"]))
-        return NAME_STRING
-    elseif node.name == NAME_STRING
-        if value.kind != NODE_CALL || value.name != NAME_COPY && !calls_method(value)
-            add_check_error!(checker, node, "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia")
-        else
-            check_found_type!(checker, value, type, get_vector_type(names, NAME_UINT8), "String")
+    if node.name == NAME_STRING
+        if type != 0 && type != NAME_STRING && type != get_vector_type(names, NAME_UINT8)
+            add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, NAME_STRING, [type])),
+                "; `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"]))
         end
         return NAME_STRING
     elseif node.name == NAME_SYMBOL

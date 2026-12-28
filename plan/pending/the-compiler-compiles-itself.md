@@ -224,7 +224,7 @@ gets a test:
   systems.
 - Julia makes a new variable in each pass of a loop, when the first assignment is in the loop. The
   compiler rejects a read of such a variable after the loop.
-- `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`.
+- `String(bytes)` empties the array, as in Julia.
 
 **Parts from Julia.** Julia has the MIT License too, so its code can be copied. A part that is hard and
 stable comes from Julia, such as the rules for names and operators in the reader. The inference, the

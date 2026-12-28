@@ -284,14 +284,16 @@ end
 
 # The language writes only into an `IO`, so a `write` with a path first has no meaning in the language.
 function test_reader_takes_a_method_of_write_with_a_path_first()
-    return are_read([make_signature_text("Base.write(path::String, text::String)"), make_signature_text("Base.write(path::String, bytes::Vector{UInt8})")])
+    return are_read([make_signature_text("Base.write(path::String, text::String)"), make_signature_text("Base.write(path::String, bytes::Vector{UInt8})"),
+                     make_signature_text("Base.write(io::IO, character::Char)"), make_signature_text("Base.write(io::IO, numbers::Vector{Int})"),
+                     make_signature_text("Base.write(io::IO, first, second, others...)")])
 end
 
 function test_reader_refuses_a_method_of_write_with_another_type_first()
     part = "the method of `Base.write` needs an argument that takes only structs"
     return are_refused([
-        make_refused_signature("Base.write(x::Int, text::String)", part), make_refused_signature("Base.write(x, text::String)", part),
-        make_refused_signature("Base.write(x::Union{String,IO}, text::String)", part), make_refused_signature("Base.write(io::IO, x::Int)", part),
+        make_refused_signature("Base.write(io::IO, x::Any)", part), make_refused_signature("Base.write(x, text::String)", part),
+        make_refused_signature("Base.write(x::Union{String,IO}, text::String)", part), make_refused_signature("Base.write(io::IOBuffer, x::Union{Int,UInt8})", part),
         make_refused_signature("Base.write()", part)])
 end
 
