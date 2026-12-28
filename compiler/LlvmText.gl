@@ -2993,16 +2993,9 @@ end
 # the keywords, which is the last one of `values`. The code names the type of an empty tuple with names. So the builder of an executable sees that the program has such a call, and
 # keeps the entries for it (`add_keyword_entries!`).
 function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
-    note_node!(writer, node)
     get_type_number!(writer, make_type_of_values(writer.checker.program, Int[], Int[]))
     count = make_number_text(length(values))
-    arguments = [combine_texts(["ptr ", called])]
-    types = [NAME_ANY]
-    for index in 1:(length(values) - 1)
-        push!(arguments, values[index])
-        push!(types, NAME_ANY)
-    end
-    write_given_check!(writer, types, arguments)
+    arguments = list_open_arguments!(writer, node, called, values, length(values) - 1)
     memory = make_memory!(writer, combine_texts(["[", count, " x ptr]"]))
     for index in 1:length(arguments)
         place = add_value!(writer, ["getelementptr ptr, ptr ", memory, ", i64 ", make_number_text(index - 1)])
@@ -3015,16 +3008,22 @@ function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, val
     return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", memory, ", i64 ", count, ", ", values[length(values)], ")"])
 end
 
-# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
-function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+# The arguments in LLVM of a call of a value of an open type: the called value, and the first `count` of `values`.
+function list_open_arguments!(writer::LlvmWriter, node::Node, called::String, values::Vector{String}, count::Int)
     note_node!(writer, node)
     arguments = [combine_texts(["ptr ", called])]
     types = [NAME_ANY]
-    for value in values
-        push!(arguments, value)
+    for index in 1:count
+        push!(arguments, values[index])
         push!(types, NAME_ANY)
     end
     write_given_check!(writer, types, arguments)
+    return arguments
+end
+
+# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
+function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+    arguments = list_open_arguments!(writer, node, called, values, length(values))
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])
     return add_value!(writer, ["call ptr ", entry, "(ptr %table, ", join_texts(arguments, ", "), ")"])
