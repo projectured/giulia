@@ -919,9 +919,9 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 
 | | Before | With the arenas | |
 | --- | --- | --- | --- |
-| the smallest executable | 344,155 bytes | 368,731 bytes | +7.1 % |
-| the smallest executable with `--small` | 303,195 bytes | 323,675 bytes | +6.8 % |
-| `giulia` | 892,120 bytes | 936,880 bytes | +5.0 % |
+| the smallest executable | 344,155 bytes | 331,867 bytes | -3.6 % |
+| the smallest executable with `--small` | 303,195 bytes | 286,811 bytes | -5.4 % |
+| `giulia` | 892,120 bytes | 846,808 bytes | -5.1 % |
 | the start of an executable | 203,155 instructions | 204,741 instructions | +0.8 % |
 | a build of the compiler after an edit of one function | 1,318 M instructions | 1,362 M instructions | +3.4 % |
 | the compiler as a file compiles a fixed source (2bb1785), which needs no search now | 3,480 M instructions | 3,515 M instructions | +1.0 % |
@@ -931,9 +931,9 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 
 The other rows of small requests are within about 1 % of their records. The build after an edit needs more, because the compiler has a check at each write of a reference, so its machine code is 3.3 % larger than its record.
 
-About 13 kB of the 24.6 kB are machine code, and 3 kB are the tables for a walk of the stack. The rest fills pages. More than 2 % needs a word of the owner before the land.
+The arenas add 24.6 kB to the smallest executable: about 13 kB of machine code, 3 kB of tables for a walk of the stack, and the rest fills pages. With these tables, it had 368,731 bytes (+7.1 %), and `giulia` 936,880 (+5.0 %).
 
-**A way to keep each executable about as large as on `main`:** the tables for a walk of the stack need about 37 kB, and no code of Giulia reads them. Without them, the run process of a small executable has 328,264 bytes in place of 365,608 (measured), and `main` has 327,128. Without them, a debugger or a profiler can lose the callers of a C function. Decision 171 gives up this help only for `--small`, so the owner must choose.
+**No executable has these tables now** ([12.14](#1214-the-answers-of-the-owner)). They need about 37 kB, and no code of Giulia reads them. So the smallest executable has exactly the size of its record on `main`, also with the search on many threads and the arenas.
 
 **What the first use can give** for the first check of the whole editor. Two numbers are measured: 81.1 % of the new bytes become free at the end of a question, and all searches need 6.6 s with 8 processors and 20 s with one thread. The rest is calculated from them:
 
@@ -956,7 +956,12 @@ same 448,787 states. The check ran 240,822 blocks, and no arena joined.
 | 25 % | 75.6 s | 89.7 s | 98 in 5.7 s | 4,255 in 0.7 s | 1.43 GB |
 
 These runs came before the first 1,000 answers of a request ran without an arena. The times have the noise of the other work. The counts of the searches and the memory do not depend on it as much. The percent holds for each limit of the common memory: the 256 MB, the bytes that live, and the 1 GB of a process that delays its
-searches. The 24 searches that stay come from the read of the program before its first question, from the write of the answers at the end, and from what the machinery of the questions makes in the common memory.
+searches.
+
+**The form that is built** has 50 % for the 1 GB of the delay and for the bytes that live. The first limits, 64 to 256 MB, stay as they are, because a request that waits does not use them. One run of this form on the same day needed 72.2 s, 79.3 s of processor time and 49 searches of all memories, and its
+largest process had 1.69 GB. The run with 100 % beside it needed 65.4 s, 69.7 s, 24 searches and 2.18 GB. Both have the same states as the runs above. So 0.5 GB less costs about 10 % of the time.
+
+The 24 searches that stay with 100 % come from the read of the program before its first question, from the write of the answers at the end, and from what the machinery of the questions makes in the common memory.
 
 ### 12.13 The risks of this step
 
