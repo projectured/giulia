@@ -160,7 +160,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     else
         instruction_sets = ccall((:read_instruction_sets, RUNTIME), Int, ())
     end
-    image = make_code_image(program, reached, [signature], target)
+    image = make_code_image(program, reached, [signature], target, false)
     if image.fault != ""
         return refuse_executable(show_names(bound, image.fault))
     end
