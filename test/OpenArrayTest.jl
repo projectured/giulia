@@ -174,9 +174,7 @@ end
     @test find_messages("use(x)", "return [x]") == [] && find_messages("use(x)", "return [x, 1]") == [] && find_messages("use(x::T, y) where {T}", "return [x, y]") == []
     @test find_messages("use(x)", "return [x, 1 + \"a\"]") == [("use(Any)", 2, "`+` needs two numbers, it gets Int and String")]
     text, runs = make_call_program("function count(x)\n    return length([x, \"a\"])\nend\nfunction hide(x)::Any\n    return x\nend\n", ["string(count(hide(\"b\")))", "string(count(hide(1)))"])
-    same, different = run_calls(compile_program(text), runs)
-    @test same.outcome == Giulia.passed
-    @test (different.outcome, different.text) == (Giulia.stopped, "an array of values with different types, whose types only the run knows, is not in the language yet")
+    @test [(result.outcome, result.text) for result in run_calls(compile_program(text), runs)] == [(Giulia.passed, "2"), (Giulia.passed, "2")]
 end
 
 # The program of an instance can change, so a run there makes no type of its own.

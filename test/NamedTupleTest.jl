@@ -890,8 +890,8 @@ const WRONG_BODIES = [
          "test value 1 with `isa @NamedTuple{width::Int}` first"],
     "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" =>
         ["only the run knows whether use(NamedTuple) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa @NamedTuple{width::Int}` first"],
-    "return [(a = x,), (a = \"a\",)]" => ["this array needs @NamedTuple{a::Int}, the value gives @NamedTuple{a::String}"],
-    "value = (1, 2)\nif x > 1\nvalue = (a = 1, b = 2)\nend\nreturn value" => ["value is Tuple{Int,Int}, the value gives @NamedTuple{a::Int,b::Int}"],
+    "return [(a = x,), (a = \"a\",)]" => ["write `Any[...]` for an array with values of the types @NamedTuple{a::Int}, @NamedTuple{a::String}; Julia gives it a type that is not in the language yet"],
+    "value = (1, 2)\nif x > 1\nvalue = (a = 1, b = 2)\nend\nreturn value" => ["value is Tuple{Int,Int}, the value gives @NamedTuple{a::Int,b::Int}; write `value::Any = …` at its first value"],
     "return @NamedTuple{a::Tuple{Int,Any}}[]" => ["a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; write `Any`"],
     "return @NamedTuple{a::Vector{@NamedTuple{b::NamedTuple}}}[]" => ["a part with the type NamedTuple in the type of a tuple with names is not in the language yet; write `Any`"],
     "size = (a = x,)\nreturn (size::@NamedTuple{a}).a" => ["size gives @NamedTuple{a::Int}, which is never a @NamedTuple{a}"],
