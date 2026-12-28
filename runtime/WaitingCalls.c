@@ -199,8 +199,7 @@ static void add_sampled_call(SampledCalls *list, int64_t slot, int64_t call) {
 // Lists the calls that wait for an instruction, up to the start of the task that runs. `instruction` and `stack` are those of `add_waiting_calls`. Gives false
 // when the walk does not come to the start, because a table knows no distance.
 bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack) {
-    int64_t start_size;
-    memcpy(&start_size, run.start_code - sizeof start_size, sizeof start_size);
+    int64_t start_size = read_block_sizes(run.start_code).code_size;
     list->count = 0;
     Frame running;
     if (!is_waiting) running = find_running_frame(instruction);
