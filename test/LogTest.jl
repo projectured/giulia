@@ -7,7 +7,7 @@ const LOG_LIBRARY = CALL_LIBRARY * read_groups("exception.gl", "file.gl", "path.
 # A line of the log is a macro in Julia, and `@logmsg` does there what `log_message` does here. Julia has no `LOG_PLACE`: its process has the place of the global logger, so the start of a program gives it the first logger again.
 const LOG_IN_JULIA = """
     import Base.CoreLogging: min_enabled_level, shouldlog, catch_exceptions, handle_message
-    using Base.CoreLogging: AbstractLogger, ConsoleLogger, NullLogger, LogLevel, BelowMinLevel, Debug, Info, Warn, Error, AboveMaxLevel, global_logger, with_logger, current_logger, @logmsg
+    using Base.CoreLogging: AbstractLogger, ConsoleLogger, SimpleLogger, NullLogger, LogLevel, BelowMinLevel, Debug, Info, Warn, Error, AboveMaxLevel, global_logger, with_logger, current_logger, @logmsg
     using Base.ScopedValues: ScopedValue, with
     const LOG_PLACE = ScopedValue(0)
     make_log_place() = (global_logger(ConsoleLogger(stderr, Info)); 1)
@@ -125,6 +125,28 @@ const CONSOLE_BODIES = [
     end
     return String(take!(buffer))"""]
 
+# A `SimpleLogger` writes each value as `print` does, and shows the place of each line. An exception in the code of a line leaves the call.
+const SIMPLE_BODIES = [
+    replace(CONSOLE_BODIES[1], "ConsoleLogger" => "SimpleLogger");
+    replace(CONSOLE_BODIES[2], "ConsoleLogger" => "SimpleLogger");
+    replace(CONSOLE_BODIES[3], "ConsoleLogger" => "SimpleLogger");
+    replace(write_console_body(join(("handle_message(logger, Warn, \"a\", :Main, :group, :id, \"file.jl\", 12; first = $value)" for value in LOG_VALUES if value != "(NoLabel(\"x\"), Any[])"), "\n")), "ConsoleLogger" => "SimpleLogger");
+    """
+    buffer = IOBuffer()
+    with_logger(SimpleLogger(buffer)) do
+        log_two_times(1)
+        log_two_times(2)
+        log_two_times(3)
+        log_count(Debug, 4)
+        try
+            log_failure([1])
+        catch exception
+            println(buffer, sprint(showerror, exception))
+        end
+        log_count(Info, 5)
+    end
+    return string(min_enabled_level(SimpleLogger()), min_enabled_level(SimpleLogger(5)), min_enabled_level(SimpleLogger(devnull, Error)), String(take!(buffer)))"""]
+
 "The body that runs calls with a logger that keeps the lines, as the global one, and gives the kept lines and the written ones."
 write_program_body(calls) = "return describe_log() do kept, computed, buffer\n    $(replace(calls, "\n" => "\n    "))\n    return nothing\nend"
 
@@ -147,8 +169,8 @@ const LEVEL_BODIES = ["result = \"\"\nfor level in [$(join(LOG_LEVELS, ", "))]\n
 # Julia writes the module before the name of a type that `Base` does not export.
 forget_module(text) = replace(text, "Base.CoreLogging." => "")
 
-@testset "the lines of a `ConsoleLogger` have the text of stock Julia" begin
-    @test compare_bodies(LOG_LIBRARY, LOG_FUNCTIONS, [CONSOLE_BODIES; LEVEL_BODIES]; julia_head = LOG_IN_JULIA, forget = forget_module) == []
+@testset "the lines of a `ConsoleLogger` and of a `SimpleLogger` have the text of stock Julia" begin
+    @test compare_bodies(LOG_LIBRARY, LOG_FUNCTIONS, [CONSOLE_BODIES; SIMPLE_BODIES; LEVEL_BODIES]; julia_head = LOG_IN_JULIA, forget = forget_module) == []
 end
 
 @testset "a program changes the global logger and the logger of a call, and makes its own loggers" begin

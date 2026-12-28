@@ -99,8 +99,7 @@ function min_enabled_level₉₀₀₈(logger::ConsoleLogger)::LogLevel
 end
 
 function shouldlog₉₀₀₉(logger::ConsoleLogger, level, _module, group, id)::Bool
-    limits = logger.message_limits
-    return limits === nothing || get(limits, id, 1) > 0
+    return has_message_left(logger.message_limits, id)
 end
 
 function handle_message₉₀₁₀(logger::ConsoleLogger, level::LogLevel, message, _module, group, id,
@@ -118,7 +117,7 @@ function handle_message₉₀₁₀(logger::ConsoleLogger, level::LogLevel, mess
             push!(texts, make_value_text(logger, name, value))
         end
     end
-    if limit isa Int && !count_message!(logger, id, limit)
+    if limit isa Int && !count_message!(logger.message_limits, id, limit)
         return nothing
     end
     write_message(logger, level, string(message), names, texts,
@@ -126,9 +125,13 @@ function handle_message₉₀₁₀(logger::ConsoleLogger, level::LogLevel, mess
     return nothing
 end
 
+# Whether a logger still writes a line, by its table for the lines with a `maxlog`.
+function has_message_left₉₀₅₃(limits::Union{Nothing,Dict{Any,Int}}, id)::Bool
+    return limits === nothing || get(limits, id, 1) > 0
+end
+
 # Count a line with a `maxlog`, and say if the logger still writes it.
-function count_message!₉₀₁₄(logger::ConsoleLogger, id, limit::Int)::Bool
-    limits = logger.message_limits
+function count_message!₉₀₁₄(limits::Union{Nothing,Dict{Any,Int}}, id, limit::Int)::Bool
     if limits === nothing
         throw(ErrorException(NO_LOG_PLACE))
     end
@@ -182,6 +185,13 @@ function make_place_text₉₀₁₇(level::LogLevel, _module, file, line)::Stri
     return string("@ ", text)
 end
 
+function get_level_name₉₀₅₄(level::LogLevel)::String
+    if level === Warn
+        return "Warning"
+    end
+    return string(level)
+end
+
 # Write a line of the log with its values and its place, in the form of Julia: a sign at the start of each line of the text shows which ones belong together.
 function write_message₉₀₁₈(logger::ConsoleLogger, level::LogLevel, message::String,
                            names::Vector{Symbol}, texts::Vector{String}, place::String)
@@ -201,10 +211,7 @@ function write_message₉₀₁₈(logger::ConsoleLogger, level::LogLevel, messa
         end
     end
     column = min(logger.right_justify, 80)
-    prefix = string(level, ": ")
-    if level === Warn
-        prefix = "Warning: "
-    end
+    prefix = string(get_level_name(level), ": ")
     # The place stands at the end of the last line when it fits before the column `right_justify` of a terminal with 80 columns, and else on a line of its own.
     if !isempty(place)
         width = 2 + length(lines[length(lines)]) + length(place) + 2
@@ -234,13 +241,73 @@ function write_message₉₀₁₈(logger::ConsoleLogger, level::LogLevel, messa
         end
         println(buffer, lines[index])
     end
-    text = String(Base.take!(buffer))
-    output = logger.stream
-    if output isa IOStream && !isopen(output)
+    write_log_text(logger.stream, String(Base.take!(buffer)))
+    return nothing
+end
+
+# Write the text of a line at once, or to `stderr` when the file of the logger is closed.
+function write_log_text₉₀₅₅(stream::IO, text::String)
+    if stream isa IOStream && !isopen(stream)
         write(stderr, text)
     else
-        write(output, text)
+        write(stream, text)
     end
+    return nothing
+end
+
+# Writes each line of the log with its place, and each value as `print` writes it. An exception in the code of a line leaves the call.
+struct SimpleLogger₉₀₅₆ <: AbstractLogger
+    stream₉₀₅₇::IO
+    min_level₉₀₅₈::LogLevel
+    message_limits₉₀₅₉::Dict{Any,Int}
+end
+
+function SimpleLogger₉₀₅₆(stream::IO, min_level::Union{Int,LogLevel} = Info)
+    return SimpleLogger(stream, LogLevel(min_level), Dict{Any,Int}())
+end
+
+function SimpleLogger₉₀₅₆(min_level::Union{Int,LogLevel} = Info)
+    return SimpleLogger(stderr, LogLevel(min_level), Dict{Any,Int}())
+end
+
+function min_enabled_level₉₀₀₈(logger::SimpleLogger)::LogLevel
+    return logger.min_level
+end
+
+function shouldlog₉₀₀₉(logger::SimpleLogger, level, _module, group, id)::Bool
+    return has_message_left(logger.message_limits, id)
+end
+
+function catch_exceptions₉₀₁₁(logger::SimpleLogger)::Bool
+    return false
+end
+
+function handle_message₉₀₁₀(logger::SimpleLogger, level::LogLevel, message, _module, group, id,
+                            file, line; values...)::Nothing
+    entries = (; values...)
+    limit = nothing
+    buffer = IOBuffer()
+    print(buffer, "┌ ", get_level_name(level), ": ")
+    is_first = true
+    for part in split(chomp(string(message)), '\n')
+        if !is_first
+            print(buffer, "│ ")
+        end
+        println(buffer, part)
+        is_first = false
+    end
+    for name in keys(entries)
+        if name === :maxlog
+            limit = entries[name]
+        else
+            println(buffer, "│   ", name, " = ", entries[name])
+        end
+    end
+    if limit isa Int && !count_message!(logger.message_limits, id, limit)
+        return nothing
+    end
+    println(buffer, "└ @ ", _module, " ", file, ":", line)
+    write_log_text(logger.stream, String(Base.take!(buffer)))
     return nothing
 end
 

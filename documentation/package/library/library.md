@@ -134,7 +134,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
 | [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |
-| | `ConsoleLogger`, `NullLogger`, `AbstractLogger`, `LogLevel` with `Debug`, `Info`, `Warn`, `Error`, `BelowMinLevel` and `AboveMaxLevel` | the loggers and the levels of `Base.CoreLogging` |
+| | `ConsoleLogger`, `SimpleLogger`, `NullLogger`, `AbstractLogger`, `LogLevel` with `Debug`, `Info`, `Warn`, `Error`, `BelowMinLevel` and `AboveMaxLevel` | the loggers and the levels of `Base.CoreLogging` |
 | | `min_enabled_level`, `shouldlog`, `handle_message`, `catch_exceptions` | the functions that a logger of a program extends |
 | [library/exception.gl](../../../library/library/exception.gl) | `CapturedException(exception, calls)` | an exception and the value of `catch_backtrace()`, to throw it later |
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
@@ -949,12 +949,13 @@ end
   So a test starts with its own place, and it can not change the logger of another test.
 - **Without the place,** each line goes to a `ConsoleLogger` on `stderr` from `Info` on, as in Julia. `global_logger(logger)` and a line with `maxlog` then throw an error that names the line to write, because there is nothing that could keep the change.
 - **`ConsoleLogger(stream, level)`** writes the text of Julia, with the keywords `right_justify` and `show_limited`. A value `maxlog = 3` of a line says how often this line comes. An exception has the text of its `showerror`, and `exception = (exception, catch_backtrace())` adds the calls.
+- **`SimpleLogger(stream, level)`** writes each value as `print` does, and the place of each line. An exception in the code of a line leaves the call.
 - **An own logger** is a struct below `AbstractLogger` with methods of `min_enabled_level`, `shouldlog` and `handle_message`. The values of a line are the keywords of `handle_message`. A method that asks another logger, as `min_enabled_level(logger.previous)`, needs its result type
   `::LogLevel` or `::Bool`.
 - **An exception in the code of a line** becomes a line of the level `Error`, and the program goes on. When `catch_exceptions(logger)` is `false`, the exception leaves the call.
 - **A test can write lines** without a `declares`, because a text for `stderr` is no effect of a test.
 - **What is different:** a list, a dictionary, a set, a `Char` and a function have the print of `show`, where Julia writes them as its REPL does. A long text is whole, where Julia leaves out its middle. The text has no colors, and a path stays as it is, where Julia writes `~` for the home folder.
-- **What is missing:** `SimpleLogger`, `disable_logging`, the keyword `meta_formatter`, the variable `JULIA_DEBUG`, and `+` and `-` of a level. A level compares with a level, and not with a number.
+- **What is missing:** `disable_logging`, the keyword `meta_formatter`, the variable `JULIA_DEBUG`, and `+` and `-` of a level. A level compares with a level, and not with a number.
 
 ## A program takes the library
 
@@ -1047,7 +1048,7 @@ that all have one hash has a limit of time.
 [RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
 fields, of the items, of the sum and of parts of the range, the prints and the texts of the exceptions.
 
-[LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
+[LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
 
 [OwnCollectionTest.jl](../../../test/OwnCollectionTest.jl) and [OwnEntryTest.jl](../../../test/OwnEntryTest.jl) compare a dictionary and a set of the program with stock Julia. The first one has `==`, `isequal` and `hash` in both orders, with a `Dict`, with
 an `IdDict`, in another dictionary, as a key, with a NaN and with open values. The second one has the loops, the reads and the copies.
