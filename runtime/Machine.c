@@ -5316,7 +5316,7 @@ static void mark_values(char **table, int64_t most_live) {
 static void check_marks(char **table) {
     if (!memory.is_checked || memory.thread_count < 2) return;
     const size_t mark_size = memory.page_count * (PAGE_SIZE / 64), page_size = memory.page_count * sizeof *memory.pages;
-    const int64_t live_values = memory.live_values, alone_size = memory.alone_size;
+    const int64_t live_values = memory.live_values, alone_size = memory.alone_size, search_threads = together.search_threads;
     char *kept = malloc(mark_size + page_size + 1);
     if (!kept) fail("cannot get memory");
     memcpy(kept, memory.marks, mark_size);
@@ -5326,6 +5326,7 @@ static void check_marks(char **table) {
     memory.alone_size = INT64_MAX;
     mark_values(table, INT64_MAX);
     memory.alone_size = alone_size;
+    together.search_threads = search_threads;       // the corrections use the same threads
     if (live_values != memory.live_values || memcmp(kept, memory.marks, mark_size) || memcmp(kept + mark_size, memory.pages, page_size))
         fail("a search with helpers has other marks than one without them");
     free(kept);
