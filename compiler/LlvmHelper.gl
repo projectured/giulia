@@ -160,8 +160,9 @@
 #                                                        has not the type of the field, it writes nothing and gives this type. With `types`, it does what
 #                                                        `write_field` does
 #   161    ask_fields(table, slot, question, asked, name)   gives the answer of a `FIELD_QUESTION_` of `FieldName.gl`
-#   162    list_field_names(table, slot, asked, tuple_type, symbol_type, takes_value)   gives an open tuple with the names of all fields of a type, or
-#                                                        with the names of the properties of the value `asked`
+#   162    list_field_names(table, slot, asked, tuple_type, symbol_type, takes_value, number_type)   gives an open tuple with the names of all fields of a type, or
+#                                                        with the names of the properties of the value `asked`. Those of a tuple are the numbers of its parts, and
+#                                                        the run ends for them when `number_type` is 0
 # `getfield(x, i)` and `isdefined(x, i)` with a number use the next one:
 #   163    take_field_at(table, slot, value, number, use)   gives the field at a place, as a `FIELD_USE_` of `FieldNumber.gl` says
 # The code of a method with type parameters that compiles one time for each type uses the next five and the entry 170. The entries 171 to 178 are empty.
@@ -692,8 +693,8 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal i64 @ask_fields(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 2), "  %answer = call i64 %f(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name)\n  ret i64 %answer\n}\n"])
     elseif helper == HELPER_LIST_FIELD_NAMES
-        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value) alwaysinline #0 {\n",
-            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value)\n  ret ptr %names\n}\n"])
+        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value, i64 %number_type) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value, i64 %number_type)\n  ret ptr %names\n}\n"])
     elseif helper == HELPER_TAKE_FIELD_AT
         return combine_texts(["define internal ptr @take_field_at(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 4), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use)\n  ret ptr %field\n}\n"])

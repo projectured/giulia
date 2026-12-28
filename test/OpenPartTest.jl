@@ -163,11 +163,10 @@ end
     @test find_part_differences(PART_STRUCTS * OWN_STRUCT * PART_FUNCTIONS * OWN_FUNCTIONS, [READ_CALLS; NAME_CALLS; OWN_CALLS]; copy_limit) == []
 end
 
-@testset "a name that the tuple does not have throws, and a question about the names of a tuple without names ends the run" begin
+@testset "a name that the tuple does not have throws, and a tuple without names has no property with a name" begin
     wrong_calls = ["get_size(hide((a = 1, b = 2)))", "get_any((a = 1, b = 2), :size)", "read_any((a = 1, b = 2), :size)", "getfield(hide((a = 1, b = 2)), :size)", "get_size(hide((;)))", "get_any((;), :size)",
                    "get_size(hide((1, 2)))", "get_any((1, \"a\"), :size)"]
-    no_names = "takes no tuple in the place of an open type; test it with `isa` first"
-    cases = ["hasproperty(hide((1, 2)), :size)" => "`hasproperty` $no_names", "propertynames(hide((1, 2)))" => "`propertynames` $no_names"]
+    questions = ["hasproperty(hide((1, 2)), :size)", "propertynames(hide((1, 2)))"]
     catches = """
         function take(compute)
             try
@@ -181,11 +180,7 @@ end
         end
         """
     for structs in (PART_STRUCTS, PART_STRUCTS * OWN_STRUCT)
-        @test find_part_differences(structs * PART_FUNCTIONS * catches, ["take(() -> $call)" for call in wrong_calls]) == []
-        text, runs = make_call_program(structs * PART_FUNCTIONS * catches, ["take(() -> $call)" for (call, _) in cases])
-        results = run_calls(compile_program(PART_LIBRARY * text), runs)
-        @test [first(pair) => result.text for (pair, result) in zip(cases, results)] == cases
-        @test all(result -> result.outcome == Giulia.stopped, results)
+        @test find_part_differences(structs * PART_FUNCTIONS * catches, ["take(() -> $call)" for call in [wrong_calls; questions]]) == []
     end
 end
 

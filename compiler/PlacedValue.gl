@@ -120,9 +120,12 @@ function is_placed_slot(names::TextTable, slot::Int)
     return has_slot_start(names, slot, "language %placed(") || has_slot_start(names, slot, "language %converted(")
 end
 
-# The slot that a message names. For the call around the value of a place it is that of the `convert` in it, because nobody writes `%placed`. Each other slot stays as it is.
-function get_shown_convert(names::TextTable, slot::Int)
-    if !is_placed_slot(names, slot)
+# The slot that a message names. For the call around the value of a place it is that of the `convert` in it, because nobody writes `%placed`. For the call that takes the elements of a value it is
+# that of `iterate`. Each other slot stays as it is.
+function get_written_call(names::TextTable, slot::Int)
+    if is_elements_slot(names, slot)
+        return get_slot!(names, NAME_ITERATE, [NAME_ANY])
+    elseif !is_placed_slot(names, slot)
         return slot
     end
     types = get_slot_types(names, get_inner_slot(names, slot))
