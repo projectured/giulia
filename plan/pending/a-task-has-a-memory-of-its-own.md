@@ -684,7 +684,17 @@ Without any of them, the rules of section 11.5 choose. A value that is no number
 4. **The exact measures** with one thread: the requests need the same instructions, from 0.1 % less to 0.2 % more than before this work. Two rows go over their step with it, each 0.6 % above its record: the report of `advance` and `set --whole`. Worse by 2 % or more, so for the word of the owner: the
    smallest executable has 344,155 bytes (3.7 % more, three pages of 4 kB), with `--small` 303,195 (4.2 %), `giulia` 891,928 (2.5 %), and the small run process in it 341,248 (4.3 %). A file with `--small` can not leave the helpers out alone: both kinds of file copy the same run process out of `giulia`,
    so `giulia` would carry a second one with about 330 kB.
-5. **Open:** the merge with `main`, a new seed, because the option changes the server, the records, and the word of the owner about the land.
+5. **The keys in the whole editor,** in a JSON file with 1,004 lines: letters, back and arrows, from the key to the changed picture, in a virtual screen. The executable is one from 2026-12-27, and only its run process changes. A key makes about 40 MB of values, so about each seventh key waits for a search:
+
+   | The middle of the keys that wait | 8 processors, 48 keys each | 4 processors with other work, 141 to 144 keys each |
+   | --- | --- | --- |
+   | before the fetch ahead | 256 ms | 290 ms |
+   | with the fetch ahead | 187 ms | 205 ms |
+   | with helpers | 88 ms | 161 ms |
+   | with helpers, and the variable set to 1 | 190 ms | 214 ms |
+
+   A key without a search needs 32 to 34 ms on 8 processors and 46 to 48 ms on 4 with each run process. On 4 processors, each long search used 3 or 4 threads.
+6. **Open:** the merge with `main`, a new seed, because the option changes the server, the records, and the word of the owner about the land.
 
 ### 11.14 What the build found
 
