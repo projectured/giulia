@@ -3,7 +3,8 @@
 > **Kind:** what · **For:** developer · **Status:** current · **Stands on:** [plan-map.md](plan-map.md), [delivery-roadmap.md](delivery-roadmap.md)
 
 This document says what the coordinator of the agents must know to go on: which branch lands next, which branches are in work, which faults are open, and which numbers are free. It has the
-state of 2026-12-28, 19:47. [The plan map](plan-map.md) has the state of each plan.
+state of 2026-12-28, 19:47. [The plan map](plan-map.md) has the state of each plan, and
+[the areas of the work](../guide/work-areas.md) say what the coordinator and each other agent do.
 
 **How it stays right:** the coordinator changes it when something lands, starts, or gets an answer, and commits it on the branch `plan-map`. It goes to `main` together with the plan map. So the newest
 one is on the branch `plan-map` of the computer of the owner. A line whose work is done goes away: the plans and the commits hold the history.
@@ -16,8 +17,8 @@ it and gives the sign.
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
 | 1 | `functions-and-keywords` | Giulia operation functions | `typeof(f)` at each place of a type, keywords in a call of a function that is a value, and the repair of fault 281 | its last checks |
-| 2 | `macro-forms-next` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, and the repair of fault 277 | place 1 |
-| 3 | `lists-in-brackets` | Giulia ranges and lists | `[f(x) for x in items if …]` | place 2 |
+| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | place 1 |
+| 3 | `lists-in-brackets` with `names-of-function-types` and `library-log` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, and the log of Julia | place 2 |
 | 4 | `store-without-order` | Giulia compiler parallelism | a store that does not depend on the order of the work | place 3 |
 | 5 | `time-limit-sets-a-mark` | Giulia memory management | the search for free memory on many threads, and the repair of fault 262 | place 3; it has conflicts with `main` |
 
@@ -29,10 +30,12 @@ Places 4 and 5 can change: the one that is ready first goes first.
 | --- | --- | --- |
 | `functions-and-keywords` | the first build of the compiler | 2.12 %, and a question above 2.22 % |
 | `functions-and-keywords` | the `set` of one edit | 2.02 %, and a question above 2.12 % |
+| `functions-and-keywords` | the memory limit of `SelfCompileTest` | 5,000 MB in place of 4,500 MB |
 | `macro-forms-next` | the compiler as a file compiles its source | about 7 % |
 | `macro-forms-next` | the measures of the compile | 4 % |
 | `macro-forms-next` | the size of the seed | 3 % |
 | `macro-forms-next` | the memory of `CompilerRounds` | 5 % |
+| `library-log` | the load of the library into a new store, and the first edit there | 4.8 % and 2.4 % |
 
 ## The branches in work
 
@@ -40,11 +43,9 @@ The owner approved the work on these branches. Each land still needs its own wor
 
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
-| `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
-| `names-of-function-types` | Giulia executable | `nameof(typeof(f))` | built; one measure with the converted editor is open |
-| `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | in work; it stops when it saves less than 5 % in four test sets of the editor |
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
+| `memory-profile` | Giulia memory profiler | steps 3 and 4 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md): the memory of a function and of the server. Then a design without code: which values stay alive, and what holds them. | the memory of a function is built; the server is in work |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
 | `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
@@ -77,6 +78,8 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 - **The repairs of the open faults** below. None starts without a word.
 - **One run of the programs of the Adversary.** The branch `adversarial-faults-tuples` has 114 programs, and each one shows one fault. Nobody ran them on the `main` of today, so a fault in the
   list below can be gone. One run makes the list exact.
+- **The memory of the tests that hold the whole compiler.** It grows with each feature: `KeptBoundTest` needs 4,700 of its 5,000 MB. The next raise is no repair, so the cause needs a look.
+- **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 
 ## The open faults
@@ -90,6 +93,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | --- | --- | --- |
 | 113, 192, 281 | `functions-and-keywords` | place 1 |
 | 238, 248, 274, 277 | `macro-forms-next` | place 2 |
+| 282 | `selection-rows` | place 2 |
 | 262 | `time-limit-sets-a-mark` | place 5 |
 | 225, 226, 228, 229 | `simple-spellings` | its land |
 | 91, 98, 101, 102, 107, 114, 117, and a clearer message for 106 | `third-shared-entry` | its land. Fault 270 is the same as 117. |
@@ -177,11 +181,11 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 282 |
-| decision | 299 |
+| fault | 283 |
+| decision | 300 |
 | kind of a question | 55 |
 | kind of a node | 70 |
 | entry of the machine | 188 |
 | helper | 139 |
 
-Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 297, and 284 of `argument-keys` becomes 298.
+Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298.
