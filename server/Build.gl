@@ -100,7 +100,11 @@ end
 function keep_build_answers!(bound::BoundProgram)
     program = bound.program
     store = program.store.store
-    if program.store.safety_level >= 0 || length(program.answered) == 0
+    if program.store.safety_level >= 0
+        return
+    elseif length(program.answered) == 0
+        # The next check has no state for a code only because this build asked it.
+        program.asked = Int[]
         return
     end
     start_writing!(store)

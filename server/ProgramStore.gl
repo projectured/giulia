@@ -337,8 +337,8 @@ function renumber_answers!(program::Program, numbers::NumberMap)
     for list in [link.unnumbered, program.answered]
         for number in list
             question = program.questions[number]
-            if question.mark != mark
-                question.mark = mark
+            if program.worker.question_marks[number] != mark
+                program.worker.question_marks[number] = mark
                 renumber_question!(question, link.questions[number], numbers)
                 if has_new_answer(question)
                     push!(unnumbered, number)

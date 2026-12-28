@@ -10,7 +10,7 @@ const LINE_CODE_LIMIT = 256
 function write_precompile_answer(program::Program, slot::Int, tree::Node)
     checker = make_checker(program, slot, tree, false, false, Int[])
     check_precompile_line!(checker)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer = make_answer_without_code(checker)
@@ -49,7 +49,7 @@ function check_precompile_line!(checker::FunctionChecker)
             selected = method
         end
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     elseif count == 1 && !is_made_in_place(program.names, selected)
         find_method_result_type!(checker, called, selected)
@@ -171,7 +171,7 @@ function compute_line_calls(program::Program, method::Int)
             end
         end
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     return join_texts(texts, "\n")
@@ -205,7 +205,7 @@ end
 # The method with type parameters for which a line names types, or 0 for a line with an error and for another method.
 function find_line_method(program::Program, line::Int)
     answer = read_function_answer(program, ask(program, ASK_BODY, line))
-    if program.needed != 0 || !is_function_valid(answer) || length(answer.called_slots) == 0 || !is_exact_slot(program.names, answer.called_slots[1])
+    if program.worker.needed != 0 || !is_function_valid(answer) || length(answer.called_slots) == 0 || !is_exact_slot(program.names, answer.called_slots[1])
         return 0
     end
     return get_general_slot(program.names, answer.called_slots[1])
@@ -238,11 +238,11 @@ function find_run_call(program::Program, method::Int, line_call::Int)
     run_types = list_run_types(names, line_types)
     found = find_line_parameters(program, method, line_call, line_types)
     run_found = find_line_parameters(program, method, line_call, run_types)
-    if program.needed != 0 || length(run_found) != length(found) || has_same_numbers(run_found, found)
+    if program.worker.needed != 0 || length(run_found) != length(found) || has_same_numbers(run_found, found)
         return 0
     end
     code = make_exact_slot(names, method, run_found)
-    if make_body_text(program, code) != make_body_text(program, make_exact_slot(names, method, found)) || program.needed != 0 || stops_code(program, code)
+    if make_body_text(program, code) != make_body_text(program, make_exact_slot(names, method, found)) || program.worker.needed != 0 || stops_code(program, code)
         return 0
     end
     return get_slot!(names, find_function_name(program, line_call), run_types)
@@ -340,7 +340,7 @@ function find_run_types_code(program::Program, method::Int, types::Vector{Int}, 
         return 0
     end
     found = find_line_parameters(program, method, line_call, line_types)
-    if program.needed != 0 || !has_same_numbers(find_line_parameters(program, method, line_call, run_types), found)
+    if program.worker.needed != 0 || !has_same_numbers(find_line_parameters(program, method, line_call, run_types), found)
         return 0
     end
     return make_exact_slot(names, method, found)
@@ -398,7 +398,7 @@ function write_line_function(program::Program, slot::Int, body::String)
     elseif find_run_types_code(program, method, find_widest_types(program, method), call) == 0 && find_run_call(program, method, call) == 0
         warning = "a call that has the tuple as a value of an open type, such as `Any`, runs the general code in place of this one, because the run selects a method without the types in a tuple"
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     elseif warning == ""
         return body

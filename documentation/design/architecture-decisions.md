@@ -2506,7 +2506,7 @@ end
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** A computation that needs an
 answer of a chain stops, and a loop finds that answer and starts the computation again
 ([decision 27](#27-a-question-that-waits-stops-and-a-loop-continues)). `ask_each` asks a list of questions of one kind. When answers are missing,
-the computation gives the loop all of their questions: `program.needed` has the first one, and `program.also_needed` the others. `find_answer!`
+the computation gives the loop all of their questions: `needed` of the `Worker` has the first one, and `also_needed` the others. `search_answer!`
 finds each of them, one after the other, and then starts the computation again.
 
 - **Why:** the question of the cycles reads the calls of each method, and the facts of a cycle read the local facts of each of its methods and the
@@ -6735,6 +6735,26 @@ Giulia takes the type that its compiler knows. So the two can differ:
 - **A test compares the lists with an element with stock Julia,** and the empty lists with a table of the types of Giulia ([ListRuleTest.jl](../../test/ListRuleTest.jl)).
 
 **Rejected:** `Vector{Any}` for each empty list of an open type. It is not the type of Julia for `[(x, 1) for x in items]`.
+
+## 290. The store does not depend on the order of the work
+
+**Built** ([StateOrder.gl](../../server/StateOrder.gl)). **The owner** agreed on 2026-12-27 that this step of [the check on many processors](../../plan/pending/the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory) comes first. **The form: a proposal.**
+When many threads check a program, the answers come in another order each time. The store must be the same each time, because the numbers in it choose the numbers of the slots and the bytes of the code file.
+
+- **The rule:** a check writes its states in the order of a walk. The walk starts at the questions that the store must have, in the order of the numbers of their names in the store. The names without a number come after these, in the order of their hashes. From each question the walk goes to all that it reads, in the order of the records. These orders come from the program and the store alone.
+- **Three kinds of questions must be in the store:** each one that the request asked, each input with a text, and each one that has a state in the store before the edit. Without a new state for the last kind, the next request would read the answer from before the edit.
+- **An answer that nobody reads gets no state.** A computation that stops at a missing answer can ask a question that its last run does not ask. Which questions these are depends on the order of the work. In a program of about 5,500 functions, 17 and 29 of 122,800 states differed for this reason
+  in two mixed orders. The next request that needs such an answer computes it.
+- **The memory of a holder keeps an answer without a state,** and the question keeps its mark. When a record of a later write names the question, it gets its state. Without this state, a new process would not see that a change reaches the reader through this question, and it would keep an old answer.
+- **In a circle, `ask` gives no answer of a chain after the first missing one.** A computation of a circle goes on after this place, and `ask_each` then names more questions, such as the summaries of all methods that a method calls. The answer of the circle does not use them. But the order of the work decides which of them
+  are known, and the record of the circle named the known ones with their answers.
+- **The order in which the request asks has no effect.** After an edit, the server asks for the callers of a function in the order of a list of readers, and this list comes from the order of the work. The numbers of the names can not give the order either, because a name that the compiler makes gets its number
+  in the order of the work.
+- **The records of a build have the same order.** A build writes no states ([decision 292](#292-a-build-keeps-its-answers-as-records)). Its walk starts at the questions that the build asked. The memory of a holder marks what the walk found, so the next build passes it, and a check that needs one of these questions later writes its state.
+- **An edit does no work for an answer that it does not change.** A question gets a mark when it gets a new answer, and only a question with a mark counts as asked. An edit whose test reaches 10,000 functions asks 40,000 questions, and 14 of them have a new answer.
+- **Rejected:** a sort of all states by their names. It needs the texts of all names, and the walk needs only the records.
+- **Shown by:** the random comparison `work-orders` ([WorkOrderComparison.jl](../../test/WorkOrderComparison.jl)). The variable `GIULIA_ORDER_SEED` mixes the order in which a request finds its answers, and the list of the new answers before a write. After each command, the
+  comparison also looks for a state whose record reads a question without a state.
 
 ## 291. The time limit of a run ends it at a check
 
