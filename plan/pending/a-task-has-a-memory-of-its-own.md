@@ -964,6 +964,10 @@ The assistant asked on 2026-12-28 if the design is approved with the differences
 
 **Still open:** the size of an executable when it grows by more than 2 % (part 3), the limit of the common memory (part 7), and each land.
 
+**No arenas for the compiler inside a Julia process.** The test files call the compiler from Julia, and there each program of the compiler has one region without pages. So `run_in_arena` is a plain call, and `SelfCompileTest`, `QuestionTest`, `KeptAnswerTest` and
+`KeptBoundTest` keep the garbage of all questions until the program ends. On 2026-12-28, the owner had to give `SelfCompileTest` a higher memory limit and asked if arenas would help. The assistant proposed pages for this region. **The owner:** *"we can ignore this then
+for now, when we bootstrap it's going to change anyway"*.
+
 ### 12.15 What the build changed in this design
 
 No result of a program changes by these points. Each one is a proposal of the build.
