@@ -933,7 +933,7 @@ The other rows of small requests are within about 1 % of their records. The buil
 
 About 13 kB of the 24.6 kB are machine code, and 3 kB are the tables for a walk of the stack. The rest fills pages. More than 2 % needs a word of the owner before the land.
 
-**A way to make each executable smaller than today:** the tables for a walk of the stack need about 37 kB, and no code of Giulia reads them. Without them, a debugger or a profiler can lose the callers of a C function. Decision 171 gives up this help only for `--small`, so the owner must choose.
+**A way to keep each executable about as large as on `main`:** the tables for a walk of the stack need about 37 kB, and no code of Giulia reads them. Without them, the run process of a small executable has 328,264 bytes in place of 365,608 (measured), and `main` has 327,128. Without them, a debugger or a profiler can lose the callers of a C function. Decision 171 gives up this help only for `--small`, so the owner must choose.
 
 **What the first use can give** for the first check of the whole editor. Two numbers are measured: 81.1 % of the new bytes become free at the end of a question, and all searches need 6.6 s with 8 processors and 20 s with one thread. The rest is calculated from them:
 
