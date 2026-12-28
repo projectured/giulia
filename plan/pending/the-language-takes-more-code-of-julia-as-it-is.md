@@ -581,7 +581,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | *for comparison:* a call by the name with a list of one keyword, which exists on `main` | 407 ns | 1 ns |
     | *for comparison:* a known function with one keyword | 1.6 ns | 0.5 ns |
 
-    Most of the time is that of the code for a list of keywords, which looks for each name in the tuple. A faster way for this code helps both calls. No step does it yet.
+    Only a call with keywords whose function the run alone knows needs this time. When the compiler knows the function, the call has the time of a call by the name. Most of the time is that of the code for a list of keywords, which looks for each name in the tuple. A faster way for this code helps both calls. No step does it yet.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
 
