@@ -772,7 +772,7 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
   starts with a `$`, and whether the call of a macro has the group of a thing. The first two compare one number now, and the third one asks only for a thing without a group. `set --whole` needs 1.1 to 1.7 % more than before
   the land. Two builds of nearly the same code differ by 0.6 % in this row, because the addresses in the memory change.
 - **The compiler with its own source needs 7.1 % more,** because the source is 3 % longer and starts an 11th search for free memory, where the shorter source has 10. Without any search it needs 2.4 % more. The search needs the rest.
-- **The seed has 5,678,542 bytes,** 2.5 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,341 definitions, and an executable that calls it gets 620,288 bytes larger.
+- **The seed has 5,678,725 bytes,** 2.5 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,343 definitions, and an executable that calls it gets 620,096 bytes larger.
 
 ### The parts
 
