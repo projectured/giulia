@@ -103,6 +103,8 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
 | another type above the struct | 8.18 G, 0.85 s | 2.04 G, 0.26 s | 75 % |
 
 - **The memory:** the largest memory of the first check is 3.92 GB with the list and 3.77 GB without it, 4 % more. The file of the store is 886 MB in place of 896 MB, because the bodies read fewer questions.
+- **An edit beside an error that stops 2000 functions** needed 3.2 million instructions more with the list, 4.5 % more than its record. The search for the stopped functions reads one question more for each function, and it made one more map of
+  numbers for it, with two lists of 64 places. Now a map of numbers starts with 16 places, and the edit needs 61.8 million instructions in place of 68.0 million. The record is 65.1 million.
 - **The changed answers of the small edits** are the same with and without the list. Only the order of some lists differs, because it follows the random identity of a new definition. Two stores without the list differ in the same way.
 
 ## 6. The whole text without a change
