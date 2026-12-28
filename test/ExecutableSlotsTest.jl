@@ -164,6 +164,21 @@ const SOURCES = [
             return Small(number)
         end
         """, "makers = Any[make_small]\n    println(name_kind(makers[1](1)))", "small\n"),
+    ("the result of a function that is a value, in a call with a keyword", """
+        function make_small(number::Int; size::Int = 1)
+            return Small(number * size)
+        end
+        """, "makers = Any[make_small]\n    println(name_kind(makers[1](1; size = 2)))", "small\n"),
+    ("the result of a function that is a value, in a call with a list of keywords", """
+        function make_small(number::Int; size::Int = 1)
+            return Small(number * size)
+        end
+
+        function call_maker(maker, options::NamedTuple)
+            return maker(1; options...)
+        end
+        """, "makers = Any[make_small]\n    println(name_kind(call_maker(makers[1], (size = 2,))))", "small\n"),
+    ("the result of a closure with a keyword", "", "makers = Any[(number::Int; size::Int = 1) -> Small(number * size)]\n    println(name_kind(makers[1](1; size = 2)))", "small\n"),
     ("the result of a struct that is a function", """
         struct Adder
             step::Int
@@ -794,6 +809,28 @@ const ENDS = """
                 @test first(send("set", "with-methods"; input = broken)) == 0
                 code, answer = send("build", "with-methods", "main(Vector{String})", path)
                 @test code == 1 && contains(answer, "main(Vector{String}) reaches errors")
+            end
+        end
+    end
+
+    @testset "an executable has the code for calls with keywords of a function that is a value only when its program has such a call" begin
+        definitions = """
+            function draw(number::Int; size::Int = 3)::Int
+                return number + size
+            end
+            """
+        body = "draws = Any[draw, (number::Int; size::Int = 3) -> number + size]\n    println(draws[1](1), draws[2](1))"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                without_names, path = build_main(send, folder, "without-names", make_program(definitions, body))
+                @test run_file(path) == (0, "44\n", "")
+                with_names, other_path = build_main(send, folder, "with-names", make_program(definitions, replace(body, "draws[2](1)" => "draws[2](1; size = 1)")))
+                @test run_file(other_path) == (0, "42\n", "")
+                @test read_number_field(with_names, "functions") >= read_number_field(without_names, "functions") + 10
+                # A tuple with names and a call by the name with keywords need no such code.
+                by_name, by_name_path = build_main(send, folder, "by-name", make_program(definitions, body * "\n    println((size = 1,), draw(1; size = 2))"))
+                @test run_file(by_name_path) == (0, "44\n(size = 1,)3\n", "")
+                @test read_number_field(by_name, "functions") < read_number_field(with_names, "functions")
             end
         end
     end

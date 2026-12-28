@@ -2906,9 +2906,11 @@ function write_value_call!(writer::LlvmWriter, node::Node)
 end
 
 # The call of a value of an open type with keywords. The entry `called f(Vararg{Any}; ...::NamedTuple)` gets the address of the values, the called one first, their count, and the tuple with
-# the keywords, which is the last one of `values`.
+# the keywords, which is the last one of `values`. The code names the type of an empty tuple with names. So the builder of an executable sees that the program has such a call, and
+# keeps the entries for it (`add_keyword_entries!`).
 function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
     note_node!(writer, node)
+    get_type_number!(writer, make_type_of_values(writer.checker.program, Int[], Int[]))
     count = make_number_text(length(values))
     arguments = [combine_texts(["ptr ", called])]
     types = [NAME_ANY]
