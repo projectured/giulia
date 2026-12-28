@@ -535,7 +535,7 @@ So the first three stay below the limit of 2 %, and a loop that only moves refer
 
 ## 11. The search on many threads
 
-> **The design is approved, and the code of steps 1, 2 and 4 is written, but not completely tested and not measured on the whole editor.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)). [Section 11.13](#1113-the-next-step) has the next step, and [section 11.14](#1114-what-the-build-found) the facts that the build found.
+> **The four steps are built and measured on the branch `search-on-many-threads`.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)). [Section 11.13](#1113-the-checks) has the checks and what is open, and [section 11.14](#1114-what-the-build-found) the facts that the build found.
 
 A search stops the program. Today one thread does all its work. With this change, helper threads share the two long steps, and the program waits a shorter time. The program itself keeps its one thread and sees no difference.
 
