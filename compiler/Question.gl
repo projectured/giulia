@@ -34,7 +34,7 @@ const ASK_CYCLE = 26                         # the methods of the cycle of calls
 const ASK_CYCLE_FACTS = 27                   # the summary of each method of the cycle of calls whose first method is in a slot
 const ASK_READS_ONLY = 28                    # the fact that the method in a slot changes no object of its arguments, and the objects that it can change
 const ASK_NO_OUTSIDE_EFFECT = 29             # the fact that the method in a slot has no effect outside of the program
-const ASK_GROUP_METHODS = 30                 # an input: the slots of the methods of a group, one in each line; its name is the number of the group
+const ASK_GROUP_METHODS = 30                 # an input: the slots of the methods of a group, one in each line, also `value WHITE()` of a computed constant; its name is the number of the group
 const ASK_GROUP_CALLS = 31                   # the calls of each method of a group
 const ASK_ENDS = 32                          # the fact that each call of the method in a slot ends
 const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
@@ -64,7 +64,8 @@ const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values
                                              # ask it, so the store does not keep it
 const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the functions for properties whose first type has a name, such as `Box` for `getproperty(Box{#1}, Symbol)`,
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
-const KIND_COUNT = 53
+const ASK_POSSIBLE_METHODS = 54              # the methods of a function that can fit a call with values of open types, one in each line
+const KIND_COUNT = 54
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -731,6 +732,9 @@ function set_definition!(program::Program, slot::Int, text::String)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
     elseif name == 0
         constant = read_constant(program, text)
+        if is_computed_constant(constant) != is_computed_constant(read_constant(program, old_text))
+            push!(program.changed_methods, get_value_slot(program.names, slot))
+        end
         set_listed_slot!(program, ASK_TYPE_NAMES, NAME_MODULE, slot, is_type_name(constant))
         set_listed_slot!(program, ASK_SCOPED_VALUES, NAME_MODULE, slot, is_scoped_value(constant))
         old_supertype = find_listing_supertype(program, old_text)
@@ -833,7 +837,7 @@ function update_method_groups!(program::Program)
     changed = start_mark!(program)
     count = 0
     for slot in changed_methods
-        source = program.questions[get_question!(program, ASK_SOURCE, slot)]
+        source = program.questions[get_method_source!(program, slot)]
         if source.mark == changed
             source.mark = 0
             count = count - 1
@@ -851,7 +855,7 @@ function update_method_groups!(program::Program)
         push!(lists, Int[])
     end
     for slot in changed_methods
-        source = program.questions[get_question!(program, ASK_SOURCE, slot)]
+        source = program.questions[get_method_source!(program, slot)]
         if source.mark == changed
             source.mark = moved
             push!(lists[find_method_group(program, slot)], slot)
@@ -877,18 +881,34 @@ end
 function update_group!(program::Program, name::Int, slots::Vector{Int}, mark::Int)
     texts = String[]
     for slot in read_lines(program, get_input_text!(program, ASK_GROUP_METHODS, name))
-        if program.questions[get_question!(program, ASK_SOURCE, slot)].mark != mark
+        if program.questions[get_method_source!(program, slot)].mark != mark
             push!(texts, get_text(program.names, slot))
         end
     end
     for slot in slots
-        if get_input_text!(program, ASK_SOURCE, slot) != ""
+        if has_method_source!(program, slot)
             push!(texts, get_text(program.names, slot))
         end
     end
     sort_texts!(texts)
     set_input!(program, ASK_GROUP_METHODS, name, join_texts(texts, "\n"))
     return length(texts) > 0
+end
+
+# The question about the text that gives the method in a slot: the method itself, or the constant `WHITE` for `value WHITE()`.
+function get_method_source!(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+        return get_question!(program, ASK_SOURCE, get_constant_name(program, slot))
+    end
+    return get_question!(program, ASK_SOURCE, slot)
+end
+
+# Whether the program has the method in a slot.
+function has_method_source!(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+        return is_computed_constant(read_constant(program, get_input_text!(program, ASK_SOURCE, get_constant_name(program, slot))))
+    end
+    return get_input_text!(program, ASK_SOURCE, slot) != ""
 end
 
 # The text of an input that somebody gave, or an empty text.
@@ -901,7 +921,7 @@ function get_input_text!(program::Program, kind::Int, name::Int)
     return get_answer_text!(program, question.answer)
 end
 
-# Give the inputs `ASK_METHOD_GROUPS` and `ASK_GROUP_METHODS` the methods in some slots, which are all methods of the program.
+# Give the inputs `ASK_METHOD_GROUPS` and `ASK_GROUP_METHODS` the methods in some slots, which are all methods of the program and of its computed constants.
 function set_all_methods!(program::Program, slots::Vector{Int})
     lists = Vector{String}[]
     for group in 1:METHOD_GROUP_COUNT
@@ -1040,14 +1060,24 @@ function update_program!(program::Program)
         answer_layer!(program, layer)
     end
     for slot in program.changed_slots
-        if find_function_name(program, slot) == 0
-            find_answer!(program, get_question!(program, ASK_LAYOUT, slot))
-        else
-            find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
-            find_answer!(program, get_question!(program, ASK_CODE, slot))
-        end
+        find_definition_answers!(program, slot)
     end
     program.changed_slots = Int[]
+end
+
+# Find the answers about the definition in a slot: those of a function or of the method of a computed constant, or the layout of another definition.
+function find_definition_answers!(program::Program, slot::Int)
+    code_slot = slot
+    if find_function_name(program, slot) == 0
+        find_answer!(program, get_question!(program, ASK_LAYOUT, slot))
+        find_answer!(program, get_question!(program, ASK_TREE, slot))
+        code_slot = find_code_slot(program, slot)
+        if code_slot == slot
+            return
+        end
+    end
+    find_answer!(program, get_question!(program, ASK_FUNCTION, code_slot))
+    find_answer!(program, get_question!(program, ASK_CODE, code_slot))
 end
 
 # Whether a question has the check of a body as its answer. The code of a property method for one name can have its calls in the answer of another kind than each other function
@@ -1212,6 +1242,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_takes_property(program, name)
     elseif kind == ASK_POSSIBLE_SLOTS
         return compute_possible_slots(program, name)
+    elseif kind == ASK_POSSIBLE_METHODS
+        return compute_possible_methods(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)
@@ -1223,8 +1255,8 @@ end
 
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
 # defines, the tree of a method of the language, the tree of a default constructor from the fields of its struct, and the tree of a method of default
-# values, of a slot with keywords and of the code of a closure from the definition of its method, and the tree of the first value of a scoped value from
-# its definition. The tree of an exact code comes from the definition of its method, with the types in the place of the type parameters. The name of the method
+# values, of a slot with keywords and of the code of a closure from the definition of its method, and the trees of the first value of a scoped value and of the value of a
+# computed constant from their definitions. The tree of an exact code comes from the definition of its method, with the types in the place of the type parameters. The name of the method
 # of a request holds its text. The tree of `Box{Int}` comes from the definition of `Box`. A name for a type is not in a tree:
 # its meaning stands there.
 function compute_tree(program::Program, slot::Int)
@@ -1266,6 +1298,12 @@ function compute_tree(program::Program, slot::Int)
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, FIRST_SLOT_START)
         tree = make_first_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+        tree = make_value_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
         end

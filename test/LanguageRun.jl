@@ -94,9 +94,11 @@ function find_errors(program)
     errors = Tuple{String,Int,String}[]
     for slot in get_slots(program)
         number = Compiler.get_number!(program.names, slot)
-        text = get_answer(program, endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, slot)
+        get_answer(program, Compiler.ASK_TREE, slot)
+        code_slot = program.names.texts[Compiler.find_code_slot(program, number)]
+        text = get_answer(program, endswith(code_slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, code_slot)
         text == "" && continue
-        answer = endswith(slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
+        answer = endswith(code_slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
         for (line, message) in zip(Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
             push!(errors, (slot, line, message))
         end
@@ -112,7 +114,7 @@ const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
 make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile_stored_block(llvm_text, machine)), CODE_BLOCKS, llvm_text)
 
 "The block of a text for LLVM alone."
-make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
+make_block(llvm_text) = get_block_code(make_stored_block(llvm_text))
 
 "Write the block of a text for LLVM at the end of a code file, and return its offset. `get_block` gives the block of the text."
 function append_block!(file, llvm_text, get_block = make_stored_block)
@@ -263,8 +265,8 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
 end
 
 """
-The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for three faults that are no exceptions: a
-`DeclarationError` for a broken declaration, `error` for `free_address!` of a value that is not fixed, and a `FieldError` for a name that no part of a tuple has.
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for two faults that are no exceptions: a
+`DeclarationError` for a broken declaration, and `error` for `free_address!` of a value that is not fixed.
 A `LimitError` is no exception of Julia: it says that Julia goes on, and that the language does not have what the program asks for.
 """
 function find_exception_name(program::CompiledProgram, slots, kind, first, text)
@@ -272,7 +274,7 @@ function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
-    kind == Compiler.FAULT_LANGUAGE_LIMIT && return startswith(text, "no part of the tuple") ? "FieldError" : "LimitError"
+    kind == Compiler.FAULT_LANGUAGE_LIMIT && return "LimitError"
     exception = Compiler.get_exception_name(names, kind, 0, 0, "")
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -310,7 +312,6 @@ function describe_in_julia(exception, program_module::Module)
     # Julia makes some of these exceptions without the value.
     # A pair comes here from `a, b, c = pair`, which reads its parts by their index.
     exception isa BoundsError && return !isdefined(exception, :a) || exception.a isa Union{Array,Tuple,NamedTuple,String,Pair} ? "the index " : "a value of "
-    exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
     exception isa Base.InvalidCharError && return "the character "

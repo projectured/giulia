@@ -101,8 +101,13 @@ function collect_uses(names::TextTable, tree::Node)
             push!(uses, make_use(field, USE_MEMBER))
             add_type_uses!(uses, names, field.children[1], parameters)
         end
-    elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
+    elseif is_type_name(tree)
         add_type_uses!(uses, names, tree.children[1], parameters)
+    elseif is_computed_constant(tree)
+        if tree.children[2].kind != NODE_NONE
+            add_type_uses!(uses, names, tree.children[2], parameters)
+        end
+        collect_block_uses!(uses, names, tree.children[3], parameters)
     elseif is_precompile_line(tree)
         add_precompile_uses!(uses, names, tree.children[1].children)
     elseif tree.kind == NODE_FUNCTION
@@ -218,6 +223,10 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         collect_block_uses!(uses, names, node.children[3], collect_closure_variables(names, node, variables))
         return
+    elseif node.kind == NODE_ASSIGNMENT && length(node.children) == 3
+        collect_block_uses!(uses, names, node.children[2], variables)
+        add_type_uses!(uses, names, node.children[3], variables)
+        return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         collect_block_uses!(uses, names, node.children[1], variables)
         if node.children[2].kind == NODE_NAME
@@ -302,9 +311,9 @@ function is_language_name(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_TYPE && name <= LAST_FUNCTION
 end
 
-# Whether the methods of a function are all of the program, so an argument of them can have a type such as `Type{Label}`. The call of a struct is one.
+# Whether an argument of the methods of a function can have a type such as `Type{Label}`: of a function whose methods are all of the program, of the call of a struct, and of `convert`.
 function has_program_methods(name::Int)
-    return !is_language_name(name) || name == NAME_DECLARE
+    return !is_language_name(name) || name == NAME_DECLARE || name == NAME_CONVERT || name == NAME_PLACED || name == NAME_CONVERTED
 end
 
 # The name of a use. In a type such as `Vector{State}`, it is that of the thing.

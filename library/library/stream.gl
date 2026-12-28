@@ -12,7 +12,7 @@ const NO_PLACE₇₀₂₆ = 29
 abstract type InputStream₈₃₄₉ <: IO end
 
 # What a program can read from. The reads that are the same for each stream are for these types, and an `IOBuffer` has its own methods of the three functions too.
-const ReadableStream₈₉₅₂ = Union{IOBuffer,InputStream}
+const ReadableStream₈₉₆₀ = Union{IOBuffer,InputStream}
 
 # An open file. `place` is where the bytes after those in `part` start in the file, and `next` is the index of the next byte in `part`. A pipe and a terminal have
 # no places, and `has_places` is `false` after the first read or write of one. After a program got the file, both use one place, and the system knows it.

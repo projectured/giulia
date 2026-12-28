@@ -1,7 +1,8 @@
 # The library gets the functions that it lacks
 
-Status on 2026-12-27: **the first table is built on the local branch `library-gaps`, without three rows. It is not landed.** The owner said yes to about 275 lines of the first table on a branch. The land is a question of its own, and so is the second table.
-The counts of the methods come from `main` 66db71d8d, and the branch stands on 444945075.
+Status on 2026-12-28: **the first table is on `main` since f18521cf3, without three rows.** The owner said yes to about 275 lines of it, and to the land after the count of 331 lines.
+The own dictionaries and sets (faults 257 and 260) are built on the local branch `own-dictionary`. Their land is a question of its own, and so are the second table and [the calls that the editor still lacks](#what-the-editor-still-lacks).
+The counts of the methods come from `main` 66db71d8d.
 
 - **What is built:** 331 lines more in `library/library`, with the comments and the empty lines: 359 new lines and 28 removed ones. Each function has a comparison with stock Julia in the tests.
 - **What it costs:** one load of the whole library into a new store needs 11,871 million instructions, and 11,387 million with the library of `main` 444945075: 4.2 % more. The median time of 3 loads is 1.12 s against 1.09 s.
@@ -43,11 +44,47 @@ The program `projectured` calls functions of Julia that the library of Giulia do
 | `isoperator(name)`, `operator_precedence(name)` | 2 | built | 82 | `repr` of a symbol knows the operators already, and the classes need a table |
 | `atexit(action)` | 1 | no | not known | the run process must call the action at its end |
 
-This is 33 methods and one constant. `main` has the functions for 8 of them. The branch has the functions for 16 more and for the constant. The program did not run with them yet, and a method can need more than one row.
+This is 33 methods and one constant. `main` has the functions for 24 of them and for the constant. A method can need more than one row.
 
 - **The reader refuses each own method of `write` that takes `IO` and only values of the language,** so that a call with only types of the language keeps its meaning. So the library can give `write` of a character and of several values only to its own streams.
   `write(buffer, Int32(4))` and `write(buffer, first, second)` for an `IOBuffer` need a change of the compiler or a form of the converter. `_append_meaning_records!` waits for one of them. It is the method of the row `write(buffer, bytes)`.
 - **At the end of a stream, `read(stream, Int32)` takes no byte,** as in Julia: the bytes that are too few stay there for the next read.
+
+## What the editor still lacks
+
+The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 2026-12-27 and 2026-12-28, from the trials of the program and of its tests. None of them is built, and none has an estimate of its lines but the ranges.
+
+| Call | Where the editor needs it |
+| --- | --- |
+| `text ^ count` with an open text | a person who saves an `.rst` file ends the program |
+| `nonmissingtype(type)` with a type that only the run knows | the pages "Open files" and "Workflows"; the branch `missing-and-empty-union` has the function |
+| `applicable(action, value)` with an open function | the page "Tasks" |
+| `Matrix{T}(undef, 0, 0)`, `Array`, `CartesianIndices` | "Cell matrix"; the design of the matrices has them |
+| `range(first, last; length)` and `start:step:stop` of `Float64` | the chart of a function, and three settings, which read only `first`, `last` and `step`. Both need the exact sums of Julia, so one step can build both |
+| `Dates` | a chart with an axis of time |
+| `skip(io, count)` for an `IOBuffer` or an open `IO` | the size of a GIF or a JPEG |
+| `Base.Fix1` and `Base.Fix2` as types with the fields `f` and `x` | the text of a filter |
+| `atexit(action)`, `global_logger` | the end of a program in a terminal |
+
+## `range` and `Fix1`
+
+Step 4 of the plan of the smaller converter, on the local branch `range-and-fix` above `own-dictionary`: 55 lines of the library, no change of the compiler and no seed.
+
+- **`range` of whole numbers** with a stop, a step or a length, as in Julia. **`range(start, stop; length)` is not one of them:** Julia gives numbers of the type `Float64` for it, also for `range(1, 10; length = 4)`.
+- **ProjecturEd has one `range` with a length,** in the chart of a function, and it is one of `Float64`. So this step helps no method of the program.
+- **`Fix1(f, x)`,** beside `Fix2`, which the library had. `_get_comparison` of the arrangement asks `comparison isa Base.Fix1` and reads `f` and `x`.
+- **What can go away in the converter:** its form for `Base.Fix1` and `Base.Fix2`, when it writes the names without the module.
+- **The cost:** the load of the library needs 12,852 million instructions, where the commit before needs 12,817 million, so 0.3 % more. An edit of a program needs the same as before.
+
+## Own dictionaries and own sets
+
+ProjecturEd has `ImmutableTable <: AbstractDict` and `ImmutableSet <: AbstractSet`. The library had a struct for the keys and one for the values of each `AbstractDict`, but their functions read the lists of a `Dict`.
+
+- **Fault 260:** `==`, `isequal` and `hash` of an own dictionary or of an own set gave a wrong value without an error, because no method took them and the call compared the two structs. Now they compare the entries, as in Julia.
+- **Fault 257:** `keys`, `values`, `pairs`, `collect`, `haskey`, `in`, `filter` and an index had no method or stopped. Now they use only the `iterate`, `length` and `get` of the program. `first` and `last` of a pair came with them, because a test of ProjecturEd calls `last(entry)`.
+- **The keys of an own dictionary are an `IndexedSet`,** as those of a `Dict`. The functions of the sets read a list and an index, so for an own dictionary these come from a new set at each call. A function reads them one time before its loop.
+- **What stays missing** stands in [the library](../../documentation/package/library/library.md#the-dictionaries): `merge`, `copy`, `intersect` with an own set, and `first`, `sum`, `maximum`, `any`, `all` of keys and values, also of a `Dict`. The checker refuses them, so no value is wrong. No method of the
+  editor is known that needs one of them.
 
 ## Functions that stop no method
 

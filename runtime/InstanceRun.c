@@ -45,7 +45,8 @@
 //              the types of the variables in the program of now, as at the start of an evaluate; the count of the types whose values can not stay, and for each its
 //              slot and its `enum OldKind`; the count of the pairs of a place and a value that do not fit any more, and the two slots of each; the
 //              sum of the flags of `enum UpdateFlag`; the count of the variables, and for each its name and the slot of its type, or 0 when no
-//              entry describes it; then the slots, the entries and the names of the types whose description is another one in the newer program
+//              entry describes it; then the slots, the entries and the names of the types whose description is another one in the newer program; the count of
+//              the computed constants whose code is another one there, and the slot of each: the instance forgets their values
 //   types:     7
 //   copy:      6; the name of the copy. After the request comes one number, with the control socket and the listening socket of the copy as files
 // A message on the control socket is five numbers and a text. The first number is the kind:
@@ -71,7 +72,7 @@
 //              follow, because a long way has only its first and its last ones here. A part is the slot of the type that has it, its number from 1 on, and a text:
 //              the names of the parts of a tuple with names, or nothing
 //   types:     the count of the slots with a name, and for each its number and the place of its entry in the code file, or -1 without one: the types that the
-//              code of its requests reached, and the fields that a run finds by a name
+//              code of its requests reached, and the fields that a run finds by a name; the count of the computed constants that have a value, and the slot of each
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
@@ -507,18 +508,11 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
     return NULL;
 }
 
-// The size of a block, which stands in the 8 bytes before it.
-static int64_t get_block_size(const char *block) {
-    int64_t size;
-    memcpy(&size, block - sizeof size, sizeof size);
-    return size;
-}
-
 // The address of the block of an entry. A value of `DataType` is the address of the description of its type, so a type keeps its description when the new block
 // has the same bytes. The store makes such a block again when a `collect` deleted its row, because no program needs a type that only an instance has.
 static const char *choose_block(int64_t slot, int64_t offset) {
     const char *block = get_code(&program, offset), *old = program.table[slot];
-    bool is_same = program.names[slot] && old && get_block_size(old) == get_block_size(block) && memcmp(old, block, get_block_size(block)) == 0;
+    bool is_same = program.names[slot] && old && read_block_sizes(old).code_size == read_block_sizes(block).code_size && memcmp(old, block, read_block_sizes(block).code_size) == 0;
     return is_same ? old : block;
 }
 
@@ -976,6 +970,17 @@ static bool has_old_types(const OldTypes *types) {
     return types->pair_count > 0;
 }
 
+// Forget the values of some computed constants. Return why the list does not fit the table, or NULL.
+static const char *take_old_constants(Reader *reader) {
+    const char *refusal = NULL;
+    for (int64_t index = 0, count = take_count(reader, 8); index < count; index++) {
+        int64_t slot = take_number(reader);
+        if (slot < 1 || slot > program.slot_count) refusal = "a constant of the request is outside the table";
+        else forget_constant_value(slot);
+    }
+    return refusal;
+}
+
 // Take the number of another program, its branch, and the entries of the types that changed, when each value of the instance can stay. Else change nothing, and
 // name the values that can not. Without a type whose values can not stay, no search is necessary. A search also comes before a change of the values of `DataType`.
 // Return false when the connection closed.
@@ -994,6 +999,7 @@ static bool update(int connection, Reader *reader) {
     }
     bool has_old_values = report.count > 0 || flags & ONLY_CHECKS;
     if (!refusal && !reader->is_short && !has_old_values) refusal = take_entries(reader);
+    if (!refusal && !reader->is_short && !has_old_values) refusal = take_old_constants(reader);
     bool is_whole = !reader->is_short || refusal;
     if (is_whole && !refusal && !has_old_values) {
         if (flags & HAS_NEW_TYPES) correct_type_values(program.table, &types);
@@ -1030,6 +1036,11 @@ static void answer_types(int connection) {
             add_number(&answer, slot);
             add_number(&answer, is_program_code(&program, entry) ? entry - program.code : -1);
         }
+    count = 0;
+    for (int64_t slot = 1; slot <= program.slot_count; slot++) count += has_constant_value(slot);
+    add_number(&answer, count);
+    for (int64_t slot = 1; slot <= program.slot_count; slot++)
+        if (has_constant_value(slot)) add_number(&answer, slot);
     send_answer(connection, &answer, 0);
 }
 

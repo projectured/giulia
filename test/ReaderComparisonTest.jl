@@ -96,8 +96,18 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
           (; accepted = 0, rejected = 9, stricter = 0, different = 0)
+    # A constant has any expression as its value, but a scoped value, a set of restrictions and a value on more lines have forms of their own.
+    values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "Color(1, nothing)"]
+    @test compare_readers("const A$type = $value" for value in values for type in ("", "::Any")) == (; accepted = 2 * length(values), rejected = 0, stricter = 0, different = 0)
+    forms = ["const A = ScopedValue(f(1))", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A = B = 1", "const A, B = 1, 2", "const A = begin\n 1\nend"]
+    @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend"]
     @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    # A variable with a type, which stands only behind a name.
+    types = ["Int", "Any", "Vector{Int}", "Union{Nothing,Box{T}}", "Tuple{Int,Vararg{Int}}", "typeof(a)", "Core.Int", "1", "(Int)", "Int = 2"]
+    @test compare_statements("$place::$type = $value" for place in ("c", "a", "_", "a.b", "a[1]", "f(a)", "(c)", "(c, a)", "1", "Int") for type in types for value in ("1", "a -> a", "b = 1", "1, 2")).different == 0
+    @test compare_statements("c::$type = $value" for type in types[1:5] for value in ("1", "(1, 2)", "f(a)", "[a]")) == (; accepted = 20, rejected = 0, stricter = 0, different = 0)
+    @test compare_statements(["c::Int, a = 1, 2", "a, c::Int = 1, 2", "g(() -> (c::Int = 1))", "if a\n c::Int = 1\nend", "a && (c::Int = 1)", "x = (c::Int = 1)", "return c::Int = 1", "c::Int += 1", "c :: Int = 1", "c::Int\n= 1"]).different == 0
     # `Union` alone is a type and a value, and no name of a variable or of a function.
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)
@@ -131,6 +141,9 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     statements = ["if $sign(x, a)$(gap)g(x)\n end" for sign in ("+", "==", "<", "f") for gap in ("", " ")]
     @test compare_statements(statements).different == 0
     @test compare_readers(["const(LIMIT = 1)", "const (LIMIT = 1)\nconst A = 2", "const (LIMIT) = 1", "const LIMIT = (1)"]).different == 0
+    # A constant with a type also needs a name.
+    typed = ["const ::Int = 1", "const (::Int) = 1", "const ::Int = add(1, 2)", "const (LIMIT::Int) = 1"]
+    @test compare_readers(typed) == (; accepted = 1, rejected = 3, stricter = 0, different = 0)
     # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
     @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
     # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.

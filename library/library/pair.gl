@@ -31,6 +31,14 @@ function Base.iterate(pair::Pair{A,B}, place::Int = 1) where {A, B}
     return nothing
 end
 
+function first₇₁₇₅(pair::Pair{A,B})::A where {A, B}
+    return pair.first
+end
+
+function last₇₁₇₆(pair::Pair{A,B})::B where {A, B}
+    return pair.second
+end
+
 # The first values decide the order of two pairs, and the second values decide it when these are equal.
 function Base.isless(one::Pair{A,B}, other::Pair{C,D})::Bool where {A, B, C, D}
     if isequal(one.first, other.first)
@@ -90,4 +98,13 @@ function show_side₇₀₈₆(io::IO, pair::Pair{A,B})::Nothing where {A, B}
         show(io, pair)
     end
     return nothing
+end
+
+# Each value changes into the type of its place, as in Julia.
+function Base.convert(::Type{Pair{A,B}}, pair::Pair)::Pair{A,B} where {A, B}
+    return Pair{A,B}(pair.first, pair.second)
+end
+
+function Base.convert(::Type{Pair{A,B}}, pair::Pair{A,B})::Pair{A,B} where {A, B}
+    return pair
 end

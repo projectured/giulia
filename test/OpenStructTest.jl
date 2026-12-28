@@ -123,7 +123,7 @@ const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", 
     append!(calls, ["compare($name, $other)" for name in OPEN_STRUCT_NAMES for other in OPEN_STRUCT_NAMES])
     append!(calls, ["get_kind(Cell{Label})", "get_kind(Cell)", "get_kind(hide(Cell))", "get_kind(typeof(Box(1)))", "get_kind(hide(Box{String}))", "get_kind(Box)", "get_kind(Int)",
                     "get_kind(Cell{Label}) === Cell", "count_types([Box, Cell])", "count_types(UnionAll[Box, hide(Box), Vector])", "typeof([Box])", "typeof(Type[Box, Int])",
-                    "Kinds(Box, Cell)", "Kinds(hide(Cell), hide(Int)).type === Cell", "catch_call(() -> Kinds(hide(Int), Int))", "catch_call(() -> DataType[hide(Box)])",
+                    "typeof([Box, Int])", "Kinds(Box, Cell)", "Kinds(hide(Cell), hide(Int)).type === Cell", "catch_call(() -> Kinds(hide(Int), Int))", "catch_call(() -> DataType[hide(Box)])",
                     "hasfield(AbstractBox, :value)", "hasfield(hide(AbstractBox)::Type, :value)", "catch_call(() -> fieldcount(hide(AbstractBox)::Type))",
                     "supertype(Cell)", "supertype(Fixed)", "supertype(AbstractBox)",
                     "supertype(hide(Cell)::Type)", "supertype(hide(Fixed)::Type)", "supertype(hide(AbstractPair)::Type)",
@@ -185,7 +185,8 @@ const CELL_KINDS = """
     types = [filter(!=("NamedTuple"), OPEN_STRUCT_NAMES); "Two{Int,String}"; "Fixed{Vector{Box{Int}}}"; "ReactiveCell{Int}"; "Vector{Int}"; "Any"; "Int"; "Bool"; "String"; "Symbol"; "Nothing"; "DataType"; "UnionAll"; "Number";
              "ErrorException"; "typeof(hide)"]
     append!(calls, ["$call($type)" for name in types for type in (name, "hide($name)") for call in ("find_kind", "describe_kind")])
-    append!(calls, ["$(replace(call, "#" => type))" for name in types for type in (name, "hide($name)::Type") for call in ("get_type_without_braces(#)", "typeof(get_type_without_braces(#)) === UnionAll")])
+    tuple_types = ["Tuple{Int,Int}", "Tuple{}", "Tuple", "@NamedTuple{a::Int}", "@NamedTuple{}", "NamedTuple", "Tuple{Int,Any}", "@NamedTuple{a}", "typeof((1, \"a\"))", "typeof(hide((1, \"a\")))", "typeof(hide((a = 1,)))"]
+    append!(calls, ["$(replace(call, "#" => type))" for name in [types; tuple_types] for type in (name, "hide($name)::Type") for call in ("get_type_without_braces(#)", "typeof(get_type_without_braces(#)) === UnionAll")])
     @test find_call_differences(OPEN_STRUCTS * CELL_KINDS, ["string($call)" for call in calls]) == []
 end
 
@@ -224,11 +225,9 @@ end
                 "return supertype(Two)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language",
                 "return Box{<:Item}" => "the type Box{<:Item} as a value" * Compiler.NOT_CHECKED_YET,
                 "return supertype(Box)" => "`supertype` takes no Box, because the type above it in Julia is AbstractBox with the type parameters of Box, which is no value in the language",
-                "return get_type_without_braces(Tuple{Int})" => "`get_type_without_braces` takes no Tuple{Int} yet",
                 "return get_type_without_braces(Ptr{Int})" => "`get_type_without_braces` takes no Ptr{Int} yet",
                 "return get_type_without_braces(Union{Int,String})" => "`get_type_without_braces` takes no union, as in Julia",
                 "return get_type_without_braces(1)" => "`get_type_without_braces` needs a type, the value gives Int",
-                "return [Box, Int]" => "this array needs UnionAll, Int gives DataType",
                 "return DataType[Box]" => "this array needs DataType, Box gives UnionAll"]
     found = [body => [last(error) for error in find_errors(ask_about("$(OPEN_STRUCTS)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
     @test found == [body => [message] for (body, message) in refusals]
@@ -238,8 +237,7 @@ end
     ends = ["fieldnames(hide(Box)::Type)" => "the language does not find the fields of Box, which leaves a type parameter open",
             "fieldcount(hide(Cell)::Type)" => "the language does not find the fields of Cell, which leaves a type parameter open",
             "hasfield(hide(Box)::Type, :value)" => "the language does not find the fields of Box, which leaves a type parameter open",
-            "get_type_without_braces(hide(NamedTuple)::Type)" => "`get_type_without_braces` takes no NamedTuple yet",
-            "get_type_without_braces(hide(Tuple{Int,Int})::Type)" => "`get_type_without_braces` takes no Tuple{Int64, Int64} yet",
+            "get_type_without_braces(hide(Tuple{Vararg{Int}})::Type)" => "`get_type_without_braces` takes no Tuple{Vararg{Int64}} yet",
             "get_type_without_braces(hide(Ptr{Int})::Type)" => "`get_type_without_braces` takes no Ptr{Int64} yet",
             "get_type_without_braces(hide(Union{Int,String})::Type)" => "`get_type_without_braces` takes no union, as in Julia",
             # No `catch` takes this end, because Julia makes the struct.

@@ -176,8 +176,16 @@ function write_list_array!(writer::LlvmWriter, node::Node)::String
             add_named_types!(writer, get_argument(part).type)
         end
     end
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_LIST), "(ptr %table, i64 ", number, ", i64 ", empty, ", ", sources, ", ptr ",
-        write_language_types!(writer), ")"])
+    types = ""
+    has_change = find_change_slot(writer.checker.program, NAME_ANY) != 0       # a part that needs a method of `convert` ends the run with this reason (`convert_part`)
+    if number == "0"
+        types = write_array_types!(writer, has_change)
+    elseif has_change
+        types = write_change_types!(writer)
+    else
+        types = write_language_types!(writer)
+    end
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_LIST), "(ptr %table, i64 ", number, ", i64 ", empty, ", ", sources, ", ptr ", types, ")"])
 end
 
 # A tuple with another value of the part `index`. `type` and `part_type` are types of LLVM.
@@ -398,8 +406,6 @@ function write_open_part_address!(writer::LlvmWriter, tuple::String, parts::Vect
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the tests
-
-const TUPLE_TYPE_LIMIT = "typeof of a tuple in the place of a value of an open type is not in the language yet; test the value with `isa` first"
 
 # Whether a value of a type, which can be open, or a tuple with a part of an open type, has another type.
 function write_known_type_test!(writer::LlvmWriter, value::String, type::Int, test::Int)::String
@@ -782,16 +788,16 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
         push!(parts, part)
         if places[index].kind == NODE_NAME
             if places[index].target != 0
-                write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
+                write_variable_value!(writer, node, places[index].target, part, make_part_source(get_read_type(writer.checker, source.type, index)))
             end
         elseif has_values
-            write_place!(writer, places[index], "", part, get_read_type(writer.checker, source.type, index))
+            write_place!(writer, places[index], "", part, make_part_source(get_read_type(writer.checker, source.type, index)))
         end
     end
     if !has_values
         for index in 1:length(places)
             if places[index].kind != NODE_NAME
-                write_place!(writer, places[index], "", parts[index], get_read_type(writer.checker, source.type, index))
+                write_place!(writer, places[index], "", parts[index], make_part_source(get_read_type(writer.checker, source.type, index)))
             end
         end
     end

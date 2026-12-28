@@ -236,7 +236,7 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
     kind = cause.kind
     name = ""
     if cause.name != 0
-        name = get_text(names, cause.name)
+        name = get_text(names, get_shown_convert(names, get_shown_slot(names, cause.name)))
     end
     if kind == STEP_START && is_open_call(names, cause)
         return "starts a task with a value, whose code the run finds"
@@ -252,6 +252,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["calls ", name, ", which can throw before its body, as for a broken `requires`"])
     elseif is_call_step(kind) && fact == FACT_FRESH_RESULT && is_cause_itself(program, slot, fact, cause.name)
         return combine_texts(["calls ", name, ", and another value can hold the result after it"])
+    elseif is_call_step(kind) && has_slot_start(names, cause.name, CONSTANT_SLOT_START)
+        return combine_texts(["reads the constant ", name])
     elseif is_call_step(kind)
         return combine_texts(["calls ", name])
     elseif kind == STEP_WHILE && cause.name == NAME_ITERATE

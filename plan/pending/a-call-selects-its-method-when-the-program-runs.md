@@ -1466,6 +1466,24 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     the use of the result, as it does for `shape::Box` (section 18, "The text"). A call whose result nobody uses stays right. A method that always ends with an
     error adds nothing to the result type now, so a call with such a method for all other values gives the type of the other methods, as in Julia.
     Decision 131 has the rule. Tests: "a function that gives no value" of `CheckerTest.jl`, and `run_methods_without_value` of `LanguageProgram.gl`.
+    - [ ] **Open, fault 252: the result of a call can not be used when each method that can fit always throws.** Found on 2026-12-27, not repaired.
+
+      ```julia
+      function refuse(shape::Dot)
+          shape isa Dot && throw(ArgumentError("no dot"))
+          return shape.size
+      end
+      function use(shape::Shape)
+          return refuse(shape)
+      end
+      ```
+
+      The checker refuses `use`: "refuse(Shape) gives no value; a method that can fit has no `return` with a value". The text is wrong too, because the method has a `return`. Stock Julia accepts the program, and
+      `use(Dot(3))` throws `ArgumentError("no dot")`. The last lines of `compute_select_result_type` give `nothing` when no method adds a type. The same program is accepted with `shape::Dot`, with one more method that
+      returns, and with the call as a statement. A method without a `return`, whose body only throws, is refused for `shape::Dot` too: "refuse(Dot) gives no value".
+
+      The way out is a written result type: `function refuse(shape::Dot)::Any`. The converter of ProjecturEd writes it for a function that only throws, such as the default method of `make_unsynced_placeholder`, so
+      no definition of the editor is known that stops for this reason.
   - **The check before the commit of the generators.** 38 of 39 test files pass with 70,632 checks, and the documents with 167. `ProofTest.jl`
     fails with the open fault of seed 1000. Of the 20 comparisons with 4 rounds, `proof` gives a difference for seeds 1000 and 1002, the two
     open faults, and the other 19 give none; `executables` with 20 rounds gives none.

@@ -273,16 +273,10 @@ function is_run_array(program::Program, types::Vector{Int})
     return false
 end
 
-# The type of such an array for the checker: `Vector{<:Item}` for values of the type `Item`.
-function find_run_array_type(program::Program, types::Vector{Int})
-    element = types[1]
-    for type in types
-        element = join_types(program, element, type)
-    end
-    if element == 0
-        element = NAME_ANY
-    end
-    return open_unknown_type(program.names, get_vector_type(program.names, make_unknown_type(program.names, make_number_text(1), element)))
+# The type of such an array for the checker: `Vector{<:Item}` for elements below `Item`.
+function find_run_array_type(program::Program, element::Int)
+    names = program.names
+    return open_unknown_type(names, get_vector_type(names, make_unknown_type(names, make_number_text(1), element)))
 end
 
 # The unknown types of the code of a method with type parameters, in the order of the type parameters.
@@ -328,7 +322,8 @@ function get_form_name(place::Int)
 end
 
 # Read the types that the selection of this call found for the type parameters. The code reads them before its other instructions, because the next selection writes others into the
-# same word of the machine. It clears the word, so a call without a selection finds no types there. The code of a closure reads them from the last field of the closure.
+# same word of the machine. It clears the word, so a call without a selection finds no types there. The code of a closure reads them from the last field of the closure. In a general code,
+# a type parameter can stand for a tuple in the place of an open type, and `write_types_start` then finds its type.
 function use_selected_types!(writer::LlvmWriter)
     if length(writer.made_types) > 0
         return
@@ -343,7 +338,41 @@ function use_selected_types!(writer::LlvmWriter)
             "\n  %selected = inttoptr i64 %selected_number to ptr\n"]))
         return
     end
-    append_text!(writer.memories, "  %selected = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n")
+    if !is_general_code(checker.program.names, checker.slot) || length(checker.argument_types) == 0
+        append_text!(writer.memories, "  %selected = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n")
+        return
+    end
+    types = String[]
+    for type in checker.argument_types
+        push!(types, get_llvm_type!(checker, type))
+    end
+    append_text!(writer.functions, write_types_start(use_helper!(writer, HELPER_ASK_TYPE), checker, types))
+    append_text!(writer.memories, "  %found_types = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n")
+    append_text!(writer.tuple_types, combine_texts(["  %selected = call ptr @y\$0_types(ptr ", get_table_name(writer.is_traced), ", ptr %found_types"]))
+    append_arguments!(writer.tuple_types, types)
+    append_text!(writer.tuple_types, ")\n")
+end
+
+# The function that a general code with some types of its arguments calls at its start. The address of the list of the types has the mark `TUPLE_LIST_MARK` of `runtime/MadeType.h` when
+# a type parameter stands for a tuple in the place of an open type. The run process then gets the values of the call and gives the list with the exact types.
+function write_types_start(ask_type::String, checker::FunctionChecker, types::Vector{String})
+    bytes = UInt8[]
+    append_text!(bytes, "define internal ptr @y\$0_types(ptr %table, ptr %types")
+    append_arguments!(bytes, types)
+    memory = combine_texts(["[", make_number_text(length(types)), " x ptr]"])
+    append_text!(bytes, combine_texts([") alwaysinline #0 {\nstart:\n  %values = alloca ", memory, "\n  %address = ptrtoint ptr %types to i64\n  %has_tuple = trunc i64 %address to i1\n",
+        "  br i1 %has_tuple, label %tuple, label %end\ntuple:\n"]))
+    for index in 1:length(types)
+        number = make_number_text(index)
+        value = "null"
+        if is_open_type(checker.program, checker.argument_types[index])
+            value = combine_texts(["%a", number])
+        end
+        append_text!(bytes, combine_texts(["  %place", number, " = getelementptr ptr, ptr %values, i64 ", make_number_text(index - 1), "\n  store ptr ", value, ", ptr %place", number, "\n"]))
+    end
+    append_text!(bytes, combine_texts(["  %answer = call i64 ", ask_type, "(ptr %table, i64 ", make_number_text(TYPE_QUESTION_SELECTED), ", ptr %types, ptr %values)\n",
+        "  %exact = inttoptr i64 %answer to ptr\n  br label %end\nend:\n  %selected = phi ptr [ %types, %start ], [ %exact, %tuple ]\n  ret ptr %selected\n}\n"]))
+    return make_text(bytes)
 end
 
 # Give types to the code of a slot that the next instruction calls. Another part of the same general code gets the types of the type parameters: the small code of a method with
@@ -378,12 +407,18 @@ function write_run_type_test!(writer::LlvmWriter, value::String, type::Int, test
     return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SUBTYPE), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 ", number, ")"])
 end
 
-# The value of a `return` as a value of the written type of the result.
-function write_run_conversion!(writer::LlvmWriter, value::String, node::Node)
-    open = write_converted!(writer, value, node.children[1].type, NAME_ANY)
-    number = write_type_number!(writer, node.children[2].name)
-    changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr ", open, ", ptr ", write_language_types!(writer), ")"])
-    return write_converted!(writer, changed, NAME_ANY, node.type)
+# A value of the type `from` as a value of the type `to`, whose number is `number`. The run process changes it, or a method of `convert` that the code calls.
+function write_run_conversion!(writer::LlvmWriter, value::String, from::Int, number::String, to::Int)
+    open = write_converted!(writer, value, from, NAME_ANY)
+    change = find_change_slot(writer.checker.program, from)
+    if change == 0
+        changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr ", open, ", ptr ", write_language_types!(writer), ")"])
+        return write_converted!(writer, changed, NAME_ANY, to)
+    end
+    round = write_change_start!(writer, open)
+    changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr %given", round, ", ptr ", write_change_types!(writer), ")"])
+    write_change_end!(writer, change, round, changed)
+    return write_converted!(writer, changed, NAME_ANY, to)
 end
 
 # `T[a, b]`, and `[a, b]`, whose type the run process finds from the values.
@@ -402,8 +437,23 @@ function write_run_array!(writer::LlvmWriter, node::Node)
             get_type_number!(writer, node.type)
         end
     end
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",
-        make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])
+    change = find_array_change(writer.checker.program, node)
+    count = make_number_text(length(node.children))
+    types = ""
+    if node.kind == NODE_ARRAY && length(node.children) > 1
+        types = write_array_types!(writer, change != 0)
+    elseif change == 0
+        types = write_language_types!(writer)
+    else
+        types = write_change_types!(writer)
+    end
+    if change == 0
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ", types, ")"])
+    end
+    round = write_list_start!(writer)
+    array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ", types, ")"])
+    write_list_end!(writer, change, round, values, array)
+    return array
 end
 
 # The run process finds the names of the parts of a tuple in the description of a type with the same names. So the code names the type of each such tuple in a value.
@@ -498,8 +548,20 @@ function write_run_struct!(writer::LlvmWriter, node::Node, list::String)
     else
         number = write_computed_number!(writer, find_new_name(checker, node), list)
     end
+    change = find_list_change(checker.program, node.children)
+    round = ""
+    types = ""
+    if change != 0
+        round = write_list_start!(writer)
+        types = write_change_types!(writer)
+    else
+        types = write_language_types!(writer)
+    end
     value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", make_number_text(count), ", ptr ",
-        write_language_types!(writer), ")"])
+        types, ")"])
+    if change != 0
+        write_list_end!(writer, change, round, values, value)
+    end
     if !leaves_field_empty(checker, node)
         write_made_check!(writer, node, value)
     elseif writer.touch_mark != ""

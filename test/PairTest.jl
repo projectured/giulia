@@ -165,8 +165,7 @@ end
     find_first_errors(body; library = PAIR_LIBRARY) = unique(last.(find_errors(ask_about("$library\nfunction run(text::String)\n $body\nend\n"))))
     for (body, message) in ("a, b, c = 1 => 2\n return a" => "=>(Any, Any) where {Int, Int} gives Pair{Int,Int}, which has fewer than 3 parts",
                             "for (a, b, c) in [1 => 2]\n end\n return 1" => "each pass of the loop gives Pair{Int,Int}, which has fewer than 3 parts",
-                            "a, b = Ref(1)\n return a" => "there is no function or struct Ref",
-                            "return [1 => 2, 1 => text]" => "this array needs Pair{Int,Int}, =>(Any, Any) where {Int, String} gives Pair{Int,String}")
+                            "a, b = Ref(1)\n return a" => "there is no function or struct Ref")
         @test find_first_errors(body) == [message]
     end
     message = "there is no method =>(Int, Int); `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"

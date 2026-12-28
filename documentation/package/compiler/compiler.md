@@ -90,6 +90,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [LanguageMethod.gl](../../../compiler/LanguageMethod.gl) | the methods of the functions of the language: which calls are instructions, and the trees of the fallbacks, such as `a != b`, `a < b` of two structs, `==` of two arrays and `iterate` of an array |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open`, `boxed` and `called`; the block `has` of a `hasmethod` that the run process answers |
 | [MadeType.gl](../../../compiler/MadeType.gl) | the types that only the run makes: the open type that the checker gives such a value, the block `forms Box`, and the code of the values of these types in the general code of a method |
+| [ArrayType.gl](../../../compiler/ArrayType.gl) | the type of the elements of an array without a written type, as `promote_type` and `typejoin` of Julia find it, and the type above it when only the run knows the types of the values |
 | [Closure.gl](../../../compiler/Closure.gl) | the closures in the text of a method: the variables that each one uses, its slot, the tree of its code, and the answer about it |
 | [Tuple.gl](../../../compiler/Tuple.gl) | the rules of a tuple type: its parts, its layout, the subtype, the type that two tuple types join to, and its name |
 | [NamedTuple.gl](../../../compiler/NamedTuple.gl) | the type of a tuple whose parts have names, how the reader reads it, and how the printer prints it and its values |
@@ -107,7 +108,8 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [FieldNumber.gl](../../../compiler/FieldNumber.gl) | the field with a number, as in `getfield(label, 1)`: its check and its code |
 | [TypeQuestion.gl](../../../compiler/TypeQuestion.gl) | the questions about a type, such as `nameof`, `supertype`, `<:` and `subtypes`: their check, the answers of the compiler, their code, and the lists of types that only the run process reads |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
-| [Constant.gl](../../../compiler/Constant.gl) | the constants that hold a struct: the errors of a definition, and the call of the struct that the checker puts in the place of the name |
+| [PlacedValue.gl](../../../compiler/PlacedValue.gl) | the value of a place that a method of `convert` changes: the call that the check puts around the value, and the code of this call at the place |
+| [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |

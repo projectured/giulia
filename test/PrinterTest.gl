@@ -487,6 +487,9 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\\u00E9\"", "\"\\u00E9\""),
         PrintedText("\"\\x41\$a\\u00E9\$(a)\"", "\"\\x41\$(a)\\u00E9\$a\""),
         PrintedText("\"\$a\\x41\"", "\"\$(a)\\x41\""),
+        # A part with a letter by its number keeps its line ends, also when the new line is its last byte.
+        PrintedText("\"\\x41\n\$a\"", "\"\\x41\n\$a\""),
+        PrintedText("\"\$a\\x41\n\"", "\"\$(a)\\x41\n\""),
         PrintedText("'\\u00e9'", "'\\u00e9'"),
         PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
         # The new line after the last quotes is no part of the text.
@@ -698,6 +701,19 @@ function test_printer_keeps_the_default_values_of_a_closure()
         "end"])
     return print_text(text) == text && print_text("function f()\n each( function(a,b=2) c=a; return c end,1 )\nend") ==
            "function f()\n    each(function (a, b = 2)\n        c = a\n        return c\n    end, 1)\nend\n"
+end
+
+function test_printer_keeps_the_type_of_a_variable()
+    text = make_lines([
+        "function f(size::Int)",
+        "    limit::Any = 1                           # or a text",
+        "    if size > 1",
+        "        found::Union{Nothing,Vector{Int}} = nothing",
+        "    end",
+        "    return limit",
+        "end"])
+    return print_text(text) == text && print_text("function f()\n limit :: Any=1; g( () -> ( size::Int=2 ) )\nend") ==
+           "function f()\n    limit::Any = 1\n    g(() -> (size::Int = 2))\nend\n"
 end
 
 function test_printer_keeps_each_form_of_a_tuple()

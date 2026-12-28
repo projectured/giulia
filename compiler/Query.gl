@@ -88,17 +88,30 @@ function find_called_name(program::Program, slot::Int)
     return find_function_name(program, called)
 end
 
-# These questions without the result type of a slot: they are the same for each slot of a function.
+# These questions without the result type of a slot: they are the same for each slot of a function. A caller reads the methods of the name itself, by the list of those that can fit its
+# call, or by a selection. The list for a call with keywords comes from the list for the call without them.
 function list_name_questions!(program::Program, name::Int)
-    methods = get_question!(program, ASK_METHODS, get_list_name(program.names, name))
-    questions = [methods]
-    for reader in load_readers!(program, methods)
-        question = program.questions[reader]
-        if question.kind == ASK_SELECTION && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
-            push!(questions, reader)
+    lists = [get_question!(program, ASK_METHODS, get_list_name(program.names, name))]
+    selections = Int[]
+    known = make_number_map()
+    place = 1
+    while place <= length(lists)
+        for reader in load_readers!(program, lists[place])
+            question = program.questions[reader]
+            if question.kind == ASK_POSSIBLE_METHODS && find_value(known, reader) == 0
+                push!(lists, reader)
+                set_value!(known, reader, 1)
+            elseif question.kind == ASK_SELECTION && find_value(known, reader) == 0 && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
+                push!(selections, reader)
+                set_value!(known, reader, 1)
+            end
         end
+        place = place + 1
     end
-    return questions
+    for selection in selections
+        push!(lists, selection)
+    end
+    return lists
 end
 
 # Whether a slot with a body is a function of the program. A call in a closure is a call of the method that has the closure, and nothing calls the method of
@@ -330,8 +343,9 @@ struct DefinitionCalls
     has_unknown::Bool                        # whether a 0 can stand for a method that the checker does not know
 end
 
-function find_definition_calls(bound::BoundProgram, slot::Int)
+function find_definition_calls(bound::BoundProgram, definition::Int)
     program = bound.program
+    slot = find_code_slot(program, definition)
     lists = Vector{Int}[]
     steps = StructStep[]
     has_unknown = false
@@ -616,11 +630,12 @@ function list_asked_names(bound::BoundProgram, index::Int, has_texts::Bool)
     return asked
 end
 
-# The slots of the definitions whose run has the uses in a definition. A constant has no code: its value is in the code of each definition that uses it.
+# The slots of the definitions whose run has the uses in a definition. The first use of a computed constant runs the code of its value. Each other constant has no code: its value is in
+# the code of each definition that uses it.
 function list_run_slots(bound::BoundProgram, index::Int)
     names = bound.program.names
     thing = load_thing!(bound, index)
-    slots = [get_text(names, thing.slot)]
+    slots = [get_text(names, find_code_slot(bound.program, thing.slot))]
     if thing.kind == NODE_CONSTANT
         for user in load_users!(bound, index)
             push!(slots, get_text(names, load_thing!(bound, user).slot))
@@ -674,7 +689,8 @@ function meets_type(program::Program, type::Int, types::Vector{Int})
 end
 
 # The slots whose check says what the objects in the text of a definition are: each exact code that a call reaches, and then the definition itself.
-function list_checked_codes(bound::BoundProgram, slot::Int)
+function list_checked_codes(bound::BoundProgram, definition::Int)
+    slot = find_code_slot(bound.program, definition)
     codes = list_reached_codes(bound, slot)
     push!(codes, slot)
     return codes
@@ -973,7 +989,7 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     tree = ask_written_tree(bound.program, slot)
     calls = DefinitionCalls([Int[]], StructStep[], true)
     # A struct with an error can have a function in the place of a type.
-    if searched.slot != 0 && tree.kind == NODE_FUNCTION
+    if searched.slot != 0 && (tree.kind == NODE_FUNCTION || is_computed_constant(tree))
         calls = find_definition_calls(bound, slot)
     end
     nodes = Int[]

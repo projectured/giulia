@@ -6,8 +6,9 @@ mutable struct NumberMap
     count::Int
 end
 
+# Most maps hold only a few numbers, and a search can make some for each function. So a map starts small.
 function make_number_map()
-    return NumberMap(make_zeros(64), make_zeros(64), 0)
+    return NumberMap(make_zeros(16), make_zeros(16), 0)
 end
 
 # The place of a key, or the free one where it belongs.

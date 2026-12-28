@@ -411,38 +411,123 @@ end
 # and their warnings, and a function that calls one of them is blocked by the definition behind it, as the server in Julia finds it. After an edit, the program answers
 # these questions again with the others. An open use of a property has the type `Any` without a question about the codes of the own methods for its name, so their functions get their answers
 # here too. A new struct can bring a new code to a use whose answer stays the same, so the answers about the bodies count as well.
+# The walk finds each slot that `find_needed_slots!` finds, and it can find more. It asks for few codes, because each code is a state in the store that the next edits carry, and a large
+# program has one for each open call and for each method behind it. The first run of a test makes the codes that it needs.
 function answer_made_slots!(program::Program)
-    has_own_property = length(ask_methods(program, NAME_GETPROPERTY)) + length(ask_methods(program, NAME_SETPROPERTY)) > 0
+    names = program.names
+    for family in list_called_families(program)
+        answer_made_slot!(program, make_selection_slot(names, FORMS_SLOT_START, family))
+    end
+    has_own_property = false
+    for name in [NAME_GETPROPERTY, NAME_SETPROPERTY, NAME_PROPERTYNAMES]
+        has_own_property = has_own_property || length(ask_methods(program, name)) > 0
+    end
     index = 1
     while index <= length(program.answered)
-        number = program.answered[index]
-        question = program.questions[number]
-        if has_own_property && is_body_kind(question.kind) && get_question_state(program, number) == STATE_VALID
-            for code in list_used_codes(program, question.answer)
-                answer_made_slot!(program, code)
-            end
-        elseif question.kind == ASK_RESULT_TYPE
-            answer_made_slot!(program, question.name)
-        elseif question.kind == ASK_FUNCTION && get_question_state(program, number) == STATE_VALID
-            text = get_answer_text!(program, question.answer)
-            if text != ""
-                for slot in read_function_answer(program, text).called_slots
-                    answer_made_slot!(program, slot)
-                end
-            end
+        for slot in list_reached_slots!(program, program.answered[index], has_own_property)
+            answer_made_slot!(program, slot)
         end
         index = index + 1
     end
 end
 
-# Answer the function of a slot when the compiler makes the tree of the slot and the memory has no answer yet.
-function answer_made_slot!(program::Program, slot::Int)
-    if has_made_tree(program.names, slot)
-        number = find_question(program, ASK_FUNCTION, slot)
-        if number == 0 || !has_known_answer(program, number)
-            find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+# The structs with type parameters that have a method for the call of their values. The run can make a type of them, and then only the block of a selection names the entries for its calls.
+function list_called_families(program::Program)
+    names = program.names
+    seen = Int[]
+    for method in ask_methods(program, NAME_DECLARE)
+        for type in get_member_types(names, get_slot_types(names, method)[1])
+            add_number!(seen, get_type_name(names, type))
         end
     end
+    families = Int[]
+    place = 1
+    while place <= length(seen)
+        if takes_type_parts(program, seen[place])
+            push!(families, seen[place])
+        end
+        if is_own_abstract_type(program, seen[place])
+            add_numbers!(seen, read_lines(program, ask(program, ASK_SUBTYPES, seen[place])))
+        end
+        place = place + 1
+    end
+    return families
+end
+
+# The slots that the run can reach because of the answer of a question, or an empty list. A question without a valid answer is one that this program does not need, such as a question that
+# only a record of another program names.
+function list_reached_slots!(program::Program, number::Int, has_own_property::Bool)
+    names = program.names
+    question = program.questions[number]
+    if get_question_state(program, number) != STATE_VALID
+        return Int[]
+    elseif question.kind == ASK_RESULT_TYPE
+        if has_slot_start(names, question.name, SELECT_SLOT_START)
+            return list_unasked_codes(program, get_inner_slot(names, question.name), get_answer_text!(program, question.answer))
+        end
+        return [question.name]
+    elseif is_body_kind(question.kind) && has_own_property
+        return list_used_codes(program, question.answer)
+    elseif question.kind == ASK_FUNCTION
+        text = get_answer_text!(program, question.answer)
+        if text != ""
+            answer = read_function_answer(program, text)
+            slots = answer.called_slots
+            # A function as a value has no caller that names its codes: only the slot of its type leads to them.
+            add_numbers!(slots, answer.value_slots)
+            # A call that selects the function in the run puts its result into an open place, so the calls of a struct or of a closure count here too.
+            if answer.result_type != 0 && answer.result_type != NAME_NOTHING && !names_unknown_type(names, answer.result_type)
+                push!(slots, get_type_slot(names, answer.result_type))
+            end
+            return slots
+        end
+    elseif question.kind == ASK_CODE && has_made_code(names, question.name)
+        if has_slot_start(names, question.name, CALLED_SLOT_START) && is_property_call(program, get_inner_slot(names, question.name))
+            return find_possible_codes(program, get_inner_slot(names, question.name))
+        end
+        return read_code_slots(program, get_answer_text!(program, question.answer))
+    end
+    return Int[]
+end
+
+# The codes that a call with values of open types can run, and that its result type does not ask. It asks each method that can fit, but it stops at the first one without a result. It
+# does not ask the change of a value for a place in an array, because this change says nothing about the result of `push!`.
+function list_unasked_codes(program::Program, call::Int, result::String)
+    codes = Int[]
+    if result == "" || is_call_error(result)
+        codes = find_possible_codes(program, call)
+    end
+    change = find_open_change(program, call)
+    if change != 0
+        add_number!(codes, change)
+    end
+    return codes
+end
+
+# Answer the question that leads from a slot without a definition to the slots behind it, when the memory has no answer yet.
+function answer_made_slot!(program::Program, slot::Int)
+    kind = find_leading_kind(program, slot)
+    if kind != 0
+        number = find_question(program, kind, slot)
+        if number == 0 || !has_known_answer(program, number)
+            find_answer!(program, get_question!(program, kind, slot))
+        end
+    end
+end
+
+# The kind of this question, or 0 for a slot that needs none. The function of a tree has the errors of the tree. The code of a type names the entries for the calls of its values, that of
+# such an entry names what it calls, and that of a constructor names the methods that change its values. The result type of `select f(T)` asks the codes behind this slot and behind
+# `methods f(T)`, `open f(M)` and `boxed f(M)`. The use of a property has its codes from `list_used_codes`.
+function find_leading_kind(program::Program, slot::Int)
+    names = program.names
+    if has_made_tree(names, slot)
+        return ASK_FUNCTION
+    elseif is_type_slot(names, slot) || has_slot_start(names, slot, CALLED_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START)
+        return ASK_CODE
+    elseif has_slot_start(names, slot, SELECT_SLOT_START) && !is_property_call(program, get_inner_slot(names, slot))
+        return ASK_RESULT_TYPE
+    end
+    return 0
 end
 
 function write_state!(write::StateWrite, program::Program, number::Int)

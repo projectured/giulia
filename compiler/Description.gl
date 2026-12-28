@@ -83,10 +83,10 @@ function has_made_code(names::TextTable, slot::Int)
 end
 
 # Whether the compiler makes the tree of a slot: a method of the language, a call with the parts of a tuple, a method for a number of values, a slot with keywords, an exact code or the code of a closure,
-# whose trees come from the definition of its method, and the first value of a scoped value.
+# whose trees come from the definition of its method, the first value of a scoped value, and the value of a computed constant.
 function has_made_tree(names::TextTable, slot::Int)
     return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, SPREAD_SLOT_START) || is_counted_method(names, slot) || has_keyword_part(names, slot) ||
-           is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || is_exact_slot(names, slot)
+           is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || has_slot_start(names, slot, CONSTANT_SLOT_START) || is_exact_slot(names, slot)
 end
 
 # Whether a slot has no definition, because the compiler makes its code or its tree.

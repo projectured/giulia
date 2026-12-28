@@ -386,13 +386,13 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
-        return parent.children[2] === node
+        return parent.children[1] !== node   # the value, or the type of `name::Type = value`
     elseif node.kind == NODE_NAME && parent.kind == NODE_PARAMETERS
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
         return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
-               parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
+               parent.name == NAME_CONVERT || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN
     end
@@ -836,6 +836,8 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return has_no_conversion(program, types[1], node.name)
     elseif is_property_name(node.name) || lists_properties(node.name)
         return false                         # the language has a method for each type, which throws a `FieldError`
+    elseif node.name == NAME_CONVERT
+        return lacks_conversion(program, node, types)
     elseif takes_methods(node.name)
         # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.
         return length(types) > 0 && node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && node.name != NAME_FETCH &&
@@ -849,6 +851,21 @@ function has_no_method(checker::FunctionChecker, node::Node)
     end
     return length(list_methods(program, node.name)) > 0 && length(find_possible_methods(program, get_slot!(names, node.name, types))) == 0 &&
            !(has_layout(program, node.name) && has_methods_above(program, node.name))
+end
+
+# Whether Julia has no method for a call `convert(T, value)` with an error: `T` or the type of the value is a type of the program without methods of Julia above it, and no method of the program
+# takes the call.
+function lacks_conversion(program::Program, node::Node, types::Vector{Int})
+    names = program.names
+    if length(types) != 2 || has_number(types, 0)
+        return false
+    end
+    selecting = list_selecting_types(program, NAME_CONVERT, node.children, types)
+    if !is_type_of_type(names, selecting[1])
+        return !is_type_of_types(types[1]) && !is_open_type(program, types[1])
+    end
+    type = get_type_of_value(names, selecting[1])
+    return !has_own_convert(program, get_slot!(names, NAME_CONVERT, selecting)) && (is_own_type(names, type) && lacks_methods(program, type) || is_basic_type(type) && lacks_methods(program, types[2]))
 end
 
 # The types of the values of the call `setindex!(object, value, index)` for an assignment to an element: the object, the new element, and the parts of the index.

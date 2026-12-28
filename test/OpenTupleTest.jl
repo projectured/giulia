@@ -363,28 +363,8 @@ const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
     end
     """
 
-# The tuples of 10,000 lists of types, and a call of a method for each list. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
-const MANY_LISTS = """
-    const LIBC = "libc.so.6"
-    function read_private_memory()
-        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/smaps_rollup", Int32(0))
-        bytes = Vector{UInt8}(undef, 4096)
-        count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4096)
-        ccall((:close, LIBC), Int32, (Int32,), file)
-        index = 7
-        while !(bytes[index - 6] == UInt8('e') && bytes[index] == UInt8('y') && bytes[index + 1] == UInt8(':'))
-            index = index + 1
-        end
-        number = 0
-        for place in (index + 2):count
-            if bytes[place] == UInt8('k')
-                return number
-            elseif bytes[place] != UInt8(' ')
-                number = 10 * number + Int(bytes[place]) - 48
-            end
-        end
-        return -1
-    end
+# The tuples of 10,000 lists of types, and a call of a method for each list.
+const MANY_LISTS = PRIVATE_MEMORY_FUNCTION * """
     function make_list(number::Int, text::String)::Tuple
         parts = ()
         rest = number
@@ -687,15 +667,14 @@ const FOUND_TYPES = [
     "steps = ()\nfor i in 1:x\nsteps = (steps,)\nend\nreturn steps" => "Tuple",
     "steps = (1,)\nif x > 1\nsteps = (1, \"a\")\nend\nreturn steps" => "Tuple",
     "value = get_steps()\nif value isa Tuple{Int,Int}\nreturn value\nend\nreturn (0, 0)" => "Tuple{Int,Int}",
+    "return typeof(get_steps())" => "DataType",
     "return choose((1, 2))" => "Int",
     "return choose((1, 2, 3))" => "String",
     "return (1, 2)::Tuple" => "Tuple{Int,Int}"]
 
 const FOUND_ERRORS = [
-    "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
     "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
-    "return typeof(get_steps())" => "typeof needs a tuple whose parts have exact types, get_steps() gives Tuple{Vararg{Int}}; the type of such a tuple is not in the language yet",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
     "return choose(get_steps())" =>

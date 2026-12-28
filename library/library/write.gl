@@ -18,7 +18,7 @@ function Base.write(io::T, first, second, others...)::Int where {T<:IO}
 end
 
 # Add the bytes of a number, the lowest one first.
-function add_number!₈₉₅₃(bytes::Vector{UInt8},
+function add_number!₈₉₆₁(bytes::Vector{UInt8},
                          number::N)::Nothing where {N<:Union{Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}}
     count = 8
     if number isa Int32 || number isa UInt32
@@ -34,11 +34,11 @@ function add_number!₈₉₅₃(bytes::Vector{UInt8},
     return nothing
 end
 
-function add_number!₈₉₅₃(bytes::Vector{UInt8}, number::Float64)::Nothing
+function add_number!₈₉₆₁(bytes::Vector{UInt8}, number::Float64)::Nothing
     return add_number!(bytes, reinterpret(Int, number))
 end
 
-function add_number!₈₉₅₃(bytes::Vector{UInt8}, number::Float32)::Nothing
+function add_number!₈₉₆₁(bytes::Vector{UInt8}, number::Float32)::Nothing
     return add_number!(bytes, reinterpret(Int32, number))
 end
 
