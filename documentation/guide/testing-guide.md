@@ -239,7 +239,8 @@ number of the fault in the plans, the kinds of comparison that show it, the day 
   output that is as near as possible: the same message with one more difference, or for a definition of another kind.
 - **When to take a line away:** in the commit that repairs the fault. Then the comparisons of the land show that the repair works, and the fault is red when it comes back.
 - **What the night says:** its last job, `the known causes`, has a table with the rounds of each line. When no round of 30 days needed a line, the table says that the line must go away.
-  [report-known-causes.sh](../../.github/report-known-causes.sh) reads the numbers from the logs of the jobs.
+  Each job of a comparison gives its lines `known cause …` to the last job as a file, and [report-known-causes.sh](../../.github/report-known-causes.sh) counts them. The table of a night
+  before comes from the log of its last job.
 - **A difference that only an older Julia shows:** a Julia before 1.14.0-rc1 adds the error of the product to `x ^ n` when only the run knows that `n` is 2. So `numbers` can show another last digit there for a
   result near the smallest numbers, for example with the seed 202612270984. Giulia has the value of the newer Julia, which GitHub uses.
 

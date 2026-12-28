@@ -78,6 +78,20 @@ The rules:
   end. Beside two readers, 12 of 1,000 writes into the file of an executable failed, and 0 of 1,000 with `replace_program`, which makes a new file. `TestRunTest` had the same step.
   The line `text-of-a-type-in-a-message` asks for the two forms `NamedTuple{:…` and `@NamedTuple{…`. Without them, it also fitted a file that names another method. The order of the types in a union, which
   fault 157 is about, needs no line: the comparison sorts them. After the lands of 2026-12-27 the list has 5 lines, with the faults 174, 106, 156 and 216, and `executables` 202612270017 has only its known cause.
-- [ ] 5. A run by hand on GitHub on a temporary branch, when the coordinator gives the time. It must show the known causes as known.
+- [x] 5. The first night with the list, 2026-12-28 (run 52201083959, commit e62da4df0): 43 red rounds, after 69 the night before, and 13 more rounds had only a known cause. The runners and the issues
+  were right. The table of the last job was wrong: it said 0 rounds for each line. The same script gives the right numbers after the end of the run, so it probably got no logs while its run went on. This is not
+  proved, because the script hid the errors of `gh`. Now each job gives its lines `known cause …` to the last job as a file, and a log that the script can not read makes the job red.
+- [x] 6. The red rounds of this night that are faults of a comparison:
+
+  | Kind, seeds | What the comparison does wrong | Repair | After |
+  |---|---|---|---|
+  | patterns 280015, 280059, 280060, 280083, 280107, 280130, 280138, 280143, 280160, 280172, 280173, 280180, 280195, 280203, 280216 | repeats in repeats need very many steps: stock Julia needs 3 to 12 s for the texts of one such pattern and stops 14 of the 15 at its limit, and Giulia did not end after 25 s here. A call has 60 s | a call that reaches this limit is no difference when stock Julia needs more than 1 s; the output says how a call ended | 280143 alone: no difference |
+  | field-renames 280026, 280093, 280678 | the repair of section 2 did not know the message "… calls itself through …, and none of them has a written result type" | both messages | green |
+  | git-moves 280504 | `rm` of a lock file that the server removed at the same time | `rm` takes a file that is not there | green |
+  | types 283036 | `only` of the results of two methods that fit the call | the result of the method that `which` gives | green |
+
+  `instances` 280163 is a fault of the comparison too, and it stays: a function gives a value only with `return` ([decision 131](../../documentation/design/architecture-decisions.md)), and Julia gives the
+  value of the last assignment. The line `count-of-blocked-definitions` left the list: with the repair of fault 237, eight rounds of `obstacles` with such differences are green.
+- [ ] 7. A run by hand of `night.yml` with a round that has a known cause shows 1 round in the table.
 
 The land comes after the word of the owner.
