@@ -69,6 +69,7 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 | Step | Session | When |
 | --- | --- | --- |
 | step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. The numbers of the types that a run makes come first. | Giulia executable | on 2026-12-29 |
+| step 3 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), the memory, and the part of step 4 for the server. Then a design without code: which values stay alive, and what holds them. | Giulia plain tuples | on 2026-12-29 |
 
 ## Proposals that wait for the owner
 
