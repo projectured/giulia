@@ -70,6 +70,9 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     type = 0
     if is_good
         type = get_asked_type(checker.program, node)
+        if type == 0 && checker.has_unknown_types && asks_type_fields(node.name) && is_named_type(node.children[1])
+            type = node.children[1].name
+        end
         if type != 0 && is_open_type(checker.program, type) && names_unknown_type(names, type)
             # Each exact code of the method knows the type.
             is_hidden = true
@@ -140,13 +143,17 @@ function hides_fields(names::TextTable, name::Int, type::Int)
 end
 
 # The type whose fields a call asks for, or 0 when only the run knows it. A checked call has it from a type in the text, from `typeof` of a value with an
-# exact type, or for a function such as `isdefined` from the value itself.
+# exact type, or for a function such as `isdefined` from the value itself. A type with a type parameter gives 0: in the own check of a method each exact code knows the type, and in
+# a general code only the run does.
 function get_asked_type(program::Program, node::Node)
     asked = node.children[1]
     type = 0
     if asks_value_fields(node.name)
         type = asked.type
     elseif is_named_type(asked)
+        if names_unknown_type(program.names, asked.name)
+            return 0
+        end
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1
         type = asked.children[1].type

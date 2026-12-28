@@ -1979,6 +1979,8 @@ end
 | `fieldnames(T)`, `fieldcount(T)` | a tuple with the names of the fields in their order, and how many fields the type has, or an `ArgumentError` for an abstract type |
 
 - **`T` is each value of the type `DataType`, `UnionAll`, `Union` or `Type`:** the name of a type, `typeof(value)`, a variable, or a field such as `write.cell_type`.
+- **`T` can be a type parameter,** also when only the run knows its type: `fieldnames(T)` with `value::T`. A form stays open there: in `fieldtype(Box{T}, :value)`, the symbol holds the field of `Box`, and the run finds a field only by its name.
+  The run then ends. `fieldtype(Box{T}, name)` with a name that is a value works.
 - **What the compiler knows is an error before the run,** and no exception: `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and `fieldnames(Item)` with the abstract type `Item`.
 - **A struct without its type parameters has the fields of its definition,** as in Julia: `fieldnames(Box)`, `fieldcount(Box)` and `hasfield(Box, name)`, also for `Pair{Int}` of a `Pair{S,T}`. In `fieldtype(Box, name)`, a type parameter stands
   for its limit: `Any` for `value::T`, and `Item` for `value::A` with `A<:Item`. A type such as `Vector{T}` gives `Vector` when its open type parameters have the names, the limits and the order of the definition of `Vector`.

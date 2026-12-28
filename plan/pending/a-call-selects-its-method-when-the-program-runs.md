@@ -3445,8 +3445,15 @@ Stock Julia 1.12.7 takes 70 to 140 ns when it knows the struct, and 400 ns when 
 **The proposal of the assistant:** B, together with the exact code for each method. There the compiler knows the type of `item`, so `name` is a `Symbol` or an `Int` again, and the time of A stays. Then `setproperty!`, `getproperty` and `fieldtype`
 take a name of an open type too.
 
-**Another gap that the work showed:** `fieldcount(T)` and `fieldnames(T)` with `value::T` end the run when only the run knows `T`, also for a plain struct: "the type T in a call that selects its method in the run is not in the language yet". `return T`
-works there. This is so on b41548fae too.
+**A type parameter that only the run knows.** `fieldcount(T)`, `fieldnames(T)`, `hasfield(T, name)` and `fieldtype(T, name)` with `value::T` ended the run when only the run knew `T`, also for a plain struct: "the type T in a call that selects its method in
+the run is not in the language yet". `return T` and `isabstracttype(T)` worked there. The converted editor has such a call at 14 places. The session that coordinates the work agreed to this step on 2026-12-28.
+
+- [x] The general code asks the run process for `T`, as it does for `isabstracttype(T)` (`names_run_type`, `get_asked_type`).
+- *Stays a stop:* `fieldtype(Box{T}, :value)` and `hasfield(Box{T}, :value)` with a symbol in the text. This symbol holds the number of the field of `Box`, and the run process finds a field only by its name. `fieldtype(Box{T}, name)` works.
+- *Stays a stop:* `fieldtype(T, fieldnames(T)[1])`. The name has an open type there, and `fieldtype` and `hasfield` take only a `Symbol`. `fieldtype(T, fieldnames(T)[1]::Symbol)` works. Way B needs the open name too.
+- *Stays a stop:* `compute(T, name)` with a function value `compute` and a `T` that only the run knows. `is_field(T, name)` with the name of a function works.
+- *Two small differences to Julia, also with `type::Type` in place of `T`:* `fieldnames(Union{Int,Label})` of a type that only the run knows gives an `ArgumentError`, and in Julia a `MethodError`. The `FieldError` of `fieldtype(Pack, :size)` holds the type `Pack`, and
+  in Julia `Pack{T}`, the struct without its `where`.
 
 ### Not in step 4
 

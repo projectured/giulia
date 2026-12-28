@@ -381,6 +381,11 @@ function asks_value_fields(name::Int)
     return name == NAME_ISDEFINED || name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES
 end
 
+# Whether such a function takes the type itself, as `fieldnames(T)` does.
+function asks_type_fields(name::Int)
+    return name == NAME_HASFIELD || name == NAME_FIELDTYPE || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT
+end
+
 # Whether a name is a function of the language that asks a question about a type, such as `supertype`. `S <: T` is an operator.
 function asks_type(name::Int)
     return name >= NAME_NAMEOF && name <= NAME_ISBITSTYPE

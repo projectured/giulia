@@ -392,11 +392,17 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
         return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
-               parent.name == NAME_CONVERT || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
+               asks_type_fields(parent.name) && !holds_field_of(names, parent, node) || parent.name == NAME_CONVERT || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN
     end
     return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
+end
+
+# Whether the symbol of a `hasfield` or a `fieldtype` can hold the number of a field, as in `fieldtype(Box{T}, :value)`. The run process finds a field only by its name. The struct of
+# a type parameter such as `T` is unknown in the text, so a symbol beside it holds no field.
+function holds_field_of(names::TextTable, call::Node, asked::Node)
+    return takes_field_name(call.name) && call.children[2].kind == NODE_FIELD_NAME && !is_unknown_type(names, asked.name)
 end
 
 # Whether a type in braces can be that of a struct.

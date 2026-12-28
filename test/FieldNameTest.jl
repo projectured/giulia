@@ -2,7 +2,7 @@
 # run is compared with stock Julia, with a symbol in the text and with a name that is a value, for a struct that the compiler knows and for one that only the
 # run knows.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep")
+load_helpers("CallComparison", "KeptObjects", "LanguageRun", "LanguageText", "OpenStep")
 
 const FIELD_NAME_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -527,6 +527,161 @@ const TYPE_PARAMETER_FIELD_PROGRAM = FIELD_NAME_PROGRAM * """
     program = compile_program(TYPE_PARAMETER_FIELD_PROGRAM)
     @test find_differences(program, TYPE_PARAMETER_FIELD_PROGRAM, calls) == []
     @test [result.text for result in run_calls(program, ["run_symbols" => "", "run_missing" => ""])] == ["6b734cc2truetrue", "a catch true"]
+end
+
+# The same functions with a type parameter whose type only the run knows. `hide` gives a value of an open type, so a call of a method with its value runs the general code.
+const RUN_PARAMETER_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+        title::String
+    end
+    mutable struct Cell <: Item
+        value::String
+        function Cell()
+            return new()
+        end
+    end
+    struct Pack{T}
+        parts::T
+        count::Int
+    end
+    struct Two{S,T<:Item}
+        first::S
+        second::Vector{T}
+    end
+    function hide(value)::Any
+        return value
+    end
+    function count_fields(value::T) where {T}
+        return fieldcount(T)
+    end
+    function get_names(value::T) where {T}
+        return fieldnames(T)
+    end
+    function has_size(value::T)::Bool where {T}
+        return hasfield(T, :size)
+    end
+    function has_name(value::T, name::Symbol) where {T}
+        return hasfield(T, name)
+    end
+    function get_type(value::T, name::Symbol) where {T}
+        return fieldtype(T, name)
+    end
+    function get_first_type(value::T) where {T}
+        return fieldtype(T, fieldnames(T)[1]::Symbol)
+    end
+    function get_size_type(value::T) where {T}
+        return fieldtype(T, :size)
+    end
+    function show_fields(value::T)::String where {T}
+        shown = string(fieldcount(T), ": ")
+        for name in fieldnames(T)
+            shown = string(shown, name, "=", getfield(value, name), " ", fieldtype(T, name), hasfield(T, name), "; ")
+        end
+        return shown
+    end
+    function show_names(value::T)::String where {T}
+        shown = ""
+        names = fieldnames(T)
+        for name in hide(names)
+            shown = string(shown, name, isdefined(value, name), ";")
+        end
+        return shown
+    end
+    function count_pack(value::T)::Int where {T}
+        return fieldcount(Pack{T}) + length(fieldnames(Pack{T}))
+    end
+    function get_pack_type(value::T, name::Symbol) where {T}
+        return fieldtype(Pack{T}, name)
+    end
+    function count_part(list::Vector{T}) where {T}
+        return fieldcount(T)
+    end
+    function get_part_names(pack::Pack{T}) where {T}
+        return fieldnames(T)
+    end
+    function get_item_names(item::T) where {T<:Item}
+        return fieldnames(T)
+    end
+    function count_of(::Type{T}) where {T}
+        return fieldcount(T)
+    end
+    function get_names_of(::Type{T}) where {T}
+        return fieldnames(T)
+    end
+    function get_type_of(::Type{T}, name::Symbol) where {T}
+        return fieldtype(T, name)
+    end
+    function has_name_of(::Type{T}, name::Symbol) where {T}
+        return hasfield(T, name)
+    end
+    function show_copy(value::T, field::Symbol, new_value) where {T}
+        if !hasfield(T, field)
+            return "no field"
+        end
+        shown = ""
+        for name in fieldnames(T)
+            if name == field
+                shown = string(shown, new_value, ",")
+            else
+                shown = string(shown, getfield(value, name), ",")
+            end
+        end
+        return shown
+    end
+    function ask_closures(value::T) where {T}
+        ask = (name::Symbol) -> hasfield(T, name)
+        return string(ask(:size), ask(:parts))
+    end
+    function describe(compute)::String
+        try
+            return string(compute())
+        catch exception
+            if exception isa ArgumentError
+                return string("ArgumentError ", exception.msg)
+            elseif exception isa FieldError
+                return string("FieldError ", exception.type, exception.field)
+            end
+            return "another"
+        end
+    end
+    """
+
+const RUN_PARAMETER_CALLS = [
+    ["$name(hide($value))" for name in ("count_fields", "get_names", "has_size", "count_pack", "show_names") for value in
+     ("Label(1, \"a\")", "Cell()", "Pack(1, 2)", "Pack(\"a\", 2)", "Pack((1, 2), 3)", "(a = 1, b = \"c\")", "(;)", "Two(1, [Label(1, \"a\")])", "Two{Any,Label}(1, Label[])", "(1, 2)", "()",
+      "(1, \"a\", :b)", "((1, 2), hide(3))")]...,
+    ["$name($value)" for value in ("Label(1, \"a\")", "Pack((1, 2), 3)", "(a = 1, b = \"c\")", "Two{Any,Label}(1, Label[])") for name in ("show_fields", "get_first_type")]...,
+    ["$name(hide($value))" for value in ("Label(1, \"a\")", "Pack((1, 2), 3)", "(a = 1, b = \"c\")", "Two{Any,Label}(1, Label[])") for name in ("show_fields", "get_first_type", "ask_closures")]...,
+    ["count_part(hide([$value]))" for value in ("Label(1, \"a\")", "Pack(1, 2)", "(1, 2)", "(1, \"a\")")]...,
+    ["get_part_names(hide(Pack($value, 1)))" for value in ("Label(1, \"a\")", "Pack(1, 2)", "(1, 2)", "(a = 1,)", "()")]...,
+    ["$name(hide($type))" for type in ("Label", "Cell", "Pack{Int}", "Pack", "Tuple{Int,Int}", "Tuple{}", "Tuple", "Item", "Any", "Int", "@NamedTuple{a::Int}") for name in ("count_of", "get_names_of")]...,
+    "count_of(hide(Union{Int,Label}))",
+    ["has_name(hide(Pack(1, 2)), :$name)" for name in ("parts", "size")]..., ["has_name_of(hide($type), :parts)" for type in ("Pack", "Pack{Int}", "Item", "Tuple{Int,Int}")]...,
+    ["get_type_of(hide(Pack), :$name)" for name in ("parts", "count")]..., "get_type_of(hide(Pack{Int}), :size)", ["get_type(hide(Label(1, \"a\")), :$name)" for name in ("title", "depth")]...,
+    "get_type(hide(Pack((1, 2), 3)), :parts)", "get_type(hide(Two{Any,Label}(1, Label[])), :second)", "get_size_type(hide(Label(1, \"a\")))", "get_size_type(hide(Pack(1, 2)))",
+    "get_pack_type(hide((1, 2)), :parts)", "get_pack_type(hide(Label(1, \"a\")), :count)", "get_pack_type(hide(1), :size)", "get_item_names(hide(Label(1, \"a\")))", "get_item_names(hide(Cell()))",
+    "show_copy(hide(Label(1, \"a\")), :size, 5)", "show_copy(hide(Label(1, \"a\")), :depth, 5)", "show_copy(hide(Pack((1, 2), 3)), :parts, \"b\")",
+    "count_fields((1, hide(2)))", "get_names((1, hide(2)))", "count_pack((1, hide(2)))"]
+
+@testset "the functions take a type parameter whose type only the run knows" begin
+    text, runs = make_call_program(RUN_PARAMETER_PROGRAM, ["describe(() -> $call)" for call in RUN_PARAMETER_CALLS])
+    @test find_errors(ask_about(text)) == []
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test [RUN_PARAMETER_CALLS[parse(Int, chopprefix(call, "run_"))] => (expected, result.text) for ((call, _), expected, result) in find_differences(text, runs; settings...)] == []
+    end
+    # The symbol in the text holds the field `parts` of `Pack`, and the run process finds a field only by its name.
+    program = RUN_PARAMETER_PROGRAM * """
+        function get_parts_type(value::T) where {T}
+            return fieldtype(Pack{T}, :parts)
+        end
+        function run_parts(text::String)
+            return string(get_parts_type(1), get_parts_type(hide(text)))
+        end
+        """
+    result = only(run_calls(compile_program(program), ["run_parts" => "a"]))
+    @test (result.outcome, startswith(result.text, "the type T in a call that selects its method in the run is not in the language yet")) == (Giulia.stopped, true)
 end
 
 # What the checker says about the body of a method with the arguments `box::Box{T}`, `slot::Slot{T}`, `x::T` and `name::Symbol` for each type `T`.
