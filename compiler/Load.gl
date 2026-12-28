@@ -336,7 +336,8 @@ function skip_comment_lines(text::String, first::Int, last::Int)
     return place
 end
 
-# A part with the thing that has the same text now.
+# A part with the thing that has the same text now. A struct with methods inside its text has none: the load reads this text, because each of the methods has a line of its own in the file
+# `numbers` and a place of its own.
 function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int)
     place = skip_comment_lines(text, first, last)
     number = 0
@@ -352,7 +353,9 @@ function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int
     end
     thing = 0
     if index != 0 && has_old_text(bound, index, text, first, last)
-        thing = index
+        if length(list_inner_methods(bound, index)) == 0
+            thing = index
+        end
     elseif index != 0 && can_have_methods(load_thing!(bound, index))
         for method in list_thing_methods(bound, index)
             if thing == 0 && has_old_text(bound, method, text, first, last)

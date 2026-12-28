@@ -816,7 +816,8 @@ function ends_with_jump(part::Node)
     return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
 end
 
-# Whether a part can stand behind a space without parentheses: its first letter is no operator, which Julia can read as one between two values.
+# Whether a part can stand behind a space without parentheses: its first letter is no operator, which Julia can read as one between two values. A `!` alone is an operator as a value, and
+# with a space behind it, it takes the next part.
 function can_start_part(printer::Printer, place::Int)
     byte = Int(printer.bytes[place])
     next = 0
@@ -826,7 +827,7 @@ function can_start_part(printer::Printer, place::Int)
     if byte == 58
         return next != 58
     elseif byte == 33
-        return next != 61
+        return next != 61 && next != 0
     end
     return byte > 127 || is_digit(byte) || byte >= 64 && byte <= 91 || byte >= 97 && byte <= 122 || byte == 95 || byte == 34 || byte == 36 || byte == 39 || byte == 40
 end
