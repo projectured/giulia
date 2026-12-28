@@ -57,6 +57,13 @@ mutable struct SavedText
     git_id::String                           # the same for the number that git gives to a file with this text
 end
 
+# The use of a field that keeps its number while a whole text has only the name of the field there.
+struct KeptField
+    thing::Int                               # the method or the constant with the use, by its place in `things`
+    node::Int                                # the number of the node of the use
+    name::Int                                # the name of the field in the text
+end
+
 mutable struct BoundProgram
     program::Program                         # the questions of the compiler about the contents
     things::Vector{Thing}
@@ -69,6 +76,7 @@ mutable struct BoundProgram
     changed_names::Vector{Int}               # the names that other things have since then, or that a new content has without a number
     released_things::Vector{Int}             # the things that lost a use since then
     given_things::Vector{Int}                # the things whose content came with the last edit
+    kept_fields::Vector{KeptField}           # the uses in these things that keep the number of a field, until the check says that the text can show them without it
     double_methods::Vector{Int}              # the methods that the last merge dropped, each with the one that has the same types behind it
     emptied_structs::Vector{Int}             # the structs that go away at the end of a merge, while it reads the text of the decision
     chance::UInt64                           # the state of the random numbers
@@ -83,7 +91,7 @@ mutable struct BoundProgram
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[],
+    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], KeptField[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[],
                         SavedText[], make_saved_text(), 0, 0)
 end
 
@@ -218,6 +226,7 @@ function start_edit!(bound::BoundProgram, chance::UInt64, last_short_number::Int
     bound.changed_names = Int[]
     bound.released_things = Int[]
     bound.given_things = Int[]
+    bound.kept_fields = KeptField[]
     bound.double_methods = Int[]
     bound.emptied_structs = Int[]
     bound.chance = chance

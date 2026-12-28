@@ -98,8 +98,7 @@ end
 @testset "a tuple gets a list of names that only the run knows" begin
     lists = ["(1, 2)", "(1, \"x\")", "[1, 2]", "Any[1, nothing]", "\"ab\"", "(a = 1, b = 2)", "(b = 1, c = 3, a = \"x\")", "()", "(1,)", "(1, 2, 3)", "5", "'a'", "(;)", "Int[]"]
     names = ["(:a, :b)", "(:b, :a)", "(:a,)", "()", "(:a, :a)", "(:a, :b, :c)", "(:a, 1)", "(1, :a)", "(\"a\",)", "5", ":a", "(a = :b,)"]
-    is_missing_name(name, list) = startswith(list, "(a =") && name == "(:a, :b, :c)" || list == "(;)" && occursin(r"^\(:[ab]", name) && !occursin("1", name) && name != "(:a, :a)"
-    calls = ["show_many($hide($name), $other($list))" for name in names for list in lists if !is_missing_name(name, list) for (hide, other) in (("", ""), ("hide", "hide"), ("", "hide"), ("hide", ""))]
+    calls = ["show_many($hide($name), $other($list))" for name in names for list in lists for (hide, other) in (("", ""), ("hide", "hide"), ("", "hide"), ("hide", ""))]
     append!(calls, ["show_loop([:a, :b, :a], 1)", "show_loop([:a, :last], 1)", "show_loop([:x, :y, :z], hide(\"a\"))", "show_order((:a, :b))", "show_order((:a, :a))", "show_order((:a, 1))", "show_order(hide((:a,)))"])
     @test find_call_differences(COMPUTED_NAMES, calls) == []
 end
@@ -204,10 +203,10 @@ end
     @test [call => result.text for (call, run, result) in zip(calls, runs, results) if drop_place(result.text) != drop_place(run_in_julia(in_julia, run...)[2])] == []
 end
 
-@testset "a name that the values do not have, and a name with a comma, end the run" begin
+@testset "a name that the values do not have throws, and a name with a comma ends the run" begin
     calls = ["show_many((:a, :c), (a = 1, b = 2))", "show_one(Symbol(\"a,b\"), 1)"]
     @test last.(find_call_differences(COMPUTED_NAMES, calls)) ==
-          ["no part of the tuple has the name c, its names are a,b", "a part of a tuple with the name `a,b` is not in the language yet, because the name has a comma"]
+          ["a part of a tuple with the name `a,b` is not in the language yet, because the name has a comma"]
 end
 
 @testset "a wrong form of the names is an error" begin

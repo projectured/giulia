@@ -537,6 +537,32 @@ end
     @test find_differences(METHOD_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
 
+# The check of a method with a type parameter does not know the type of a value that never comes. The run stops at the call, as in stock Julia.
+@testset "a use of the value of a call that never comes back" begin
+    uses = ["count = stop_here(size).size", "stop_here(size).size = 2", "count = stop_here(size)[1]", "count = getfield(stop_here(size), :size)", "first, count = stop_here(size)",
+            "for item in stop_here(size)\n            count = item\n        end", "count = stop_here(size)", "get_size = () -> stop_here(size).size\n        count = get_size()",
+            "return stop_here(size)"]
+    program = TEXT_FUNCTIONS * """
+        function stop_here(size::Int)
+            size > 0 || error("no size")
+            size isa Int && throw(ErrorException("no item"))
+            return size
+        end
+        """ * join("""
+        function use_$index(size::Int, value::T) where {T}
+            count = size
+            if size > 3
+                $use
+            end
+            return count
+        end
+        function run_$index(text::String)
+            return make_number_text(use_$index(ncodeunits(text), text))
+        end
+        """ for (index, use) in enumerate(uses))
+    @test find_differences(program, [("run_$index", text) for index in eachindex(uses) for text in ("a", "text")]) == []
+end
+
 @testset "methods of types in braces" begin
     names = [found[1] for found in eachmatch(r"function (show_\w+)", MADE_PROGRAM)]
     @test length(names) == 8

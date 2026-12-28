@@ -731,6 +731,8 @@ Fault 262 is the reason: a request that came to its time limit in the middle of 
 - [x] A test in `InstanceTest.jl` that failed before the change.
 - [x] The near test files: 24 of them passed. The new test ended the instance before the change.
 - [x] The measures: the exact ones do not change. One row, "from the edit to its results, 10000 functions, all others reach `wrap`", was 10 % larger in one run. The same jump came on both sides in three more runs, so it is its variation.
-- [ ] The word of the owner about the land.
+- [x] The word of the owner about the land: *"yes"*, on 2026-12-28, for one land with the search on many threads and the search that reads only the shared pages.
 
 What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`, and a library cannot load with a variable that nothing defines. So the mark stands in `Machine.c`. An endless loop with an almost empty body loses the mark often, because the check is most of its work.
+
+**Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The branch `selection-rows` repairs this case too.

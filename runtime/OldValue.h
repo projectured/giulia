@@ -1,6 +1,8 @@
 // The check before an update: which values of an instance can not stay in a newer program, and the ways to the first of them. `Machine.c` includes this file
 // after its search for free memory, because the check reads the marks of a search.
 //
+// The copies of `ConstantValue.h` have no marks. So a walk that finds the first pointer to one of them puts it into a list, and goes into it like into a marked value.
+//
 // The server gives each type one of three kinds (`enum OldKind`). A value of an old type, and a value that holds one in its own memory, must be gone before the
 // update. `count_old_values` looks at each marked value once, in the order of the pages. Only when it finds one, `find_ways` walks from the variables to the
 // values, the nearest ones first.
@@ -53,6 +55,10 @@ struct OldSearch {
     int64_t root_count, root_room;
     uint64_t *seen;                     // a bit for each 8 bytes of the pages, as in the marks: the values that the walk reached
     uint64_t *used_blocks;              // the same for each block that a marked array has
+    const ConstantValues *constants;    // of the instance
+    uint64_t *seen_constants;           // a bit for each 8 bytes of the memory of the constants: the copies that the walk reached
+    const char **constant_work;         // those of them that the count did not go into yet
+    int64_t constant_count, constant_room;
     const char *sought;                 // in `find_part_steps`: the place whose steps the walk seeks
     Way *way;                           // and the way that gets them
 };
@@ -160,12 +166,30 @@ static const char *read_pointer(const char *place) {
     return value;
 }
 
-// Sets the bit of a value in a list with the form of the marks, and gives whether it was not set.
-static bool add_bit(uint64_t *bits, const char *value) {
-    int64_t bit = get_mark_bit(value);
+static bool is_constant_copy(const OldSearch *search, const char *value) {
+    return search->constants->memory && value > search->constants->memory && value < search->constants->next;
+}
+
+// Sets a bit in a list with the form of the marks, and gives whether it was not set.
+static bool add_bit(uint64_t *bits, int64_t bit) {
     uint64_t mask = (uint64_t)1 << (bit % 64), old = bits[bit / 64];
     bits[bit / 64] = old | mask;
     return !(old & mask);
+}
+
+// Whether the walk did not reach a value before, which lies in the pages or in the memory of the constants.
+static bool add_seen_value(OldSearch *search, const char *value) {
+    if (is_value_in_pages(value)) return add_bit(search->seen, get_mark_bit(value));
+    return add_bit(search->seen_constants, (value - search->constants->memory) / 8);
+}
+
+static void add_constant_work(OldSearch *search, const char *value) {
+    if (!add_seen_value(search, value)) return;
+    if (search->constant_count == search->constant_room) {
+        search->constant_room = 2 * search->constant_room + 64;
+        search->constant_work = reallocate(search->constant_work, search->constant_room * sizeof *search->constant_work);
+    }
+    search->constant_work[search->constant_count++] = value;
 }
 
 // ------------------------------------------------------------------------------------------------------------ the places that can not hold their value any more
@@ -234,13 +258,15 @@ static void count_part(OldSearch *search, const PartStep *step, int64_t type) {
     count_old_value(search, type);
 }
 
-// A value in the pages has a mark, and the count sees it there. A constant has none, so each place with it counts.
+// A value in the pages has a mark, and the count sees it there. The copy of a constant goes into the list at its first place. A constant of the code has neither, so each place with it counts.
 static void count_pointer(OldSearch *search, const PartStep *step, int64_t place_type, const char *place) {
     (void)step;
     const char *value = read_pointer(place);
     if (!value) return;
+    bool is_copy = is_constant_copy(search, value);
+    if (is_copy) add_constant_work(search, value);
     if (search->old->kinds[get_type(value)] == OLD_TYPE) {
-        if (is_value_in_pages(value)) search->is_found = true;
+        if (is_copy || is_value_in_pages(value)) search->is_found = true;
         else count_old_value(search, get_type(value));
     }
     int64_t misfit = find_misfit(search, place_type, value);
@@ -289,7 +315,7 @@ static void count_marked_value(OldSearch *search, const char *value) {
     const TypeDescription *description = (const TypeDescription *)search->table[type];
     if (description->kind != DESCRIPTION_ARRAY) return;
     const char *block = find_block((const Array *)value, description);
-    if (block) add_bit(search->used_blocks, block);
+    if (block) add_bit(search->used_blocks, get_mark_bit(block));
 }
 
 // A block without its array lives by a word of a stack.
@@ -328,7 +354,7 @@ static const WalkActions COUNT_ACTIONS = {.see_value = count_part, .see_pointer 
 static void count_old_values(OldSearch *search) {
     const OldTypes *old = search->old;
     search->actions = &COUNT_ACTIONS;
-    search->looks_at_pointers = old->pair_count > 0;
+    search->looks_at_pointers = old->pair_count > 0 || search->constants->end > search->constants->memory;
     for (int64_t type = 1; type <= old->slot_count && !search->looks_at_pointers; type++)
         search->looks_at_pointers = old->kinds[type] == OLD_TYPE && search->table[type] && has_one_value(search->table, type);
     see_marked_values(search, count_marked_value);
@@ -336,6 +362,7 @@ static void count_old_values(OldSearch *search) {
     for (int64_t index = 0; index < old->variable_count; index++)
         if (old->variables[index].type) count_variable(search, &old->variables[index]);
     see_all_scoped_values(search, count_scoped_value);
+    while (search->constant_count > 0) count_marked_value(search, search->constant_work[--search->constant_count]);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ the ways
@@ -391,7 +418,7 @@ static void add_way(OldSearch *search, const PartStep *step, int64_t type) {
 }
 
 static void add_node(OldSearch *search, const char *value, const char *place, uint64_t pattern) {
-    if (!add_bit(search->seen, value)) return;
+    if (!add_seen_value(search, value)) return;
     if (search->node_count == search->node_room) {
         size_t size = search->node_room * sizeof *search->nodes;
         search->nodes = mremap(search->nodes, size, 2 * size, MREMAP_MAYMOVE);
@@ -411,7 +438,7 @@ static void follow_value(OldSearch *search, const PartStep *step, int64_t place_
         if (kind == OLD_TYPE || (kind == OLD_HOLDER && find_old_values_of(search->report, type) && !has_old_part(search, value))) add_way(search, step, type);
     }
     if (misfit) add_way(search, step, misfit);
-    if (is_value_in_pages(value)) add_node(search, value, place, step ? step->pattern : search->pattern);
+    if (is_value_in_pages(value) || is_constant_copy(search, value)) add_node(search, value, place, step ? step->pattern : search->pattern);
 }
 
 static void follow_pointer(OldSearch *search, const PartStep *step, int64_t place_type, const char *place) {
@@ -526,16 +553,30 @@ static void find_ways(OldSearch *search) {
 static uint64_t *make_bits(void) { return map_memory(memory.page_count * (PAGE_SIZE / 64) + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE); }
 static void free_bits(uint64_t *bits) { munmap(bits, memory.page_count * (PAGE_SIZE / 64) + 1); }
 
+// Lets the next walk reach the copies of the constants again.
+static void clear_constant_bits(OldSearch *search) {
+    free(search->seen_constants);
+    search->seen_constants = search->constants->memory ? allocate((search->constants->next - search->constants->memory) / 64 + 1, sizeof *search->seen_constants) : NULL;
+}
+
+static void free_constant_bits(OldSearch *search) {
+    free(search->seen_constants);
+    free(search->constant_work);
+}
+
 // Searches for free memory, and reports the values that can not stay. The report is empty when an update can take the program. The function also works in a run, where
 // the stacks of the tasks hold values.
 void find_old_values(char **table, const OldTypes *old, OldReport *report) {
     *report = (OldReport){0};
     search_memory(table, INT64_MAX);
-    OldSearch search = {.table = table, .old = old, .report = report, .seen = make_bits(), .used_blocks = make_bits()};
+    OldSearch search = {.table = table, .old = old, .report = report, .seen = make_bits(), .used_blocks = make_bits(), .constants = get_machine(table)->constant_values};
+    clear_constant_bits(&search);
     count_old_values(&search);
+    clear_constant_bits(&search);
     if (report->count > 0) find_ways(&search);
     free_bits(search.seen);
     free_bits(search.used_blocks);
+    free_constant_bits(&search);
 }
 
 void free_old_report(OldReport *report) {
@@ -553,20 +594,30 @@ static void correct_type_value(char **table, char *place) {
     if (entry && entry != description) memcpy(place, &entry, sizeof entry);
 }
 
-static void skip_pointer(OldSearch *search, const PartStep *step, int64_t place_type, const char *place) { (void)search, (void)step, (void)place_type, (void)place; }
+static void note_constant_pointer(OldSearch *search, const PartStep *step, int64_t place_type, const char *place) {
+    (void)step, (void)place_type;
+    const char *value = read_pointer(place);
+    if (value && is_constant_copy(search, value)) add_constant_work(search, value);
+}
 
 static void walk_marked_value(OldSearch *search, const char *value) {
     if (get_type(value) > 0) walk_value(search, value);
 }
 
-static const WalkActions CORRECT_ACTIONS = {.see_value = skip_part, .see_pointer = skip_pointer, .see_type = correct_type_value};
+static const WalkActions CORRECT_ACTIONS = {.see_value = skip_part, .see_pointer = note_constant_pointer, .see_type = correct_type_value};
 
-// Gives each value of `DataType` in the marked values and in the variables the description that its type has now. The marks are those of `find_old_values`.
+// Gives each value of `DataType` in the marked values and in the variables, and in the copies of constants that these reach, the description that its type has now. The marks
+// are those of `find_old_values`.
 void correct_type_values(char **table, const OldTypes *types) {
-    OldSearch search = {.actions = &CORRECT_ACTIONS, .table = table, .old = types};
+    OldSearch search = {.actions = &CORRECT_ACTIONS, .table = table, .old = types, .constants = get_machine(table)->constant_values};
+    clear_constant_bits(&search);
     see_marked_values(&search, walk_marked_value);
     for (int64_t index = 0; index < types->variable_count; index++)
         if (types->variables[index].type) walk_place(&search, NULL, types->variables[index].type, types->variables[index].bytes);
+    protect_constants(search.constants->memory, search.constants->next, PROT_READ | PROT_WRITE);
+    while (search.constant_count > 0) walk_value(&search, search.constant_work[--search.constant_count]);
+    protect_constants(search.constants->memory, search.constants->next, PROT_READ);
+    free_constant_bits(&search);
 }
 
 // No value of the last run of an instance lives by the words of the machine: the variables hold what the next run can reach.

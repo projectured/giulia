@@ -261,6 +261,9 @@ function try_random_edit(random, checked, arguments, input)
     end
 end
 
+"The words of each error of a program without the numbers of things, sorted. The order of the types in a union can be another one in another program."
+list_error_words(checked) = sort!([sort!([word.match for word in eachmatch(r"\w+", drop_numbers(error.message))]) for slot in keys(checked.checks) for error in Giulia.describe_errors(checked, slot)])
+
 "Set a whole text in a program and in an empty one. Return the program after it, or `nothing` when the text is refused."
 function check_changed_text(random, checked, empty, groups, counts)
     text = write_groups(groups)
@@ -284,6 +287,7 @@ function check_changed_text(random, checked, empty, groups, counts)
     if !has_numbers
         from_empty isa String && error("only the empty program refuses the text: $from_empty\n$text")
         drop_numbers(write_program(from_empty)) == drop_numbers(write_program(after)) || error("the empty program gets another text:\n$text\n$(write_program(from_empty))")
+        list_error_words(from_empty) == list_error_words(after) || error("the empty program has other errors:\n$text\n$(list_error_words(from_empty))\n$(list_error_words(after))")
         # Without `--whole`, the text puts all its definitions into an empty program too.
         added, _ = try_edit(bound -> Compiler.set_text!(bound, text, ""), empty, rand(random, UInt64))
         drop_numbers(write_program(added)) == drop_numbers(write_program(after)) || error("`set` gives another program:\n$text")

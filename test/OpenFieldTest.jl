@@ -238,11 +238,10 @@ const FOUND_VALUE_PROGRAM = """
 @testset "a field that a run finds holds a tuple, a function or a weak reference" begin
     runs = ["run_reads" => "", "run_writes" => "", "run_taken_apart" => "", "run_references" => "", "run_functions" => "text"]
     @test find_differences(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM, runs) == []
-    # What Julia does and the language does not: a tuple has no `typeof` in the place of an open type, so its `FieldError` ends the run, a captured variable is a field of
-    # a closure in Julia, and Julia converts the parts of a tuple. It converts nothing for a place with two types.
-    ends = ["tuple" => "a value of Tuple{Int64, Tuple{String}} has no field size", "closure" => "the language does not have the field size of closure 1 of run_end(String)",
+    # What Julia does and the language does not: a captured variable is a field of a closure in Julia, and Julia converts the parts of a tuple. It converts nothing for a place with two types.
+    ends = ["closure" => "the language does not have the field size of closure 1 of run_end(String)",
             "part" => "Giulia does not change a value of `Tuple{Int64, Int32}` into `Tuple{Int64, Int64}` yet, and Julia does"]
-    program = compile_program(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM * """
+    text = TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM * """
         function run_end(text::String)
             size = ncodeunits(text)
             try
@@ -256,15 +255,19 @@ const FOUND_VALUE_PROGRAM = """
                     change!(make_shelf(), "choice", (1,))
                 end
             catch exception
+                if exception isa FieldError
+                    return string(exception.type, " has no ", exception.field)
+                end
                 return "a catch"
             end
             return "no end"
         end
-        """)
+        """
+    program = compile_program(text)
     results = run_calls(program, ["run_end" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
-    @test only(run_calls(program, ["run_end" => "count"])).text == "a catch"
+    @test find_differences(program, text, ["run_end" => "tuple", "run_end" => "count"]) == []
 end
 
 # All fields of one name have one type of numbers here, so the code changes a number into this type. The search for the field comes before it, as in Julia.

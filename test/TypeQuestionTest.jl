@@ -617,7 +617,8 @@ end
 # The use that breaks the fact "exact types", for each body with one. The compiler has the answer in the other bodies.
 const OPEN_BODIES = [
     "return nameof(type)" => "nameof",
-    "return nameof(typeof(value))" => "nameof",
+    "return typeof(value)" => "typeof",
+    "return nameof(typeof(value))" => "typeof",
     "return nameof(f)" => "nameof",
     "return supertype(type)" => "supertype",
     "return get_type_without_braces(type)" => "get_type_without_braces",
@@ -626,7 +627,8 @@ const OPEN_BODIES = [
     "return value isa type" => "isa",
     "return Label <: type" => "<:",
     "return isabstracttype(type)" => "isabstracttype",
-    "return isconcretetype(typeof(value))" => "isconcretetype",
+    "return isconcretetype(type)" => "isconcretetype",
+    "return isconcretetype(typeof(value))" => "typeof",
     "return isstructtype(type)" => "isstructtype",
     "return ismutabletype(type)" => "ismutabletype",
     "return isbitstype(type)" => "isbitstype",

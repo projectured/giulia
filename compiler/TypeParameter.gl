@@ -325,9 +325,15 @@ function has_limit(names::TextTable, parts::Vector{Int})
     return false
 end
 
-# Whether a definition is a constant that is a name for a type, such as `const Cell = ReactiveCell{Any}`.
+# Whether a definition is a constant that is a name for a type, such as `const Cell = ReactiveCell{Any}`. One that is another name for a constant, as `const WIDTH = SIZE`, has the
+# same form, and `find_named_constant` tells the two apart.
 function is_type_name(tree::Node)
-    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
+    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME && !is_language_value(tree.children[1].name)
+end
+
+# Whether a name is a value of the language, such as `nothing` or `Inf`.
+function is_language_value(name::Int)
+    return name == NAME_NOTHING || name >= NAME_INF && name <= NAME_C_NULL
 end
 
 # -------------------------------------------------------------------------------------------------------------------------- the slot

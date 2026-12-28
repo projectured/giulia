@@ -773,14 +773,14 @@ end
         function find_root(text::String)
             return make_number_text(round(Int, sqrt(Float64(-get_number(text)))))
         end
-        function convert(text::String)
+        function convert_small(text::String)
             return make_number_text(Int(Int8(Float64(get_number(text)) * 100.5)))
         end
         function convert_single(text::String)
             return make_number_text(Int(Int32(Float32(get_number(text)) * 1.0f10)))
         end
         """)
-    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert" => "\x03",
+    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert_small" => "\x03",
              "convert_single" => "\x7f"]
     results = run_calls(program, calls)
     @test [(result.outcome, result.text) for result in results] ==

@@ -487,6 +487,9 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\\u00E9\"", "\"\\u00E9\""),
         PrintedText("\"\\x41\$a\\u00E9\$(a)\"", "\"\\x41\$(a)\\u00E9\$a\""),
         PrintedText("\"\$a\\x41\"", "\"\$(a)\\x41\""),
+        # A part with a letter by its number keeps its line ends, also when the new line is its last byte.
+        PrintedText("\"\\x41\n\$a\"", "\"\\x41\n\$a\""),
+        PrintedText("\"\$a\\x41\n\"", "\"\$(a)\\x41\n\""),
         PrintedText("'\\u00e9'", "'\\u00e9'"),
         PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
         # The new line after the last quotes is no part of the text.
@@ -700,6 +703,26 @@ function test_printer_keeps_the_default_values_of_a_closure()
            "function f()\n    each(function (a, b = 2)\n        c = a\n        return c\n    end, 1)\nend\n"
 end
 
+function test_printer_writes_the_keywords_of_a_closure_in_their_form()
+    return print_text("function f(g)\n show( ;text,limit=text )=text\n show(text=g)\n return [g(1,size=2),(;a)->a,g( ;size=size )]\nend") ==
+           "function f(g)\n    show(; text, limit = text) = text\n    show(; text = g)\n    return [g(1; size = 2), (; a) -> a, g(; size)]\nend\n" &&
+           print_text("function f()\n each( function(;b=2) c=b; return c end,1 )\nend") ==
+           "function f()\n    each(function (; b = 2)\n        c = b\n        return c\n    end, 1)\nend\n"
+end
+
+function test_printer_keeps_the_type_of_a_variable()
+    text = make_lines([
+        "function f(size::Int)",
+        "    limit::Any = 1                           # or a text",
+        "    if size > 1",
+        "        found::Union{Nothing,Vector{Int}} = nothing",
+        "    end",
+        "    return limit",
+        "end"])
+    return print_text(text) == text && print_text("function f()\n limit :: Any=1; g( () -> ( size::Int=2 ) )\nend") ==
+           "function f()\n    limit::Any = 1\n    g(() -> (size::Int = 2))\nend\n"
+end
+
 function test_printer_keeps_each_form_of_a_tuple()
     return print_text(make_tuple_program()) == make_tuple_program()
 end
@@ -725,8 +748,16 @@ function test_printer_breaks_a_long_condition_of_a_struct()
 end
 
 function test_printer_writes_a_precompile_in_its_form()
-    return print_text("precompile( peek,( Cell{ Any } , ) );precompile(put,(Cell{Any},Vector{Int}));precompile(start,())\n# a type\nprecompile(Cell{Any},(Int,)) # one") ==
-           "precompile(peek, (Cell{Any},))\n\nprecompile(put, (Cell{Any}, Vector{Int}))\n\nprecompile(start, ())\n\n# a type\nprecompile(Cell{Any}, (Int,))                # one\n"
+    return print_text("precompile( peek,( Cell{ Any } , ) );precompile(put,(Cell{Any},Vector{Int}, typeof( peek )));precompile(start,())\n# a type\nprecompile(Cell{Any},(Int,)) # one") ==
+           "precompile(peek, (Cell{Any},))\n\nprecompile(put, (Cell{Any}, Vector{Int}, typeof(peek)))\n\nprecompile(start, ())\n\n# a type\nprecompile(Cell{Any}, (Int,))                # one\n"
+end
+
+# The type of a function has its written form at each place of a type.
+function test_printer_writes_the_type_of_a_function()
+    text = combine_texts(["function f(::typeof(g), a::Vector{typeof(<)}, b::typeof(+) = +; c::typeof(!) = !)::typeof(g)\n    d = c::Union{Nothing,typeof(*),typeof(-)}\n",
+                          "    e = new{typeof(g), typeof(a)}(g, a)\n    return (e, a::typeof(==), Box{<:typeof(g)}, hasmethod(g, Tuple{typeof(g), typeof(a)}))\nend\n"])
+    return print_text(text) == text &&
+           print_text("function f( :: typeof( g ),a::Vector{ typeof( ÷ ) })\n return a\nend") == "function f(::typeof(g), a::Vector{typeof(div)})\n    return a\nend\n"
 end
 
 # A list of long types stays in one line, as the text of a type does.
@@ -863,6 +894,74 @@ end
 
 function test_printer_breaks_a_range_with_a_long_name()
     return find_far_range_fault(31, 60) == ""
+end
+
+# What is wrong with a call that gets a closure in many lines as its first value, or "". The call is a value of another call, whose line has each length up to the limit and
+# beyond it. In the parts of the text `call`, "|" is the closure, and "~" is a name with each size from `first` to `last`.
+function find_long_do_fault(call::Vector{String}, first::Int, last::Int)::String
+    name = ""
+    for size in 1:last
+        name = combine_texts([name, "n"])
+        if size >= first
+            for arguments in ["", "::Any", "item", "item::Int, ::Any", "(left, right),"]
+                parts = ["function f(items)\n x = "]
+                for part in call
+                    if part == "~"
+                        push!(parts, name)
+                    elseif part == "|"
+                        push!(parts, combine_texts(["function (", arguments, ")\n note(1)\n return 2\nend"]))
+                    else
+                        push!(parts, part)
+                    end
+                end
+                push!(parts, "\n return x\nend")
+                fault = find_printer_fault(combine_texts(parts))
+                if fault != ""
+                    return combine_texts([fault, ": ", print_text(combine_texts(parts))])
+                end
+            end
+        end
+    end
+    return ""
+end
+
+# The arguments of a `do` start in its line at each length of the line.
+function test_printer_keeps_the_arguments_of_a_do_behind_a_text()
+    return find_long_do_fault(["make(\"", "~", "\", keep(", "|", "))"], 45, 85) == ""
+end
+
+function test_printer_keeps_the_arguments_of_a_do_behind_keywords()
+    return find_long_do_fault(["make(\"", "~", "\"; icon = make_icon(1), callback = keep(", "|", "))"], 15, 55) == ""
+end
+
+function test_printer_keeps_the_arguments_of_a_do_behind_a_long_name()
+    return find_long_do_fault(["make(1; callback = ", "~", "(", "|", "))"], 45, 85) == ""
+end
+
+function test_printer_keeps_the_arguments_of_a_do_behind_its_own_values()
+    return find_long_do_fault(["make(1; callback = keep(", "|", ", \"", "~", "\", 1))"], 35, 75) == ""
+end
+
+# The call starts a new line only when the first argument of its `do` does not fit.
+function test_printer_moves_a_call_whose_do_does_not_fit()
+    full = make_lines([
+        "function f(items)",
+        "    make(\"a text that fills the line up to its end, together with the call\", 1234567, keep() do item",
+        "        note(item)",
+        "        return 2",
+        "    end)",
+        "    return 1",
+        "end"])
+    long = make_lines([
+        "function f(items)",
+        "    make(\"a text that fills the line up to its end, together with the call\", 12345679,",
+        "         keep() do item",
+        "             note(item)",
+        "             return 2",
+        "         end)",
+        "    return 1",
+        "end"])
+    return print_text(full) == full && print_text(long) == long
 end
 
 # `=>` is weaker than each operator with a value, and the pair on its right side needs no parentheses.

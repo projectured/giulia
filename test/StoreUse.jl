@@ -68,3 +68,6 @@ function find_block_faults(folder)
     faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place-7:place+size]) != stored]
     return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < rows[index-1][2] + rows[index-1][3]])
 end
+
+"The code of a stored block, whose start has the size of the code and that of the sizes of its frames."
+get_block_code(block) = block[9:8+first(reinterpret(UInt32, block[1:8]))]
