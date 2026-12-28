@@ -395,7 +395,8 @@ function find_request_branch(arguments::Vector{String})
     elseif length(arguments) >= 2 && is_held_command(arguments[1])
         branch = arguments[2]
     end
-    if ncodeunits(branch) > BRANCH_LIMIT
+    # The client gives a folder of samples its whole path.
+    if ncodeunits(branch) > BRANCH_LIMIT || (arguments[1] == "profile" && starts_with_text(branch, "/"))
         return ""
     end
     return branch

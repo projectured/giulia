@@ -100,6 +100,13 @@ function answer_profile(store::Store, holder::Holder, branch::String, reference:
         write_outcome!(writer, bound, TestResult(slot, run.outcome, run.signal, false, Int[], Int[], Int[], String[], run.fault, run.calls, make_waiting_tasks(0)))
         close_object!(writer)
     end
+    write_profile_run!(writer, bound, run, request)
+    close_object!(writer)
+    return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+end
+
+# Write the samples of a run: their number, their sum, the methods and the calls.
+function write_profile_run!(writer::JsonWriter, bound::BoundProgram, run::ProfileRun, request::ProfileRequest)
     write_number_field!(writer, "samples", run.sample_count)
     total = run.unknown
     if request.is_memory
@@ -116,10 +123,8 @@ function answer_profile(store::Store, holder::Holder, branch::String, reference:
         write_number_field!(writer, "waiting_ms", div(run.waiting_time + 500000, 1000000))
         write_profile_parts!(writer, run, total)
     end
-    write_method_amounts!(writer, bound, compute_method_amounts(program, run.lists), total, request.has_all)
+    write_method_amounts!(writer, bound, compute_method_amounts(bound.program, run.lists), total, request.has_all)
     write_sampled_lists!(writer, bound, run.lists, total, request)
-    close_object!(writer)
-    return make_shown_answer(show_names(bound, make_text(writer.bytes)))
 end
 
 # The slot of the function without arguments that a request means. Its name can come without the parentheses.
@@ -200,6 +205,91 @@ function read_profile_run(slots::NumberMap, output::String)
         push!(lists, list)
     end
     return ProfileRun(words[1], words[2], read_run_fault(slots, words[3], words[4], text), calls, words[7], words[8], words[9], words[10], part_times, words[15], words[16], lists)
+end
+
+# ------------------------------------------------------------------------------------------------------------- the samples of a server
+
+# The words at the start of a file of samples, as `Samples` of `runtime/Samples.h` has them.
+const SAMPLES_HEADER_COUNT = 15
+const SAMPLES_UNKNOWN = 10
+const SAMPLES_LIST_COUNT = 11
+const SAMPLES_CALL_COUNT = 12
+const SAMPLES_IS_MEMORY = 13
+const SAMPLES_LIST_PLACE = 14
+const SAMPLES_CALL_PLACE = 15
+
+# Whether a folder has the samples of a server.
+function has_samples(folder::String)
+    return has_file(combine_texts([folder, "/", SEED_SLOTS_FILE]))
+end
+
+# Give the profile of the samples that a server and the copies of its process wrote into a folder.
+function answer_samples(store::Store, folder::String, has_all::Bool)
+    lines = split_lines(read_file(combine_texts([folder, "/", SEED_SLOTS_FILE])))
+    number = read_program_number(lines[1])
+    if read_first_number(store.database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(number)])) == 0
+        refuse_request(store, "this store does not have the program of these samples")
+    end
+    bound = open_program(store, number)
+    if compute_text_sha256(show_program(bound, false)) != lines[2]
+        refuse_request(store, "this store does not have the program of these samples")
+    end
+    slots = make_number_map()
+    for index in 3:length(lines)
+        tab = find_byte(lines[index], 9)
+        slot = get_number!(bound.program.names, get_text_part(lines[index], tab + 1, ncodeunits(lines[index])))
+        set_value!(slots, read_program_number(get_text_part(lines[index], 1, tab - 1)), slot)
+    end
+    sums = make_zeros(SAMPLES_HEADER_COUNT)
+    lists = SampledList[]
+    process_count = 0
+    for entry in list_folder(folder)
+        if entry.name != SEED_SLOTS_FILE
+            words = read_samples!(lists, slots, combine_texts([folder, "/", entry.name]))
+            for index in 1:length(words)
+                sums[index] = sums[index] + words[index]
+            end
+            if length(words) > 0 && words[1] > 0
+                process_count = process_count + 1
+            end
+        end
+    end
+    amount = sums[SAMPLES_UNKNOWN]
+    for list in lists
+        amount = amount + list.amount
+    end
+    run = ProfileRun(OUTCOME_PASSED, 0, make_no_fault(), WaitingCalls(0, Int[], Int[]), process_count, sums[1], sums[2], sums[3], [sums[5], sums[6], sums[7], sums[8]], sums[SAMPLES_UNKNOWN], amount, lists)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "processes", process_count)
+    write_profile_run!(writer, bound, run, ProfileRequest(true, 0, has_all, sums[SAMPLES_IS_MEMORY] > 0, 0))
+    close_object!(writer)
+    return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+end
+
+# Add the lists of a process to some lists, and return the words at the start of its file, or none when it ended before it wrote them.
+function read_samples!(lists::Vector{SampledList}, slots::NumberMap, path::String)
+    file = open_file(path, OPEN_READ)
+    if file < 0
+        return Int[]
+    end
+    header = read_numbers(file, SAMPLES_HEADER_COUNT)
+    if length(header) > 0 && header[SAMPLES_LIST_COUNT] > 0
+        words = convert_to_numbers(read_at(file, header[SAMPLES_LIST_PLACE], 32 * header[SAMPLES_LIST_COUNT]))
+        calls = convert_to_numbers(read_at(file, header[SAMPLES_CALL_PLACE], 8 * header[SAMPLES_CALL_COUNT]))
+        for index in 1:header[SAMPLES_LIST_COUNT]
+            list = SampledList(words[4 * index - 2], Int[], Int[])
+            first = words[4 * index - 1]
+            for place in (first + 1):(first + words[4 * index])
+                push!(list.slots, find_value(slots, calls[place] & 4294967295))
+                push!(list.places, calls[place] >> 32)
+            end
+            push!(lists, list)
+        end
+    end
+    close_file(file)
+    return header
 end
 
 # --------------------------------------------------------------------------------------------------------------------------- the amounts

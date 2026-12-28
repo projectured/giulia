@@ -5387,6 +5387,7 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
 static struct {
     int64_t step;                       // the middle distance in bytes, or 1 when each value is a sample
     int64_t next;                       // the next place
+    int64_t rest;                       // between two runs: the bytes up to the next place
     uint64_t random;
     void (*take)(int64_t bytes);        // gets the bytes that a sample stands for
 } value_samples;
@@ -5414,17 +5415,25 @@ static void sample_value(char **table) {
     if (run->next && run->end - run->next > value_samples.next - taken) run->end = run->next + (value_samples.next - taken);
 }
 
-// Starts the samples of the values of a run, at its start.
-void sample_values(char **table, int64_t step, void (*take)(int64_t bytes)) {
+// Says how the runs of this process take the samples of their values. Processes with other numbers for `random` have other places.
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes)) {
     value_samples.step = step;
-    value_samples.random = 1;
+    value_samples.random = random;
     value_samples.take = take;
-    value_samples.next = count_memory(table);
-    if (step > 1) value_samples.next += make_sample_distance();
+    value_samples.rest = step > 1 ? make_sample_distance() : 0;
+}
+
+// Starts the samples of a run, at its start or in a new copy of its process. The distance to the first place goes on from the run before it, so many short runs have samples too.
+void start_value_samples(char **table) {
+    value_samples.next = count_memory(table) + value_samples.rest;
     follow_taken_bytes = sample_value;
 }
 
-void end_value_samples(void) { follow_taken_bytes = NULL; }
+void end_value_samples(char **table) {
+    const int64_t rest = value_samples.next - count_memory(table);
+    value_samples.rest = rest > 0 ? rest : 0;
+    follow_taken_bytes = NULL;
+}
 
 // The `allocate` of a run of `call_function`. The code calls it when the room has no space for `size` bytes, and for each value when the
 // setting counts values.

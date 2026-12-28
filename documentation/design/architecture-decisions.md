@@ -6569,4 +6569,6 @@ writes each new answer into the table `records`, with what it read. The next bui
   with one step give no new fact. **Rejected: always a sample for each value,** because a walk for each value makes a run with millions of values too slow.
 - **The answer has `taken_bytes` of one run,** which the machine counts. The shares come from the samples.
 - **The innermost call keeps its expression,** because a sample is always at a call that makes a value. A sample of the time can be at each instruction, so its innermost call has none.
+- **A server has a file with samples for each of its processes,** which the memory of the process maps. Only the code of `write-seed --profile` has the tables that a sample needs, so a normal server stays 0.5 MB smaller. **Rejected: each process writes its samples at its end,** because the
+  server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.

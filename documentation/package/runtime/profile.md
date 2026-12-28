@@ -94,6 +94,26 @@ a value that does not fit           ──>  the machine gives it a place, count
 - **An array that grows at its place** counts with its new block, as an array that moves does. Near a sample place, the machine moves an array that grows at its place without a profile, and the count stays the same.
 - **The error of a share** is that of a poll with this number of samples, so about 1.5 points with 1,000 samples. The bytes of all samples differ from the taken bytes by at most one and a half steps.
 
+## The profile of the server
+
+The server is a program of the language too, so its developers use the same samples. The code of a normal server has no tables of its calls. `write-seed --profile` writes a server with the same code and with these tables:
+
+```text
+giulia write-seed server /tmp/profiled/seed --profile          in the store with the branch `server`
+cp giulia /tmp/profiled/giulia
+GIULIA_MEMORY_PROFILE=/tmp/samples /tmp/profiled/giulia start <a store without a server of its own>
+…                                                              the commands to measure
+giulia profile /tmp/samples                                    in the first store, which has the program of this server
+```
+
+`GIULIA_PROFILE` gives the samples of the time in the same way. The answer has the fields of a profile, and `processes` in place of `function`: how many processes have samples.
+
+- **Each process has a file of its own in the folder,** which its memory maps. The server makes a copy of its process for each request, and it ends some of them by a signal. So the samples are in the file at each moment, and no process must write them at its end.
+- **A copy goes on in the middle of the run of its parent.** The code asks the machine for the address of `fork` and of `syscall`, and gets the address of a function that also starts the samples of the copy.
+- **A sample stands for 1 MB,** and the places of each process are others, because the first distance comes from the number of the process. So many small processes have the right share together, but two runs do not give the same answer. `taken_bytes` is the sum of the samples.
+- **The names come from the store.** The file `slots` of the seed has the number and the hash of the program, and the name of each function in this store. The folder of the samples gets a copy of it. A store without this program refuses the samples.
+- **The folder must be new,** so the samples of two servers do not come together by mistake.
+
 ## A sample outside of the code
 
 The machine and a C function have no table. The walk then starts where the program left its code. Each function of the machine has an entry, which writes the stack pointer to
@@ -111,23 +131,26 @@ only two registers that each call can change. No page is open for a write and fo
 
 | File | What it does |
 | --- | --- |
-| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, and the samples of the memory |
+| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, the samples of the memory, and the files of the processes of a server |
 | [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the runs of the function, each in a new copy of the process |
+| [Server.c](../../../runtime/Server.c) | `start_profile`: the two settings of a server |
+| [Seed.gl](../../../server/Seed.gl) | `write-seed --profile`: the code of a server with the tables of its calls, and the file `slots` |
 | [Profile.gl](../../../server/Profile.gl) | the command: the names, the shares, and the answer |
 
 ## The tests
 
 [ProfileTest.jl](../../../test/ProfileTest.jl) checks the answers. It also runs small programs with a process that stops after each instruction ([StepSamples.c](../../../test/StepSamples.c)). At each stop, this process compares the list of a sample
-with the calls and the returns that ran. `probe/profile.jl step` does the same with each function of the language program, and its other cases compare the shares with `perf` and measure the cost.
+with the calls and the returns that ran. [SeedTest.jl](../../../test/SeedTest.jl) checks the profile of a small server, and that its code has the same bytes with and without the tables. `probe/profile.jl step` does the same with each function of the language program, and its other cases compare the shares with `perf` and measure the cost.
 
 ## Limits of today
 
-- An executable, the server and a request of an instance have no profile. The
+- An executable and a request of an instance have no profile. The
   [plan](../../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) has these steps.
 - `methods` names no expression, so the loop inside of a long function that needs the time is not in the answer.
 - A copy of a small function counts for the function that has the copy, when the sample comes at no call.
 - The call at the end of a function can be a jump. Then the function does not wait any more, and it is in no list. So a value that `make_line` makes in its last call counts for the method that called `make_line`, with the expression `make_line(1000)`.
-- A profile of the memory does not count what a C function takes, such as LLVM in the compiler.
+- A profile of the memory does not count what a C function takes, such as LLVM in the server.
+- The tests that a server runs are other programs, so its samples do not have them.
 - A C function that calls the program back does not exist yet, so a list has no C function in its middle.
 - `memcmp`, which the code calls to compare two texts, and `memmove`, which a `popfirst!` can call, count for `machine`.
 - The run has the code of the tests. An executable calls the methods of a value of an open type itself ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)), so such

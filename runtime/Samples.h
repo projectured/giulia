@@ -24,6 +24,7 @@ typedef struct {
     int64_t taken_bytes;                // in a profile of the memory: what a run took for its values, also what it gave back
     int64_t unknown_amount;             // the time or the bytes of the samples without a complete list
     int64_t list_count, call_count;
+    int64_t is_memory, list_place, call_place;  // for a reader of a file with this struct: whether the amounts are bytes, and the places of `lists` and `calls`
     int32_t places[2 * SAMPLED_LIST_ROOM];      // for the hash of a list, its place in `lists` plus 1
     SampledList lists[SAMPLED_LIST_ROOM];
     SampledCall calls[SAMPLED_CALL_ROOM];
@@ -34,5 +35,8 @@ void prepare_samples(Samples *samples);
 
 // The same for samples of the memory: one for `step` bytes, or one for each value with the step 1.
 void prepare_memory_samples(Samples *samples, int64_t step);
+
+// The samples of a program that makes copies of its process: each process has a file with a `Samples` in the folder.
+void sample_processes(const char *folder, bool is_memory);
 
 void run_profile(const char *code_path, const char *agent_folder);

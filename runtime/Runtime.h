@@ -1169,8 +1169,9 @@ typedef struct {
 
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
-void sample_values(char **table, int64_t step, void (*take)(int64_t bytes));
-void end_value_samples(void);
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes));
+void start_value_samples(char **table);
+void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.

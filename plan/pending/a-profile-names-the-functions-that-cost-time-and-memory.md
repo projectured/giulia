@@ -3,7 +3,7 @@
 > **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done: all its measures hold (section 10). It changed P6, and the owner approved
 > the new form and the start of step 2 on 2026-12-23. Step 2, `giulia profile` for the time, is done, and its measures hold too (section 11). Steps 1 and 2 are on `main`. The owner started the profile of the memory
-> on 2026-12-28. Step 3 is done on the branch `memory-profile` (section 12), and its land needs another word of the owner.
+> on 2026-12-28. Step 3 and the part of step 4 for the server are done on the branch `memory-profile` (sections 12 and 14), and their land needs another word of the owner. Section 13 is a proposal that nobody approved yet.
 
 ## 1. The goal
 
@@ -192,7 +192,7 @@ Measures 2, 6 and 8 do not depend on the clock, so tests hold them. The others a
   function does almost all work. Done on 2026-12-23: section 11 has the measures and what the step changed in the design.
 - [x] **Step 3: the memory.** `--memory`. Measure 6, and its test. Done on 2026-12-28: section 12.
 - [ ] **Step 4: the programs outside of a test.** An executable, the server, and a request of an instance. Measure 8, and its test. The first profile of the server goes into the plan of the
-  measures.
+  measures. The part for the server is done on 2026-12-28 (section 14). The executable and the request of an instance are open.
 - [ ] **Step 5: the expression** of a sample inside of a function. A test with a function that has two loops, where one does almost all work.
 - [ ] **Step 6: the proof.** Measure 9, all measures again, and the two open questions of the plan of the measures: why a build needs 0.5 % more after a change of code that it does not run, and
   what the row with two states does differently. An answer to them is no condition of this plan. Then the documents, and the plan moves to `plan/done/`.
@@ -372,3 +372,45 @@ value, and only an instance has the names of its variables.
 
 **The checks, when it is built.** A program with a known tree of values, for which the test counts the bytes of each type itself; two runs give the same answer; the sum of `types` is the number of living bytes of the search; and ten programs that each keep one kind of value too
 long, for which the first three rows of `holders` must name the cause in at least nine.
+
+## 14. The results of step 4, the part for the server
+
+[profile.md](../../documentation/package/runtime/profile.md#the-profile-of-the-server) has the commands. `write-seed --profile` writes a server with the tables of its calls. `GIULIA_PROFILE` and `GIULIA_MEMORY_PROFILE` name a folder in which each process of this server has a file with its
+samples, and `giulia profile <samples>` gives them their names.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | Complete lists | at least 99 % | 100.0 % of 203.8 GB in a load of the whole editor, 100 % of the time with a small program |
+| 8 | The code of each block of a server with the tables | the same bytes | the same bytes, which `SeedTest` holds for a small server. All 5,668 functions of the real server have them too. |
+
+**What the step decided:**
+
+- **A file for each process, which its memory maps.** Section 5.4 said that each process adds its lists to one file at its end. But the server ends some of its processes by a signal, and a holder ends with the server. **Rejected: one memory for all processes with a lock,** because a process that a
+  signal ends inside of the lock stops all others.
+- **The samples of a copy start when the copy starts,** and not at its next run, because a copy of the server goes on in the middle of `advance`.
+- **`GIULIA_MEMORY_PROFILE` is a setting of its own,** because a profile of the time and one of the memory have other samples.
+- **A sample for each 1 MB,** with other places in each process.
+- **The test uses a small server,** a program of 60 lines with `make_state` and `advance`. The same test with the server of Giulia in `CloneTest` passed too, but it took this file over its limit of instructions.
+
+### The first check of the whole editor
+
+Measured on 2026-12-28 with the server of this branch, 4 processors and a new store: `giulia load` of the text of the editor, which was 36 MB with its history. It took 156 s, found no error, and ran no test. One process did almost all work. It took 203.5 GB, and it needed 3.3 GB at the end.
+
+| The method | own | with its calls | What the values are |
+|---|---|---|---|
+| `get_text_part(String, Int, Int)` | 32 % | 42 % | a part of a text, such as one line of an answer or the name in a type. The bytes go one by one into an array that grows, then into a copy, and then into the text. |
+| `make_text(Vector{UInt8})` | 15 % | 15 % | the copy and the text at the end of this work. Two thirds of it belong to `get_text_part`. |
+| `make_node(Int, Int, Vector{Node})` | 7 % | 7 % | the nodes of syntax trees, half of them from trees that the server reads again from a stored answer |
+| `append_text!(Vector{UInt8}, String)` | 6 % | 6 % | the array of a text that comes from several parts |
+| `copy_marks(Program)` | 4 % | 4 % | a list with a mark for each part of a definition, a new one for each question |
+| `append_number!(Vector{UInt8}, Int)` | 4 % | 4 % | the digits of a number in a text |
+| `read_lines(Program, String)` | 3 % | 13 % | the list of the names in an answer |
+| `read_node_start!(TextReader, TextTable)` | 3 % | 9 % | the start of a node in a stored tree |
+| `split_type_list(TextTable, String, Int)` | 3 % | 7 % | the parts of the name of a type |
+| `get_slot_types(TextTable, Int)` | 2 % | 7 % | the types in the name of a method |
+
+- **Most of the memory is short text.** The compiler keeps types, methods and answers as texts, and it reads the parts of these texts again and again. The three largest callers of `get_text_part` are the names of all types of the program (`ask_type_names`, 7 % with its list), the fields of an answer
+  about a function (5 %), and the arguments of a type (4 %).
+- **The profile does not say what fills the 3.3 GB.** The memory of the process grew from 1.4 GB after 13 s to 3.3 GB at the end. The searches for free memory gave back almost all of the 203.5 GB. The rest is values that live, and
+  up to 1 GB of values that no search looked at yet, because a request of the server searches late. Section 13 is about the values that live.
+- **The 8.9 GB of another job are not in this run.** That job had a store with the editor from an older compiler, and its first edit also ran 1,421 tests. This run has no tests.
