@@ -96,6 +96,12 @@ const ARENA_START = """
     end
     """
 
+# At the safety level 2, each value of these types waits for a check after a write. The conditions always hold, so the program gives the results of stock Julia.
+const ARENA_CONDITIONS = """
+    maintains(Couple, couple -> ncodeunits(couple.first) >= 0)
+    maintains(Item, item -> length(item.parts) + ncodeunits(item.couple.first) >= 0)
+    """
+
 mutable struct ArenaGenerator
     const random::MersenneTwister
     function_count::Int                      # the functions that the text can call: f1 to this number
@@ -291,7 +297,7 @@ function make_arena_program(random)
             return join_texts(log, "; ")
         end
         """
-    return join([ARENA_START; functions; run], "\n")
+    return join([ARENA_START; choose(generator, ("", ARENA_CONDITIONS)); functions; run], "\n")
 end
 
 const ARENA_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
