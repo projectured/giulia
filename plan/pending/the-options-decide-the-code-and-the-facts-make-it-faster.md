@@ -1,7 +1,7 @@
 # The options decide the code, and the facts make it faster
 
-> **Status (2026-12-28):** written after a discussion with the owner. Section 2 says which decisions are the owner's. All others are proposals of the assistant. No step is started, and each
-> step starts only with the word of the owner.
+> **Status (2026-12-28):** written after a discussion with the owner, and approved by the owner on the same day. Section 2 says which decisions are the owner's. All others are proposals of the
+> assistant, which the owner approved with the plan. No step is started, and each step starts only with the word of the owner.
 
 ## 1. The goal
 
