@@ -423,7 +423,7 @@ end
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value. `return print(…)` and `return println(…)` are the print and then a plain `return`. |
-| an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A `try` is a statement and gives no value. |
+| an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A statement in the line of a `catch` without a name needs a `;` before it. A `try` is a statement and gives no value. |
 | a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)` |
 | a call | each call can be a statement, such as `push!(values, 1)` |
 | a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(no_outside_effect)`, at the start of the body. A condition gives a `Bool`; for a value of an open type, the run tests this, as for an `if`. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. A `declares` names a fact of the method: `no_outside_effect` says that the method has no effect outside of the program, and `outside_effect` says that it has one. `same_result` says that the method gives the same result each time, and it says `no_outside_effect` too ([decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). A test declares `no_outside_effect` without a statement. At the safety level 2, the run ends when a method or a test with this declaration reaches a C function without the pure declaration or `unsafe_store!`, with the reason ``… declares `no_outside_effect`, and its run called the function `getppid` `` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). `reads_only` says that the method changes no object of its arguments, and `writes` names all that it can change, as in `declares(writes, counter, Shape.size)`: an argument, which is its object with each part, and a field of a `mutable struct`, which is this field in each object that the method reaches. The values of a `declares` follow its word: first each value without a name, then each value with a name. At the safety level 2, the run ends when a method with one of these two words changed an argument that its declaration keeps, with the reason ``… declares `reads_only`, and its run changed the argument `shapes` ``, or ``… declares `writes`, and its run changed the argument `shapes` at a place that the declaration does not name``. It also ends at `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change, with ``… changed the memory of the run with `GC.gc` ``. A declaration counts where the compiler can not say what the method changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)). `ends` says that each call of the method ends, and it takes a measure, as in `declares(ends, measure = depth)`: an expression of the arguments that gives an `Int`, and that follows the rule of a condition. The measures count for a cycle of calls. When the methods that declare a measure cut each cycle of calls among the methods of a cycle, each method of the cycle ends by the measures, unless a step of its own says another thing: a `while` without a measure of its own, a `for` whose body can change its array, a C function without the pure declaration, or a call of a method that is not known to end. At the safety level 2, the run ends when the measure of a call is not smaller than the measure of the nearest call of the same method that did not end yet, with the reason ``… declares `ends`, and its measure is not smaller than the measure of the call of `count_nodes(Int)` that it runs in``, and when the measure is below 0, with ``… declares `ends`, and its measure is less than 0``. The compiler does not show that a measure gets smaller. A method in no cycle of calls needs no measure, and a `declares(ends, …)` there gets a warning. In the place of the measure, `ends` takes a depth, as in `declares(ends, depth = 50)`: the most calls of this method that can wait inside each other. It is a number from 1 to 1,000,000, or a constant with such a number, and it counts for a cycle of calls as a measure does. At the safety level 2, the run ends at the call that is one too many, with the reason ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A task starts with the whole depth, because it has a stack of its own. A method whose cycle of calls has a cycle without one of the two gets the warning ``the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure or a depth``. `throws_nothing` says that no exception leaves the method, and `throws` names the types of the exceptions that can leave it, as in `declares(throws, BoundsError, NotFound)`. A type stands for each type under it, so `declares(throws, Exception)` names each exception of the language. The exceptions of a `requires` and of a measure are a fault of the caller, so the declaration does not name them, and a full stack is no part of it either. A step that throws is no error in such a method, because the compiler can not say that the run comes to it. At the safety level 2, the run ends when an exception of another type leaves the method, with the reason ``… declares `throws, NotFound`, and its run threw `BoundsError` ``, and no `catch` takes this end ([decision 152](../../design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). `makes_nothing` says that a call which comes back makes no value in the memory of the program: no array, no struct that can change, no text, and no box for a value in a place of an open type. The values of its conditions count too, and a value that only an exception needs does not count. At the safety level 2, the run ends at the end of a method that made such a value, with the reason ``… declares `makes_nothing`, and its run made a value`` ([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)). A call that selects its method when the program runs gives each value of an exact type a box, and also the result when the methods that can fit give different types. `makes` says how many bytes a call that comes back can make at most, as in `declares(makes, bytes = 8 * length(items) + 48)`: an expression of the arguments that gives an `Int`, and that follows the rule of a condition. The run computes it at the start of the call. The bytes are those that the values take when the call makes them, so a value that the call frees counts too. A number is above 0. A number or a constant also counts for each caller, and it gives a method a number where the compiler finds none, such as a method in a cycle of calls. At the safety level 2, the run ends at the end of a method that made more bytes, with the reason ``… declares `makes`, and its run made more bytes than `8 * length(items) + 48` `` ([decision 191](../../design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes)). A declared number that is not smaller than the one that the compiler finds gets the warning ``the compiler finds that a call makes at most 72 bytes, so this `declares` is not needed``. |
@@ -454,7 +454,7 @@ end
 | an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type that Julia finds for its values ([below](#an-array-without-a-written-type)). When a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
-| a text | `length`, which counts the characters and so reads the whole text, `codeunit`, `ncodeunits`, which gives the count of the bytes at once, `==`, `String(copy(bytes))`, `String(text)`, which is the text itself, `String(value)` of another value ([below](#the-methods-of-string)), `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
+| a text | `length`, which counts the characters and so reads the whole text, `codeunit`, `ncodeunits`, which gives the count of the bytes at once, `==`, `String(bytes)`, which takes the bytes out of the array, `String(copy(bytes))`, `String(text)`, which is the text itself, `String(value)` of another value ([below](#the-methods-of-string)), `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)); `string(number; base = 16, pad = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)) |
 | a print | `print(a, b, …)` and `println(a, b, …)`, which give no value ([below](#a-print)) |
 | an output of the program | `IOBuffer()`, `write(io, text)`, `print(io, a, b, …)`, `println(io, a, b, …)`, `Base.take!(io)` ([below](#an-output)) |
@@ -491,7 +491,7 @@ ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), renderer, 
 - **C can write into a `Ref` and into an array.** So the call changes them, unless the C function has the pure declaration. `declares(writes, Ref{Int32}.x)` names the change of a `Ref`.
 
 An address comes only from C. It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. So a test
-that depends on an address reached a C function, and the server keeps no result of it
+that depends on an address reached a C function, and its result can be old
 ([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
 
 The place of `unsafe_load` and `unsafe_store!` counts the values from 1, as an index does. So `unsafe_load(rows, 2)` reads the struct behind the first one:
@@ -509,7 +509,7 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
 - **No check.** A read of a wrong address ends the run with the outcome `crashed`, as a fault in a C function does. Only `unsafe_string` of the null address is
   an exception, the `ArgumentError` of Julia. The address can be at each byte.
 - **The result is a value of the program.** A text and a struct are copies, and they keep no memory of C alive.
-- **A test that reached one of the three functions runs each time,** as one that reached a C function without the pure declaration
+- **The result of a test that reached one of the three functions can be old,** as that of one that reached a C function without the pure declaration
   ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method
   with it has an effect outside, and it changes the memory of the run. A test with it needs `declares(outside_effect)`. `unsafe_string` makes a new text, so
@@ -623,13 +623,14 @@ of a value that is no number, character, text or symbol is that of [its own `pri
 ### A number with a base and a count of digits
 
 `string(number; base = 16, pad = 2)` is the text of a whole number in another base, with zeros before it up to `pad` digits. `round(x; digits = 2)` rounds to a count of digits behind the point, and to
-tens or hundreds for a count below 0. The results are those of Julia:
+tens or hundreds for a count below 0. `round(x; sigdigits = 3)` keeps the first 3 digits of the number. The results are those of Julia:
 
 | Call | Its result |
 | --- | --- |
 | `string(255; base = 16)`, `string(-5; base = 2, pad = 4)`, `string(7; pad = 3)` | `ff`, `-0101`, `007` |
 | `string(5; base = 1)` | a `DomainError`. A base is a number from 2 to 62, or from -62 to -2. |
 | `round(2.675; digits = 2)`, `round(1234.5; digits = -2)` | `2.68`, `1200.0` |
+| `round(1234.5; sigdigits = 2)`, `round(0.012345; sigdigits = 3)` | `1200.0`, `0.0123` |
 | `round(15; digits = 1)` | `15.0`, a `Float64`, for each type of whole numbers. A `Float32` gives a `Float32`. |
 
 - **A base below 0** gives the digits of a negative number without a sign, as in Julia. For a number above the largest one of the type with a sign, such as `UInt32(4294967295)`, Julia throws an
@@ -720,7 +721,8 @@ end
 | `write(io, text)`, `write(io, byte)`, `write(io, bytes)` | writes a `String`, a `UInt8` or a `Vector{UInt8}`, and gives the count of the bytes |
 | `print(io, a, b, …)`, `println(io, a, b, …)` | writes the texts of the values, which are those of [a print](#a-print). It gives no value. |
 | `Base.take!(io)` | gives the bytes of an `IOBuffer` as a `Vector{UInt8}`, and the buffer is empty after it |
-| `String(Base.take!(io))` | gives the text. `String` of the array that a call gives empties this array, as in Julia. |
+| `String(Base.take!(io))` | gives the text. `String` of an array of bytes empties this array, as in Julia. |
+| `IOBuffer(text)`, `IOBuffer(bytes)` | gives a buffer with these bytes for [the reads of the library](../library/library.md#the-reads-of-a-buffer). A write into it throws an `ArgumentError`. |
 
 - **An own type of `IO` needs one method,** `Base.write(io::LetterCount, byte::UInt8)`. A text and an array then go to it byte for byte. With a method for a `String`, a text goes to it as a whole. A method for a value of another
   type, such as `Base.write(io::IO, label::Label)`, is possible too.
@@ -728,6 +730,11 @@ end
   `write` sees the difference. With another value among them, it is one print after the other.
 - **A write into a buffer is a change of this value,** as `push!` is, and no effect outside of the program. The facts of a print into another `IO` are those of the method of `write` that it calls.
 - **The bytes that went out before an exception stay** in the output.
+- **The library writes each other value:** a character, a number, a symbol, an array of numbers, and several values in one call ([library.md](../library/library.md#the-writes-of-other-values)). A program can add a method of `write` for each call that no method
+  of the language takes, such as `Base.write(io::IO, label::Symbol)`.
+- **A buffer has the fields `data` and `writable` of Julia,** when the compiler knows that the value is an `IOBuffer`. `length(io.data)` is the count of the bytes here, and Julia has more room there. In place of the field `ptr` of Julia, it has `place`, which is 0 at the end of a
+  buffer that takes writes, and `tail`, the array for the next byte. Only the library reads them, and `position(io)` gives the place in both languages.
+- **`IOBuffer(bytes)` reads the array itself,** so a change of an element shows in the buffer, as in Julia. A change of its length shows here too, and not in Julia.
 
 ## The print of a value
 
@@ -863,7 +870,7 @@ Stacktrace:
 
 `parse(T, text)` gives the number in a text, and `tryparse(T, text)` gives the same number, or `nothing` when `parse` throws
 ([decision 176](../../design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does)). `T` is a written type: one of the eight types of whole numbers,
-`Float64` or `Float32`. Both read the text as Julia does:
+`Float64`, `Float32` or `Bool`. Both read the text as Julia does:
 
 | Text | `parse(Int, text)` |
 | --- | --- |
@@ -878,6 +885,7 @@ Stacktrace:
 - **An unsigned type** takes no sign: `parse(UInt8, "-1")` throws the `ArgumentError` of the digit `-`, and `parse(UInt8, "+1")` that of the digit `+`.
 - **A float** takes `"1.5"`, `" 1e3 "`, `".5"`, `"5."`, `"inf"`, `"nan"` and `"0x1p3"`, and gives the nearest float. Another text, and a number that is too large or too small for the
   type, such as `"1e999"`, throw `ArgumentError("cannot parse \"1e999\" as Float64")`.
+- **A `Bool`** is `"true"` or `"false"`, also with spaces around it, or a whole number that is 0 or 1. Another text throws `ArgumentError("invalid Bool representation: \"yes\"")`.
 - **`tryparse` gives a `Union{Nothing,T}`,** so a program compares the value with `nothing` before it uses the number:
 
   ```julia
@@ -932,8 +940,8 @@ end
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
 - **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>`, `=>`, `in` and `:`
   ([the signs without a meaning](#the-signs-without-a-meaning)), and `lastindex`.
-- **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
-  text and for bytes.
+- **A `write` of a program** can take each call that the language does not compute itself. The language writes a text, a byte and an array of bytes into an `IO`, and only in a call with two values. So a method can take a `String` first, which is the path
+  of a file, another value behind an `IO`, or more than two values.
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
@@ -1111,7 +1119,8 @@ end
 
 - **`String(5)` is an error,** as in Julia. `string(value)` gives the text of each value.
 - **A method for `String`, `Any`, `AbstractString`, `Vector{UInt8}` or `Vector{T}` is refused,** because a text or an array of bytes can be such a value, and their `String` is a part of the language.
-- **Without a method that can take the value,** the compiler refuses the call, also for a value of an open type. When the program has a method for another value, the run ends for a value that no method takes.
+- **The compiler refuses the call** when its value can be no text and no array of bytes, and no method can take it. For each other value of an open type the run decides, and it ends for a value that no method takes.
+- **`String(bytes)` empties the array,** also for a value of an open type, as in Julia. `String(copy(bytes))` keeps it.
 
 ### The signs without a meaning
 
@@ -1507,7 +1516,7 @@ end
 | a method that takes each number of values | `cells::Cell...` or `cells...` as the last argument before the `;`. In the body, `cells` is a tuple. |
 | the same with a type parameter | `items::T...` with `where {T}`: all values have one type |
 | an array with the elements of a list | `[title, row...]` or `Cell[cell, row...]`, with a list at each place |
-| a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;` |
+| a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;`. An operator stands in parentheses: `(+)(pair...)`. |
 
 - **The method and its errors have the slot `count_cells(String, Vararg{Cell})`,** as Julia lowers the text.
 - **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. Julia compares the types from the
@@ -1586,7 +1595,7 @@ end
   [An instance](../runtime/instance.md#an-update) and a program that runs compute the value again at its next use.
 - **Another name:** `const TITLES = NAMES` is a second name for the same value.
 - **A constant can name something of the outside,** as `ENV` and `stdin` of [the library](../library/library.md#the-standard-streams) do. It is no state of the program: the process of the system keeps the environment and the open files,
-  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs each time, in a copy of its process, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
+  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs in a copy of its process, its result can be old, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
   because [the server records what the test read](../library/library.md#the-files-of-the-machine-in-a-test), and it does not record the environment.
 
 The reasons are in [decision 266](../../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
@@ -1845,7 +1854,6 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
 - A loop has its own variables, as in Julia. A name that the function or a loop around assigns outside its own loops is the variable of
   that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
   `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
-- `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`. `String` of an array of bytes with an open type is an error of the run.
 - An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
   element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
   members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
@@ -2359,6 +2367,45 @@ end
 - **A method with type parameters has the same check for each type.** When only the run knows the type of the value, its [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method) makes the check. The
   compiler does not show there that the condition only reads, because the methods that the condition calls are not known.
 
+## Macros
+
+A program can hold a macro, its calls and a `quote`. No macro runs yet. [The plan of the macros](../../../plan/pending/the-macros-are-a-program-of-their-own.md) says what comes next.
+
+```julia
+macro wrap_at end
+
+macro wrap_at(limit, target)
+    name = get_name(target)
+    return quote
+        function $name(position::Int)
+            if position == $limit
+                return 1
+            end
+            return position + 1
+        end
+    end
+end
+
+@wrap_at 100 function wrap end
+```
+
+| Form | What it is |
+| --- | --- |
+| `macro wrap_at end` | the line of a macro, as `function wrap end` for a function |
+| `macro wrap_at(limit, target) … end` | a method of a macro. It has the arguments of a function, but no keywords and no result type. |
+| `@wrap_at 100 wrap`, `@wrap_at(100, wrap)` | a call. It stands between the definitions, as a statement, or as a value. The two forms have one tree. The printer writes the first one for a definition and for a statement, and the second one for a value. |
+| `quote … end`, `:( … )` | a piece of code as a value. As in Julia, `:(name)` is the symbol `:name`, `:(1)` is the number itself, and `:(begin … end)` is `quote … end`. |
+| `$name`, `$(f(x))`, `$(list...)` | in a `quote`: the code that a value of the macro holds, or each element of a list. It can stand at each place of a name, as in `function $name(x::$type)`. |
+
+- **The name of a macro starts with `@`,** so a macro and a function can have one word. A macro can not have the name of a macro of Julia, such as `@show`.
+- **The parts of a call and the code of a `quote` are code for a macro.** So they can hold what a function can not: a definition, a value as a statement, a `begin … end` as a value, a constant whose value is an operator, a field with a default value,
+  and a text before a field. The rules for the paths of a function, such as "a variable has a value on each path", do not hold there.
+- **The value of a `$` is code of the function around the `quote`.** The rules of this function hold for it.
+- **A form that a reader can misunderstand is an error,** and the error names the clear form. Examples are `@m a -b`, which has two parts in Julia, and `@m a, b`, which has one part there. A text above a statement is an error too,
+  because Julia reads it as a call of its macro `@doc`.
+- **A `quote` stands in no other `quote`,** and the code in a text of a `quote` holds no `$` with a value of the macro.
+- **A program can read code from a text** with [`parse_code`](../parser/parser.md), which gives the tree of the code as a value.
+
 ## What the compiler says about a text that it rejects
 
 The parser knows the syntax of Julia so far that it finds the end of each construct. So a construct outside the language gives a message at its
@@ -2473,9 +2520,8 @@ end
 | `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
 | ``a `requires` keeps `no_outside_effect` of `condition`, and `println` has an effect outside of the program`` | a print in a condition |
 | `` `print` gives no value, and another path or the type of the result needs one`` | `return print(…)` in a function that gives a value |
-| `` `IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)` `` | a value in `IOBuffer(…)` |
-| ``the field data of IOBuffer is not for a program: `Base.take!(io)` gives the bytes`` | `io.data` |
-| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Bool`, a variable or a value as the first value of `parse` or `tryparse` |
+| `` `IOBuffer` takes a text or an array of bytes and no keyword `` | a keyword or two values in `IOBuffer(…)` |
+| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'`, `'\e'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
@@ -2484,10 +2530,10 @@ end
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |
 | `` `convert` needs a type and a value, …``, ``the first value of `convert` is a type, …`` | another form of the call |
 | ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
-| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)`, `:(a)` or `:1` |
+| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
-| ``` `round` takes only the keyword `digits` with one number, …``` | `round(x; sigdigits = 3)`, `round(Int, x; digits = 1)` |
+| ``` `round` takes only the keyword `digits` or `sigdigits` with one number, …``` | `round(x; base = 2)`, `round(Int, x; digits = 1)` |
 | ``` `string` takes only the keywords `base` and `pad` with one value, …``` | `string(x; width = 2)`, `string(a, b; base = 2)` |
 | ``` `string` takes the keywords `base` and `pad` only with a whole number, … gives …``` | `string(1.5; base = 2)` |
 | ``the program has a method of `round`, so …`` | `round(x; digits = 2)` with an `x::Any`, in a program with a method `Base.round` that can take it |
@@ -2496,7 +2542,23 @@ end
 | ``` `rem` takes no type in the language yet; …``` | `x % UInt8` or `rem(x, UInt8)`, which gives the low bits of `x` in Julia |
 | ``this is the function `div`, and `div` is a variable here; …`` | the sign `÷` or `%` as a value, such as `reduce(÷, items)`, in a function that has a variable with the name `div` or `rem` |
 | ``the characters of a text can not change; make a new text`` | `text[index] = character` |
-| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` `` | another construct at the top level |
+| ``write a macro as `macro name(argument) … end`, without a result type and without keywords, or its line as `macro name end` `` | a macro with a keyword or with a result type, or `macro name … end` without parentheses |
+| ``write the call of a macro as `@name value other` or as `@name(value, other)` `` | a sign or a bracket behind the name of a macro or behind its last part, as in `@name[1]` and `@name - 1` |
+| ``Julia gives a macro the values around this `,` as one tuple; write `@name(value, other)` for two values, or `@name (value, other)` for a tuple`` | a `,` in the line of a call without parentheses, as in `@name value, other` |
+| ``a constant, a `return`, a `break` and a `continue` without parentheses are the last part of the call of a macro, because Julia reads no other part behind them`` | `@name const A = 1 other`, `@name return a b` and `@name continue a` |
+| ``a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one`` | `@name value -other`, which gives the macro two values |
+| ``a `quote` in a `quote` is not in the language; make the inner one in a function of its own`` | `:(f(:(a + 1)))` |
+| ``write a value in a `quote` as `$name`, as `$(value)`, or as `$(list...)` for the elements of a list`` | `$1`, `$"text"` or `$(a, b)` in a `quote` |
+| ``write the `$` in the line of the `.` or of the `::` before it, because Julia reads a `$` in the next line as an operator`` | `:([value.` or `:(@log value::` in one line, and `$name])` or `$name)` in the next one |
+| ``` `:( … )` holds one value; write more than one statement as `quote … end` ``` | `:(a; b = 1)`. As in Julia, `:(; a = 1)` is a tuple with names. |
+| ``the code in a text of a `quote` holds no value of the macro; write `string("a ", $name)`, or make the whole text outside of the `quote` `` | `:("$($name)")`. The text `"$name"` in a `quote` has the variable `name` of the made code. |
+| ``Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment`` | a text above a statement in a `begin … end` of a call or in a `quote` |
+| ``write the whole name as one value of the `quote`, as `function $name(value)`, where `name` has the value `:(Base.length)` `` | `function Base.$name(value) … end` in a `quote` |
+| ``write the code of a macro call as `:(@name value)`, with parentheses behind the `:` `` | `:@name value` and `:@name(value)` |
+| ``Julia gives this `$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `$` `` | `:$name` in a `quote` |
+| ``a new line is missing before this `$` `` | a `$` behind the head of a construct in the same line, as in `if a $b`. Julia reads it as an operator. |
+| ``a macro can not have the name @show, because Julia uses it`` | `macro show(value) … end` |
+| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
@@ -2694,6 +2756,8 @@ end
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| ``the call of an operator with a list has the operator in parentheses, as in `(+)(pair...)`; for the elements of an array, write `reduce(+, numbers)` `` | `+(pair...)` and `!(values...)` |
+| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `enumerate(values...)` and `zip(values...)` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
@@ -2712,6 +2776,7 @@ end
 | ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function |
 | ``a function with a name is a statement; …`` | a local function in the place of a value |
 | ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |
+| ``the value of `return` ends with its line, also in parentheses; …`` | `x > 1 \|\| (return a` with `+ b)` in the next line. Julia gives `a` there. |
 | ``the default value of the argument y names y, which is no argument before it; …`` | `(x, y = y) -> x`, `(x, y = z, z = 1) -> x`. In Julia, the name is the variable around the closure |
 | ``a closure in the default value of an argument of a closure is not in the language yet`` | `(x, y = z -> z) -> x` |
 | ``the call of `length` as a value takes no keyword in the language yet`` | `count = length` and then `count(items; deep = true)` |
@@ -2742,13 +2807,13 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros but `@async` and `@noinline`, no global state but the scoped values, and one thread. Its library has [the dictionaries and the sets](../library/library.md#the-dictionaries), and [the files](../library/library.md#files).
+A program can hold [macros](#macros), but no macro runs yet. Of those of Julia, the language has only `@async`, `@noinline` and `@NamedTuple`. The language has no global state but the scoped values, and one thread. Its library has [the dictionaries and the sets](../library/library.md#the-dictionaries), and [the files](../library/library.md#files).
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
 | `Val{:name}` and `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
-| macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
+| the run of a macro | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | a call that selects by the types in a tuple, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
@@ -2795,7 +2860,7 @@ Each of them has a plan:
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.
-- `round` has no rounding mode, no `sigdigits` and no `base`. The value of `digits` of a `round`, and those of `base` and `pad` of a `string`, are of the type `Int`, and Julia takes each type of whole numbers.
+- `round` has no rounding mode and no `base`. The value of `digits` and of `sigdigits` of a `round`, and those of `base` and `pad` of a `string`, are of the type `Int`, and Julia takes each type of whole numbers.
 - `round(x; digits = 2)` with a value of an open type is refused in a program with a method of `round` that can take the value.
 - A float is written with decimal digits. Julia also reads `0x1p3`.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
@@ -2805,17 +2870,17 @@ Each of them has a plan:
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language.
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
-- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
-  value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
+- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator and a number
+  after `:`, such as `:end`, `:+` and `:1`. A value in parentheses after `:` is [code for a macro](#macros).
 - Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
 - A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
-- `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable. They take a `String` and no part of a text: write `tryparse(Int, String(strip(text)))`. Julia also takes `tryparse(Int, strip(text))`.
+- `parse` and `tryparse` take no `base`, and their type is written, not a variable. They take a `String` and no part of a text: write `tryparse(Int, String(strip(text)))`. Julia also takes `tryparse(Int, strip(text))`.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
-- `IOBuffer` takes no value, no `read` and no `seek`.
+- `IOBuffer` takes no keyword, such as `read` or `sizehint`.
 - `context = :limit => true` of `repr` and `sprint` is refused, because their `context` is an `IO`. A program writes `context = IOContext(IOBuffer(), :limit => true)`. In the same way, `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
 - `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. When only the run knows that `f` is `print`, such a call ends the run, and no `catch` takes this end. The same holds for `show` with one value.
   `println` is no value.

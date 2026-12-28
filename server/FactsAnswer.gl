@@ -13,7 +13,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     structs = Int[]                          # the structs with a condition
     for index in find_things(bound, reference)
         thing = load_thing!(bound, index)
-        if is_struct_thing(thing) && length(list_struct_conditions(bound, thing.slot)) > 0
+        if is_struct_thing(thing) && thing.slot != 0 && length(list_struct_conditions(bound, thing.slot)) > 0
             push!(structs, index)
         end
         if thing.kind == NODE_FUNCTION && is_precompile_line(ask_tree(bound.program, thing.slot))

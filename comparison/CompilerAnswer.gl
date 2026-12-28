@@ -152,9 +152,10 @@ function answer_comparison_notes(text::String)
     return nothing
 end
 
-# The names that no function can have, and then each fixed name behind its rank as an operator.
+# The names that no function can have, those that no macro can have, and then each fixed name behind its rank as an operator.
 function answer_comparison_names()
     print_comparison_answer(JULIA_NAMES)
+    print_comparison_answer(JULIA_MACROS)
     names = make_names()
     for number in 1:length(names.texts)
         print_comparison_answer(combine_texts([make_number_text(get_rank(number)), " ", get_text(names, number)]))

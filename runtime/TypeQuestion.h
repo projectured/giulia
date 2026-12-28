@@ -108,7 +108,6 @@ static int64_t find_name_symbol(char **table, const char *name, int64_t count) {
 // The name that a type has now. It goes into the record of a test, so the test runs again after a new name.
 static const char *read_type_name(char **table, int64_t type) {
     if (!*name_type(table, type)) fail("the process does not have the name of a type");
-    record_type_name(table, type);
     return name_type(table, type);
 }
 

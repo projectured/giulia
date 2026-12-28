@@ -344,7 +344,7 @@ function is_test_method(program::Program, slot::Int, tree::Node)
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
 
-# Whether the method in a slot declares `outside_effect`. A test that does has the clocks of the system, and it runs each time.
+# Whether the method in a slot declares `outside_effect`. A test that does has the clocks of the system.
 function declares_outside_effect(program::Program, slot::Int)
     return find_declared_value(program.names, ask_tree(program, slot).children[3], FACT_NO_OUTSIDE_EFFECT) == FACT_NO
 end

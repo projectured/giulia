@@ -66,7 +66,7 @@ memory, and not in the store.
 | `commits` | a commit of git, a folder in its repository, and the program that it has there |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
 | `test_runs` | the key of a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
+| `results` | one such set, a hash of the keys in these slots and of the run process, the outcome, whether it can be old, and why the test stopped |
 
 ## The store of the server in the language
 
@@ -112,7 +112,7 @@ or removes one.
 | Table | What a row is |
 | --- | --- |
 | `slots` | the number in the program table for a slot |
-| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and the names of the fields that it uses without a number |
+| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct or what a call of a macro defines with its fields, the names that no thing had, and the names of the fields that it uses without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `field_users` | which thing used a field by its name, without a number, in any program; the name `getfield` is the mark of a thing that gets a field by a name that is a value |
 | `places` | the key that a thing had in a group in any program |
@@ -125,7 +125,7 @@ or removes one.
 | `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, the codes, and the outcome. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
+| `results` | one such set, the codes, the outcome, whether it [can be old](../runtime/runtime.md#the-run-of-a-test), and the end of a test that an error stopped: the fault, the calls that waited, the tasks and the reason. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
 **The computed tables have a number,** which the store keeps in `user_version` of SQLite. It is 31 bits of the hash of their text in `Store.gl` and of
