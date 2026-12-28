@@ -63,7 +63,8 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | `Dates` | a chart with an axis of time |
 | `skip(io, count)` for an `IOBuffer` or an open `IO` | the size of a GIF or a JPEG |
 | `Base.Fix1` and `Base.Fix2` as types with the fields `f` and `x` | the text of a filter |
-| `atexit(action)`, `global_logger` | the end of a program in a terminal |
+| `atexit(action)` | the end of a program in a terminal |
+| `global_logger`, `with_logger`, `ConsoleLogger` and the lines such as `@warn` | [the log](#the-log): built on a local branch |
 
 ## `range` and `Fix1`
 
@@ -111,6 +112,43 @@ Built on the local branch `own-append-and-float-ranges`, one commit after `appen
   1.0 to 1.2 s for each of the three.
 - **The cost of an edit:** the first small function after the load needs 752 million instructions, where `main` needs 711 million, so 5.8 % more. Each later edit costs the same: 24.9 million against 24.8 million, and 34.1 million against 33.9 million
   for a function with `1:4`.
+
+## The log
+
+Built on the local branch `library-log` above `own-append-and-float-ranges`: the new group `log.gl` of the library with 364 lines, no change of the compiler and no seed. The user agreed to the build on a branch, without a land, on 2026-12-28.
+
+- **The gap:** ProjecturEd has 125 lines such as `@warn`, and its converter leaves them out. So the message log of the editor stays empty in Giulia, and about 24 sets of its tests stop at `with_logger`, `global_logger` or `@test_logs`.
+- [x] The levels, `ConsoleLogger`, `NullLogger`, and the four functions that a logger of a program extends, with the names and the meaning of `Base.CoreLogging`.
+- [x] `global_logger`, `with_logger` and `current_logger`.
+- [x] `log_message`, the function that a line of the log calls.
+- [x] The comparison with stock Julia: [LogTest.jl](../../test/LogTest.jl), with the logger of ProjecturEd (`MessageLogCapture.jl`) as one of its programs.
+- [ ] The macros `@debug`, `@info`, `@warn` and `@error`, after the macros run (below).
+
+**The global value.** Julia keeps the global logger in a variable of the process. Giulia has no such variable, and [decision 48](../../documentation/design/architecture-decisions.md#48-scoped-values-and-no-other-global-state) allows only scoped values. So the library has one
+scoped value, `LOG_PLACE`, and the start of a program gives it an object that `global_logger` changes: `with(LOG_PLACE => make_log_place()) do … end`. `with_logger` uses the same scoped value, so a second one is not necessary.
+
+- **What follows:** a test starts with its own place, so it can not change the logger of another test. In Julia, a second test sees what the first one left.
+- **What differs from Julia:** this one line at the start. Without it, a program writes its lines as in Julia, but `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write.
+- **Not built, and a question for a later time:** a scoped value whose first value each run computes for itself, as `const LOG_PLACE = ScopedValue(make_log_place())` in Julia. A program would then need no line at its start. It is a change of the language, because
+  each program could keep state in this way.
+
+**The call of a line.** `log_message(level, module, group, name, file, line) do … end` takes the message and the values from its block. The function asks the logger first, so a line that nobody reads computes nothing. An exception in the block becomes a line of the log.
+
+- **With the macros, `@warn "text" value` can become this call.** The branch `macro-forms-next` can not do it yet, for two reasons: no macro runs there, and its parser refuses a macro with the name `@warn`, `@info`, `@error` or `@debug`, because Julia has them. The macro
+  needs three things: the rest of its arguments with their names, the file and the line of its call, and a name for each call that stays the same after an edit of another function.
+  Its text is then `:(log_message(() -> ($message, (; $(values...))), Warn, $module, $group, $name, $file, $line))`.
+
+**The cost.**
+
+- **A program without a line of the log:** a program with exact types has the same size and the same functions. 8 to 63 of its 349,787 bytes are other numbers of types and of definitions. A program that prints a value of an open type has 256 bytes more, 418,587 in
+  place of 418,331: the name and the type of the own `show` of a `LogLevel`, as for each own `show` of the library. `string(level)` needs this `show`.
+- **A program with a line** has 727,195 bytes in place of 354,971, because the print of any value, a dictionary with keys of any type and the streams come into it. Each further line adds about 1.5 kB and 11 ms to a build.
+- **A line that nobody reads** takes 51 to 65 ns, and in stock Julia 70 to 79 ns, on the same machine at the same time.
+- **The load of the whole library** into a new store needs 13,080 million instructions, where the commit before needs 12,584 million: 3.9 % more. The first edit of a program needs 763 million in place of 747 million, and a later edit 25.1 million in place of
+  24.9 million.
+
+- **What differs in the text:** a list, a dictionary, a set, a `Char` and a function have the print of `show`. Julia writes them as its REPL does, and this print depends on the free lines of the terminal: `a = 2-element Vector{Int64}: [1, 2]`. It needs `show(io, MIME("text/plain"), value)`, which is not in the language.
+- **Not built, because ProjecturEd does not need it in the program:** `SimpleLogger` (only the builder of the executable has it), `disable_logging`, the keyword `meta_formatter` and the variable `JULIA_DEBUG`.
 
 ## Own dictionaries and own sets
 

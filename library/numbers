@@ -145,6 +145,7 @@ isequal(AbstractVector, AbstractVector) vxqy9zyl6v
 isequal(Any) wldp8k6u5n
 isequal(String, 7195{String}) r0j15uuw4i
 isless(7083, 7083) xkehbg4jjr
+isless(9000, 9000) eopqplby8x
 isless(AbstractString, AbstractString) avzwgm74p0
 isless(AbstractVector, AbstractVector) u5shlas5d0
 isless(Symbol, Symbol) df6ntw1u2d
@@ -254,6 +255,7 @@ show(IO, 8572) dah1bdy1jo
 show(IO, 8614) p1c5h59srj
 show(IO, 8912) cnwzs1mc0i
 show(IO, 8964) ocbzskbjir
+show(IO, 9000) sl4cu4r7hk
 showerror(IO, 6771) kup4gcejw5
 showerror(IO, 6772) ojs99x76iy
 showerror(IO, 7108) lqeb6jdmbk
@@ -2792,3 +2794,73 @@ write(Union{8493,8349}, Char) v26wzjgs4g
 8997(Union{Float64,Int}, Union{Float64,Int}, Int) xcdu04hm8a
 8998 p5jwl6frt4
 8998(Any, Any, Any, Any) m8plrbs77g
+8999 oyiu71m613 library/log.gl
+9000 qgd5h7cvyo
+9000(9000) rp292prz66
+9001 nqylivf7hf
+9002 vgkz7cwzo7
+9003 xxgje02e1q
+9004 n3bs9i9o80
+9005 sels4fygjo
+9006 kwa8jsdzfg
+9007 kuu41l23wn
+9008 ngrpuikd66
+9008(9012) kffve6n8nv
+9008(9013) v96kxqu0mt
+9009 sytzoaa7w3
+9009(9012, Any, Any, Any, Any) qnzbghwf9r
+9009(9013, Any, Any, Any, Any) azgeojr3z7
+9010 rjv1tqsoli
+9010(9012, Any, Any, Any, Any, Any, Any, Any) z1ny4rh6hh
+9010(9013, 9000, Any, Any, Any, Any, Any, Any) o8poxoz69o
+9011 iwx01tm1bo
+9011(9007) zy2fme0rf8
+9012 jo296xj42b
+9013 jfmlhz6hf0
+9013(IO, Union{Int,9000}) x9l3q000sa
+9013(Union{Int,9000}) pmnzl01euk
+9014 kc9nwbmiwf
+9014(9013, Any, Int) qi0n9pnnrz
+9015 ku8umpc4n2
+9015(9013, Symbol, Any) a1ms4rymb3
+9016 dhez0g0s6a
+9016(IO, Any) c2ypzh0ngh
+9017 x1rc1jklkx
+9017(9000, Any, Any, Any) zkkjf0frum
+9018 oluup735hx
+9018(9013, 9000, String, Vector{Symbol}, Vector{String}, String) w8ia9rnoxi
+9019 mow80qi2so
+9020 wryucb7pqq
+9020(9007) c8ky31tpl9
+9021 zg0s4boy2h
+9022 he216la2ab
+9023 lxp3lv53no
+9024 tfrjmqmp2v
+9024() bypy3gxb8r
+9025 s5dr4ejafb
+9025() ctbmrbnub1
+9026 ja8ppbgfna
+9026() uq5o6jw0qz
+9027 uzqp8j0qvy
+9027() g8gie6ex66
+9027(9007) i7kmr798sc
+9028 cmbe7dh8cv
+9028() zgy9ox7pep
+9029 dr2a0aaecm
+9029(Function, 9007) j54s8d0to5
+9030 w7b1b2wk40
+9030(Any, Any, Any, Any) jl1pllwjc1
+9031 uwpbh2j5yu
+9031(Function, Any, Any, Any, Any, Any, Any) tpy7klg6dt
+9032 s48gmh7ztm
+9032(9007, Any, Any, Any, Any, Any, Any) y9al6m4je9
+9033 g5n6553nw1
+9034 odc1qmvol2
+9035 s02w0uux3o
+9036 jh9kx6a0qv
+9037 eb7m9neqyq
+9038 hl7dvs9x9l
+9039 hpfwwndibe
+9040 fm64r0kicy
+9041 sg205qeq7g
+9042 n78thwmxch

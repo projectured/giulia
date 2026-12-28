@@ -1,0 +1,364 @@
+# The log of a program, with the names and the meaning of `Base.CoreLogging` of Julia: the levels, the loggers, and the call that a line of the log makes.
+
+# How important a line of the log is. A logger takes the lines from its own level on.
+struct LogLevel₉₀₀₀
+    level₉₀₃₃::Int32
+end
+
+function LogLevel₉₀₀₀(level::LogLevel)::LogLevel
+    return level
+end
+
+const BelowMinLevel₉₀₀₁ = LogLevel(-1000001)
+const Debug₉₀₀₂ = LogLevel(-1000)
+const Info₉₀₀₃ = LogLevel(0)
+const Warn₉₀₀₄ = LogLevel(1000)
+const Error₉₀₀₅ = LogLevel(2000)
+const AboveMaxLevel₉₀₀₆ = LogLevel(1000001)
+
+function Base.isless(first::LogLevel, second::LogLevel)::Bool
+    return first.level < second.level
+end
+
+function Base.show(io::IO, level::LogLevel)
+    if level === BelowMinLevel
+        print(io, "BelowMinLevel")
+    elseif level === Debug
+        print(io, "Debug")
+    elseif level === Info
+        print(io, "Info")
+    elseif level === Warn
+        print(io, "Warn")
+    elseif level === Error
+        print(io, "Error")
+    elseif level === AboveMaxLevel
+        print(io, "AboveMaxLevel")
+    else
+        print(io, "LogLevel(", level.level, ")")
+    end
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the loggers
+# A logger decides which lines it takes, and what it does with a line. A program makes its own logger with a struct below this type and with methods of
+# `min_enabled_level`, `shouldlog` and `handle_message`.
+abstract type AbstractLogger₉₀₀₇ end
+
+# The lowest level that a logger takes. A line below it asks the logger nothing more.
+function min_enabled_level₉₀₀₈ end
+
+# Whether a logger takes a line of the log. The line has no message yet.
+function shouldlog₉₀₀₉ end
+
+# Take a line of the log. The keywords are the values of the line.
+function handle_message₉₀₁₀ end
+
+# Whether an exception in the code of a line becomes a line of the log itself, or leaves the call.
+function catch_exceptions₉₀₁₁(logger::AbstractLogger)::Bool
+    return true
+end
+
+# Takes no line.
+struct NullLogger₉₀₁₂ <: AbstractLogger
+end
+
+function min_enabled_level₉₀₀₈(logger::NullLogger)::LogLevel
+    return AboveMaxLevel
+end
+
+function shouldlog₉₀₀₉(logger::NullLogger, level, _module, group, id)::Bool
+    return false
+end
+
+function handle_message₉₀₁₀(logger::NullLogger, level, message, _module, group, id, file, line;
+                            values...)
+    error("Null logger handle_message() should not be called")
+end
+
+# Writes each line of the log for a person who reads it in a terminal. `message_limits` counts the lines with a `maxlog`. The logger that a program has without
+# `make_log_place` has no such table.
+struct ConsoleLogger₉₀₁₃ <: AbstractLogger
+    stream₉₀₃₄::IO
+    min_level₉₀₃₅::LogLevel
+    show_limited₉₀₃₆::Bool
+    right_justify₉₀₃₇::Int
+    message_limits₉₀₃₈::Union{Nothing,Dict{Any,Int}}
+end
+
+function ConsoleLogger₉₀₁₃(stream::IO, min_level::Union{Int,LogLevel} = Info;
+                           show_limited::Bool = true, right_justify::Int = 0)
+    return ConsoleLogger(stream, LogLevel(min_level), show_limited, right_justify, Dict{Any,Int}())
+end
+
+function ConsoleLogger₉₀₁₃(min_level::Union{Int,LogLevel} = Info; show_limited::Bool = true,
+                           right_justify::Int = 0)
+    return ConsoleLogger(stderr, LogLevel(min_level), show_limited, right_justify, Dict{Any,Int}())
+end
+
+function min_enabled_level₉₀₀₈(logger::ConsoleLogger)::LogLevel
+    return logger.min_level
+end
+
+function shouldlog₉₀₀₉(logger::ConsoleLogger, level, _module, group, id)::Bool
+    limits = logger.message_limits
+    return limits === nothing || get(limits, id, 1) > 0
+end
+
+function handle_message₉₀₁₀(logger::ConsoleLogger, level::LogLevel, message, _module, group, id,
+                            file, line; values...)::Nothing
+    entries = (; values...)
+    names = Symbol[]
+    texts = String[]
+    limit = nothing
+    for name in keys(entries)
+        value = entries[name]
+        if name === :maxlog
+            limit = value
+        else
+            push!(names, name)
+            push!(texts, make_value_text(logger, name, value))
+        end
+    end
+    if limit isa Int && !count_message!(logger, id, limit)
+        return nothing
+    end
+    write_message(logger, level, string(message), names, texts,
+                  make_place_text(level, _module, file, line))
+    return nothing
+end
+
+# Count a line with a `maxlog`, and say if the logger still writes it.
+function count_message!₉₀₁₄(logger::ConsoleLogger, id, limit::Int)::Bool
+    limits = logger.message_limits
+    if limits === nothing
+        throw(ErrorException(NO_LOG_PLACE))
+    end
+    remaining = get!(limits, id, limit)
+    if remaining == 0
+        return false
+    end
+    limits[id] = remaining - 1
+    return true
+end
+
+function make_value_text₉₀₁₅(logger::ConsoleLogger, name::Symbol, value)::String
+    buffer = IOBuffer()
+    show_log_value(IOContext(buffer, :limit => logger.show_limited), value)
+    return String(Base.take!(buffer))
+end
+
+# An exception has the text of its `showerror`, also with the calls that waited behind it.
+function show_log_value₉₀₁₆(io::IO, value)
+    if value isa Exception
+        showerror(io, value)
+    elseif value isa Tuple{Exception,Any}
+        showerror(io, value[1], value[2])
+    else
+        show(io, value)
+    end
+    return nothing
+end
+
+# Where a line of the log stands in the program. A line of the level `Info` does not show it.
+function make_place_text₉₀₁₇(level::LogLevel, _module, file, line)::String
+    if Info <= level && level < Warn
+        return ""
+    end
+    text = ""
+    if _module !== nothing
+        text = string(_module)
+    end
+    if file !== nothing
+        if _module !== nothing
+            text = string(text, " ")
+        end
+        text = string(text, file)
+        if line !== nothing
+            text = string(text, ":", line)
+        end
+    end
+    if isempty(text)
+        return ""
+    end
+    return string("@ ", text)
+end
+
+# Write a line of the log with its values and its place, in the form of Julia: a sign at the start of each line of the text shows which ones belong together.
+function write_message₉₀₁₈(logger::ConsoleLogger, level::LogLevel, message::String,
+                           names::Vector{Symbol}, texts::Vector{String}, place::String)
+    lines = String[]
+    for line in split(chomp(message), '\n')
+        push!(lines, String(line))
+    end
+    for index in 1:length(names)
+        parts = split(texts[index], '\n')
+        if length(parts) == 1
+            push!(lines, string("  ", names[index], " = ", parts[1]))
+        else
+            push!(lines, string("  ", names[index], " ="))
+            for part in parts
+                push!(lines, string("   ", part))
+            end
+        end
+    end
+    column = min(logger.right_justify, 80)
+    prefix = string(level, ": ")
+    if level === Warn
+        prefix = "Warning: "
+    end
+    # The place stands at the end of the last line when it fits before the column `right_justify` of a terminal with 80 columns, and else on a line of its own.
+    if !isempty(place)
+        width = 2 + length(lines[length(lines)]) + length(place) + 2
+        if length(lines) == 1
+            width = width + length(prefix)
+        end
+        if width > column
+            push!(lines, string(repeat(" ", max(0, column - 2 - length(place))), place))
+        else
+            lines[length(lines)] = string(lines[length(lines)], repeat(" ", column - width + 2),
+                                          place)
+        end
+    end
+    buffer = IOBuffer()
+    for index in 1:length(lines)
+        if length(lines) == 1
+            print(buffer, "[ ")
+        elseif index == 1
+            print(buffer, "┌ ")
+        elseif index < length(lines)
+            print(buffer, "│ ")
+        else
+            print(buffer, "└ ")
+        end
+        if index == 1
+            print(buffer, prefix)
+        end
+        println(buffer, lines[index])
+    end
+    text = String(Base.take!(buffer))
+    output = logger.stream
+    if output isa IOStream && !isopen(output)
+        write(stderr, text)
+    else
+        write(output, text)
+    end
+    return nothing
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- the logger of now
+# A logger with the lowest level that it had when it got its place.
+struct LogState₉₀₁₉
+    min_enabled_level₉₀₃₉::LogLevel
+    logger₉₀₄₀::AbstractLogger
+end
+
+function make_log_state₉₀₂₀(logger::AbstractLogger)::LogState
+    return LogState(min_enabled_level(logger), logger)
+end
+
+# The loggers of now: the global one, which `global_logger` changes, and the one of the innermost `with_logger`, which stands before it.
+struct LogPlace₉₀₂₁
+    global_state₉₀₄₁::Union{Nothing,Ref{LogState}}
+    task_state₉₀₄₂::Union{Nothing,LogState}
+end
+
+# The one value of the log that a program changes. Its start gives the place with `with(LOG_PLACE => make_log_place()) do`, because Giulia has no variable of the whole
+# program. A test starts with its own place, so it can not change the logger of another test.
+const LOG_PLACE₉₀₂₂ = ScopedValue{Union{Nothing,LogPlace}}(nothing)
+const NO_LOG_PLACE₉₀₂₃ = "this program has no place for a global logger; give it one at the start, with `with(LOG_PLACE => make_log_place()) do`"
+
+function make_log_place₉₀₂₄()::LogPlace
+    return LogPlace(Ref{LogState}(LogState(Info, ConsoleLogger(stderr, Info))), nothing)
+end
+
+function find_global_state₉₀₂₅()::Union{Nothing,Ref{LogState}}
+    place = LOG_PLACE[]
+    if place === nothing
+        return nothing
+    end
+    return place.global_state
+end
+
+function get_log_state₉₀₂₆()::LogState
+    place = LOG_PLACE[]
+    if place !== nothing
+        task_state = place.task_state
+        if task_state !== nothing
+            return task_state
+        end
+        global_state = place.global_state
+        if global_state !== nothing
+            return global_state[]
+        end
+    end
+    return LogState(Info, ConsoleLogger(stderr, Info, true, 0, nothing))
+end
+
+# The logger that takes the lines of a task without a `with_logger`.
+function global_logger₉₀₂₇()::AbstractLogger
+    state = find_global_state()
+    if state === nothing
+        return ConsoleLogger(stderr, Info, true, 0, nothing)
+    end
+    return state[].logger
+end
+
+# Put another logger into the place of the global one, and give the one from before.
+function global_logger₉₀₂₇(logger::AbstractLogger)::AbstractLogger
+    state = find_global_state()
+    if state === nothing
+        throw(ErrorException(NO_LOG_PLACE))
+    end
+    previous = state[].logger
+    state[] = make_log_state(logger)
+    return previous
+end
+
+# The logger that takes the lines of the task that runs.
+function current_logger₉₀₂₈()::AbstractLogger
+    return get_log_state().logger
+end
+
+# Call `work`, and give each line of the log in it to `logger`.
+function with_logger₉₀₂₉(work::Function, logger::AbstractLogger)
+    return with(work, LOG_PLACE => LogPlace(find_global_state(), make_log_state(logger)))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ a line of the log
+# The logger that takes a line, or `nothing`.
+function find_logger₉₀₃₀(level, _module, group, id)::Union{Nothing,AbstractLogger}
+    state = get_log_state()
+    number = LogLevel(level)
+    if number < Debug || number < state.min_enabled_level ||
+       !shouldlog(state.logger, level, _module, group, id)
+        return nothing
+    end
+    return state.logger
+end
+
+# A line of the log. `make_record` gives the message and a tuple with the names and the values of the line. Nobody calls it when no logger takes the line, so such a
+# line computes nothing.
+function log_message₉₀₃₁(make_record::Function, level, _module, group, id, file, line)::Nothing
+    logger = find_logger(level, _module, group, id)
+    if logger === nothing
+        return nothing
+    end
+    try
+        record = make_record()
+        handle_message(logger, level, record[1], _module, group, id, file, line; record[2]...)
+    catch exception
+        if !catch_exceptions(logger)
+            rethrow()
+        end
+        log_exception(logger, exception, catch_backtrace(), _module, id, file, line)
+    end
+    return nothing
+end
+
+# Write an exception in the code of a line into the log.
+function log_exception₉₀₃₂(logger::AbstractLogger, exception, calls, _module, id, file, line)
+    message = string("Exception while generating log record in module ", _module, " at ", file, ":",
+                     line)
+    handle_message(logger, Error, message, _module, :logevent_error, id, file, line;
+                   exception = (exception, calls))
+    return nothing
+end
