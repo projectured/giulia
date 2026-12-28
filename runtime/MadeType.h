@@ -978,6 +978,7 @@ static int64_t find_shortened_braces(char **table, const MadeType *type) {
 
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
+    clear_near_rows();                  // the next new types get the same numbers
     Machine *run = get_machine(table);
     while (made_count > ready_count) {
         int64_t type = SLOT_LIMIT + made_count--;

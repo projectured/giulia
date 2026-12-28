@@ -2284,6 +2284,62 @@ static Selection *find_selection_row(char **table, const int64_t *methods, const
     return &selections[index];
 }
 
+// The near rows: a small table before the table of selections, with the rows that the run used last. The key of a near row has the numbers of the slot and of the types, and not the
+// addresses behind them, so a call that finds its row there reads no name, no description and no block of methods. Each row has one place, and a new row takes the place of an old one.
+// Such a row says nothing about the descriptions that its selection read. So the near rows hold only for the program table of the run, and each new run, entry and name empties them.
+// A traced run has two tables with other code for the same slots, and none of them is that of the run, so it uses only the table of selections.
+typedef struct {
+    uint64_t place, others;             // the use, the slot and the first type; and the other types or the address of the name. No slot is 0, so the `place` of an empty row is 0
+} NearKey;
+typedef struct {
+    NearKey key;
+    int64_t entry;
+    const int64_t *selected;
+} NearRow;
+enum NearUse { NEAR_SELECT, NEAR_FIELD, NEAR_CALLED_FIELD, NEAR_PROPERTY, NEAR_NEW_PROPERTY };
+enum { NEAR_NUMBER_BITS = 25 };         // the bits of the number of a slot or of a type that the run made
+_Static_assert(SLOT_LIMIT + MADE_TYPE_LIMIT < 1 << NEAR_NUMBER_BITS, "a number needs more bits in a near row");
+// The near rows grow with the table of selections, so a program with few rows writes into few pages.
+enum { FIRST_NEAR_BITS = 6, LAST_NEAR_BITS = 10 };      // the number of the places is 2 to this power
+static _Alignas(64) NearRow near_rows[1 << LAST_NEAR_BITS];
+static int near_shift = 64 - FIRST_NEAR_BITS;           // only the highest bits of a hash depend on each bit of the key, so they give the place
+static bool has_near_rows;
+static char **near_table;               // the program table of the run, or NULL
+
+static NearKey make_near_key(enum NearUse use, int64_t slot, int64_t type, uint64_t others) {
+    return (NearKey){(uint64_t)use << 2 * NEAR_NUMBER_BITS | (uint64_t)type << NEAR_NUMBER_BITS | (uint64_t)slot, others};
+}
+
+// The key of a call with at most three types, or an empty key. A type that is a value has no number, so it fits only in the last place of a call with one or two types.
+static NearKey make_near_select_key(int64_t methods_slot, const int64_t *types, int64_t count) {
+    if (count == 1) return make_near_key(NEAR_SELECT, methods_slot, 0, types[0]);
+    if (count == 2 && types[0] >> NEAR_NUMBER_BITS == 0) return make_near_key(NEAR_SELECT, methods_slot, types[0], types[1]);
+    if (count == 3 && (types[0] | types[1] | types[2]) >> NEAR_NUMBER_BITS == 0)
+        return make_near_key(NEAR_SELECT, methods_slot, types[0], (uint64_t)types[1] << 32 | (uint64_t)types[2]);
+    return (NearKey){0, 0};
+}
+
+static inline NearRow *get_near_place(NearKey key) {
+    uint64_t hash = (key.place ^ (key.others << 32 | key.others >> 32)) * 0x9E3779B97F4A7C15u;
+    return &near_rows[hash >> near_shift];
+}
+
+static inline const NearRow *find_near_row(char **table, NearKey key) {
+    const NearRow *row = get_near_place(key);
+    return row->key.place == key.place && row->key.others == key.others && table == near_table ? row : NULL;
+}
+
+static void write_near_row(char **table, NearKey key, int64_t entry, const int64_t *selected) {
+    if (!key.place || table != near_table) return;
+    *get_near_place(key) = (NearRow){key, entry, selected};
+    has_near_rows = true;
+}
+
+void clear_near_rows(void) {
+    if (has_near_rows) memset(near_rows, 0, sizeof *near_rows << (64 - near_shift));
+    has_near_rows = false;
+}
+
 static Selection *find_empty_row(const int64_t *methods, const int64_t *key, int64_t count) {
     uint64_t index = hash_selection(methods, key, count) & (selection_room - 1);
     while (selections[index].methods) index = (index + 1) & (selection_room - 1);
@@ -2301,6 +2357,10 @@ static void grow_selections(void) {
         *find_empty_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
     }
     free(old);
+    if (near_shift > 64 - LAST_NEAR_BITS && selection_room > (int64_t)1 << (64 - near_shift)) {
+        clear_near_rows();
+        near_shift--;
+    }
 }
 
 // Marks a type whose description a comparison reads, and puts it into `reads` when this is not NULL.
@@ -3014,6 +3074,7 @@ void clear_selections(void) {
     selections = NULL;
     selection_keys = NULL;
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
+    clear_near_rows();
 }
 
 // Puts a new row into the table, which grows when it is three quarters full, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
@@ -3088,8 +3149,15 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
 // The entry of the method that wins for the types of the values of a call. The code of a method with type parameters reads the types that the selection found for them
 // before it does something else.
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    NearKey key = make_near_select_key(methods_slot, types, count);
+    const NearRow *near = key.place ? find_near_row(table, key) : NULL;
+    if (near) {
+        get_machine(table)->selected_types = near->selected;
+        return table[near->entry];
+    }
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
     if (row->entry > 0) {
+        write_near_row(table, key, row->entry, row->selected);
         get_machine(table)->selected_types = row->selected;
         return table[row->entry];
     }
@@ -3180,15 +3248,21 @@ _Noreturn static RARE void stop_search(char **table, const char *value, int64_t 
 
 // The entry of the field in the value, as `find_field_entry` gives it.
 static int64_t find_used_entry(char **table, int64_t slot, const char *value) {
-    const Machine *machine = get_machine(table);
     int64_t type = get_type(value);
+    NearKey near_key = make_near_key(NEAR_FIELD, slot, type, 0);
+    const NearRow *near = find_near_row(table, near_key);
+    if (near) return near->entry;
+    const Machine *machine = get_machine(table);
     const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
     if (!name || !fields) fail("the process does not have the names of the fields");
     int64_t *key = make_key_room(2);
     key[0] = slot;
     key[1] = (int64_t)table[type];
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 2) : NULL;
-    if (row && row->methods) return row->entry;
+    if (row && row->methods) {
+        write_near_row(table, near_key, row->entry, NULL);
+        return row->entry;
+    }
     int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
     if (selection_record) add_to_record(table, slot, &type, 1);
     add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
@@ -3439,6 +3513,9 @@ static void record_field_name(char **table, int64_t slot, int64_t type, const Te
 
 // The entry of a name in a type, as `find_field_entry` gives it. `symbol` is NULL when the slot has the name.
 static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const Text *symbol) {
+    NearKey near_key = make_near_key(NEAR_CALLED_FIELD, slot, type, (uint64_t)symbol);
+    const NearRow *near = find_near_row(table, near_key);
+    if (near) return near->entry;
     const Text *name = symbol ? symbol : get_machine(table)->names[slot], *fields = get_field_names(table, type);
     if (!name) fail("the process does not have the name of a field");
     int64_t *key = make_key_room(3);
@@ -3446,7 +3523,10 @@ static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const
     key[1] = (int64_t)table[type];
     key[2] = symbol ? (int64_t)symbol : 1;                  // another key than that of `find_field_part`, which takes a task
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 3) : NULL;
-    if (row && row->methods) return row->entry;
+    if (row && row->methods) {
+        write_near_row(table, near_key, row->entry, NULL);
+        return row->entry;
+    }
     check_julia_fields(table, type, fields);
     int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
     if (selection_record && symbol) record_field_name(table, slot, type, symbol);
@@ -3561,13 +3641,14 @@ static RARE FoundProperty find_property(char **table, int64_t list_slot, const i
     return (FoundProperty){find_field_entry((const TypeDescription *)table[type], fields, name), NULL};
 }
 
-static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
-    Machine *machine = get_machine(table);
+// Looks for the property of a struct in the table of selections, and adds a row for a new one. A write that can reach an own method depends on the type of the new value too, so it gets
+// no near row.
+static FoundProperty find_property_row(char **table, int64_t list_slot, int64_t type, const Text *symbol, const Text *field_name, const char *new_value, NearKey near_key) {
     const int64_t *list = (const int64_t *)table[list_slot];
-    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
-    int64_t type = get_type(value), count = new_value ? 3 : 2, types[3] = {type, list[PROPERTY_SYMBOL], 0}, key[5], size = 0;
+    int64_t types[3] = {type, list[PROPERTY_SYMBOL], 0}, key[5], size = 0;
     const Text *fields = get_field_names(table, type);
-    if (can_have_own_method(fields)) {
+    bool can_have_method = can_have_own_method(fields);
+    if (can_have_method) {
         const int64_t *methods = (const int64_t *)table[list[PROPERTY_METHODS]];
         key[size++] = (int64_t)list;
         key[size++] = (int64_t)methods;
@@ -3581,14 +3662,24 @@ static char *take_property(char **table, int64_t list_slot, char *value, char *n
     key[size++] = (int64_t)table[type];
     if (symbol) key[size++] = (int64_t)symbol;
     const Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, size) : NULL;
-    FoundProperty found;
     if (row && row->methods) {
-        found = (FoundProperty){row->entry, row->selected};
-    } else {
-        found = find_property(table, list_slot, types, count, symbol, field_name);
-        memcpy(make_key_room(size), key, size * sizeof *key);
-        if (found.entry != NO_WINNER) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
+        if (!new_value || !can_have_method) write_near_row(table, near_key, row->entry, row->selected);
+        return (FoundProperty){row->entry, row->selected};
     }
+    FoundProperty found = find_property(table, list_slot, types, new_value ? 3 : 2, symbol, field_name);
+    memcpy(make_key_room(size), key, size * sizeof *key);
+    if (found.entry != NO_WINNER) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
+    return found;
+}
+
+static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
+    Machine *machine = get_machine(table);
+    const int64_t *list = (const int64_t *)table[list_slot];
+    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
+    int64_t type = get_type(value), count = new_value ? 3 : 2;
+    NearKey near_key = make_near_key(new_value ? NEAR_NEW_PROPERTY : NEAR_PROPERTY, list_slot, type, (uint64_t)symbol);
+    const NearRow *near = find_near_row(table, near_key);
+    FoundProperty found = near ? (FoundProperty){near->entry, near->selected} : find_property_row(table, list_slot, type, symbol, field_name, new_value, near_key);
     if (found.entry < 0) {
         bool needs_name = found.entry == NO_WINNER || -found.entry % 2;
         machine->property_name = !needs_name ? value : name ? name : make_symbol_value(table, list[PROPERTY_SYMBOL], field_name);
@@ -5478,6 +5569,8 @@ bool has_run_before(void) { return is_region_kept && has_kept_run; }
 
 // Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
 void start_run(Program *program, const CallStack *stack) {
+    clear_near_rows();
+    near_table = program->table;
     program->table[0] = (char *)&machine;
     machine.names = program->names;
     machine.name_count = program->slot_count;
