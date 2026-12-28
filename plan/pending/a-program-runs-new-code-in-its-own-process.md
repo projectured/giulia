@@ -1,0 +1,261 @@
+# A program runs new code in its own process
+
+> **Status (2026-12-28):** a proposal. The owner decided the points of [section 2](#2-what-is-decided) on the same day. The other points are proposals of the assistant.
+> No step is started, and each step starts only with the word of the owner.
+
+## 1. The problem
+
+An executable holds only finished machine code. Some programs get code while they run, and Julia has `eval` for them. ProjecturEd is such a program:
+
+- **A formula** in a document, such as `rho * 2` or `sum(x -> x * rho, 1:3)`.
+- **Code that a person writes** in a document or in the evaluator.
+- **Code of the assistant** that calls the functions of the editor, for example to open a file or to change a selection.
+
+As an executable of Giulia, the editor stops at each of these places. In the count of the test sets of its 16 formats, 120 sets stop because they read a text of Julia. 44 of them are
+about formulas, and these stop again at `eval`. In the tests of the platform, 13 more sets have the cause "`eval`, code or a macro as a value".
+
+**The goal:**
+
+```julia
+rho = 0.8
+code = parse_code("sum(x -> x * rho, 1:3)")
+run_code(code, (; rho))          # 4.8
+```
+
+`parse_code` is a function of the library that gives the tree of a text. `run_code` is what this plan adds. The new code runs in the process of the program, and it works with the values of
+the program itself.
+
+## 2. What is decided
+
+The owner decided each of these points on 2026-12-28.
+
+| | Decision |
+|---|---|
+| 1 | The program stays an executable, and the compiler is in it. |
+| 2 | New code runs in the process of the program, not in a process beside it, because it often changes the state of the program. |
+| 3 | This is a feature of Giulia for each program. The editor is only its first user. |
+| 4 | New code is compiled. There is no interpreter. [Section 9](#9-rejected) has the reasons. |
+| 5 | The compiler checks the types of new code before any of it runs. |
+| 6 | The store is a file of its own beside the program, as the libraries are. A program needs it only when it compiles new code. |
+| 7 | The compiler does not keep everything in memory. It reads from the store what it needs. |
+| 8 | New code can call each function of the program. A program does not write a list of what is there already. It gives only its own values, such as `rho`. |
+| 9 | A function of the program, the hook, is called again and again while new code runs. |
+| 10 | New code calls the finished functions and has functions of its own. It does not replace a function of the running program. That can come later. |
+| 11 | `module`, `using`, `import` and `export` are not part of the language. |
+
+**This plan does not cover:** new code that replaces a finished function or adds a method that finished code then calls, macros, new code on more than one thread, and a trial of new code in a copy of
+the program. A copy with an open window stops when it draws ([a live program takes a changed struct](a-live-program-takes-a-changed-struct.md)).
+
+## 3. How it works
+
+```
+   the program (one process)                                      beside it
+   ┌──────────────────────────────────────────────┐
+   │ finished code   ◄── calls ──  new code       │
+   │      ▲                           ▲           │
+   │      │ the table: slot -> code   │ loads     │     ┌─────────────────┐
+   │      └───────────────┬───────────┘           │     │ the store       │
+   │                 the compiler ── reads ───────┼────►│ (never written) │
+   │                      │                       │     └─────────────────┘
+   │                      └── text for LLVM ──────┼────► the library LLVM
+   └──────────────────────────────────────────────┘
+```
+
+1. **Check.** The compiler gets the tree and the types of the given values. It reads from the store only the definitions and the answers that this code uses.
+2. **Compile.** LLVM makes the machine code of the new functions in memory.
+3. **Load.** The run puts the new code behind a place of the table. The finished code does not change.
+4. **Call.** The new code calls finished functions through the same table, as each finished function does.
+
+**What exists today.** The assistant read each of these points in the code or in the documents:
+
+- A call in an executable goes through the table, and the code holds no address ([decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)).
+  So new code behind a new place of the table is visible at the next call.
+- An executable keeps the numbers that the functions and the types have in the store.
+- An instance takes new code while it runs: it gets pairs of a slot and a place in the code file. `evaluate` of a new expression took 21 ms in the median, with its compile, in the exact measures of 2026-12-28.
+  This is a small program, and other work ran on the computer.
+- The compiler reads a definition and a stored answer at their first use. It also runs without a store, as a file of 3.6 MB.
+- The server opens LLVM only when it needs it, with `dlopen`.
+- Compiled code looks at a counter at the start of functions and after each 1,024 passes of a loop
+  ([machine-code.md](../../documentation/package/compiler/machine-code.md#the-checks)). Ctrl-C uses these places.
+
+**What is missing:** the code that an executable maps never grows, the small run process exports no names for the compiler
+([decision 99](../../documentation/design/architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run)), an executable does not know its store, and nothing limits the memory of
+the compiler inside of a program.
+
+## 4. The answers to the questions of the owner
+
+### 4.1 How does new code find functions, types and global values?
+
+By their numbers in the store, which are the numbers in the file too. The compiler finds a name in this order:
+
+1. the values that the program gives, such as `rho`,
+2. the definitions of the same session of new code ([section 5](#5-what-new-code-can-define)),
+3. the program in the store.
+
+- **A function that the file has:** the new code calls the code of the file.
+- **A function that the file does not have,** such as `sin` in an editor that never calls it: the program loads its machine code from the store, or compiles it. Then it loads what this function calls.
+- **A constant** has one value for each slot. The new code reads the same place, so it never makes a copy.
+- **A given value** is the value itself and not a text of it. A change of a given object is visible in the program.
+
+### 4.2 What happens to finished calls?
+
+Nothing, because new code does not replace a function. So no finished call gets slower.
+
+**One case needs work.** A build leaves out the methods that no value of the program can reach. When new code makes a value of such a type and gives it to a finished function, this function has no method
+for it. A result that is wrong without a message is not acceptable. So the compiler knows which types the file has. Step 3 refuses such code with the message
+"the type … is not in this program", and step 4 makes the selection of the method again from the store, with the methods that were left out.
+
+### 4.3 How do the file and the store prove that they fit?
+
+A build writes the same random number into the file and into the store. The program compares both when the first new code comes.
+
+- **Daily work:** the file names the store that built it. `collect` keeps the program of the last build of each file.
+- **Another computer:** `build --with-store` writes a small store beside the file, only for this program.
+- **No store, or another number:** the program works as before. `run_code` throws an exception that names the reason and the store.
+
+The program never writes the store, so the agents that work in the same store do not wait for it.
+
+**The size of the small store.** The store of the whole editor had 1,583 MB after one check and one build, and 151 MB of machine code. The texts for LLVM and the answers with such a text have 1,028 MB of it.
+Without them, without the readers and without the records, about 100 MB stay, and the machine code. This is an estimate, and step 5 measures it.
+
+### 4.4 Where does LLVM come from?
+
+It is the library of the system, or a file beside the program, as today for the server ([decision 65](../../documentation/design/architecture-decisions.md#65-llvm-and-sqlite-are-the-libraries-of-the-system)).
+Its size is 150 MB. The program opens it at the first new code, and not at the start.
+
+### 4.5 How does a program get this feature?
+
+It calls `run_code`. The build then finds that the program reaches the compiler, and puts it into the file. The compiler comes as a part of the library, as `parse_code` does. A program that does not
+call `run_code` has the same bytes as today, and a test shows this.
+
+**The names of the compiler.** The compiler and the program share one space of names. The compiler and the server have 252 structs and 5,071 names of functions. The converted editor has 3,206 and 9,528. One struct (`Parser`) and
+5 names of functions are in both. The assistant proposes other names for these 6 in the compiler.
+
+### 4.6 Do new code and finished code give the same result?
+
+They have the same compiler, the same LLVM and the same safety level, so there is no second meaning of the language. The test: random programs run as a finished executable, as new code in a program,
+and in stock Julia. All three must give the same output.
+
+### 4.7 What protects the program?
+
+| Danger | What happens |
+|---|---|
+| Code that does not end | The program calls the hook at a check of the code, for example each 10 ms. The editor draws one frame with its busy bar there, and looks for Escape. The stop is an `InterruptException`, as with Ctrl-C, so each `finally` runs. This also works inside of a long finished function. |
+| A long call of a C library | It has no check, so the hook waits for its end. |
+| An error | `run_code` throws the exception of the code. The program goes on. |
+| A wrong index or a wrong type | New code compiles with the highest safety level, so it is an exception. |
+| A crash in a C library | It ends the program, as today. |
+| Unsaved edits | What new code changed before an error stays, as in Julia. The undo of the editor is the way back. |
+
+The hook runs in the middle of other code. So it must only draw and look for a stop, as the held frames of the editor do today. It must not change a document.
+
+### 4.8 What happens when new code changes a type?
+
+New code can not change a type of the program. When a session defines its own type `Item` again, the new one is another type. Values of the old one stay as they are, as in Julia 1.12.
+
+## 5. What new code can define
+
+```julia
+session = make_code_session((; rho = 0.8); hook = draw_frame)
+run_code(parse_code("twice(x) = 2 * x"), session)
+run_code(parse_code("twice(rho)"), session)       # 1.6
+```
+
+- A session keeps the variables, the functions and the types of its code. The next code of the session sees them. Another session and the finished code do not.
+- `run_code(code, (; rho))` makes a session for one call. A formula uses this form.
+- A closure or an own function can go to a finished function, as in `sum(x -> x * rho, 1:3)`.
+- A definition with the name of a function of the program counts only in the session.
+- Nothing stays after the end of the program. The text of the code is in the document, so the next start compiles it again. **This point waits for the word of the owner.**
+
+The names `run_code`, `make_code_session` and `hook` are proposals.
+
+## 6. The main risk: the types that the run makes
+
+A run can make a type that no text of the program names, such as `Box{Box{Int}}`. Only a run whose program never changes can do this
+([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). An executable
+does it, and the editor needs it. With new code, the program grows. Then the run can have made `Box{Item}` with one number, and the store can have the same type with another number.
+Two numbers for one type give wrong results.
+
+**The proposal:** the numbers of the run win. Before the compiler gives a number to a type, it asks the run for a type with this name. New types of a session get their numbers from the
+run too, and not from the store. So a type has one number in the process, and the finished code does not change. This is possible because new code only adds and never replaces.
+
+The assistant did not test this. Step 1 tries it with a small program.
+
+## 7. The memory of the compiler
+
+The compiler held 0.93 GB after the first check of the whole editor. One formula needs a small part of this program, so it must not need such an amount.
+
+- The compiler of a program loads a definition only when a question needs it. It does not load each definition, as a holder of the server does.
+- When `run_code` ends, the compiler gives back what it read. The next code reads it again from the store, or from the memory of the system that holds the file.
+- When [a task has a memory of its own](a-task-has-a-memory-of-its-own.md) is built, the compiler works in such a memory, and its end gives back everything at once.
+- The machine code of a session stays until the program ends, because a value of the program can hold one of its closures.
+
+## 8. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Step 1: the measurement, on a branch without a land.** The compiler goes into two executables: the JSON editor and the whole editor. Both run `rho * 2`, `sum(x -> x * rho, 1:3)` and 100 different formulas,
+  with the store of the development. A small program tries the numbers of [section 6](#6-the-main-risk-the-types-that-the-run-makes). *Done when* the plan has these numbers for both, with and without the
+  feature: the size of the file, the time of the start, the instructions of one key and one draw, the time from the text to the result for the first formula, the next one and all 100, and the memory after
+  1, 100 and 1,000 formulas.
+
+  | Result | What it means |
+  |---|---|
+  | one formula after the first one needs more than 100 ms in the whole editor | The plan stops, and the owner decides again about an interpreter. |
+  | the program holds more than 100 MB more after 1,000 formulas | The plan stops until the compiler can give back its memory. |
+  | a program without `run_code` changes by one byte | The way into the build is wrong, and step 1 is not done. |
+  | the start or a key of the editor needs more than 2 % more, before any new code comes | The plan stops, and the cause comes first. |
+  | the numbers of section 6 can not be the same | The plan stops, and the owner sees the other ways. |
+
+- [ ] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
+  cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
+- [ ] **Step 3: `run_code` for an expression with given values.** Check, compile, load, call, the hook and the stop. *Done when* 1,000 random expressions give the same result as a finished executable and as stock Julia, a loop without an
+  end stops in less than 100 ms with its `finally`, and an error in new code leaves the program in work. *Needs* step 2.
+- [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
+  functions and come back. *Needs* step 3.
+- [ ] **Step 5: the small store for another computer.** `build --with-store` writes it. *Done when* the editor runs all code of step 4 in a system that has only the folder of the program, and the plan has the size of the folder and the time of the
+  build with and without the option. *Needs* step 2.
+- [ ] **Step 6: the editor uses it.** The converter writes `run_code` in place of `eval`, and the source of the editor does not change. *Done when* the test sets that stop at `eval` pass, or the plan names the other cause of each one. *Needs* step 4,
+  and `parse_code` on `main`.
+
+Steps 5 and 6 can go in any order.
+
+## 9. Rejected
+
+- **An interpreter beside the compiler.** The owner first wanted both, and then decided against it. The compiler knows 63 kinds of expressions, and an interpreter is a second version of each one, for each new feature too. Compiled code can call the
+  hook as well, also inside of a finished function, which an interpreter can not do. **What we lose:** a program without LLVM and without a store can not run new code. If such a program is
+  needed, this is a plan of its own.
+- **A compile in a second process.** It keeps the compiler out of the memory of the program, but the owner wants the compiler in the program.
+- **The store inside of the executable.** The file of the editor would have about 250 MB in place of 80 MB, and a running program can not change its own file.
+- **Only the functions that a program names.** A program would repeat what the file has already.
+- **A time limit for new code.** Long work that is correct would stop too.
+
+## 10. The earlier decisions
+
+| Decision | What this plan does with it |
+|---|---|
+| [37](../../documentation/design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup): the code of a request runs in the instance | fits. An executable has no copy as a backup. |
+| [59](../../documentation/design/architecture-decisions.md#59-a-thread-stops-at-a-check): a thread stops at a check | fits. The hook uses the same places. |
+| [67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests): the same form of code as the tests | fits. It makes new code possible. |
+| [99](../../documentation/design/architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run): an executable carries only the code of a run | changes for a program that calls `run_code`: it carries the compiler and the names that the compiler calls. |
+| [188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows): only a run whose program never changes makes a type | changes: also a run whose program only grows. |
+| [A program becomes an executable](a-program-becomes-an-executable.md): "So an executable never needs the compiler." | changes for a program that calls `run_code`. |
+| 2026-12-26, about code of an assistant: the server compiles, the editor runs the code, and an interpreter comes later | changes: the compiler is in the editor, and no server is needed. |
+
+## 11. What Julia does
+
+| | Julia | This plan |
+|---|---|---|
+| The compiler | in each process, with LLVM | only in a program that calls `run_code` |
+| The program that new code sees | the module, in memory | the store, read when needed |
+| The types | checked while the code runs | checked before the code runs |
+| A new method of a finished function | finished calls see it at the next call from the outside | not in this plan |
+| A loop without an end | can not stop | stops at a check |
+| A type that changes | since 1.12, a new type with the same name | the same |
+
+## 12. What is checked, and what is not
+
+- **Read in the code:** the table, the load of the code of an executable and of an instance, the checks and the stop, the reads of the store at the first use, and the parts of the file of an executable.
+- **Measured, by a read of a finished store:** the sizes of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit) and the equal names.
+- **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, the numbers of the types, and that a function of the program can run at a check. Step 1 looks
+  at the first two and at the last two, and step 5 at the size.
