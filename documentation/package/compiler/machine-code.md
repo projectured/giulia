@@ -918,6 +918,9 @@ make_beside(f, owner)                 start_beside_block(table, owner), the call
 place_beside(owner, value)            the same, with the code of the value in the place of the call
 ```
 
+While no block is open, `make_beside` opens none: all new values lie in the common memory. So the code calls `start_beside_block` and `end_block` only when the entry `page_memories` is not null
+(`write_block_helper`).
+
 The end of a block copies the result out, so the code writes the result into its frame, gives the address there, and reads the result again. `type` is the number of the type of a struct with references, -1 for one reference, and 0 for a result without any.
 
 **Each write of a reference into a value that exists has a check.** It gives the value that the write puts there: the value itself, or its copy.

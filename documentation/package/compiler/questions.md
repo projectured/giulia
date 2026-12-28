@@ -177,6 +177,9 @@ this right and fast:
   the same answers, but the arena joins the common memory at this write, and its values wait for a search. With `GIULIA_SEARCH_REPORT`, a check of the compiler as a file says how many arenas joined.
 - **A text needs no `place_beside`.** The write copies it out of the arena.
 
+**The first 1,000 answers of a request run without an arena** (`ANSWERS_WITHOUT_ARENA`). While a block is open, each write of a reference runs the whole check, and a request with few answers never needs a search. So
+it would pay and gain nothing. `program.computed` counts the answers, and a holder empties it for each request.
+
 Such an arena can hold others inside it, because `find_inside!` finds a missing answer in the middle of a computation. The compiler in Julia has no arenas: there, `run_in_arena(f)` is `f()`
 ([CompilerInJulia.jl](../../../src/CompilerInJulia.jl)).
 

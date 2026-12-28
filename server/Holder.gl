@@ -435,6 +435,7 @@ function make_next_holder!(holder::Holder, connection::Int)
         end
         holder.process = get_process_number()
         take_held_program!(holder, bound, holder.written)
+        bound.program.computed = Int[]
         holder.written = 0
         holder.is_given = false
         holder.edit = make_request_edit()

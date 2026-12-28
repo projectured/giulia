@@ -499,10 +499,30 @@ static __attribute__((noinline)) void try_used_chain(void) {
     *(Node *)owner = (Node){0};
 }
 
+// An arena joins the common memory while a `make_beside` puts values into it that refer to a younger arena. The values behind the join lie in pages that no chain has.
+static __attribute__((noinline)) void try_loose_join(void) {
+    enum { NODE_COUNT = 6000 };
+    char *volatile owner = make_node(NULL, NULL);
+    start_arena_block(table, 0);
+    char *volatile middle = make_node(NULL, NULL);
+    start_arena_block(table, 0);
+    char *volatile young = make_node(NULL, NULL);
+    start_beside_block(table, middle);
+    char *volatile made = NULL;
+    ((Node *)owner)->left = check_write(owner, middle);
+    for (int64_t index = 0; index < NODE_COUNT; index++) made = make_node(young, made);
+    ((Node *)middle)->right = made;
+    end_checked_block();
+    end_checked_block();
+    end_checked_block();
+    *(Node *)owner = (Node){0};
+}
+
 static void run_random(uint64_t seed, int64_t count) {
-    // Two cases that a random program almost never has.
+    // Three cases that a random program almost never has.
     try_large_elements();
     try_used_chain();
+    try_loose_join();
     search_memory(table, INT64_MAX);
     only_right_writes = seed % 2;
 #ifdef CHECK_EACH_STEP

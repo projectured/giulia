@@ -514,6 +514,10 @@ function compute_answer!(program::Program, number::Int)::Int
     return needed
 end
 
+# While a block is open, each write of a reference runs the whole check. A request with few answers never fills the memory, so it gains nothing from a block. Its first answers
+# run without one.
+const ANSWERS_WITHOUT_ARENA = 1000
+
 # Whether the computations of a kind make most of the values that become free at the end of a computation. Each of these computations has a memory of its own, whose values become free
 # together. Only its text stays, and what it stores in the tables of the program: that lies beside them.
 function makes_much_garbage(kind::Int)
@@ -529,7 +533,7 @@ function compute_record!(program::Program, number::Int)::Record
     push!(program.open_marks, start_mark!(program))
     clear_marks!(program)
     text = ""
-    if makes_much_garbage(question.kind)
+    if makes_much_garbage(question.kind) && length(program.computed) >= ANSWERS_WITHOUT_ARENA
         text = run_in_arena(() -> compute_text(program, question.kind, question.name))
     else
         text = compute_text(program, question.kind, question.name)

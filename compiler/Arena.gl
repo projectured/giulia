@@ -349,6 +349,23 @@ function write_block_helper(helper::Int)
     if arguments != ""
         arguments = combine_texts([", ", arguments])
     end
+    entry = make_number_text(KEEP_REFERENCE_PLACE + helper - HELPER_START_ARENA)
+    if helper == HELPER_START_BESIDE || helper == HELPER_END_BLOCK
+        # While no block is open, all new values lie in the common memory, so a `make_beside` changes nothing and opens no block. Its end then finds no open block.
+        return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {
+start:
+", read_machine(PAGE_MEMORIES_PLACE), "  %has_block = icmp ne ptr %f, null
+  br i1 %has_block, label %open, label %done
+open:
+  %entry = getelementptr ptr, ptr %m, i64 ", entry, "
+  %change = load ptr, ptr %entry
+  call void %change(ptr %table", arguments, ")
+  br label %done
+done:
+  ret void
+}
+"])
+    end
     return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {\n", read_machine(KEEP_REFERENCE_PLACE + 1 + helper - HELPER_START_ARENA),
         "  call void %f(ptr %table", arguments, ")\n  ret void\n}\n"])
 end
