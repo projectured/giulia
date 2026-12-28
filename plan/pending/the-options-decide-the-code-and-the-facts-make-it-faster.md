@@ -38,10 +38,12 @@ This plan answers two questions:
 | 1 | Several options control the code, and not one word such as `--optimize`. | the owner, 2026-12-28: "We can have multiple dimensions to configure the compiler if that's helps, one optimize isn't very good." |
 | 2 | Equal options give equal code, for a test and for an executable. This replaces [decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests). | the owner, 2026-12-28: "We can have the same llvm text for executable and test etc. with the same compiler options" |
 | 3 | The store keeps the code and the answers of each set of options apart, so each variant has its cache. | the owner, 2026-12-28: "The store can store the different compilation parameters and their resulting code separately, so the caching still works for the variants." |
-| 4 | The options are `safety`, `processor`, `copies`, `calls`, `facts`, `record`, `passes` and `unit` (section 3). | proposed by the assistant, and approved by the owner on 2026-12-28 |
+| 4 | The first eight options are `safety`, `processor`, `copies`, `calls`, `facts`, `record`, `passes` and `unit` (section 3). | proposed by the assistant, and approved by the owner on 2026-12-28 |
 | 5 | The option `facts` names the uses of the facts, and not single facts. | the same |
 | 6 | "Prove or promise" is no option. The source says `keeps` for a proof and `declares` for a promise. Faster code uses only what the compiler has shown. | the same |
 | 7 | One module of LLVM for the whole program is an option, and it comes last. | the same |
+| 8 | An option turns off the checks of the language, such as the check of an index. | the owner, 2026-12-28: "Shouldn't there be an option to eliminate all runtime checks including requires, bound checks, etc?" The form `checks=all` or `none`, apart from `safety`, is a proposal of the assistant, and the owner answered "I would add these options". |
+| 9 | An option turns off the check for Ctrl-C. | the owner, 2026-12-28: "and also the loop check for ctrl-c, some programs don't need that" |
 
 The other decisions are proposals of the assistant.
 
@@ -50,7 +52,7 @@ The other decisions are proposals of the assistant.
 | P1 | An option is a word of the command, as `--safety` is today: `giulia build main 'run(Vector{String})' editor --calls direct --facts calls`. Without a word, it has the value of today. | A file with options in the program. An edit of it would then be an edit of the program. |
 | P2 | A set of options that breaks a rule of section 3.3 is refused with a reason. | A command that changes an option without a word. |
 | P3 | Before a build writes a file, the tests of the program run with the same options. This holds today for `--safety` below 2. | Tests only with the options of today. They do not see a fault of another form of code. |
-| P4 | The random comparisons take random values of the options in each round. | A comparison for each set of options: eight options have too many sets. |
+| P4 | The random comparisons take random values of the options in each round. | A comparison for each set of options: ten options have too many sets. |
 | P5 | The code with the options of today keeps its bytes in each step but step 4 and 5, which change the source. A test compares them. | A review by eye. |
 | P6 | An internal setting can turn off one fact, as `copy limit` does for copies today. It finds the fact that causes a fault. | An option for each fact. One fact alone often gives nothing, and seven facts have 128 sets. |
 
@@ -61,6 +63,8 @@ The other decisions are proposals of the assistant.
 | Option | Values | Today | What it changes |
 |---|---|---|---|
 | `safety` | 0, 1, 2 | exists, 2 | which conditions and declarations a run checks |
+| `checks` | `all`, `none` | `all` | whether the code has the checks of the language (section 3.5) |
+| `interrupts` | `on`, `off` | `on` | whether the code looks for Ctrl-C (section 3.5) |
 | `processor` | `native`, `x86-64` | exists, `native` | the instructions that LLVM can use |
 | `copies` | a count of nodes | the internal setting `copy limit`, 20 | how large a function can be so that its callers hold a copy of it |
 | `calls` | `table`, `direct` | `table` | whether a call reads the address of the function from the table |
@@ -76,7 +80,9 @@ The other decisions are proposals of the assistant.
 - **`calls=direct`:** 5 to 6 % fewer cycles in the compiler as a program with 392 functions, and 5 % less code. `record=off` saves about 1 % more. One module for the whole program saves 2 to 3 % more, and
   the code is again 5 % smaller ([the probe of 2026-12-17](a-program-becomes-an-executable.md#13-what-step-1-gave)).
 - **`copies=40`:** the reader was 7 % faster, and its code 1.5 times as large ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)).
-- **`facts`:** nobody has measured what they give.
+- **`interrupts=off`:** a small call costs 0.07 ns less, a pass of a loop over an array that calls a small function 0.19 ns less, and some `while` loops need half the time. Other loops cost the same
+  ([the checks](../../documentation/package/compiler/machine-code.md#the-checks)).
+- **`checks` and `facts`:** nobody has measured what they give for a whole program.
 
 ### 3.2 Who uses which options
 
@@ -86,13 +92,15 @@ The other decisions are proposals of the assistant.
 | the server with its compiler | 2 | `direct` | `calls`, then `stack` | `off` | `function`, `program` after step 9 |
 | an executable that somebody gives to others | as the author wants, 2 without a word | `direct` | `calls,stack` | `off` | `function` |
 
-The rows are a proposal for the use, and no new default of a command.
+The rows are a proposal for the use, and no new default of a command. Each row has `checks=all` and `interrupts=on`. Only the author of an executable can choose another value of these two.
 
 ### 3.3 The rules between the options
 
-- **A running instance** has `calls=table`, `facts=none` and `unit=function`, because it takes edits. An edit writes one entry of the table, and a direct call does not read it. The same holds for
+- **A running instance** has `calls=table`, `facts=none`, `unit=function`, `checks=all` and `interrupts=on`. It takes edits, and a person must be able to stop a request. An edit writes one entry of the table, and a direct call does not read it. The same holds for
   `giulia run`.
 - **`facts=calls` needs `record=off`.** LLVM can then leave out a call whose result nobody uses. The mark of the called function would be missing, and an edit of it would not run the test again.
+- **The server** always has `checks=all`, because a wrong index could write wrong bytes into the store. It keeps `interrupts=on`.
+- **`interrupts=off` is refused for a program that needs the places of the check for something else.** `run_code` calls its hook there, and stops long code there. When threads come, a search for free memory stops them there.
 - **A program with `run_code`** ([a program runs new code in its own process](a-program-runs-new-code-in-its-own-process.md)) can have `calls=direct` and `facts`, because new code never replaces a finished
   function. Three rules hold for it:
   1. Each function keeps its entry in the table, because new code calls through it.
@@ -122,6 +130,25 @@ program 812, --calls direct …        ── check 4003, parent 4001: the code 
   the text. A build that needs the text makes it again.
 - **`collect`** keeps the checks of another set only for the program of the last build of each file.
 - **Not checked:** that a check can have a parent of the same program. Step 1 looks at this in the code, before step 3 has its design.
+
+### 3.5 The checks that an option removes
+
+| Kind | Examples | When the check is missing and its rule is broken | Option |
+|---|---|---|---|
+| written by the author | `requires`, `provides`, `maintains`, the check of a `declares` | The program goes on with a wrong value. | `safety` |
+| of the language | an index outside of an array, a division by zero, a number that does not fit, `value::Type`, an element without a value | The program can read or write the memory of another value, or the system ends it. | `checks` |
+| for a stop | the counter at the start of a function and after each 1,024 passes of a loop | Ctrl-C ends the process at once, as in a program without a handler. No `finally` runs, and no `catch` sees an `InterruptException`. | `interrupts` |
+| of the run process | a full stack, a write from an arena | The memory breaks. | none: these always stay |
+
+`--safety 0 --checks none --interrupts off` removes each check that can go. `--safety 1 --checks none` is useful too: the `requires` at the entrance of a part guards the code inside of it.
+
+- **`checks` is no level of `safety`,** because the danger is another one. A program without its `requires` gives a wrong value at worst. A program without the check of an index can break its memory.
+- **`checks=none` changes what some programs do.** A `catch` never sees a `BoundsError` or a `DivideError`. So the build runs the tests with `checks=all` first, and its answer names each test in which a check of the language failed. Then it
+  runs the other tests with `checks=none`.
+- **What the option does not touch:** a call that finds no method, and an error of a function of the library such as `parse`. These are results of the program and no checks beside its work.
+- **The counter does not change the task.** Tasks change only at a wait, so a program with tasks can have `interrupts=off`.
+- **Better ways first.** For loops over arrays, notes about the memory give most of the speed, and each check stays: a sum of `Int` needs 1.64 times the time of Julia with them, and 9.95 times today
+  ([the probe of the loops](a-loop-over-an-array-is-as-fast-as-in-julia.md#121-the-ten-loops-with-1000-elements)).
 
 ## 4. What the code does with a fact
 
@@ -198,7 +225,7 @@ end
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits. A land and a push need the word of the owner each time. Steps 4 and 5 need no other step, so they can come first.
 
-- [ ] **Step 1: the measurement, on a branch without a land.** [direct-calls.jl](../../probe/direct-calls.jl) measures the compiler and the server of today in these forms: `table`, `direct`, `direct` with `record=off`, the same with `facts=calls`, and one module.
+- [ ] **Step 1: the measurement, on a branch without a land.** [direct-calls.jl](../../probe/direct-calls.jl) measures the compiler and the server of today in these forms: `table`, `direct`, `direct` with `record=off`, the same with `interrupts=off`, with `facts=calls`, with `--safety 0 --checks none`, and one module.
   It also counts:
   1. the calls of a run whose called method has all facts of section 4.1, with and without its `requires`,
   2. the bytes of a run that could stay in the stack,
@@ -210,19 +237,21 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   | `facts=calls` saves less than 1 % of the cycles | Step 7 is not built, and the owner decides about step 8. |
   | less than 10 % of the bytes can stay in the stack | Step 8 is not built. |
   | one module saves less than 3 % against `direct` in the server, and makes the code less than 5 % smaller | Step 9 is not built. |
+  | `--safety 0 --checks none` saves less than 3 % of the cycles | The owner decides whether `checks` is worth its risk, before step 6 builds it. |
   | `safety=2` costs more than 3 % | The report names the conditions that cost most, before step 4 adds more. |
 
   *Done when* this plan has the numbers and the design of step 3.
-- [ ] **Step 2: the options as data.** One list has each option, its values, its value of today and the rules of section 3.3. The commands `test`, `explain`, `profile`, `run`, `start` and `build` read it, and the answer of a build shows each option. `copies` and
-  `passes` are the first two that work, because they need little. *Done when* each refused set has a test with its reason, the comparisons `language` and `executables` pick random values, and the code with the options of today has the same bytes. *Needs* nothing.
+- [ ] **Step 2: the options as data.** One list has each option, its values, its value of today and the rules of section 3.3. The commands `test`, `explain`, `profile`, `run`, `start` and `build` read it, and the answer of a build shows each option. `copies`,
+  `passes` and `interrupts` are the first three that work, because they need little. *Done when* each refused set has a test with its reason, the comparisons `language` and `executables` pick random values, and the code with the options of today has the same bytes. *Needs* nothing.
 - [ ] **Step 3: the store keeps each set of options** (section 3.4). *Done when* a second `test --safety 1` needs at most 10 % more time than a second `test`, with 10,000 functions of which 1,000 have a condition (149 ms against 34 ms on
   2026-12-20). Random edits with random options must give the same answers as an empty store, also after a `collect`. *Needs* step 2, and the count 4 of step 1.
 - [ ] **Step 4: the words in the source of the compiler** (section 5). *Done when* each of the 114 methods has a `requires` or a reason in the plan, the structs and the predicates have their words, the test about `declares` exists, and M6 holds. The run of planted faults of
   2026-12-20 runs again, and the plan has both numbers. *Needs* nothing.
 - [ ] **Step 5: the words in the source of the server.** The same for its 33 methods, its structs and its predicates. In addition, a request that ends with an exception must leave the store as it was: the step looks at which exceptions can leave each command, with `explain --facts`.
   *Needs* nothing.
-- [ ] **Step 6: `calls=direct` and `record=off`.** The build writes the distance to the called function into the code. The store keeps the block without the distance, so an edit of one function still compiles one function. The tests with these options run from a file that
-  the build puts together. The store keeps their results under the hash of all its blocks, because they have no record. *Done when* the comparisons pass with random options, a fault still names its places, and `giulia profile` works with both values. *Needs* step 3.
+- [ ] **Step 6: `calls=direct`, `record=off` and `checks`.** The build writes the distance to the called function into the code. The store keeps the block without the distance, so an edit of one function still compiles one function. The tests with these options run from a file that
+  the build puts together. The store keeps their results under the hash of all its blocks, because they have no record. *Done when* the comparisons pass with random options, a fault still names its places, and `giulia profile` works with both values. For `checks=none`, the random programs in which no check fails give the results of `checks=all`, and the
+  build names the tests of section 3.5. *Needs* step 3.
 - [ ] **Step 7: `facts=calls`** (section 4.1). *Done when* the comparisons pass, a planted wrong fact is found by them, and an edit that changes a fact compiles each caller that used it. *Needs* step 6.
 - [ ] **Step 8: `facts=stack`** (section 4.2). *Done when* the comparison `memory` passes with a search at each new value and with the pattern in free memory, and a planted wrong fact is found. *Needs* step 7.
 - [ ] **Step 9: `unit=program`.** One module of LLVM for the program, with each function that `run_code` needs. *Done when* the comparison `executables` passes with it, and a fault names its places. *Needs* step 6.
@@ -252,9 +281,12 @@ If a limit does not hold, the report names the cause, and the owner decides.
 | [3](../../documentation/design/architecture-decisions.md#3-a-call-goes-through-a-table): a call goes through a table | stays the default. `calls=direct` is an option. |
 | [18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers): copies up to 20 nodes, and no second kind of code | 20 stays the default. `copies` is an option. |
 | [29](../../documentation/design/architecture-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code): the text for LLVM is the key of the code | stays. `passes` joins the description of the machine. |
+| [59](../../documentation/design/architecture-decisions.md#59-a-thread-stops-at-a-check): a thread stops at a check | stays the default. `interrupts=off` leaves the check out. |
 | [67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests): an executable has the form of code of the tests | changes to "equal options give equal code". |
 | [113](../../documentation/design/architecture-decisions.md#113-a-request-runs-at-its-safety-level): a request with another level writes no answer | changes: the store keeps the answers of each set. |
 | [161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process): an executable selects open calls itself | becomes a part of `record=off`. |
+| P14 of [the open arenas](a-part-of-a-program-runs-without-a-search.md), the owner, 2026-12-24: "No word of a program and no level of safety turns a check off." | stays for the writes from an arena. It does not hold for the checks of the language. |
+| P7 of [the loops](a-loop-over-an-array-is-as-fast-as-in-julia.md): a wrong index gives an error, and the language has no `@inbounds` | The promise holds with `checks=all`. `@inbounds` still changes nothing: the option holds for a whole build, and no line of a program can turn a check off. |
 
 ## 9. The other plans
 
@@ -269,6 +301,7 @@ If a limit does not hold, the report names the cause, and the owner decides.
 - **A form of code that only a finished program has.** A fault in it does not show in the daily work of the agents. P3 and P4 are the answer. When the server itself uses these options, each request of each agent also tests them.
 - **A wrong fact.** Today it gives a wrong error or a wrong line of `explain`. With `facts`, it gives a wrong result or broken memory. So steps 7 and 8 each plant wrong facts, and the comparisons must find them.
 - **More conditions make the server slower.** M6 is the limit, and a condition can get level 2, so that a build with `--safety 1` leaves it out.
+- **`checks=none` hides a fault.** A wrong index then gives a wrong result in another place, or a crash. The default is `all`, the server never has another value, and the tests run with `all` first.
 - **Too many sets of options in the store.** `collect` keeps only the sets of the last builds.
 
 ## 11. Not in this plan
