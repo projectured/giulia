@@ -2405,7 +2405,7 @@ These are counts in the converted program of the whole editor of 2026-12-28, 02:
 
   **The check of this program** in one server of this branch, with 7 GB: the program of the converter has 0 errors in 31,004 definitions. With the 658 lists, 362 definitions change, and one has an error: `_make_mcp_server`, a place
   with pairs of the table above. It passes its list on as `make_agent_server(:mcp, editor; list...)`. Julia takes an array of pairs behind the `;`. Giulia takes only a tuple with names there, and with `narrow_list` the run ends at this
-  place in place of the check. The process of the tests and the check of the 1,419 more loops reached the limit of the memory, so they gave no answer. No program of the editor ran with these lists.
+  place in place of the check. The branch `converter-constants` of the converter makes a tuple with names from such pairs. The process of the tests and the check of the 1,419 more loops reached the limit of the memory, so they gave no answer. No program of the editor ran with these lists.
 
 - *A rule without brackets as an argument,* as in `sum(x for x in items)`, is a loop in the converted program too. The converter can write it with brackets, so it does not need step 4.3.2.
 - *The 6 calls in `ListFunctions.gl`:* `narrow_filled_list` (1) goes away with its 6 callers. `make_value_list` (1) is `[a, b]` with open values, which the branch `places-with-two-types` brings. `make_open_dictionary` (2) and
@@ -2439,8 +2439,13 @@ The number is fixed.
     message "no pass of this list gives an element" stood also at a list whose loop calls a function with an error; now it stands only at a list without a pass.
 - [x] **B3: one function for the type of a list.** Done on 2026-12-28: `widen_element_type` stands beside `promote_types` in `runtime/PromotedType.h`, and both use the same functions for `Nothing`. The code gives both the same list of types.
   The compiler gives the list a type above each type of the run: `Vector{<:Item}` for elements below `Item` (`find_joined_limit`).
-- [ ] **B4: the comparison.** `ListRuleTest.jl` with stock Julia, with exact and with open types; the empty lists with the type of Giulia written in the test; and random lists from a rule in `RandomLanguageProgram.jl`.
-- [ ] **B5: the seed, the exact measures and the comparison of the library.** No row can be more than 2 % worse than `main` without a word of the user. A program without a list from a rule keeps its code.
+- [x] **B4: the comparison.** `ListRuleTest.jl` with stock Julia, with exact and with open types; the empty lists with the type of Giulia written in the test; and random lists from a rule in `RandomLanguageProgram.jl`.
+  Done on 2026-12-28: `ListRuleTest` has 17 checks. 8 rounds of the random comparison `memory` and 6 rounds of `executables`, with random lists from a rule, show no difference in 2,192 calls. A process of these rounds needs up to
+  2.6 GB, so a job with 4 GB needs `--processes 1`.
+- [x] **B5: the seed, the exact measures and the comparison of the library.** No row can be more than 2 % worse than `main` without a word of the user. A program without a list from a rule keeps its code.
+  Done on 2026-12-28, with the seed bed333d8d above `main` 93fbf6ff8. 6 rounds of the library show no difference. No row of instructions is more than 1.3 % worse than its record: the first build of the compiler +0.8 %, with 18 functions
+  more; a build after an edit +0.8 %; a build without an edit +0.8 %; the compiler as a file compiles its source +0.7 %. `CompilerRounds` is 1.8 % better. The memory that one of 16 programs has alone was 164 kB and 168 kB in two runs,
+  and its record is 160 kB. The records stay as they are until the land, because `main` has other records since 768e5dd6e.
 - [ ] **B6: the report,** and the question for the land.
 
 ### The design of the regular expressions (part 4.5)
