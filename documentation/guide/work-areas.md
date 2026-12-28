@@ -29,19 +29,21 @@ The first round is the same in each area, and it changes nothing:
 
 ### One session can hold more than one area
 
-Name all of them in the text for the session. With these seven sessions, each area has an agent:
+Name all of them in the text for the session. With these eight sessions, each area has an agent:
 
 | Session | Areas |
 | --- | --- |
 | Giulia coordinator | Coordination |
-| Giulia plans | Plans, Documentation, Code quality |
+| Giulia plans | Plans, Documentation |
 | Giulia adversarial | Adversary, Security and licences |
+| Giulia simplify | Simplification |
 | Giulia compiler | Compiler, Compatibility, Library |
 | Giulia optimization | Performance, Memory management |
 | Giulia server | Server and store, Tests and CI, Agent tools, Live programs, Versions and teams |
 | Giulia projectured | The first large program, Executables, Releases and platforms |
 
-The Adversary never shares a session with an area that builds, because nobody finds the holes in their own work.
+The Adversary never shares a session with an area that builds, because nobody finds the holes in their own work. Simplification has a session of its own for the same reason: the author of a
+part sees why each special case is there, and a fresh reader sees that one rule could cover them.
 
 ## The rules for each area
 
@@ -60,7 +62,8 @@ The Adversary never shares a session with an area that builds, because nobody fi
 | --- | --- | --- | --- |
 | [Coordination](#coordination) | Giulia coordinator | Who does what now, and what lands next? | always |
 | [Plans](#plans) | Giulia plans | Do all plans together lead to the goal, without an overlap and without a contradiction? | always |
-| [Adversary](#adversary) | Giulia adversarial | Where is the system wrong, and where is the work of an agent wrong? | always |
+| [Adversary](#adversary) | Giulia adversarial | Where is the system wrong, where is the work of an agent wrong, and which requirement or decision is not right any more? | always |
+| [Simplification](#simplification) | Giulia simplify | Can the same behavior come from less code, with fewer special cases and with parts that combine? | always |
 | [Compatibility](#compatibility) | Giulia compatibility | How much of Julia does Giulia accept, and is each result the same? | always |
 | [Performance](#performance) | Giulia optimization | Is each number of Giulia as good as that of Julia, and does each gain stay? | always |
 | [Memory management](#memory-management) | Giulia memory management | Does each process need only the memory of its live data? | always |
@@ -73,12 +76,11 @@ The Adversary never shares a session with an area that builds, because nobody fi
 | [Agent tools](#agent-tools) | Giulia tools | How many commands, and how much text, does an agent need for a task? | with its plans |
 | [Live programs](#live-programs) | Giulia live programs | Does a program that runs take a change and keep its data? | with its plans |
 | [Versions and teams](#versions-and-teams) | Giulia versions | Do many agents and computers work on one program without a loss? | with its plans |
-| [Code quality](#code-quality) | Giulia simplify | Can a new agent change one part without reading the others? | one round each week |
 | [Documentation](#documentation) | Giulia documentation | Does a new reader reach the goal with the documents alone, and is each sentence true? | one round each week |
 | [Security and licences](#security-and-licences) | Giulia security | What can the code of another person do, and can we give each file away? | one round each month, and before a release |
 | [Releases and platforms](#releases-and-platforms) | Giulia releases | Can a stranger install a version, use it, and move to the next one? | from the first release on |
 
-When few agents can run, start them in the order of this table. The first three look at the work of all others, so they come first.
+When few agents can run, start them in the order of this table. The first four look at the work of all others, so they come first.
 
 ## The way of a plan
 
@@ -94,6 +96,7 @@ When few agents can run, start them in the order of this table. The first three 
 | 8 | the build | the area | a branch with its tests, its documents and its numbers |
 | 9 | the attack before the land | Adversary | programs that try to break the branch |
 | 10 | the end | Plans | the file in `plan/done/`, and a look whether the gain came that the plan promised |
+| 11 | the second look | Simplification | the code of the plan fits into the rest, or a list of what one general rule can replace |
 
 A repair of one fault needs no plan. It starts at step 7.
 
@@ -129,11 +132,13 @@ This is the work of an architect: one agent knows all plans, the open ones and t
 - **Signals:** two branches that change the same function, one decision number with two meanings, a question to the owner that already has an answer, a plan without a commit for a month.
 - **Reads:** all of [plan/pending/](../../plan/pending/), the titles in [plan/done/](../../plan/done/), [architecture-decisions.md](../design/architecture-decisions.md),
   [accepted-requirements.md](../requirement/accepted-requirements.md).
-- **Does not** approve a plan, give a step to a session, or write each plan itself.
+- **Does not** approve a plan, give a step to a session, or write each plan itself. It asks whether the texts agree with each other. Whether each one is still right is a question of the
+  Adversary.
 
 ### Adversary
 
-The Adversary tries to prove that the others are wrong. It works behind the scenes: it talks with the agent of the area, and the owner hears only of a point on which the two do not agree.
+The Adversary tries to prove that the others are wrong. It works behind the scenes: it talks with the agent of the area. The owner hears only of a point on which the two do not agree, and of
+a requirement or a decision that must change.
 
 - **Attacks the system:**
   - the language, the compiler, the server, the store, the memory. It looks first at new parts, and at places where two features meet;
@@ -145,6 +150,15 @@ The Adversary tries to prove that the others are wrong. It works behind the scen
   - *a number:* what it measures, how often it ran, what else ran beside it, and whether both sides did the same work;
   - *the word "done":* it tries the promised thing on `main`;
   - *the rules,* this document, and the choices of the coordinator.
+- **Attacks what is written.** An old text can hold the system back, although each new step follows it. So the Adversary reads the requirements, the decisions and the open plans in turn, and it
+  asks for each one:
+  - *a requirement:* does it still serve the goal, which test shows that it holds, what does it cost, and which requirement is missing?
+  - *a decision:* is its reason still true, and which code and which special cases exist only because of it? Would we decide the same today, with what we know now?
+  - *a plan:* is its problem still there, does a simpler way give most of the gain, and does the system get better when nobody builds it?
+  - *two of them together:* does one general rule make both of them unnecessary?
+
+  The result for each text is one word: keep, change or remove. A change or a remove comes with an example of the better system, what gets simpler, what gets lost, and the cost of the way
+  there. The owner decides about each one, and the area Plans then writes it into the documents.
 - **How it works:**
   - It gets the plan or the branch, and not the opinion of the author, so that it does not take over a mistake.
   - Each point has an example that another agent can run or read. A point without an example is a question, and it says so.
@@ -152,11 +166,36 @@ The Adversary tries to prove that the others are wrong. It works behind the scen
     repaired. Every other point stops nothing by itself.
   - Each plan and each branch gets one attack and one check of the answers, about 30 minutes for one part. A change of documents alone gets none.
   - When it does not agree with the author after the check, the coordinator shows both views to the owner.
+  - It reads the decisions in small parts, about ten in a week. The ones that the most code depends on come first. A decision that the owner kept comes back only with a new fact.
   - It keeps a list of what it tried and on which commit, so that the next session does not do it again.
 - **Signals:** a fault that a person or a large program found first. Then the question is why no attack found it.
-- **Reads:** [architecture-invariants.md](../rule/architecture-invariants.md), [questions.md](../package/compiler/questions.md),
-  [the random comparisons](testing-guide.md#the-random-comparisons).
-- **Does not** repair, build a feature, or attack the same point a second time after a good answer.
+- **Reads:** [accepted-requirements.md](../requirement/accepted-requirements.md), [architecture-decisions.md](../design/architecture-decisions.md),
+  [architecture-invariants.md](../rule/architecture-invariants.md), [questions.md](../package/compiler/questions.md), [the random comparisons](testing-guide.md#the-random-comparisons).
+- **Does not** repair, build a feature, change a requirement or a decision by itself, or attack the same point a second time after a good answer.
+
+### Simplification
+
+Each feature came as a step of its own, so the whole is more complicated than it has to be. This area makes the code smaller and clearer, and the system does exactly the same as before.
+
+- **Takes care of:**
+  - special cases: when three features each have a mechanism of their own, look for the small parts from which all three can be made;
+  - one place for each rule: two pieces of code that decide the same thing become one;
+  - the structure: a function does one thing, a part can be read without the others, and a table takes the place of a long chain of conditions;
+  - code in the right part, clear names, and comments that say what is;
+  - code that nothing uses, tests that prove the same thing two times, and probes that no plan needs.
+- **How it works:**
+  - It begins with a map of one part: the things that the part does, the mechanisms that it has for them, and the smallest set of mechanisms that is enough. Then it proposes the steps.
+  - Each step is small, it lands alone, and it holds no feature and no repair. When it finds a fault, the fault goes to its area first.
+  - The proof that the behavior is the same: no test changes its expected result, the random comparisons find no difference, the machine code of the test programs is equal byte for byte or the
+    reason is written, and no row of the measures gets worse.
+  - A step is good when there is less to know after it: fewer lines, fewer cases or fewer names. Code that only moved to another file is no simplification.
+  - A large change of the structure conflicts with each branch in work. So the coordinator gives it a place at which few branches change this part.
+  - When only a change of the behavior makes the code simpler, it gives the point to the Adversary, which asks whether the decision behind it is still right.
+- **Signals:** a repair that needed the same change in more than one place, a file that most branches change, a function that gets one more condition with each feature, and the largest files
+  of the compiler.
+- **Reads:** [architecture-rules.md](../rule/architecture-rules.md), [code-quality-rules.md](../rule/code-quality-rules.md), [naming-rules.md](../rule/naming-rules.md),
+  [system-anatomy.md](../design/system-anatomy.md).
+- **Does not** change the behavior, not even a message, and does not add a general mechanism for a case that nobody has yet.
 
 ### Compatibility
 
@@ -316,16 +355,6 @@ ProjecturEd is the test of all other areas: a feature that works in small progra
 - **Reads:** [program.md](../package/compiler/program.md), [git.md](../package/server/git.md), [the roadmap](../../plan/pending/the-roadmap.md),
   [GR-VERSIONS](../requirement/accepted-requirements.md#gr-versions), [GR-FIXED-MEANING](../requirement/accepted-requirements.md#gr-fixed-meaning).
 
-### Code quality
-
-- **Takes care of:**
-  - one place for each rule: two pieces of code that decide the same thing become one;
-  - code in the right part, clear names, comments that say what is, and no code that nothing uses;
-  - tests that prove the same thing two times, and probes that no plan needs.
-- **Signals:** a repair that needed the same change in more than one place, and a file that most branches change.
-- **Reads:** [architecture-rules.md](../rule/architecture-rules.md), [code-quality-rules.md](../rule/code-quality-rules.md), [naming-rules.md](../rule/naming-rules.md).
-- **Does not** change behavior. Equal machine code before and after a change is the best proof.
-
 ### Documentation
 
 - **Takes care of:**
@@ -376,6 +405,8 @@ This area starts with the first release. Until then, Giulia makes no promise for
 | two sessions that work on the same step, or a question without an answer | Coordination |
 | two plans that want the same thing, or that contradict each other | Plans |
 | a claim, a number or a plan that you do not believe | Adversary |
+| a requirement or a decision that costs more than it gives | Adversary, and then the owner decides |
+| code with many special cases, or one change that is necessary in many places | Simplification |
 
 ## Where the list comes from
 
@@ -390,7 +421,7 @@ quality in [ISO/IEC 25010:2023](https://www.iso.org/standard/78176.html), and [t
 | interaction capability | Agent tools, Documentation |
 | reliability | Server and store, Tests and CI, Live programs |
 | security | Security and licences |
-| maintainability | Code quality |
+| maintainability | Simplification |
 | flexibility | Executables, Releases and platforms |
 | safety, which is harm to people and things | none, because Giulia controls no machine |
 
