@@ -900,7 +900,7 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 - [x] **Part 3: the check, the join, the copies and the end of a block,** also in C. *Done when* the random programs of the model run on the C code too, with the same result as the machine of Julia.
 - [x] **Part 4: the language.** The six words, the input of the compiler, the check at each write, `make_beside`, the library, and the functions for stock Julia. The words for the sources of the compiler in `src/` come with part 7, which uses them first. *Done when* each row of the table in section 12.3 has a test with a write that is right, one that copies and one that joins.
 - [x] **Part 5: the tasks and the instances.** ([ArenaInstanceTest.jl](../../test/ArenaInstanceTest.jl), and the tests of the tasks with an arena for each method.) *Done when* section 12.7 has a test for each point, and an instance keeps its variables after a request that ended in a block.
-- [ ] **Part 6: the proof and the measures 1 to 3.** 10,000 random programs with arenas and tasks give the result of stock Julia. Then comes the land, with a new seed.
+- [ ] **Part 6: the proof and the measures 1 to 3.** 10,000 random programs with arenas and tasks give the result of stock Julia. Then comes the land, with a new seed. **The proof is done** ([section 12.15](#1215-what-the-build-changed-in-this-design)). The land waits for the word of the owner.
 - [x] **Part 7: the first use.** The five kinds of questions that have 96 % of the bytes that become free run in arenas, and the places that write into the tables of the program use `make_beside`. The probe found 7 of them. It needs the seed of part 6, because the compiler compiles itself. *Done when* the table of section 12.12 has its numbers. **Built,** and measured with the server that the tests build from the source. The owner chooses the limit.
 
 **Part 7 is new in this step.** Section 4 names only parts 2 and 3 of the older plan, and the first use was its part 4. Without part 7, no program gains anything after step 2.
@@ -915,14 +915,21 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 
 **The limits of the measures** are in [section 6](#6-the-measures): the same machine code without the word, 30 ns for an empty block, 2 ns for a check, and 1 µs for the end of a block with 1 GB.
 
-**The size.** Parts 2 to 4 add code to each executable, because the run process has it also when the program has no arena. Each number compares the branch `open-arenas` at d93efadfa with the branch `time-limit-sets-a-mark`, which it contains:
+**The size and the work.** Parts 2 to 4 add code to each executable, because the run process has it also when the program has no arena. Each number compares the branch `open-arenas` with the branch `time-limit-sets-a-mark`, which it contains. Both are exact measures of 2026-12-28:
 
 | | Before | With the arenas | |
 | --- | --- | --- | --- |
 | the smallest executable | 344,155 bytes | 368,731 bytes | +7.1 % |
 | the smallest executable with `--small` | 303,195 bytes | 323,675 bytes | +6.8 % |
-| the start of an executable | 203,155 instructions | 204,738 instructions | +0.8 % |
-| the compiler as a file compiles the source of 2bb1785 | 3,496.9 M instructions | 3,529.3 M instructions, at 6431e19e5 | +0.9 % |
+| `giulia` | 892,120 bytes | 936,880 bytes | +5.0 % |
+| the start of an executable | 203,155 instructions | 204,741 instructions | +0.8 % |
+| a build of the compiler after an edit of one function | 1,318 M instructions | 1,362 M instructions | +3.4 % |
+| the compiler as a file compiles a fixed source (2bb1785), which needs no search now | 3,480 M instructions | 3,515 M instructions | +1.0 % |
+| the compiler as a file compiles its own source, which also grew | 15,839 M instructions | 14,490 M instructions | -8.5 % |
+| its largest memory | 509,640 kB, the record | 389,388 kB | -23.6 % |
+| from a failed test to its report, 10000 functions, `advance` reaches all | 1,496 M instructions | 1,523 M instructions | +1.8 % |
+
+The other rows of small requests are within about 1 % of their records. The build after an edit needs more, because the compiler has a check at each write of a reference, so its machine code is 3.3 % larger than its record.
 
 About 13 kB of the 24.6 kB are machine code, and 3 kB are the tables for a walk of the stack. The rest fills pages. More than 2 % needs a word of the owner before the land.
 
@@ -948,7 +955,7 @@ same 448,787 states. The check ran 240,822 blocks, and no arena joined.
 | 38 % | 72.0 s | 81.2 s | 64 in 4.3 s | 1,900 in 0.4 s | 1.57 GB |
 | 25 % | 75.6 s | 89.7 s | 98 in 5.7 s | 4,255 in 0.7 s | 1.43 GB |
 
-The times have the noise of the other work. The counts of the searches and the memory do not depend on it as much. The percent holds for each limit of the common memory: the 256 MB, the bytes that live, and the 1 GB of a process that delays its
+These runs came before the first 1,000 answers of a request ran without an arena. The times have the noise of the other work. The counts of the searches and the memory do not depend on it as much. The percent holds for each limit of the common memory: the 256 MB, the bytes that live, and the 1 GB of a process that delays its
 searches. The 24 searches that stay come from the read of the program before its first question, from the write of the answers at the end, and from what the machinery of the questions makes in the common memory.
 
 ### 12.13 The risks of this step
@@ -993,6 +1000,17 @@ No result of a program changes by these points. Each one is a proposal of the bu
   that join while the compiler as a file compiles a fixed source, and its limit is 0.
 - After a join, a long computation gets a new arena, and its older values then refer to newer ones. So one first join often gives later ones: 5,800 here.
 - The source of the compiler had no closure before. The build from Julia now gives the closures of the compiler a place in the table of the functions (`number_slots` in [CompilerCode.jl](../../src/CompilerCode.jl)).
+- **The first 1,000 answers of a request run without an arena.** While a block is open, each write of a reference runs the whole check, about 25 instructions. A small request never needs a search, so it paid 2 to 4 % and gained nothing. With the
+  limits 0, 500 and 1,000, the compiler as a file compiles its own source with one search and 14,518 to 14,532 M instructions. With 2,000 and 4,000 it needs two searches and 15,109 to 15,488 M.
+- **`make_beside` and `place_beside` are one test while no block is open.** Before, each one called the run process two times. That cost 4 % in a request that reads 10,000 stored answers.
+- **A search has its small functions in its loops again.** The arenas call the same functions, so the C compiler put them outside, and a search needed 21 % more instructions. One number, the size of the memory that a search covers as a whole, now
+  decides about most references.
+
+**The proof of part 6,** on 2026-12-28:
+
+- 10,000 random programs with arenas and tasks gave the results of stock Julia in 30,000 calls at bee7b52cc, and 2,000 more programs in 6,000 calls at 87889761c.
+- The C test ran 100 times with 400 random programs each, and it finds all 36 planted faults of the C code. One of them was too rare for the random programs, so it has a fixed case now.
+- The near test files pass: 10 files for part 7 and the arenas, and 5 files for the search.
 
 **Rules that the random programs found.** Each one has a planted fault in the test:
 
