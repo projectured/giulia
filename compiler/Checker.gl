@@ -3050,8 +3050,7 @@ function has_made_keywords(checker::FunctionChecker)
     return !checker.is_request && has_keyword_part(checker.program.names, checker.slot) && find_code_definition(checker.program, checker.slot) == 0
 end
 
-# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type. Two functions have two types, and an
-# array of them is a `Vector{Function}`. An array of more than one kind of number has the type to which an operation changes them.
+# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type.
 function find_array_type!(checker::FunctionChecker, node::Node)
     if node.kind == NODE_LIST_ARRAY && node.name != 0
         return find_typed_array_type!(checker, node)
@@ -3059,53 +3058,48 @@ function find_array_type!(checker::FunctionChecker, node::Node)
         node.kind = NODE_LIST_ARRAY
         return find_list_array_type!(checker, node)
     end
-    return find_value_array_type!(checker, node, node.children, find_argument_types!(checker, node))
+    types = find_argument_types!(checker, node)
+    type = find_value_array_type!(checker, node, types)
+    element = 0
+    if type != 0 && !is_run_array(checker.program, types)
+        element = get_element_type(checker.program.names, type)
+    end
+    for index in 1:length(types)
+        # Each value goes to a place of this type, as in `Item[a, b]`.
+        if types[index] == element || element == 0
+            node.children[index] = get_unplaced_value(node.children[index])
+        else
+            found = place_child!(checker, node, index, types[index], element)
+            check_placed_value!(checker, get_unplaced_value(node.children[index]), found, element, "this array")
+        end
+    end
+    return type
 end
 
-# The same for the array `node` with some values and their types.
-function find_value_array_type!(checker::FunctionChecker, node::Node, values::Vector{Node}, types::Vector{Int})
+# The same for the array `node` with values of some types. Two functions have two types, and an array of them is a `Vector{Function}`.
+function find_value_array_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     names = program.names
-    type = types[1]
-    if checker.hides_types && has_number(types, 0)
-        return 0                             # each value can change the type of the elements
-    elseif type != 0 && is_function_type(names, type)
-        for index in 2:length(types)
-            other = types[index]
-            if other == 0 || !is_function_type(names, other)
-                if other != 0
-                    add_check_error!(checker, values[index], combine_texts(["this array needs a function, ", describe_value(checker, values[index]), " gives ",
-                        get_text(names, other)]))
-                end
-                type = 0
-            elseif type != 0
-                type = join_types(program, type, other)
-            end
-        end
-        if type == 0
-            return 0
-        end
-        return get_vector_type(names, type)
-    elseif type == NAME_VAL
+    if has_number(types, 0)
+        return 0
+    end
+    is_open = is_run_array(program, types)
+    element = find_element_type(program, types, is_open)
+    if element != NO_ELEMENT_TYPE && get_needed_type(names, element) == NAME_VAL
         add_check_error!(checker, node, "write `Val[...]` for an array with a `Val`; Julia gives an array without a written type the type of the value, such as `Vector{Val{:dark}}`")
         return 0
-    elseif is_run_array(program, types)
-        if has_number(types, 0)
-            return 0
+    elseif element == NO_ELEMENT_TYPE
+        texts = String[]
+        for type in types
+            push!(texts, get_text(names, type))
         end
-        return find_run_array_type(program, types)
-    end
-    for index in 2:length(types)
-        if type != 0 && is_real_type(type) && is_real_type(types[index])
-            type = find_common_number_type(type, types[index])
-        elseif type != 0
-            check_found_type!(checker, values[index], types[index], type, "this array")
-        end
-    end
-    if type == 0
+        add_check_error!(checker, node, combine_texts(["write `Any[...]` for an array with values of the types ", join_texts(texts, ", "),
+            "; Julia gives it a type that is not in the language yet"]))
         return 0
+    elseif is_open
+        return find_run_array_type(program, element)
     end
-    return get_vector_type(names, type)
+    return get_vector_type(names, element)
 end
 
 # The type of `[first, rest...]`. The values of the run give it when a list can be empty or can have values of another type than the other parts. As in Julia,
@@ -3120,6 +3114,8 @@ function find_list_array_type!(checker::FunctionChecker, node::Node)
     parts = read_tuple_parts(names, type)
     types = copy(parts.types)
     if parts.repeated != 0
+        # Two times, because a list gives any number of values.
+        push!(types, parts.repeated)
         push!(types, parts.repeated)
     elseif length(types) == 0
         return get_vector_type(names, NAME_ANY)
@@ -3134,15 +3130,11 @@ function find_list_array_type!(checker::FunctionChecker, node::Node)
     if has_exact_types && has_one_type && has_value
         return get_vector_type(names, types[1])
     elseif has_exact_types && parts.repeated == 0
-        values = Node[]
-        for part_type in types
-            push!(values, node)
-        end
-        return find_value_array_type!(checker, node, values, types)
+        return find_value_array_type!(checker, node, types)
     elseif !has_value
         push!(types, NAME_ANY)
     end
-    return find_run_array_type(program, types)
+    return find_run_array_type(program, find_element_type(program, types, true))
 end
 
 # Whether some values and lists have a value in each run.

@@ -196,8 +196,8 @@ with the name `Box` looks: the calls of its values, the limits of the type param
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
 - **An element of a new array and a field that a `new` leaves out** are 0, or `nothing` when the type is a union with `Nothing` and no type of the union is or holds an address in Julia. Only the run knows the type, so
   `has_no_address` asks the descriptions, as the function with this name in [Checker.gl](../../../compiler/Checker.gl) asks the types.
-- **The two files `TypeMatch.h` and `MadeType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code runs one time
-  for each list of types.
+- **`TypeMatch.h`, `MadeType.h`, `JoinedType.h` and `PromotedType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code
+  runs one time for each list of types. The type of an array `[a, b]` is found again for each array with values of two types.
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **The names of the made types have at most 16 MB together,** because the name of `Two{T,T}` is two times as long as that of `T`, and the memory of these names is outside of the memory limit of a run. The name that
   passes this limit ends the run in the same way. The reason says which of the two limits it is: "the run made more than 65536 types" or "the run made types whose names have more than 16 MB".
@@ -542,6 +542,8 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
+| [JoinedType.h](../../../runtime/JoinedType.h) | a part of `Machine.c`: the nearest type above two types that only the run knows, as `typejoin` of Julia |
+| [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
 | [SymbolText.h](../../../runtime/SymbolText.h) | the classes of the characters in a name and in an operator, and the operators with a sign of ASCII, from the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |

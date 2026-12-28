@@ -4100,6 +4100,15 @@ void forget_known_types(void) {
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"
+#if !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
+#include "JoinedType.h"
+#include "PromotedType.h"
+#if !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 // An element that has no value yet ends the run, as an index of it does.
 void check_element(char **table, const Array *array, const char *element) {

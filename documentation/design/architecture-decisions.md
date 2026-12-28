@@ -6425,3 +6425,19 @@ of the processor. The processor then waits for the memory. So the search holds t
 - **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
   about the same for an array.
 - **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.
+
+## 285. An array without a written type has the type of Julia
+
+**Built** ([ArrayType.gl](../../compiler/ArrayType.gl), [JoinedType.h](../../runtime/JoinedType.h), [PromotedType.h](../../runtime/PromotedType.h)). **The owner** decided on 2026-12-26 that a list of values with two types gets the type of
+Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md)), and approved the build on 2026-12-28. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#an-array-without-a-written-type) has the rule.
+
+- **The compiler finds the type when it knows the types of the values, and the run process finds the others.** Both have the rule of Julia: `promote_type` from the first value to the last one, with `typejoin` for two types without an own rule.
+- **A value then goes to a place of this type,** as in `Shape[a, b]`. The check puts the call of `convert` around it, and the code of a run asks the run process again with the value that the method gives
+  ([decision 281](#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). Only one of two arrays or one of two pairs can need this, so each other array has no code for it.
+- **The checker gets a type above each type of the run.** Two values of the type `Box{<:Shape}` give an array whose elements have the type `Box`, and not `Box{<:Shape}`, because Julia joins no parts in braces.
+- **`Pair` comes from the method of `=>`.** The run process makes the type `Pair{Symbol,Any}` from the forms of the name `Pair`, and the code gives it this name. A program without the library has no pairs, so its code names none.
+- **A type that the language does not have is an error.** Julia gives `NamedTuple{(:a,)}` for two tuples with the same names. The error names the form `Any[...]`.
+- **Rejected: a union of the types of the values,** such as `Union{Circle,Square}`. A `push!` of a third shape works in Julia and would fail here.
+- **Shown by:** [ArrayTypeTest.jl](../../test/ArrayTypeTest.jl). Random groups of two and three values, with known and with open types, have the type and the elements of stock Julia. A call with the array selects the method of Julia, so the
+  type of the checker is above that of the run.

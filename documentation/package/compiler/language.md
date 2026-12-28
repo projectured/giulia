@@ -249,6 +249,26 @@ never hold for the types of the values, such as `x isa Label` for `x::Int`, neve
 A variable that gets values of two types has the wider of the two types, or a union with `Nothing`, as in `best = nothing` and later
 `best = label`. Two other types are an error.
 
+### An array without a written type
+
+`[a, b]` has the type of Julia for values of two types ([decision 285](../../design/architecture-decisions.md#285-an-array-without-a-written-type-has-the-type-of-julia)). The array finds one type for all its values, from the first value to
+the last one, and changes each value into it:
+
+| Values | Example | Type |
+| --- | --- | --- |
+| two kinds of numbers | `[1, 2.5]` | `Vector{Float64}`, the type of the sum |
+| two arrays | `[[1], [2.5]]`, `[[1], ["a"]]` | `Vector{Vector{Float64}}`; `Vector{Vector}` when none of the arrays has the type for both |
+| two pairs | `[:a => 1, :b => "x"]` | `Vector{Pair{Symbol,Any}}`: each part has a type for both |
+| `nothing` and another value | `[nothing, 1]` | `Vector{Union{Nothing,Int}}` |
+| two structs | `[Circle(1), Square(2)]` | `Vector{Shape}`, the nearest type above both |
+| two types with the same name before the braces | `[Box(1), Box("a")]` | `Vector{Box}` |
+| two tuples | `[(1, 2), (2.5, 2)]` | `Vector{Tuple{Real,Int}}`: the parts join one by one, and no number changes there |
+| each other two types | `[1, "a"]` | `Vector{Any}` |
+
+- **It is the same when only the run knows the types.** For the compiler, the array then has a type above each type that the run can find: `Vector{<:Shape}` for two values of the type `Shape`.
+- **Some arrays need a written type,** because Julia gives them a type that the language does not have: tuples with the same names and other types, as `[(a = 1,), (a = 2.5,)]`, and two ranges of different types. The error names the form to
+  write, `Any[...]`. When only the run knows the types, `[a, b]` with a `Dict{Int,Int}` and a `Dict{Int,String}` is such an array too, and the run ends.
+
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
 ([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
@@ -378,7 +398,7 @@ end
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
-| an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type of its values, and when a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
+| an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type that Julia finds for its values ([below](#an-array-without-a-written-type)). When a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
 | a text | `length`, which counts the characters and so reads the whole text, `codeunit`, `ncodeunits`, which gives the count of the bytes at once, `==`, `String(copy(bytes))`, `String(text)`, which is the text itself, `String(value)` of another value ([below](#the-methods-of-string)), `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
@@ -471,7 +491,7 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 | --- | --- |
 | a field, also in a call of the default constructor and of `new` | `point.x = 4`, `Point(1, 2)` |
 | an element of an array | `sizes[1] = 3`, `push!(sizes, 2)`, `Float64[1, 2]` |
-| an array of two kinds of numbers, whose type is that of the sum | `[1, 2.5]` is a `Vector{Float64}` |
+| [an array without a written type](#an-array-without-a-written-type) with two kinds of numbers, whose type is that of the sum | `[1, 2.5]` is a `Vector{Float64}` |
 | the result of a method with a written type | `return 1` in `function f()::Float64` |
 | a scoped value in a `with` | `with(f, SCALE => 2)` |
 

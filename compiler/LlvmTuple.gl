@@ -177,8 +177,11 @@ function write_list_array!(writer::LlvmWriter, node::Node)::String
         end
     end
     types = ""
-    if node.name != 0 && find_change_slot(writer.checker.program, NAME_ANY) != 0
-        types = write_change_types!(writer)              # a part that needs a method of `convert` ends the run with this reason (`convert_part`)
+    has_change = find_change_slot(writer.checker.program, NAME_ANY) != 0       # a part that needs a method of `convert` ends the run with this reason (`convert_part`)
+    if number == "0"
+        types = write_array_types!(writer, has_change)
+    elseif has_change
+        types = write_change_types!(writer)
     else
         types = write_language_types!(writer)
     end

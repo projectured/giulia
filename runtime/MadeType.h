@@ -1179,19 +1179,22 @@ static int64_t find_value_type(char **table, const char *value) {
     return find_or_add_type(table, &tuple, &is_new);
 }
 
-// The type of the elements of the array `[a, b]`, which starts as 0: Julia changes numbers to one type, and each other array here has values of one type.
+// The types of the values of the array `[a, b]`, from the first value on. A value with the type of the value before it adds none, and the list stays empty for one type.
 typedef struct {
-    int64_t type, kind;
-} ElementType;
+    int64_t last;                       // the type of the last value, or 0
+    FormTypes types;
+} ElementTypes;
 
-static void add_element_value(char **table, ElementType *element, char *value, const int64_t *types) {
-    int64_t kind = read_operand(table, value).kind, type = find_value_type(table, value);
-    if (!element->type) *element = (ElementType){type, kind};
-    if (type == element->type) return;
-    if (!is_number_kind(element->kind) || !is_number_kind(kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
-    element->kind = find_common_kind(element->kind, kind);
-    element->type = types[number_kinds[element->kind].type];
+static void add_element_value(char **table, ElementTypes *found, const char *value) {
+    int64_t type = find_value_type(table, value);
+    if (type == found->last) return;
+    if (found->last && !found->types.count) add_form_type(&found->types, false, found->last);
+    if (found->last) add_form_type(&found->types, false, type);
+    found->last = type;
 }
+
+// The type of the elements for these types, and `runtime/PromotedType.h` finds it. It frees the list.
+static int64_t find_element_type(char **table, ElementTypes *found, const int64_t *types);
 
 static int64_t make_vector_type(char **table, int64_t type) {
     FormTypes parts = {0};
@@ -1204,9 +1207,9 @@ static int64_t make_vector_type(char **table, int64_t type) {
 // An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
     if (!type) {
-        ElementType found = {0};
-        for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index], types);
-        type = make_vector_type(table, found.type);
+        ElementTypes found = {0};
+        for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index]);
+        type = make_vector_type(table, find_element_type(table, &found, types));
     }
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
@@ -1245,15 +1248,15 @@ static char *convert_part(char **table, int64_t type, char *part, const int64_t 
 // element throws before a value changes its type, as in Julia.
 static Array *collect_list(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types) {
     const SourceWalk start = {.sources = values, .are_lists = are_lists, .types = types, .source_count = count};
-    ElementType found = {0};
+    ElementTypes found = {0};
     int64_t part_count = 0, last_type = 0;
     for (SourceWalk walk = start; find_next_source_part(table, &walk); part_count++) {
         // Two tuples of an open type can have different types.
         bool is_tuple_part = walk.inline_type || is_open_tuple_kind(find_julia_part((const TypeDescription *)table[walk.type])->kind);
-        if (!type && (is_tuple_part || walk.type != last_type)) add_element_value(table, &found, take_source_part(table, &walk), types);
+        if (!type && (is_tuple_part || walk.type != last_type)) add_element_value(table, &found, take_source_part(table, &walk));
         last_type = walk.type;
     }
-    if (!type) type = part_count ? make_vector_type(table, found.type) : empty;
+    if (!type) type = part_count ? make_vector_type(table, find_element_type(table, &found, types)) : empty;
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     bool holds_objects = holds_address(find_julia_part((const TypeDescription *)table[element]));

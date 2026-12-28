@@ -273,16 +273,10 @@ function is_run_array(program::Program, types::Vector{Int})
     return false
 end
 
-# The type of such an array for the checker: `Vector{<:Item}` for values of the type `Item`.
-function find_run_array_type(program::Program, types::Vector{Int})
-    element = types[1]
-    for type in types
-        element = join_types(program, element, type)
-    end
-    if element == 0
-        element = NAME_ANY
-    end
-    return open_unknown_type(program.names, get_vector_type(program.names, make_unknown_type(program.names, make_number_text(1), element)))
+# The type of such an array for the checker: `Vector{<:Item}` for elements below `Item`.
+function find_run_array_type(program::Program, element::Int)
+    names = program.names
+    return open_unknown_type(names, get_vector_type(names, make_unknown_type(names, make_number_text(1), element)))
 end
 
 # The unknown types of the code of a method with type parameters, in the order of the type parameters.
@@ -408,18 +402,21 @@ function write_run_array!(writer::LlvmWriter, node::Node)
             get_type_number!(writer, node.type)
         end
     end
-    change = 0
-    if node.kind == NODE_TYPED_ARRAY
-        change = find_list_change(writer.checker.program, node.children)
-    end
+    change = find_array_change(writer.checker.program, node)
     count = make_number_text(length(node.children))
+    types = ""
+    if node.kind == NODE_ARRAY && length(node.children) > 1
+        types = write_array_types!(writer, change != 0)
+    elseif change == 0
+        types = write_language_types!(writer)
+    else
+        types = write_change_types!(writer)
+    end
     if change == 0
-        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ",
-            write_language_types!(writer), ")"])
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ", types, ")"])
     end
     round = write_list_start!(writer)
-    array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ",
-        write_change_types!(writer), ")"])
+    array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ", types, ")"])
     write_list_end!(writer, change, round, values, array)
     return array
 end

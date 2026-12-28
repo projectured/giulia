@@ -234,20 +234,19 @@ const MADE_CALLS = [["$name(hide($value), hide($other))" for (index, name) in en
                      for (value, other) in [collect(zip(MADE_VALUES, MADE_VALUES)); shuffle(Xoshiro(index), MADE_PAIRS)[1:60]]];
                     ["make_again(hide($value), 5)" for value in MADE_VALUES]]
 
-# `[a, b]` takes values of one type, or numbers, which Julia changes to one type.
+# `[a, b]` has the type of Julia for values of one type, for numbers, which Julia changes to one type, and for values of two types.
 const COLLECTED_NUMBERS = ["1", "2.5", "1.5f0", "true", "UInt8(7)", "Int8(-3)"]
 const COLLECTED_CALLS = [["collect_own(hide($value), hide($value))" for value in [MADE_VALUES; "(1, 2)"]];
-                         ["collect_own(hide($value), hide($other))" for value in COLLECTED_NUMBERS for other in COLLECTED_NUMBERS]]
+                         ["collect_own(hide($value), hide($other))" for value in COLLECTED_NUMBERS for other in COLLECTED_NUMBERS];
+                         ["collect_own(hide($value), hide($other))" for (value, other) in [("1", "\"x\""); ("(1, 2)", "(1, \"x\")"); shuffle(Xoshiro(0), MADE_PAIRS)[1:60]]]]
 
 @testset "a general code makes and tests values of types that only the run knows" begin
     # The run changes no array into one of another type, and a stop says it.
     differences = find_call_differences(MADE_TYPES, [MADE_CALLS; COLLECTED_CALLS])
     @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of"), differences) == []
     @test length(differences) < 150
-    text, runs = make_call_program(MADE_TYPES, ["collect_own(hide(1), hide(\"x\"))", "collect_own(hide((1, 2)), hide((1, \"x\")))", "make_empty(hide((1, 2)), 1)"])
-    different, tuples, type = run_calls(compile_program(text), runs)
-    @test (different.outcome, different.text) == (Giulia.stopped, "an array of values with different types, whose types only the run knows, is not in the language yet")
-    @test (tuples.outcome, tuples.text) == (different.outcome, different.text)
+    text, runs = make_call_program(MADE_TYPES, ["make_empty(hide((1, 2)), 1)"])
+    type = only(run_calls(compile_program(text), runs))
     # The selection finds no type for the parts of a tuple.
     @test (type.outcome, type.text) == (Giulia.stopped, "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet")
 end

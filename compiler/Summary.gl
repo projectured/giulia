@@ -2387,9 +2387,10 @@ end
 function add_run_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     add_make!(facts, checker, node.type, node)
     value = add_new_value!(facts, 0, node)
+    takes_change = node.kind != NODE_ARRAY || find_array_change(checker.program, node) != 0
     for child in node.children
         add_held_value!(facts, checker, get_argument(child), value, NAME_ANY, node)
-        if node.kind != NODE_ARRAY
+        if takes_change
             add_change_call!(facts, checker, get_argument(child).type, 0, node)
         end
     end

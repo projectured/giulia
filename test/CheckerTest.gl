@@ -4805,7 +4805,7 @@ function test_checker_finds_the_errors_of_arrays_and_loops()
         StatementCase("Int[1] = 2", "Int is a type, so this is an array with its elements, and no place for a value"),
         StatementCase("y = v[true]", "an index needs Int, the value gives Bool"), StatementCase("x[1] = 2", "an index needs an array or a text, x gives Int"),
         StatementCase("push!(v, nothing)", "this array needs Int, nothing gives Nothing"),
-        StatementCase("w = [1, 2.5, 'a']", "this array needs Float64, the value gives Char"),
+        StatementCase("w = Float64[1, 2.5, \"a\"]", "this array needs Float64, the value gives String"),
         StatementCase("x = 2.5", "x is Int, the value gives Float64"), StatementCase("for y in x\n end", "`for` needs an array or a text, x gives Int"),
         StatementCase("for y in 1:true\n end", "`for` needs Int, the value gives Bool"), StatementCase("while x\n end", "`while` needs Bool, x gives Int")]) == ""
 end
