@@ -161,7 +161,7 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
     for name in collect_result_names(definition.tree)
         push!(variables, name)
     end
-    add_closure_variables!(variables, names, definition.tree)
+    add_inner_variables!(variables, names, definition.tree)
     for use in collect_uses(names, definition.tree)
         name = get_used_name(names, use)
         if is_thing_number(get_text(names, name))
@@ -188,7 +188,7 @@ function show_quoted_names!(bound::BoundProgram, tree::Node)
     for quoted in bound.quoted_programs
         for node in list_quotes(tree)
             variables = collect_quote_variables(names, node)
-            add_closure_variables!(variables, names, node.children[1])
+            add_inner_variables!(variables, names, node.children[1])
             for use in collect_quote_uses(names, node)
                 name = get_used_name(names, use)
                 if is_thing_number(get_text(names, name))

@@ -1072,6 +1072,8 @@ const STOP_BODIES = [
     "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
     "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
+    "items = [x + V for x in [N, 2]]", "items = [x for x in [N, V]]", "items = [x for x in [N, 2] if x == V]", "items = [x + y for x in [N, 2] for y in [N, V]]", "items = Int[V for x in [N, 2]]",
+    "items = Any[N, [x for x in [V]], N]", "count = length([x for x in N:V])",
     "for (place, item) in enumerate([N, V])\n  count = item\n end", "for (place, item) in enumerate([N, 2])\n  count = place + V\n end", "for (one, two) in zip([N, 2], [V])\n  count = two\n end",
     "for (one, two) in zip([V], [N, 2])\n  count = two\n end", "count = lastindex(Walk(V))",
     "count = convert(Int, V)", "count = convert(Int, N) + V", "part = convert(Float64, N) + V",
