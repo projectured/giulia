@@ -121,7 +121,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
-| 282 | a time limit that ends a run while the table of the selected methods grows leaves a wrong size, so the next run can read behind the table. The branch of 262 can cover it. | read in the code; no run showed it |
+| 282 | a time limit that ends a run while the table of the selected methods grows leaves a wrong size, so the next run can read behind the table. The branch of 262 covers it, except for a run that comes to no check for 1 s. | read in the code; no run showed it |
 
 **A program that Julia takes, and Giulia refuses.**
 
