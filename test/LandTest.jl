@@ -293,22 +293,23 @@ end
     report = mktempdir() do folder
         write(joinpath(mkpath(joinpath(folder, "test")), "known-differences.tsv"),
               "# a comment\ncause\tfault\tkinds\tdate\tpattern\n" * join("$cause\t1\tstore\t$(startswith(cause, "new") ? "2999" : "2020")-01-01\tx\n" for cause in list))
-        # The run 7 is this night, with two jobs. The run 6 is the night before, and its last job has the counts.
+        # This night is the run 7, and two of its jobs gave a file. The run 6 is the night before, and its last job has the counts.
+        for (job, text) in ("store" => "known cause old-and-back: store, seed 1\n", "store 2" => "known cause old-and-back, other: store, seed 2\n", "forms" => "")
+            write(joinpath(mkpath(joinpath(folder, "causes", "causes of $job")), "causes.txt"), text)
+        end
         write(joinpath(folder, "gh"), raw"""
             #!/bin/bash
             time=2026-01-01T02:00:00.1Z
             case "$*" in
-              "run list"*) echo 6 ;;
-              *runs/7/jobs*) echo 71; echo 72 ;;
+              "run list"*) echo 7; echo 6 ;;
               *runs/6/jobs*) echo 61 ;;
-              *jobs/71/logs*) printf "$time known cause old-and-back: store, seed 1\r\n$time seed 5: a difference\n" ;;
-              *jobs/72/logs*) printf "$time known cause old-and-back, other: store, seed 2\n" ;;
-              *jobs/61/logs*) printf "$time old-and-needed: 3 rounds\n$time old-and-lost: 0 rounds\n" ;;
+              *jobs/61/logs*) printf "$time old-and-needed: 3 rounds\r\n$time old-and-lost: 0 rounds\n" ;;
+              *) echo "no answer for $*" >&2; exit 1 ;;
             esac
             """)
         chmod(joinpath(folder, "gh"), 0o755)
         command = joinpath(dirname(@__DIR__), ".github", "report-known-causes.sh")
-        readlines(addenv(Cmd(`$command`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "owner/project", "GITHUB_RUN_ID" => "7", "GITHUB_STEP_SUMMARY" => nothing))
+        readlines(addenv(Cmd(`$command causes`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "owner/project", "GITHUB_RUN_ID" => "7", "GITHUB_STEP_SUMMARY" => nothing))
     end
     @test report == ["old-and-needed: 0 rounds", "old-and-lost: 0 rounds, no round of 30 days needed this line: take it away", "new-and-lost: 0 rounds", "old-and-back: 2 rounds"]
 end
