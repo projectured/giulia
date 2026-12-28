@@ -46,6 +46,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
 | `memory-profile` | Giulia memory profiler | steps 3 and 4 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md): the memory of a function and of the server. Then a design without code: which values stay alive, and what holds them. | the memory of a function is built; the server is in work |
+| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
 | `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
