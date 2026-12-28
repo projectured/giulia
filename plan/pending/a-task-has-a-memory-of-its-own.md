@@ -969,7 +969,12 @@ searches. The 24 searches that stay come from the read of the program before its
 
 The assistant asked on 2026-12-28 if the design is approved with the differences D1 to D5, and if part 7 belongs to this step. The owner answered both with *"Yes, let's go"*.
 
-**Still open:** the size of an executable when it grows by more than 2 % (part 3), the limit of the common memory (part 7), and each land.
+**The size of an executable and the limit of the common memory.** The assistant asked on 2026-12-28 for two choices, and the owner answered *"I agree"* to both:
+
+- Each executable has no tables for a walk of the stack, so it is about as large as before the arenas. A debugger or a profiler can lose the callers of a C function ([decision 171](../../documentation/design/architecture-decisions.md#171-a-small-build-leaves-out-the-names-for-a-debugger)).
+- The common memory of a request has 50 % of its limit.
+
+**Still open:** each land.
 
 **No arenas for the compiler inside a Julia process.** The test files call the compiler from Julia, and there each program of the compiler has one region without pages. So `run_in_arena` is a plain call, and `SelfCompileTest`, `QuestionTest`, `KeptAnswerTest` and
 `KeptBoundTest` keep the garbage of all questions until the program ends. On 2026-12-28, the owner had to give `SelfCompileTest` a higher memory limit and asked if arenas would help. The assistant proposed pages for this region. **The owner:** *"we can ignore this then

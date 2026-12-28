@@ -56,7 +56,8 @@ give almost nothing back. A program can also start a search with `GC.gc()`, as i
 
 **A request of the server searches late.** Its process ends with its answer, and then all its memory goes back to the system. So the server calls `delay_searches` at the start of the process. A search that is
 due then reads how much memory the process can still take (`read_free_memory`): the free memory of the machine, or less when the control group of the process or a group above it has a limit. With 8 GB or
-more, the search waits for 256 MB more, and then it reads the free memory again. The last limit is 1 GB, or a quarter of a region with less than 4 GB. With less than 8 GB, the search starts at once.
+more, the search waits for 256 MB more, and then it reads the free memory again. The last limit is 512 MB: `delay_searches` also gets the part of 1 GB, or of a quarter of a smaller region, and the server gives 50 %. The same part holds for the bytes that
+live: when more than 1 GB lives, the next search starts after half as many new bytes. With less than 8 GB, the search starts at once.
 The memory of files that the system can take back counts as free, for the machine and for a group.
 
 The pages that such a search frees stay for the run, because a new page from the system costs more than a clear. A process that lives long goes back to the limits of the table with `end_search_delay`: the next

@@ -4269,6 +4269,9 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 - **The default keeps the names.** A person who looks at a crash in C with a debugger, or at the time of a run with a profiler, reads them. The names of the program of
   the build, which the lines at the end of a run show, are in both files.
 - **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
+- **No executable has the tables for a walk of the stack,** with or without `--small`: `compile.sh` gives `cc` the options `-fno-asynchronous-unwind-tables` and `-fno-unwind-tables`. **The owner** agreed on 2026-12-28, when the arenas of
+  [decision 294](#294-a-block-can-have-a-memory-of-its-own) made each executable 5 to 7 % larger. The tables need 37 kB of the smallest executable, and only a debugger or a profiler reads them. No code of Giulia does. **Cost:** a debugger or a profiler
+  still shows the function that runs, but it can lose the callers of a C function.
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
 
@@ -4707,7 +4710,7 @@ const Checked = restrictions(condition, exact_types)
 
 **Built in [Machine.c](../../runtime/Machine.c), [Server.gl](../../server/Server.gl) and [Holder.gl](../../server/Holder.gl)** by step 1 of
 [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the late search and the limit of 8 GB with the plan on 2026-12-23. The way to
-build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB. The limits of
+build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, and since [decision 294](#294-a-block-can-have-a-memory-of-its-own) 512 MB. The limits of
 [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when less than 8 GB of memory are free.
 
 - **Why:** each search goes through all values that live, and they grow with the program: up to 429 MB for 9,200 functions. The check takes 17.7 GB for them, so with the usual limits it searches 58 times, which takes

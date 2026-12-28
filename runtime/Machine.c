@@ -4376,6 +4376,7 @@ typedef struct {
     int64_t (*read_free_memory)(void);  // in a process that uses it (`delay_searches`, `watch_free_memory`), or NULL
     bool is_delayed;                    // a search that is due waits (`delay_searches`)
     int64_t delay_reserve;              // while this function gives as many bytes or more
+    int64_t delay_percent;              // the part of the largest delay, and of the bytes that live, after which such a process searches
     int64_t watched_page;               // the first page that `watch_free_memory` watches, or the number of the pages of the region
     int64_t watch_reserve;              // the bytes that the system must have beside a new page from there on
     int64_t watched_room;               // the bytes that the run can take from the system before it reads the free memory again
@@ -5328,15 +5329,19 @@ static void correct_pointers(char **table) {
     run_together(table, count, correct_together);
 }
 
+// The part of a limit of the common memory that `delay_searches` gave to this process.
+static int64_t compute_delay_part(int64_t size) { return memory.is_delayed ? size / 100 * memory.delay_percent : size; }
+
 // The bytes after which the next search starts outside of the tests, when the values that live after a search have `live` bytes. A search costs time for the
 // values that live, so with `SEARCH_FACTOR` times as many bytes between two searches, the searches stay a small part of the run. A run with few live
 // values then uses the same pages again and again. A quarter of a small region is the largest size, so that a move finds free pages. A run in which
-// more lives than this takes as many bytes as live.
+// more lives than this takes as many bytes as live, or the part of them that `delay_searches` gave.
 static int64_t compute_search_size(int64_t live) {
     int64_t size = live > LARGEST_SEARCH_SIZE / SEARCH_FACTOR ? LARGEST_SEARCH_SIZE : live * SEARCH_FACTOR;
     if (size < SMALLEST_SEARCH_SIZE) size = SMALLEST_SEARCH_SIZE;
     if (size > (int64_t)memory.size / 4) size = (int64_t)memory.size / 4;
-    return size > live ? size : live;
+    const int64_t part = compute_delay_part(live);
+    return size > part ? size : part;
 }
 
 // Reads the start of a small file of the system as a text. Without the file, the text is empty. A search can come between a call of C and the read of its
@@ -5386,8 +5391,8 @@ static int64_t read_free_memory(void) {
 
 static bool has_delay_reserve(void) { return memory.is_delayed && memory.read_free_memory() >= memory.delay_reserve; }
 
-// The most bytes that a run takes before a search that waits: `LARGEST_DELAY`, or a quarter of a smaller region.
-static int64_t get_last_delay(void) { return (int64_t)memory.size / 4 < LARGEST_DELAY ? (int64_t)memory.size / 4 : LARGEST_DELAY; }
+// The most bytes that a run takes before a search that waits: the part of `LARGEST_DELAY`, or of a quarter of a smaller region.
+static int64_t get_last_delay(void) { return compute_delay_part((int64_t)memory.size / 4 < LARGEST_DELAY ? (int64_t)memory.size / 4 : LARGEST_DELAY); }
 
 // Whether a search that is due waits, in a process that `delay_searches` prepared. It waits for `LARGEST_SEARCH_SIZE` more bytes, and then the free memory
 // decides again, because other processes take memory at the same time.
@@ -5400,11 +5405,13 @@ static bool delay_search(void) {
 }
 
 // For a process that ends soon, whose memory then goes back to the system: from now on, a search that is due waits until the run took the bytes of
-// `get_last_delay`, as long as the process can still take `reserve` bytes of memory. The pages that a search frees stay for the run until then. Only this
-// function and `watch_free_memory` name `read_free_memory`, so the run process of an executable does not have it.
-void delay_searches(int64_t reserve) {
+// `get_last_delay`, as long as the process can still take `reserve` bytes of memory. The pages that a search frees stay for the run until then. `percent`
+// is the part of the largest delay and of the bytes that live: with fewer percent, the process has less memory and more searches. Only this function and
+// `watch_free_memory` name `read_free_memory`, so the run process of an executable does not have it.
+void delay_searches(int64_t reserve, int64_t percent) {
     memory.is_delayed = true;
     memory.delay_reserve = reserve;
+    memory.delay_percent = percent;
     memory.read_free_memory = read_free_memory;
 }
 

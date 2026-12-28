@@ -583,7 +583,7 @@ end
 
             function test_error_number()
                 declares(outside_effect)
-                ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 0)
+                ccall((:delay_searches, RUNTIME), Cvoid, (Int, Int), 0, 100)
                 place = ccall((:__errno_location, LIBC), Int, ())
                 ccall((:memset, LIBC), Int, (Int, Int32, Int), place, Int32(17), 1)
                 GC.gc()
