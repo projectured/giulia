@@ -1038,7 +1038,8 @@ the branch of the type parameters, as its session says.
   - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
-- [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
+- [x] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia. It is on `main` since 2026-12-28,
+  with the land 32ba3d406. The rules about the selection between methods belong to step 1. [What the build decided](#how-step-2-of-part-62b-is-built) names what still stops.
 
 #### How step 2 of part 6.2b is built
 
@@ -1078,8 +1079,8 @@ joined commit.
 - [x] Two rounds each of the random comparisons `prints`, `type-parameters`, `list-arguments`, `keyword-lists`, `executables`, `memory`, `properties` and `questions`: no difference.
 - [x] `CloneTest` with a seed of its own commit needs 460 G instructions, and 459 G before this step. With the old seed both need about 550 G, which is over the limit of 490 G, because the second round compiles again what the new
   compiler writes in another way.
-- [ ] The exact measures. They run one time on the joined commit of the land, after its new seed. The coordinator decided this on 2026-12-27.
-- [ ] The new seed, with that of the other branches of the same land.
+- [x] The exact measures. They ran one time on the joined commit of the land, after its new seed (records in f66d72e43). The coordinator decided this on 2026-12-27.
+- [x] The new seed, with that of the other branches of the same land (54ca702b8 and 5c7a4ce0f).
 
 #### What is known before step 2 of part 6.2b
 

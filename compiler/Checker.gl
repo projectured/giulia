@@ -3864,7 +3864,12 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         return find_open_use_type!(checker, node, type)
     end
     type = struct_type
-    if type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != "" &&
+    if is_closure_type(names, type) && !is_closure_value(names, node.children[1]) &&
+       is_text_in(list_closure_names(checker.program, type), combine_texts([JULIA_FIELD_MARK, get_text(names, node.name)]))
+        add_check_error!(checker, node, combine_texts(["the language does not have the field ", get_text(names, node.name), " of ", get_text(names, type),
+            ", because Julia keeps the variable in a `Core.Box`"]))
+        return 0
+    elseif type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != "" &&
        !has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, node.name), " of ", get_text(names, type), " ",
             describe_missing_field(type, get_text(names, node.name))]))
