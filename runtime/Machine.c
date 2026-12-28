@@ -71,6 +71,8 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
+// In a profile of the memory, `sample_value`; else NULL. It comes after each place where `end` of the machine becomes the end of the room, and after bytes that count without a call of the machine.
+static void (*follow_taken_bytes)(char **table);
 static int64_t count_memory(char **table);
 
 // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
@@ -1290,6 +1292,7 @@ static void grow_array(char **table, Array *array, int64_t size) {
     allocate_memory(table, added);
     set_room(array, room);
     machine->touched_values->uncounted -= ELEMENTS_START + old;
+    if (follow_taken_bytes) follow_taken_bytes(table);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
@@ -5379,6 +5382,50 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
     return first;
 }
 
+// The samples of the memory (`Samples.c`). A sample place is a number of taken bytes, and the value that goes over it is the sample. The distance from one place to the next one changes, from a half
+// of the step to one and a half of it. With equal distances, a loop whose values take a part of the step would give the same value each time. The distances are the same in each run.
+static struct {
+    int64_t step;                       // the middle distance in bytes, or 1 when each value is a sample
+    int64_t next;                       // the next place
+    uint64_t random;
+    void (*take)(int64_t bytes);        // gets the bytes that a sample stands for
+} value_samples;
+
+static int64_t make_sample_distance(void) {
+    value_samples.random = value_samples.random * 6364136223846793005u + 1442695040888963407u;
+    return value_samples.step / 2 + (int64_t)((value_samples.random >> 33) % (uint64_t)value_samples.step);
+}
+
+// Takes a sample when the last value went over a place, and ends the room of the machine at the next place, so that the code calls the machine there.
+static void sample_value(char **table) {
+    Machine *run = get_machine(table);
+    const int64_t taken = count_memory(table);
+    int64_t bytes = 0;
+    if (value_samples.step == 1 && value_samples.next < taken) {
+        bytes = taken - value_samples.next;
+        value_samples.next = taken;
+    }
+    while (value_samples.next < taken) {
+        const int64_t distance = make_sample_distance();
+        value_samples.next += distance;
+        bytes += distance;
+    }
+    if (bytes > 0) value_samples.take(bytes);
+    if (run->next && run->end - run->next > value_samples.next - taken) run->end = run->next + (value_samples.next - taken);
+}
+
+// Starts the samples of the values of a run, at its start.
+void sample_values(char **table, int64_t step, void (*take)(int64_t bytes)) {
+    value_samples.step = step;
+    value_samples.random = 1;
+    value_samples.take = take;
+    value_samples.next = count_memory(table);
+    if (step > 1) value_samples.next += make_sample_distance();
+    follow_taken_bytes = sample_value;
+}
+
+void end_value_samples(void) { follow_taken_bytes = NULL; }
+
 // The `allocate` of a run of `call_function`. The code calls it when the room has no space for `size` bytes, and for each value when the
 // setting counts values.
 static char *allocate_in_pages(char **table, int64_t size) {
@@ -5391,6 +5438,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
         int64_t first = take_pages(table, (size + PAGE_SIZE - 1) / PAGE_SIZE, PAGE_LARGE_FIRST);
         memory.pages[first].used = size;
         memory.taken += size;
+        if (follow_taken_bytes) follow_taken_bytes(table);
         return get_page_start(first);
     } else {
         close_room(run);
@@ -5400,6 +5448,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
     }
     run->next = value + size;
     run->end = memory.values_between_searches ? run->next : memory.room_end;
+    if (follow_taken_bytes) follow_taken_bytes(table);
     return value;
 }
 

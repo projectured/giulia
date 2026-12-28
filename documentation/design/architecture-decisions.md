@@ -6555,3 +6555,18 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
+
+## 297. A sample of the memory is the value that goes over a place in the count of the taken bytes
+
+**Built** in step 3 of [the plan of the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) ([Machine.c](../../runtime/Machine.c), [Samples.c](../../runtime/Samples.c), [ProfileRun.c](../../runtime/ProfileRun.c)).
+**The owner** chose that a profile shows the time and the memory, on 2026-12-23. The points below are proposals of the assistant. `giulia profile <branch> <function> --memory` names the methods that make the values of a run, with their share of the bytes
+([profile.md](../package/runtime/profile.md#how-a-sample-of-the-memory-works)).
+
+- **The machine ends the room of the code at the next sample place.** So the code calls the machine there, as at the end of a page, and the program has the same code with and without a profile. A run without a profile pays one test when a page is full.
+- **The distance between two places changes, with the same numbers in each run.** **Rejected: a sample for each page of 64 KB, as the plan said.** A loop whose rounds take a part of a page gives the same value at the end of each page, and the
+  profile then says that this value takes all memory. **Rejected: random numbers of the system,** because two runs then differ.
+- **A run with less than 1,000 samples runs one more time with a smaller step,** and with a sample for each value when it takes at most 4 MB. **Rejected: runs until there are 1,000 samples, as for the time.** Each run takes the same values, so more runs
+  with one step give no new fact. **Rejected: always a sample for each value,** because a walk for each value makes a run with millions of values too slow.
+- **The answer has `taken_bytes` of one run,** which the machine counts. The shares come from the samples.
+- **The innermost call keeps its expression,** because a sample is always at a call that makes a value. A sample of the time can be at each instruction, so its innermost call has none.
+- **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.

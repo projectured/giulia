@@ -1,7 +1,8 @@
-// Takes samples of a run: after each millisecond of processor time of its thread, the list of the calls that wait at this moment. A timer of the system
-// gives a signal, and its handler walks over the calls as the list of a fault does. The code of the program does nothing for this.
+// Takes samples of a run: the list of the calls that wait at this moment. A profile of the time takes one after each millisecond of processor time of its thread. A timer of the system
+// gives a signal, and its handler walks over the calls as the list of a fault does. A profile of the memory takes one when a new value goes over a sample place (`sample_values` of
+// `Machine.c`). The code of the program does nothing for this.
 //
-// A sample stands for the processor time since the last one. So a sample that comes late, as a system with fewer ticks gives it, counts for more.
+// A sample of the time stands for the processor time since the last one. So a sample that comes late, as a system with fewer ticks gives it, counts for more.
 //
 // The machine and a C function have no table. The walk then starts where the program left its code: each entry of the machine keeps the stack pointer of this
 // place. A C function gets such an entry too, but only in a process with samples: the code asks the machine for the address of each C function, and gets the
@@ -131,8 +132,8 @@ static bool find_code_place(const char **instruction, const char *const **stack,
     return is_program_code(program, *instruction);
 }
 
-// Adds a time to the list with these calls. Gives false when the memory for the lists is full.
-static bool add_time(int64_t time) {
+// Adds a time or bytes to the list with these calls. Gives false when the memory for the lists is full.
+static bool add_amount(int64_t amount) {
     int64_t call_count = calls.count < SAMPLED_CALL_LIMIT ? calls.count : SAMPLED_CALL_LIMIT;
     uint64_t hash = 14695981039346656037u;
     for (int64_t index = 0; index < call_count; index++) {
@@ -145,11 +146,11 @@ static bool add_time(int64_t time) {
     for (; samples->places[place]; place = (place + 1) % PLACE_COUNT) {
         SampledList *list = &samples->lists[samples->places[place] - 1];
         if (list->hash != hash || list->call_count != call_count || memcmp(&samples->calls[list->first_call], calls.calls, call_count * sizeof *calls.calls)) continue;
-        list->time += time;
+        list->amount += amount;
         return true;
     }
     if (samples->list_count == SAMPLED_LIST_ROOM || samples->call_count + call_count > SAMPLED_CALL_ROOM) return false;
-    samples->lists[samples->list_count++] = (SampledList){hash, time, samples->call_count, call_count};
+    samples->lists[samples->list_count++] = (SampledList){hash, amount, samples->call_count, call_count};
     samples->places[place] = (int32_t)samples->list_count;
     memcpy(&samples->calls[samples->call_count], calls.calls, call_count * sizeof *calls.calls);
     samples->call_count += call_count;
@@ -167,9 +168,9 @@ static void take_sample(int number, siginfo_t *information, void *context) {
     const char *const *stack = (const char *const *)registers[REG_RSP];
     enum SampledPart part;
     int64_t time = samples->pending_time + now - start_time;
-    bool is_known = find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, part != PART_CODE, stack) && add_time(time);
+    bool is_known = find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, part != PART_CODE, stack) && add_amount(time);
     if (is_known) samples->part_times[part] += time;
-    else samples->unknown_time += time;
+    else samples->unknown_amount += time;
     samples->sample_count++;
     samples->processor_time += now - start_time;
     samples->pending_time = 0;
@@ -233,4 +234,43 @@ void prepare_samples(Samples *shared_samples) {
     hold_samples(SIGPROF);
     make_c_entries();
     follow_runs(follow_samples);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ the memory
+
+static int64_t memory_step;
+
+// The machine calls this when it gives a value, so the run left its code at an entry of the machine. The time limit must not end the run while the lists change.
+static void take_value_sample(int64_t bytes) {
+    const bool was_held = hold_time_limit();
+    const char *instruction = NULL;
+    const char *const *stack = __builtin_frame_address(0);
+    enum SampledPart part;
+    const bool is_known = !is_switching && find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, true, stack) && add_amount(bytes);
+    if (!is_known) samples->unknown_amount += bytes;
+    samples->sample_count++;
+    release_time_limit(was_held);
+}
+
+static void follow_memory(const Program *run_program, bool is_start) {
+    static int64_t bytes_before;
+    char **table = run_program->table;
+    const int64_t bytes = ((const Machine *)table[0])->count_memory(table);
+    if (is_start) {
+        program = run_program;
+        entry_stack = NULL;
+        bytes_before = bytes;
+        is_sampled = true;
+        sample_values(table, memory_step, take_value_sample);
+    } else if (is_sampled) {
+        is_sampled = false;
+        end_value_samples();
+        samples->taken_bytes += bytes - bytes_before;
+    }
+}
+
+void prepare_memory_samples(Samples *shared_samples, int64_t step) {
+    samples = shared_samples;
+    memory_step = step;
+    follow_runs(follow_memory);
 }

@@ -280,13 +280,16 @@ Example:
   giulia explain agent-a 'get_total(Vector{Item})' --facts
 
 == profile
-usage: giulia profile <branch> <function> [--time <seconds>] [--all]
-                      [--safety <level>]
+usage: giulia profile <branch> <function> [--memory] [--time <seconds>]
+                      [--all] [--safety <level>]
 
 Run a test, or any other function without arguments, again and again, and show
 which methods and calls take the time. Sampling stops after 1,000 samples of
 one millisecond, or after 10 seconds.
 
+  --memory          show which methods and calls allocate the memory instead.
+                    The answer counts the bytes of all values that one run
+                    creates, including those that it no longer uses
   --time <seconds>  sample for at most this long, from 1 to 3600; the limit of
                     1,000 samples stays
   --all             print every entry of the answer
@@ -295,6 +298,7 @@ one millisecond, or after 10 seconds.
 
 Example:
   giulia profile main test_report
+  giulia profile main test_report --memory
 
 == run
 usage: giulia run <branch> [<milliseconds>] [--safety <level>]

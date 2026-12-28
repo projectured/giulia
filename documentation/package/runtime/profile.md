@@ -2,7 +2,7 @@
 
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [runtime.md](runtime.md), [machine-code.md](../compiler/machine-code.md), [architecture-decisions.md](../../design/architecture-decisions.md)
 
-A program is slow, and an agent wants to know which function is the cause, and which calls lead to it. This document says what `giulia profile` answers, how the
+A program is slow or takes much memory, and an agent wants to know which function is the cause, and which calls lead to it. This document says what `giulia profile` answers, how the
 run process finds it, and where the answer has a limit ([decision 166](../../design/architecture-decisions.md#166-a-profile-is-a-walk-over-the-calls-that-wait-after-each-millisecond)).
 
 ## What the profile holds
@@ -33,6 +33,26 @@ A share is a part of the processor time, in percent.
 The answer has at most 10 methods with a share of 1 % or more, and 5 lists with 5 calls each. `--all` gives each method and each whole list. A method that calls itself, also through other methods, is in a list one time.
 So the lists of a recursion are equal, whatever its depth is. Two calls with the same text at two places of a method have a list each.
 
+## The profile of the memory
+
+With `--memory`, the shares count the bytes of the values that the program makes, and not the time:
+
+```json
+{"program": 2, "function": "test_large()", "samples": 1381, "taken_bytes": 89920000, "unknown": 0,
+ "methods": [{"method": "make_line(Int)", "own": 50, "with_calls": 50}, {"method": "make_tree(Int)", "own": 28, "with_calls": 28}],
+ "calls": [{"share": 49, "calls": [{"method": "make_line(Int)", "expression": "push!(bytes, UInt8(97 + index % 7))"}, {"method": "run_rounds(Int)", "expression": "make_line(1000)"},
+                                   {"method": "test_large()", "expression": "run_rounds(20000)"}]}]}
+```
+
+| Field | What it says |
+| --- | --- |
+| `taken_bytes` | the bytes of all values that one run makes, with the values that it does not use any more. It is no sample but the count of the machine. |
+| `samples` | how many values the shares stand on. A run that takes at most 4 MB has a sample for each value, so its shares are exact. |
+| `unknown` | the share of the bytes without a list of calls |
+| `calls` | as in a profile of the time, but the innermost call has its expression too: the one that makes the value |
+
+The answer says who makes the values, and not who keeps them alive. `runs`, `processor_ms`, `waiting_ms` and `where` are not there. Two runs of the command give the same answer, because no clock has a part in it, unless the time is over.
+
 ## How it works
 
 ```text
@@ -59,6 +79,21 @@ the function ends        ──>  a new copy runs it again
 - **A place inside of a function.** The walk of a fault starts only at a call. A sample can come at each instruction, so two rules are new ([WaitingCalls.c](../../../runtime/WaitingCalls.c)). The instructions that pop registers at the
   end of a function have no rows in the table, and the walk counts them. The code of a copy that lies behind the function gets its name from the calls in it.
 
+## How a sample of the memory works
+
+```text
+the code takes values from its room      | a  b  c  d  ...          |          |
+                                         ^ next                     ^ end of the room = the next sample place, or the end of the page
+a value that does not fit           ──>  the machine gives it a place, counts the taken bytes, and makes a sample when they went over the sample place
+```
+
+- **A sample place is a number of taken bytes,** and the value that goes over it is the sample. The sample stands for the bytes from the last place to this one. The machine ends the room of the code at the next place, so the code calls the machine there.
+  The code of the program is the same as without a profile ([Machine.c](../../../runtime/Machine.c), `sample_values`).
+- **The distance between two places changes,** from a half of the step to one and a half of it, with the same numbers in each run. With equal distances, a loop whose values take a part of the step would give the same value each time.
+- **At most two runs.** The first one has a step of 64 KB. When it gives less than 1,000 samples, a second run has a smaller step: the taken bytes divided by 1,000, or each value when the run took at most 4 MB. Then only the second run counts.
+- **An array that grows at its place** counts with its new block, as an array that moves does. Near a sample place, the machine moves an array that grows at its place without a profile, and the count stays the same.
+- **The error of a share** is that of a poll with this number of samples, so about 1.5 points with 1,000 samples. The bytes of all samples differ from the taken bytes by at most one and a half steps.
+
 ## A sample outside of the code
 
 The machine and a C function have no table. The walk then starts where the program left its code. Each function of the machine has an entry, which writes the stack pointer to
@@ -76,7 +111,7 @@ only two registers that each call can change. No page is open for a write and fo
 
 | File | What it does |
 | --- | --- |
-| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, and the entries of the C functions |
+| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, and the samples of the memory |
 | [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the runs of the function, each in a new copy of the process |
 | [Profile.gl](../../../server/Profile.gl) | the command: the names, the shares, and the answer |
 
@@ -87,11 +122,12 @@ with the calls and the returns that ran. `probe/profile.jl step` does the same w
 
 ## Limits of today
 
-- It shows the time and not the memory. An executable, the server and a request of an instance have no profile. The
+- An executable, the server and a request of an instance have no profile. The
   [plan](../../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) has these steps.
 - `methods` names no expression, so the loop inside of a long function that needs the time is not in the answer.
 - A copy of a small function counts for the function that has the copy, when the sample comes at no call.
-- The call at the end of a function can be a jump. Then the function does not wait any more, and it is in no list.
+- The call at the end of a function can be a jump. Then the function does not wait any more, and it is in no list. So a value that `make_line` makes in its last call counts for the method that called `make_line`, with the expression `make_line(1000)`.
+- A profile of the memory does not count what a C function takes, such as LLVM in the compiler.
 - A C function that calls the program back does not exist yet, so a list has no C function in its middle.
 - `memcmp`, which the code calls to compare two texts, and `memmove`, which a `popfirst!` can call, count for `machine`.
 - The run has the code of the tests. An executable calls the methods of a value of an open type itself ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)), so such

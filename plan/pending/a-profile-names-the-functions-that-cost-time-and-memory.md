@@ -2,8 +2,8 @@
 
 > **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done: all its measures hold (section 10). It changed P6, and the owner approved
-> the new form and the start of step 2 on 2026-12-23. Step 2, `giulia profile` for the time, is done on the branch `profile`, and its measures hold too (section 11). Steps 1 and 2 land together, after
-> another word of the owner.
+> the new form and the start of step 2 on 2026-12-23. Step 2, `giulia profile` for the time, is done, and its measures hold too (section 11). Steps 1 and 2 are on `main`. The owner started the profile of the memory
+> on 2026-12-28. Step 3 is done on the branch `memory-profile` (section 12), and its land needs another word of the owner.
 
 ## 1. The goal
 
@@ -96,7 +96,7 @@ The numbers of this example are invented:
 | `expression` | in `methods`, the expression of the method with the most samples; in `calls`, the call that waits, as in the list of a fault |
 | `waiting_ms` | the time in which the program did not run, such as a wait for a file. The profile has no samples of it. |
 
-With `--memory`, the shares count the bytes that the program took. `taken_bytes` stands in place of `processor_ms`, and `where` and `waiting_ms` are not there. The answer says who
+With `--memory`, the shares count the bytes that the program took. `taken_bytes` and `unknown` stand in place of `processor_ms`, and `runs`, `where` and `waiting_ms` are not there. The answer says who
 **makes** the values, and not who keeps them alive.
 
 The answer has the 10 methods with the most own samples and the 5 most frequent lists, so it stays small. `--all` gives all. A run that ends with a fault or at its time still gives its
@@ -128,9 +128,8 @@ The walk of a fault keeps the frames that it read. A sample can come while it wr
 
 ### 5.2 The memory
 
-The same walk starts when the machine takes a page for the program. The page counts for the list with its size, and a value of more than 16 KB counts with the size of its own pages. A
-smaller step works as today's setting that counts values: the code gets only a part of the page as its room, so it calls the machine earlier. The samples do not depend on
-a clock, so two runs give the same answer.
+The same walk starts when a value goes over a sample place, which is a number of taken bytes. The code gets only the part of the page up to the next place as its room, so it calls the machine there. The
+samples do not depend on a clock, so two runs give the same answer. Section 12 says why this replaced the first form, a sample for each page.
 
 ### 5.3 A sample in a C function
 
@@ -191,7 +190,7 @@ Measures 2, 6 and 8 do not depend on the clock, so tests hold them. The others a
   2026-12-23: all of them hold (section 10).
 - [x] **Step 2: the time.** The sampler, the entries of the C functions, and `giulia profile <branch> <function>`. Measures 1 to 5 and 7. Tests: measure 2, and the answer for a program in which one
   function does almost all work. Done on 2026-12-23: section 11 has the measures and what the step changed in the design.
-- [ ] **Step 3: the memory.** `--memory`. Measure 6, and its test.
+- [x] **Step 3: the memory.** `--memory`. Measure 6, and its test. Done on 2026-12-28: section 12.
 - [ ] **Step 4: the programs outside of a test.** An executable, the server, and a request of an instance. Measure 8, and its test. The first profile of the server goes into the plan of the
   measures.
 - [ ] **Step 5: the expression** of a sample inside of a function. A test with a function that has two loops, where one does almost all work.
@@ -280,3 +279,24 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 - **The size of `giulia`.** With `main` of 2026-12-23, 10:30, and the branch `measures`, `giulia` has 383,096 bytes against 369,136 on `main`, which is 3.8 % more. The small run process has 147,376 bytes against 147,224, and each executable
   keeps its size, because the bytes stay in the last page. **Rejected: to leave the names for a debugger out of the small run process.** The owner decided on 2026-12-23 that only an option of a build does this.
 - **The step needs a new seed at its land.** A changed run process gives each block another key, so a clone with the old seed compiles the whole server one more time. The clone test then goes over its limit.
+
+## 12. The results of step 3
+
+[profile.md](../../documentation/package/runtime/profile.md#how-a-sample-of-the-memory-works) says how a sample of the memory works, and
+[decision 297](../../documentation/design/architecture-decisions.md#297-a-sample-of-the-memory-is-the-value-that-goes-over-a-place-in-the-count-of-the-taken-bytes) says why. Measured on 2026-12-28:
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 4 | The cost without a profile | at most 0.1 % more instructions | one test for each page of 64 KB; the small run process has 48 bytes more and no new page |
+| 6 | Two runs of one program | the same answer | the same text for a run of 13 KB, of 90 MB, with a fault and with two tasks. A run that its time ends has other numbers. |
+| 6 | The sum of the samples against the bytes that the machine gave | at most 1 % | with a sample for each value, the same number; else at most one and a half steps, which is 0.15 % of 1,000 samples |
+| 7 | The answer for a small test | at most 3 s and 4 KB | 0.1 s for a run of 90 MB with 1,381 samples, and 1.4 KB |
+
+**What the step decided or found:**
+
+- **A sample is a value that goes over a place, and not a page.** With a sample for each page, a loop whose rounds take a part of a page gives the same value each time, and the profile names only this one. So the distance between two places changes.
+- **A short run has a sample for each value.** A test takes often less than 100 KB, which is one or two pages. So the function runs a second time with a smaller step when the first run gave less than 1,000 samples.
+- **The innermost call has its expression,** such as `push!(bytes, UInt8(97 + index % 7))`. So the memory does not need step 5.
+- **A value that a function makes in its last call** counts for the caller, because this call is a jump. The expression of the caller still names the function: `make_line(1000)`.
+- **`count_memory` is the count,** and not a new one. It has each byte that a program without a profile counts, also an array that grows at its place. The arenas and the time limit that sets a mark change the places where the machine gives memory. The
+  branch that lands second calls `follow_taken_bytes` at each place that sets the end of the room.
