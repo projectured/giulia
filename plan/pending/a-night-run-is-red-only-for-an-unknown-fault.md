@@ -92,6 +92,6 @@ The rules:
 
   `instances` 280163 is a fault of the comparison too, and it stays: a function gives a value only with `return` ([decision 131](../../documentation/design/architecture-decisions.md)), and Julia gives the
   value of the last assignment. The line `count-of-blocked-definitions` left the list: with the repair of fault 237, eight rounds of `obstacles` with such differences are green.
-- [ ] 7. A run by hand of `night.yml` with a round that has a known cause shows 1 round in the table.
+- [ ] 7. The first night run after the land has a table with the same numbers as the lines `known cause …` in the logs of its jobs.
 
 The land comes after the word of the owner.
