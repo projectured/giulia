@@ -6643,6 +6643,8 @@ paint((x; size, name = "box") -> string(name, " ", x, " ", size), 1)
 - **A closure has a code for each set of keywords** that a known call gives, `Closure {1, f(Int)}(Any; size::Int)`, beside its codes for the values that a call leaves out. A keyword has its written type there. The code gives each other keyword its default value before the block of the closure, in the order
   of the text. For the entry, the code `Closure {1, f(Int)}(Any; ...::NamedTuple)` looks for each keyword of the closure in the tuple.
 - **`options...` as the last keyword of a closure** has the rules of a method: the block gives it to a call, or counts it with `length(options)`.
+- **The fields of a closure with keywords are those of Julia,** without the name of the first one. Julia puts the block into a second function, which is the first field and has the variables of the block. So the other fields are the variables that a default value uses.
+  The name of the second function has a number that Julia counts, so `fieldnames` ends the run, and `fieldcount`, `hasfield` and a read of another field give what Julia gives.
 - **Why:** a caller does not know the names of the keywords of an open function, so an entry for each set of names has no end. One tuple needs one entry, and its type already carries the names and the types of the values.
 - **Rejected:** a function of its own for each closure with keywords, which the converter writes. It changes the text of the program, and it can not help a call whose function only the run knows.
 - **A later possibility:** an entry of its own for each set of names that the calls of the program give. Such a call would need no tuple, but a new set of names in one call changes the description of each function with keywords.

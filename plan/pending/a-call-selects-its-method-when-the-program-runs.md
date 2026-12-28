@@ -3484,6 +3484,8 @@ fieldnames(typeof(closure))          # Julia: (:size, :title); Giulia before: th
   read of it ends the run. With a known closure, `counter.count` is an error now. Before, it gave the program an inner struct of the compiler.
 - *Stays a stop:* `item.size` and `getfield(item, :size)` with a closure in `item` that only the run knows. The type of the use comes from the structs with a field `size`, and the variable can have another type. A name that is a value works.
 - *Stays a stop:* `fieldtype`, and `setfield!`, which throws an `ErrorException` in Julia.
+- [x] *A closure with keywords.* Julia 1.14 gives `(x; k = b) -> x + a + k` the fields `##->##kw_body#1` and `b`: a second function with the variables of the block, and the variables that a default value uses. Giulia has the count and the names of the
+  other fields. The number in the name of the second function comes from a count of Julia, so `fieldnames`, `propertynames` and a read of the first field end the run. So a walk through the fields of each value stops at such a closure.
 
 **Checked against Julia 1.14.0-beta2.37:** the calls of [ClosureFieldTest.jl](../../test/ClosureFieldTest.jl) with three settings, and by hand 59 written functions and 960 random ones in an executable. All are equal but one written function and two random ones. These three have the cause that the next section names.
 
