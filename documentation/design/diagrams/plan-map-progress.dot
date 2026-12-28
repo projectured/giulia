@@ -156,7 +156,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  MJ7 [label="7 · places with\ntwo types\n(in work)", group=MJ];
+  MJ7 [label="7 · places with\ntwo types\n(1 message open)", group=MJ];
   P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
   B5 [label="5 · exact codes\n1 of 4 parts done\n(in work)", group=B];
   MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
