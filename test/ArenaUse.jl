@@ -12,8 +12,8 @@ function find_argument_names(arguments)
     return any(isempty, names) ? nothing : names
 end
 
-"Whether a method can give a value. The text of a method without indentation can end at an inner `end`, and then the answer is yes."
-can_give_value(method) = occursin(r"\breturn[ \t]+[^\s]", method) || Meta.parse(method; raise = false).head != :function
+"Whether a call of a method can stand where a value must be: it gives one, or it only throws. The text of a method without indentation can end at an inner `end`, and then the answer is yes."
+can_give_value(method) = occursin(r"\breturn[ \t]+[^\s]|\bthrow\(", method) || Meta.parse(method; raise = false).head != :function
 
 """
 Give each method of a program an arena of its own: `f(x)` calls `run_in_arena(() -> f_in_arena1(x))`, and `f_in_arena1` has the body. The number of the method in this name
