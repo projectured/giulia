@@ -830,11 +830,8 @@ function read₆₈₃₈(path::S)::Vector{UInt8} where {S<:AbstractString}
     end
 end
 
-# The text of a file. The type must be `String`.
-function read₆₈₃₈(path::S, type::DataType)::String where {S<:AbstractString}
-    if type !== String
-        throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
-    end
+# The text of a file.
+function read₆₈₃₈(path::S, ::Type{String})::String where {S<:AbstractString}
     return String(copy(read(path)))
 end
 
@@ -930,8 +927,8 @@ function mktempdir₆₈₄₃(action::Function, parent::String = tempdir(); pre
     end
 end
 
-# A name in a folder that no file has.
-function tempname₆₈₄₄(parent::String = tempdir(); suffix::String = "")::String
+# A name in a folder that no file has. Nothing removes a file with this name at the end of the process, also not for `cleanup = true`, as in `mktempdir`.
+function tempname₆₈₄₄(parent::String = tempdir(); suffix::String = "", cleanup::Bool = true)::String
     if !isdir(parent)
         throw(ArgumentError(string(quote_name(parent), " is not a directory")))
     end
@@ -1007,4 +1004,13 @@ function Base.showerror(io::IO, exception::SystemError)
     else
         print(io, "SystemError (with ", exception.extrainfo, "): ", exception.prefix, ": ", text)
     end
+end
+
+# The text of the C library for the number of an error. Julia has it as `Libc.strerror`.
+function strerror₈₉₃₃(number::N)::String where {N<:Union{Int,Int32}}
+    texts = list_system_errors()
+    if number >= 0 && number < length(texts) && texts[number + 1] != ""
+        return texts[number + 1]
+    end
+    return string("Unknown error ", number)
 end

@@ -86,6 +86,7 @@ END
   `store/giulia set agent-a --from 6 --whole < all.txt`. With `--whole`, definitions that are not in the text are deleted.
 - If both branches changed the same definition, a merge changes nothing, and the answer shows both versions under `conflicts`. Repeat the merge with the definitions that should win:
   `store/giulia merge agent-a main - <<'END'`. To delete a definition instead, add it to the command as a `<thing>`.
+  If the answer says that there is no conflict to decide, another agent decided it first. Read the definition again before you change it.
 
 ## Test and try
 

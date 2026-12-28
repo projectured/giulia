@@ -13,7 +13,7 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 # `DeepCopyTest`, `EncodingFunctionTest` and `ClockTest` have the groups that their names say.
 # `PatternTest` has the regular expressions.
 const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
-                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/encoding.gl")
+                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -126,6 +126,7 @@ const LIBRARY_CALLS = [
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
     LibraryCall("isletter", ["Char"], "Bool", random -> (draw_any_character(random),)),
     LibraryCall("isspace", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, "\t\n\v\r \u85\ua0\u1680\u180e\u2000\u200a\u200b\u2028\u2029\u202f\u205f\u3000") : draw_any_character(random),)),
+    LibraryCall("isprint", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, "\t\n\v\r \u85\ua0\u1680\u180e\u2000\u200a\u200b\u2028\u2029\u202f\u205f\u3000") : draw_any_character(random),)),
     LibraryCall("titlecase", ["Char"], "Char", random -> (rand(random, Bool) ? Char(rand(random, 0x1c0:0x200)) : draw_any_character(random),)),
     LibraryCall("uppercasefirst", ["String"], "String", random -> (draw_cased_text(random),)),
     LibraryCall("codepoint", ["Char"], "UInt32", random -> (draw_any_character(random),)),

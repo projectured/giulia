@@ -261,9 +261,10 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
     while true
         source_state, known = get_branch_state!(server, source), get_branch_state!(server, target)
         bases, base_programs = @lock server.store.lock begin
-            bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
+            bases = find_merge_bases(server.store, source_state.number, known.number, true)
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
+        check_decisions(bases, known.number, source, target, resolutions)
         if bases === nothing
             edited = EditedProgram(known.checked.program, [], Set())
             return answer_tested_edit!(server, known, describe_edit(known.checked, known.checked, edited, room), room)

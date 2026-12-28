@@ -150,3 +150,131 @@ const BOX_PAIRS = ["(1, 2, 30, 40)" => "(100, 200, 31, 43)", "(1.5, 2, 30.0, 40)
     calls = ["$name(hide($first_box), hide($last_box))" for name in ("draw_centres", "draw_part", "draw_rounded", "draw_directions", "draw_mark") for (first_box, last_box) in BOX_PAIRS]
     @test find_call_differences(OPEN_TUPLE_PROGRAM, [calls; "string(FIRST_CORNER, SOME_SIZES)"]; library = CONVERT_LIBRARY) == []
 end
+
+# A value of a union, and a part of a tuple, for a place that a method of the library can fill.
+const UNION_PLACE_PROGRAM = """
+    mutable struct Sizes
+        table::Dict{Int,Any}
+        items::Vector{Int}
+        corner::Union{Nothing,Tuple{Float64,Float64}}
+    end
+    struct Table
+        entries::Dict{Any,Any}
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function make_sizes()
+        return Sizes(Dict{Int,Any}(1 => "a"), [1, 2], nothing)
+    end
+    function find_table(kind::Int)::Union{Nothing,Dict{Int,Any}}
+        if kind > 1
+            return Dict{Int,Any}(kind => "b")
+        end
+        return nothing
+    end
+    function find_items(kind::Int)
+        items = nothing
+        if kind > 1
+            items = [kind]
+        end
+        return items
+    end
+    function find_corner(kind::Int, value)
+        if kind > 1
+            return (value, value)
+        end
+        return nothing
+    end
+    function set_sizes(kind::Int)
+        sizes = make_sizes()
+        sizes.table = find_table(kind)
+        sizes.items = find_items(kind)
+        return string(length(sizes.table), " ", sizes.items[1])
+    end
+    function make_sizes_of(kind::Int, value)
+        sizes = Sizes(find_table(kind), [3], find_corner(kind, value))
+        return string(length(sizes.table), " ", sizes.corner)
+    end
+    function push_items(kind::Int)
+        lists = Vector{Int}[]
+        push!(lists, find_items(kind))
+        return string(lists[1][1])
+    end
+    function push_corners(kind::Int, value)
+        corners = Union{Nothing,Tuple{Float64,Float64}}[]
+        push!(corners, find_corner(kind, value))
+        push!(corners, find_corner(kind + 1, value))
+        return string(corners[1], " ", corners[2])
+    end
+    function set_parts(items, corner)
+        sizes = make_sizes()
+        names = [0]
+        lists = Vector{Int}[Int[]]
+        names[1], lists[1] = 4, items
+        sizes.items, sizes.corner = items, corner
+        return string(names[1], " ", length(lists[1]), " ", sizes.items[1], " ", sizes.corner)
+    end
+    function Base.iterate(table::Table)::Union{Nothing,Tuple{Pair,Any}}
+        return iterate(table.entries)
+    end
+    function Base.iterate(table::Table, state)::Union{Nothing,Tuple{Pair,Any}}
+        return iterate(table.entries, state)
+    end
+    function add_table()
+        count = 0
+        for (key, value) in Table(Dict{Any,Any}(1 => 2, "a" => 3))
+            count = count + value
+        end
+        return string(count)
+    end
+    """
+
+@testset "a union and a part of a tuple get into a place that a method of the library can fill" begin
+    kinds = ["$name($kind)" for name in ("set_sizes", "push_items") for kind in 1:2]
+    corners = ["$name($kind, hide($value))" for name in ("make_sizes_of", "push_corners") for kind in 1:2 for value in ("1.5", "2", "\"text\"", "nothing")]
+    parts = ["set_parts(hide($items), hide($corner))" for items in ("[1, 2]", "[1.0, 2.0]", "Any[1, 2]", "1:0", "nothing", "\"text\"") for corner in ("nothing", "(1, 2)", "(1.5, 2.5)", "(1, 2, 3)", "7")]
+    @test find_call_differences(UNION_PLACE_PROGRAM, [kinds; corners; parts; "add_table()"]; library = CONVERT_LIBRARY) == []
+end
+
+# A method for `Type{AbstractVector{T}}` does not take the type `AbstractVector`, which leaves its elements open.
+const OPEN_PLACE_PROGRAM = """
+    struct Group
+        items::AbstractVector
+    end
+    mutable struct Slot
+        items::Union{Nothing,Vector}
+        pair::Pair
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function get_list(value)::AbstractVector
+        return value
+    end
+    function get_numbers(value)::Vector{<:Integer}
+        return value
+    end
+    function make_group(value)
+        return Group(value).items
+    end
+    function set_slot(value, pair)
+        slot = Slot(nothing, 1 => 2)
+        slot.items = value
+        slot.pair = pair
+        return string(slot.items, " ", slot.pair)
+    end
+    function push_list(value)
+        lists = AbstractVector[]
+        push!(lists, value)
+        return lists[1]
+    end
+    """
+
+@testset "a type that leaves a part open is the type of a place" begin
+    values = ["[1, 2]", "[\"a\"]", "nothing", "5", "(1 => 2)"]
+    lists = ["string($name(hide($value)))" for name in ("get_list", "get_numbers", "make_group", "push_list") for value in values]
+    ranges = ["string($name(hide(1:3)))" for name in ("get_list", "make_group", "push_list")]
+    slots = ["set_slot(hide($value), hide($pair))" for value in values for pair in ("(3 => \"b\")", "4")]
+    @test find_call_differences(OPEN_PLACE_PROGRAM, [lists; ranges; slots]; library = CONVERT_LIBRARY) == []
+end

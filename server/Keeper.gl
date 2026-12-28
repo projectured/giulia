@@ -3,6 +3,8 @@
 # branch since the last server.
 
 const KEEPER_PAUSE = 10                      # seconds from a change to the write of the log; a loss of power can take the changes of this time away
+const LOG_LIMIT = 67108864                   # the bytes of the log from which the keeper does not wait for the end of the pause, and makes the log empty
+const KEEPER_WAIT = 100                      # the milliseconds that the keeper waits for the readers of the log, while no edit can write
 const CHANGE_OF_FILE = 2                     # `IN_MODIFY`
 
 function start_keeper(lock::Int, compiler::Int)
@@ -19,18 +21,43 @@ function keep_store(compiler::Int)
     watch = check_call(Int(ccall((:inotify_init1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "watch a file")
     log = combine_texts([STORE_FILE, "-wal"])
     check_call(Int(ccall((:inotify_add_watch, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(watch), log, UInt32(CHANGE_OF_FILE))), "watch the log of the store")
+    log_file = check_call(open_file(log, OPEN_READ), "open the log of the store")
     if read_first_number(store.database, "SELECT COUNT(*) FROM waiting_commits") > 0 && copy_process() == 0
         make_all_waiting_commits(compiler)
         end_process(0)
     end
+    ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), store.database, Int32(KEEPER_WAIT))
     # This loop has no end, so nothing in it can take new memory.
     changes = make_bytes(4096)
+    limit = LOG_LIMIT                        # the size of the log at which the keeper makes it empty
     while true
         ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(watch), changes, length(changes))
-        ccall((:sleep, LIBC), UInt32, (UInt32,), UInt32(KEEPER_PAUSE))
+        wait_for_log(log_file, limit)
         # The copy with the commits can have ended (`WNOHANG`).
         ccall((:waitpid, LIBC), Int32, (Int32, Int, Int32), Int32(0 - 1), 0, Int32(1))
         run_commands!(store.database, "PRAGMA wal_checkpoint(PASSIVE)")
+        # SQLite starts the log again when a write finds all of it in the database. While edits come without a pause, there is always a newer one. So the keeper keeps the
+        # writers out for the short rest of the log, and makes it empty. A reader with an old state still needs the log. The keeper waits `KEEPER_WAIT` for it, and tries
+        # again when the log has `LOG_LIMIT` more. So a long request stops no edit.
+        size = get_file_size(log_file)
+        if size >= limit
+            run_commands!(store.database, "PRAGMA wal_checkpoint(TRUNCATE)")
+            size = get_file_size(log_file)
+            limit = size + LOG_LIMIT
+        end
+        if size < LOG_LIMIT
+            limit = LOG_LIMIT
+        end
+    end
+end
+
+# Wait until the end of the pause, or until the log has a size.
+function wait_for_log(log_file::Int, limit::Int)
+    for second in 1:KEEPER_PAUSE
+        if get_file_size(log_file) >= limit
+            return
+        end
+        ccall((:sleep, LIBC), UInt32, (UInt32,), UInt32(1))
     end
 end
 

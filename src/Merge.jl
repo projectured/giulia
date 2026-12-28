@@ -35,11 +35,13 @@ Bring the edits of the branch `source` into the branch `target`. Return the numb
 of `target`. A server uses the programs that it has in memory, and not this function.
 
 When only one branch changed a part, its version holds. When both changed it, `resolutions` decides.
-Without this, the merge throws a `MergeException` and changes nothing.
+Without this, the merge throws a `MergeException` and changes nothing. When one branch has all edits of the other one, there is
+no conflict, and the merge refuses `resolutions`.
 """
 function merge_branch!(store::Store, source::String, target::String; resolutions::Resolutions = Resolutions())
     source_number, target_number = get_program_number(store, source), get_program_number(store, target)
-    bases = find_merge_bases(store, source_number, target_number, isempty(resolutions))
+    bases = find_merge_bases(store, source_number, target_number, true)
+    check_decisions(bases, target_number, source, target, resolutions)
     bases === nothing && return target_number
     bases == [target_number] && return (change_store!(() -> move_branch!(store, target, source_number), store); source_number)
     target_program = make_checked_program(get_program(store, target_number))
@@ -49,7 +51,7 @@ end
 
 """
 The programs that two others were made from, for a merge of the first one into the second one. It is `nothing` when the second one has all edits already. When
-it is only the second one, the first one is the result of the merge, unless there are resolutions. Two programs from two git repositories were made from no
+it is only the second one and `can_move` is true, the first one is the result of the merge. Two programs from two git repositories were made from no
 common one, and then it is the program 0, which is empty.
 """
 function find_merge_bases(store::Store, source_number::Int, target_number::Int, can_move::Bool)
@@ -58,6 +60,17 @@ function find_merge_bases(store::Store, source_number::Int, target_number::Int, 
     haskey(source_ancestors, target_number) && can_move && return [target_number]
     bases = find_bases(source_ancestors, target_ancestors)
     return isempty(bases) ? [0] : bases
+end
+
+"""
+Throw a `RequestException` when an agent sent `resolutions`, and the merge has no conflict because one side has all edits of the other one. Another agent can
+have decided the conflict meanwhile. `bases` comes from `find_merge_bases`.
+"""
+function check_decisions(bases::Union{Nothing,Vector{Int}}, target_number::Int, source::String, target::String, resolutions::Resolutions)
+    isempty(resolutions) && return
+    bases === nothing && throw(RequestException("$target has all edits of $source already, so there is no conflict to decide; `giulia set` and `giulia delete` change a definition"))
+    bases == [target_number] && throw(RequestException("$source has all edits of $target already, so there is no conflict to decide; send the merge without a text and without things that go away"))
+    return
 end
 
 "The programs that a program was made from, and the program: each number with the numbers it was made from."

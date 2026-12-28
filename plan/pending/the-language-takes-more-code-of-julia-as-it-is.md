@@ -636,7 +636,7 @@ end
 - **The check puts the call around the value.** The place `disc.radius = 1` becomes `disc.radius = %placed(Radius, 1)`. Each pass of the check takes the call away and decides again, because the type of the value can grow.
 - **The code writes the value first and the call at the place.** Julia computes all values of an array and of a struct before it changes the first one. `new(a, b)`, `push!` and `return` change each value where it is.
 - **A scoped value has its own function,** `%converted`, without the test whether the value fits, because `with` of Julia asks `convert` for each value.
-- **A part of a tuple changes by no method yet:** `disc.radius, count = (1, 2)` is an error of the edit with this reason. The two assignments `radius, count = (1, 2)` and `disc.radius = radius` do the same.
+- **A part of a tuple has no node for its value,** as in `disc.radius, count = (1, 2)`. So its code asks the run process, as a place does whose type only the run finds, and calls `%placed` when the run process names the type.
 
 **What the code of 5.3 decided.** These points are decisions of the assistant, on 2026-12-27:
 
@@ -669,9 +669,62 @@ end
 - **A message names `convert(Type{Radius}, Int)`** and not the call `%placed`, which nobody writes. The list of the calls of a run that stopped, `explain` and `profile` still show `language %placed(Type{Radius}, Int)`, because both servers show each call there
   as the run has it.
 - **A constant with a type also needs a name** (fault 250). `const ::Int = 1` stopped the reader, because the definition had the number 0 as its name. It gets the message about the form of a constant. The random texts of the comparison `reader` found it.
-- **`orders` compares more codes now.** With the repair of fault 177, each edit writes the code of the slots without a definition into the store, so the four branches have more answers in common. Two of them needed a rule in the comparison: the block
+- **`orders` compares more codes now.** With the repair of fault 177, an edit also writes the code of slots without a definition into the store, so the four branches have more answers in common. Two of them needed a rule in the comparison: the block
   `methods f(T)` has its methods in the order of the long numbers, and `field x` with a number and with only a name are two questions. The compiler did not change.
+- **A check asks for fewer codes** ([decision 174](../../documentation/design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
+  The first repair of fault 177 asked for the code of each slot without a definition at each edit. The first check of the whole ProjecturEd then had 577,366 states in place of the 448,786 of `main`, and
+  the `load` of the pair took 327 s in place of 251 s. No exact measure had a row for this. Now a check asks for the code of types, of `called f(Any)`, of `forms Box` and of constructors, and for the result type of
+  `select f(T)`. The first check of a JSON editor of 3.4 MB has 93,306 states: `main` has 89,799, and the first repair had 104,556.
+  - **How it was checked that no error is missing:** for some runs, a temporary check stood in `write_states!`. After the small walk of each edit, it made the complete walk of `find_needed_slots!`, and
+    stopped the request when this walk gave a new answer with an error or a warning. The check is not in the source.
+  - It ran in 32 small programs, each one whole and with its last method as a later edit, in 14 test files with 21,772 checks (the server tests of type parameters, instances, field names, holders, the store,
+    own properties, operations, computed constants, list calls, scoped values and types, and `ConvertPlaceTest`, `NewServerTest` and `GeneralCodeTest`), and in `servers`, `store` and `histories` with
+    6 rounds each and `own-errors` with 4 rounds.
+  - It found one gap: `push!` and `setindex!` with values of open types can reach an own `convert`. Two other gaps were found by reading: a struct with a method of its call that comes out of a method which
+    the run selects, and such a method that a later edit adds. `TypeParameterServerTest` has these forms in both servers.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
+
+**What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
+After the repairs it refuses none, also with 15 more types that leave a part open or have others below them, 26,890 programs together. `main` refuses 3,112 programs that the pair takes.
+The library has methods of `convert` for `Vector`, `Dict` and `Tuple`, so each place of these types is concerned. The four causes and their repairs:
+
+- **Of a union, only the types that do not fit the place need a method.** `sizes.items = value` with a `Union{Nothing,Vector{Int}}` asked for a method for `Nothing` and for `Vector{Int}`. When no method takes `nothing`, the run throws the `MethodError`, as in Julia.
+- **A tuple with open parts in a union goes to the call as a value of an open type,** as such a tuple alone does.
+- **A part of a tuple asks the run process at each place that a method can fill.** `names[1], lists[1] = 4, items` was refused.
+- **For a type that leaves a part open, the signature of a method decides.** The search for the methods that can run compares a type in braces by its name. So the method for `Type{AbstractVector{T}}` counted for `AbstractVector`, which Julia does not give to it, and
+  each value of an open type at such a place was refused. 21 types without their parameters are as in stock Julia now, at a result, a field, a field that changes and `push!`.
+
+What stays:
+
+- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused, because this type is no value of the language yet.
+- `convert(Vector, 1:3)` has no method, so a range at a place of the type `Vector` throws, as on `main`.
+- A variable that gets a `Vector` and then a `Union{Nothing,Vector{Int}}` is refused (fault 259). The cause is the rule for the types of variables, and `main` refuses it too.
+- When two methods of a block `methods f(T)` have their codes in exchange, the comparison `orders` does not see it, because it compares the numbers of the block as one sorted list. The name of each slot in the place of its number would show it.
+
+**The checks of the pair** (6e787c2ba, 2026-12-27), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
+
+- All test files and the comparisons pass at GitHub, in two early runs. The first one, with all 55 kinds, found fault 250, and the second one ran all test files and the kinds that were red. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
+- `reader` ran 132 rounds and `printer` 53 rounds on this computer after the repair of fault 250, and `orders` 16 rounds, without a difference.
+- The exact measures against the record of `main`, the rows with more than 2 %. The column "constants" is `computed-constants` 410d8bafc alone:
+
+| Measure | Constants | Pair |
+|---|---:|---:|
+| `DictionaryCopies`: the size of its file | +2.5 % | +9.4 % |
+| `load` of one more commit, 10,000 functions | +8.4 % | +8.1 % |
+| the compiler as a file compiles its source, largest memory | +2.1 % | +7.0 % |
+| an edit beside an error that stops 2,000 functions | -0.2 % | +6.9 % |
+| `CompilerRounds`: instructions of a round | +0.5 % | +5.5 % |
+| `CompilerRounds`: memory of the work | +0.9 % | +4.7 % |
+| `compare` of two branches, 10,000 functions | +3.0 % | +3.8 % |
+| `load` of 10 commits, for each commit | +3.8 % | +3.7 % |
+| `load` into an empty store | +0.9 % | +2.7 % |
+| the size of a small file, of `giulia` and of its small run process | +2.4 to 2.8 % | +2.4 to 3.0 % |
+| the size of the compiler as a file | +0.9 % | +2.1 % |
+
+- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.5 %. The longer source is about 1.4 %. The rest is not examined.
+- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.4 % more
+  instructions than `main`.
+- **The edit beside an error:** the search for the callers made the text of the slot `language %placed(Type, Any)` 2,038 times in one request. Now it makes it only for a slot of the language.
 
 **What can go wrong:**
 

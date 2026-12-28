@@ -1000,6 +1000,20 @@ The merge stored nothing, so nothing was lost. But an agent could take the versi
 - *The checks at `25f30e41`:* the new test of `MergeTest` is red without the repair. The seed 1019 of e59b37ce is red without it and green with it; the random edits changed since then, so this seed has no such merge at
   bd51ffb6. No difference in 32 rounds of `merges` and of `program-merges` (seeds 1000 to 1031), 16 of `small-merges`, 8 of `git-merges` and 4 of `servers`. Ten test files pass. The cost has no exact run yet.
 
+**A merge ignored a decision without a word.** This fault is older than this plan. It has no field of two structs, but the work on this section found it.
+
+| Step | What occurs |
+|---|---|
+| `main` and `alice` both change `wrap`. | `giulia merge alice main` gives a conflict. |
+| Another agent merges `main` into `alice` and decides the conflict there. | `alice` has all edits of `main` now. |
+| `giulia merge alice main -` with the text of the first agent | Before the repair, `main` got the program of `alice`, and the answer had no word about the text. |
+
+- [x] **The repair,** on 2026-12-25: the merge refuses a text and the names of things that go away when one side has all edits of the other one
+  ([decision 248](../../documentation/design/architecture-decisions.md#248-a-merge-without-a-conflict-refuses-a-decision)). The owner chose this rule on the same day, and not the text as an edit after the merge.
+- *The two servers did not agree.* The server in Julia used the text when the source had all edits, so it replaced the decision of the other agent.
+- *The checks:* the new tests of `SmallMergeTest`, `MergeTest` and `ServerTest` are red with the servers of d3aa50e60 and green with the repair. Nine test files pass, 2,720 checks. The comparison `servers` has no
+  difference in 8 rounds, and 2 of the 10 decisions in its first 2 rounds got the new answer. The cost has no exact run yet.
+
 **The cost of the check,** from two exact runs on 2026-12-24, one after the other: `f0e3f6fa` without the repair, and `c75ec337`, which is the same program with it.
 
 | Measure | Without | With | Difference |

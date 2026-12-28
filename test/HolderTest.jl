@@ -274,13 +274,10 @@ end
 
     @testset "what the tests of an edit need stays in the memory of the next holder of the branch $branch" for branch in ("main", "agent-a")
         with_holders() do send, server, folder
-            # The answers about the code of the slots with a start. Each edit writes the code that selects a method for a call. Only the search for what the tests reach asks for the
-            # code that calls a C function.
-            count_codes(start) = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ? AND text LIKE ?",
-                                                           Giulia.CompilerInJulia.ASK_CODE, start * "%")))
+            # The answers about the code that selects a method for a call. Only the search for what the tests reach asks for this code.
+            count_selections() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ? AND text LIKE 'select %'",
+                                                           Giulia.CompilerInJulia.ASK_CODE)))
             input = """
-                const LIBC = "libc.so.6"
-                const LIBC_labs_is_pure = true
                 abstract type Shape end
                 struct Square <: Shape
                     side::Int
@@ -292,7 +289,7 @@ end
                     return shape.side * shape.side
                 end
                 function measure(shape::Line)::Int
-                    return ccall((:labs, LIBC), Int, (Int,), shape.length)
+                    return shape.length
                 end
                 function add_sizes(shapes::Vector{Shape})::Int
                     sum = 0
@@ -306,13 +303,11 @@ end
                 end
                 """
             @test contains(last(send("set", "main"; input)), "\"passed\": 1, \"problems\": []")
-            @test count_codes("select ") == 1
-            @test count_codes("ccall(") == 0
+            @test count_selections() == 0
             # A new branch gets the memory of its source, so its first edit writes the answer.
             branch == "main" || @test first(send("branch", branch, "main")) == 0
             @test contains(last(send("set", branch; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
-            @test count_codes("select ") == 1
-            @test count_codes("ccall(") == 1
+            @test count_selections() == 1
         end
     end
 

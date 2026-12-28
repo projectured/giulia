@@ -45,7 +45,7 @@ Only the server in the language has the next ways:
 | instance | a copy of it | `fork` | all its variables and its program. The copy gets its two sockets, which the request gave the instance as files, and answers the request |
 | server | instance | a pair of sockets | the end of the instance |
 | a request that adds or moves a branch | each request of `run` | the file `news`, which the requests watch | one byte: "look at your branch" |
-| keeper | the store | a watch of the file `store.sqlite-wal` | 10 s after a change, the keeper brings the log into the database |
+| keeper | the store | a watch of the file `store.sqlite-wal` | 10 s after a change, or when the log has 64 MB, the keeper brings the log into the database |
 
 ## The files that processes share
 

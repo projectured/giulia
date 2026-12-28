@@ -2494,8 +2494,7 @@ function check_new_value!(checker::FunctionChecker, node::Node, place::String, t
     if part == 0
         found = place_child!(checker, node, 2, found, type)
     elseif converts_by_method(checker.program, found, type)
-        add_check_error!(checker, node, combine_texts([place, " is ", get_text(checker.program.names, type), ", ", describe_part(checker, node.children[2], part), " gives ",
-            get_text(checker.program.names, found), ", and a part of a tuple changes by no method of `convert` yet; give the part to a variable first, as in `a, b = value`"]))
+        # The tree has no node for the value of a part, so the code of the place calls the method itself (`write_changed!`).
         return
     end
     if type != 0 && found != 0 && !fits_place(checker.program, found, type)
