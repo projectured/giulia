@@ -13,6 +13,10 @@ const BLOCK_FILES = ["CodeBlock", "CallTable"]
 
 import ..add_condition_checks
 
+# The functions of the language for the arenas that the compiler calls (`Question.gl`). In Julia, a block is the call of its function.
+run_in_arena(f) = f()
+place_beside(owner, value) = value
+
 # Each method checks its conditions, as the machine code of the compiler does at level 2. Julia keeps the `mapexpr` of an `include` in a table
 # of the package, which a later `include` of the same statement can read only in the newest world.
 foreach(file -> invokelatest(include, add_condition_checks, joinpath(FOLDER, file * ".gl")), FILES)

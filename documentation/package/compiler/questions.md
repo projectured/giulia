@@ -169,6 +169,17 @@ A large program has hundreds of thousands of questions, so what each question ke
 - **An input that gets another text** leaves the old one behind (`count_replaced_answer!`). When these old texts have 16 MB together (`REPLACED_SIZE_LIMIT`), the next `update_program!` drops each text that no
   question names (`drop_unused_answers!` in [ProgramStore.gl](../../../server/ProgramStore.gl)). A program without a store keeps all texts.
 
+A computation makes many values, and only its text stays. So the computations of the five kinds that make most of the garbage, `ASK_TREE`, `ASK_RESULT_TYPE`, `ASK_BODY`, `ASK_COPY` and
+`ASK_CODE`, each run in an [arena](../runtime/memory.md#the-open-arenas) (`makes_much_garbage` and `compute_record!`). All their values become free together at the end, without a search. Two rules keep
+this right and fast:
+
+- **A value that stays in the tables of the program** lies beside them: `place_beside(program, …)` makes a new question, a list of reads or a list of open questions there. Without it, the program still gives
+  the same answers, but the arena joins the common memory at this write, and its values wait for a search.
+- **A text needs no `place_beside`.** The write copies it out of the arena.
+
+Such an arena can hold others inside it, because `find_inside!` finds a missing answer in the middle of a computation. The compiler in Julia has no arenas: there, `run_in_arena(f)` is `f()`
+([CompilerInJulia.jl](../../../src/CompilerInJulia.jl)).
+
 ## After an edit
 
 `update_program!` marks first and then goes up

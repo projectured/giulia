@@ -38,8 +38,8 @@ function set_value!(map::NumberMap, key::Int, value::Int)
     if 2 * map.count > length(map.keys)
         keys = map.keys
         values = map.values
-        map.keys = make_zeros(4 * length(keys))
-        map.values = make_zeros(4 * length(keys))
+        map.keys = place_beside(map, make_zeros(4 * length(keys)))
+        map.values = place_beside(map, make_zeros(4 * length(keys)))
         for index in 1:length(keys)
             if keys[index] != 0
                 other = find_key_place(map, keys[index])

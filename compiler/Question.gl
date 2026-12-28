@@ -201,7 +201,7 @@ function get_question!(program::Program, kind::Int, name::Int)
         while length(program.newest_questions) < name
             push!(program.newest_questions, 0)
         end
-        push!(program.questions, Question(kind, name, 0, Int[], Int[], Record[], false, false, 0))
+        push!(program.questions, place_beside(program, Question(kind, name, 0, Int[], Int[], Record[], false, false, 0)))
         push!(program.states, UInt8(STATE_NEW))
         number = length(program.questions)
         push!(program.older_questions, program.newest_questions[name] * KIND_ROOM + kind)
@@ -337,7 +337,7 @@ end
 # computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
 # over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
 function find_answer!(program::Program, number::Int)::Bool
-    open = [make_open_question(number)]
+    open = place_beside(program, [make_open_question(number)])
     program.questions[number].is_open = true
     while length(open) > 0
         top = open[length(open)]
@@ -349,10 +349,12 @@ function find_answer!(program::Program, number::Int)::Bool
                 needed = 0
             end
         elseif get_question_state(program, top.number) != STATE_VALID
-            program.also_needed = Int[]
+            clear_also_needed!(program)
             needed = continue_answer!(program, top)
-            top.named = program.also_needed
-            program.also_needed = Int[]
+            if length(program.also_needed) > 0
+                top.named = program.also_needed
+                clear_also_needed!(program)
+            end
             is_answered = needed == 0
         else
             is_answered = true
@@ -373,15 +375,21 @@ function find_answer!(program::Program, number::Int)::Bool
                 program.handed = open
                 return false
             end
-            program.handed = OpenQuestion[]
+            program.handed = place_beside(program, OpenQuestion[])
             program.outer_circle = 0
             answer_circle!(program, open, circle)
         elseif needed != 0
             program.questions[needed].is_open = true
-            push!(open, make_open_question(needed))
+            push!(open, place_beside(program, make_open_question(needed)))
         end
     end
     return true
+end
+
+function clear_also_needed!(program::Program)
+    if length(program.also_needed) > 0
+        program.also_needed = place_beside(program, Int[])
+    end
 end
 
 function has_open_question(open::Vector{OpenQuestion}, number::Int)
@@ -496,7 +504,7 @@ function compute_answer!(program::Program, number::Int)::Int
     if needed == 0
         if length(question.records) == 0
             # Most questions get one record, and this list has room for no other one.
-            question.records = [computation]
+            question.records = place_beside(program, [computation])
         else
             push!(question.records, computation)
         end
@@ -506,15 +514,26 @@ function compute_answer!(program::Program, number::Int)::Int
     return needed
 end
 
+# Whether the computations of a kind make most of the values that become free at the end of a computation. Each of these computations has a memory of its own, whose values become free
+# together. Only its text stays, and what it stores in the tables of the program: that lies beside them.
+function makes_much_garbage(kind::Int)
+    return kind == ASK_TREE || kind == ASK_RESULT_TYPE || kind == ASK_BODY || kind == ASK_COPY || kind == ASK_CODE
+end
+
 # Compute an answer with its record. The record also holds the functions of the compiler that ran.
 function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
     searches_inside = program.searches_inside
     program.searches_inside = can_search_inside(program, question.kind)
-    push!(program.open_reads, Int[])
+    push!(program.open_reads, place_beside(program, Int[]))
     push!(program.open_marks, start_mark!(program))
     clear_marks!(program)
-    text = compute_text(program, question.kind, question.name)
+    text = ""
+    if makes_much_garbage(question.kind)
+        text = run_in_arena(() -> compute_text(program, question.kind, question.name))
+    else
+        text = compute_text(program, question.kind, question.name)
+    end
     program.searches_inside = searches_inside
     if length(program.part_names) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program, question.kind))
@@ -522,7 +541,7 @@ function compute_record!(program::Program, number::Int)::Record
     pop!(program.open_marks)
     # A record lives as long as its question, so it has no room for other reads.
     open_reads = pop!(program.open_reads)
-    reads = Vector{Int}(undef, 2 * length(open_reads))
+    reads = place_beside(program, Vector{Int}(undef, 2 * length(open_reads)))
     for index in 1:length(open_reads)
         read = open_reads[index]
         reads[2 * index - 1] = read
@@ -624,7 +643,7 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
     computations = Record[]
     start = 1                                # the place in `slots` of the function of a question
     for index in first:length(open)
-        program.circle = Int[]
+        program.circle = place_beside(program, Int[])
         for distance in 0:(length(slots) - 1)
             push!(program.circle, slots[rem(start + distance - 1, length(slots)) + 1])
         end
@@ -634,9 +653,9 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
         program.needed = 0
         push!(computations, compute_record!(program, open[index].number))
     end
-    program.circle = Int[]
+    program.circle = place_beside(program, Int[])
     program.needed = 0
-    program.also_needed = Int[]
+    clear_also_needed!(program)
     while length(open) >= first
         number = pop!(open).number
         computation = pop!(computations)
@@ -668,7 +687,7 @@ function answer_property_circle!(program::Program, open::Vector{OpenQuestion}, f
         return false
     end
     program.needed = 0
-    program.also_needed = Int[]
+    clear_also_needed!(program)
     while length(open) >= place
         program.questions[pop!(open).number].is_open = false
     end
