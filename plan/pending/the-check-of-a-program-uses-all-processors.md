@@ -5,6 +5,8 @@
 > has the result. The owner then approved part R1 of section 5.7 on 2026-12-25, which makes one check of two smaller. It is built, and the owner approved its land on 2026-12-25. **The measure on the program of the editor for one key press, on 2026-12-26, shows no gain,** so the land stopped before the seed and waits for the owner. Section 5.8 has the parts
 > of this `set`, and two repairs of the largest ones. The four repairs of the memory (section 5.11) and the shared list of step 4 (section 5.10) are on `main` since 2026-12-26 (101245b2a), with the word of the owner. Section 2 says which decisions are the owner's, and
 > which are proposals of the assistant that the owner approved with the plan.
+>
+> **The order with the other plans (the owner, 2026-12-27):** step 3 waits until the first change of the memory is on `main`. Step 4 is done, also its measure with 32 processors. [Section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 
@@ -435,7 +437,25 @@ code generator gives them the same bytes, and saves 1.2 s of the processor.
 - **16 processors,** measured later on the same day: 23.5 s in place of 25.8 s, with a peak of 1,877 MB in place of 1,674 MB. The code file has the same bytes. The step from 8 to 16 processors saves only 4 to 6 s, because the check runs on one processor.
 - **The shares,** calculated from the measured times of the 21,207 codes: with 16 processes, the longest share is as long as the mean. With 32, it is 1.26 times the mean, because one code alone needs 2.3 s. The limit of measure 7 is 1.3.
 
-The codes without a function are not in this change. A measure with 32 processors is still open. The computer of the measures has 16 cores with two threads each.
+- **The shares, measured** on 2026-12-27 with `main` 431f12112. The share of a process is its time of the processor. The runs with 16 and 32 processors had the computer alone, and those with 1 and 4 ran beside other work:
+
+| Program | Processors | Runs | Time | Longest share against the mean |
+|---|---|---|---|---|
+| `build` of the compiler | 1 | 1 | 26.8 s | 1 |
+| `build` of the compiler | 4 | 3 | 5.8 to 6.4 s | 1.01 to 1.02 |
+| `build` of the compiler | 16 | 2 | 1.75 and 1.82 s | 1.02 and 1.04 |
+| `build` of the compiler | 32 | 3 | 1.40 to 1.58 s | 1.08 to 1.17 |
+| first `set` for one key press | 1 | 1 | 77.3 s | 1 |
+| first `set` for one key press | 4 | 2 | 28.7 and 30.7 s | 1.02 and 1.06 |
+| first `set` for one key press | 16 | 1 | 19.5 s | 1.03 |
+| first `set` for one key press | 32 | 2 | 19.5 and 20.1 s | 1.13 and 1.24 |
+
+**So measure 7 holds:** the limit is 1.3. Each program has the same bytes with each count of processors: those of its code file, and for the `build` also those of the executable.
+
+**32 processors give little more than 16.** The computer has 16 cores with two threads each. With 32 compile processes, two of them share one core, and all of them together need 1.4 times as much time of the processor. The machine code of the `set` then takes about 2.9 s in place of 3.1 s. The 16 s before
+it are the check and the write of the store, on one processor.
+
+The codes without a function are not in this change.
 
 ### 5.11 The memory of the check
 
@@ -480,7 +500,7 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 | 2 | Before a run stops, one more search moves all small values, and not only those of the pages that are less than half full. | the free pages of the stop: 1.55 GB in the one stop that was measured | Nothing for a run that does not come to the limit. Near the limit, each large array can start such a search. |
 | 3 | A holder starts again from the store ([its plan](a-holder-starts-again-from-the-store.md)). | room for many requests in a row, and none for one request that needs more than the limit alone | The next large `set` took 151 s in place of 81 s. |
 
-**Way 1 is built** on the branch `server-memory`. [Decision 267](../../documentation/design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory) has the design and the numbers. What the build and its proof showed:
+**Way 1 is built** and on `main` since 2026-12-27. [Decision 267](../../documentation/design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory) has the design and the numbers. What the build and its proof showed:
 
 - **The values of all constants fit into 4 GB** in a new server, so they are no proof. The stop needs many requests to one server. The proof uses rounds that change 19,189 functions of the platform, as the converter does. With 4 GB, the first round
   loses its tests at the limit and the second one stops. With 8 GB, both end, with 5,123 and 5,737 MB in the largest process.
@@ -488,7 +508,12 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 - **A new version of the run process compiles all codes of a store again,** because the version is a part of their key. A measure of two versions on a copy of one store must therefore give both a version that the store does not have. Without this, the new
   server needed 401 s of processor time and the old one 153 s, and nearly all of the difference came from the codes that the old one found.
 
-**Way 2 is next,** on a branch of its own.
+**Way 2 is built.** [Decision 277](../../documentation/design/architecture-decisions.md#277-the-last-search-before-a-run-stops-empties-a-row-of-pages) has the design and the numbers. What the build showed:
+
+- **The search does not move all small values.** The first form did this, from the last page to the first, and it did not help in the first trial: no page before the pages in use was free. The search now chooses the one row of pages that costs the fewest
+  free bytes, and it moves only the values of this row.
+- **It gives a run about 10 % more room when some of its arrays are large,** measured with random runs. The request with 1.55 GB in free pages did not run again, so its gain is not known.
+- **It does not help when the system has no memory left** (the stop above 4 GB of [decision 267](../../documentation/design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory)). A normal search starts before that stop, as in way 1.
 
 ### 5.12 The facts of a large cycle of calls
 
@@ -537,11 +562,11 @@ Each step lands alone, after its own word of the owner.
   around it ([decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)). Each program that was slower has errors, so only the error messages came later. The
   `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
 - [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
-- [x] **The limit of 8 GB for the server, way 1 of section 5.11.** *Built and proven on 2026-12-27 on the branch `server-memory`, with the word of the owner.*
-- [ ] **The last search before a stop moves all small values, way 2 of section 5.11.** *The owner approved the build on a branch on 2026-12-27.*
+- [x] **The limit of 8 GB for the server, way 1 of section 5.11.** *Done, on `main` since 2026-12-27 (`92d6f4d63`), with the word of the owner.*
+- [x] **The last search before a stop empties a row of pages, way 2 of section 5.11.** *Done, built and measured on 2026-12-27, with the word of the owner.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
   **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
-- [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). That section has the measure with 16 processors, and one with 32 is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
+- [x] **Step 4: one list for the compile processes.** *Done. On `main` since 2026-12-26 (101245b2a), and measured with 32 processors on 2026-12-27: [section 5.10](#510-step-4-one-shared-list-the-largest-text-first).* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
   and gets the place of its next function. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
 - [ ] **Step 5: projectured and the simulation IDE.** The program comes from the converter of
   [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md).
@@ -565,7 +590,7 @@ In some rounds a copy ends with a signal in the middle of its work. The rounds h
 | 4 | `set` of 18,400 functions with 16 copies, against one process after step 1 | 1.0, which is 31.0 s | at least 4 times faster |
 | 5 | the largest memory of all copies together during measure 4 | – | 8 GB |
 | 6 | an edit of one function in the program of 18,400 functions | 404 ms | no slower than before step 3 |
-| 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated; with 8 processes for the program of section 5.9, the list has 1.0 by calculation | 1.3 |
+| 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated; 1.08 to 1.17 with the list, measured | 1.3 |
 
 Measures 4 and 5 need 16 free processors and 8 GB for some minutes. They run in the evening, in the place that the coordinator of the lands gives.
 

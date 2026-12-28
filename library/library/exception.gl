@@ -1,0 +1,12 @@
+# An exception that a program keeps with its calls.
+
+# An exception of another task with the calls that waited for it, so that a program can keep it and throw it later.
+struct CapturedException₈₈₁₅ <: Exception
+    ex₈₈₁₆
+    processed_bt₈₈₁₇
+end
+
+function Base.showerror(io::IO, exception::CapturedException)::Nothing
+    showerror(io, exception.ex, exception.processed_bt)
+    return nothing
+end

@@ -14,6 +14,16 @@ function with_store(action)
     end
 end
 
+"""
+Put other bytes in the place of a program that ran. The system refuses a write into the file of a program while any process holds its memory, also when the program ended: the watch of the
+memory in `Workers.jl` holds it for the time of a read of `smaps_rollup`. So this function makes a new file.
+"""
+function replace_program(path, bytes)
+    rm(path)
+    write(path, bytes)
+    chmod(path, 0o700)
+end
+
 "The run process for the tests of each process. The first process builds it, and it stays in the folder `build` until a file of `runtime/` changes."
 const get_runtime_path = OncePerProcess{String}() do
     folder = joinpath(dirname(@__DIR__), "build", "runtime")

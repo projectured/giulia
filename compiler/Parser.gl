@@ -10,7 +10,7 @@ const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
-const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text, a type, `restrictions(…)`, or a struct that can not change, made from such values, as in `const RED = Color(255, 0, 0)`"
+const CONSTANT_FORM = "write a constant as `const NAME = value` or `const NAME::Type = value`"
 const FUNCTION_KEEPS_FORM = "write the restrictions of a function as `keeps(area, Algorithm, ends)`: its name first, then words of the language and names of sets"
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
 const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
@@ -2116,7 +2116,7 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
     is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
              token.name == NAME_SEMICOLON
-    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE || is_symbol_sign(parser, token)
+    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE || is_symbol_token(parser, token)
         take_token!(parser)
         if token.kind == TOKEN_SIGN && get_token(parser).kind == TOKEN_NAME && is_adjacent(parser)
             # Julia reads `-:+x` as a product of `-:+` and `x`.
@@ -2124,7 +2124,7 @@ function parse_symbol!(parser::Parser, start::Token)::Node
             return finish_other(parser, start, PRODUCT_FORM)
         end
         return finish_node(parser, start, NODE_SYMBOL, token.name, Node[])
-    elseif has_only_sign(parser, token) && is_symbol_sign(parser, parser.tokens[parser.place + 1])
+    elseif has_only_sign(parser, token) && is_symbol_token(parser, parser.tokens[parser.place + 1])
         take_token!(parser)
         sign = take_token!(parser)
         take_token!(parser)
@@ -2143,9 +2143,14 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     return finish_other(parser, start, SYMBOL_FORM)
 end
 
-# Whether a token is a sign that `:` makes a symbol of: an operator between two values, `!`, or a word such as `in`.
-function is_symbol_sign(parser::Parser, token::Token)
-    return token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT || token.name == NAME_WHERE) && get_letter_sign(parser.text, token.first) == 0
+# Whether a sign is one that `:` makes a symbol of: an operator between two values, `!`, or a word such as `in`.
+function is_symbol_sign(name::Int)
+    return is_operator(name) || name == NAME_NOT || name == NAME_WHERE
+end
+
+# Whether a token is such a sign. `≤` is another symbol than `<=`.
+function is_symbol_token(parser::Parser, token::Token)
+    return token.kind == TOKEN_SIGN && is_symbol_sign(token.name) && get_letter_sign(parser.text, token.first) == 0
 end
 
 # Whether a name is a keyword or a sign, so it can be a symbol and not the name of a field.
@@ -3503,24 +3508,28 @@ function parse_constant!(parser::Parser)::Node
         is_enclosed = place > 0 && is_statement_end(parser.tokens[place])
     end
     node = parse_expression!(parser, true)
-    if node.kind == NODE_ASSIGNMENT && !is_enclosed
-        value = node.children[2]
-        if value.kind == NODE_CALL && value.name == NAME_RESTRICTIONS
-            value = make_restrictions(parser, value, NODE_RESTRICTIONS, RESTRICTIONS_FORM)
-            if value.kind == NODE_OTHER
-                return finish_other(parser, start, RESTRICTIONS_FORM)
-            end
-        end
-        if node.children[1].kind == NODE_NAME && (is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS ||
-                                                  value.kind == NODE_RESTRICTIONS || is_scoped_value_call(value) || is_struct_call(value))
-            return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
-        elseif node.children[1].kind == NODE_NAME && value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE
-            return finish_other(parser, start, SCOPED_VALUE_FORM)
-        elseif value.kind == NODE_OTHER && value.name == get_number!(parser.names, WHERE_OF_TYPE)
-            return finish_other(parser, start, WHERE_OF_TYPE)
-        elseif value.kind == NODE_OTHER && value.name == get_number!(parser.names, SCOPED_VALUE_FORM)
-            return finish_other(parser, start, SCOPED_VALUE_FORM)
+    if node.kind != NODE_ASSIGNMENT || is_enclosed || is_update(node)
+        return finish_other(parser, start, CONSTANT_FORM)
+    end
+    target = node.children[1]
+    value = node.children[2]
+    if value.kind == NODE_OTHER
+        return finish_node(parser, start, NODE_OTHER, value.name, Node[])
+    elseif target.kind != NODE_NAME && target.kind != NODE_TYPED_NAME || target.name == 0 || value.kind == NODE_ASSIGNMENT
+        # In Julia, `const FIRST = second = 1` makes `second` a variable of the module. The target `::Int` has no name.
+        return finish_other(parser, start, CONSTANT_FORM)
+    elseif value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE && (target.kind == NODE_TYPED_NAME || !is_scoped_value_call(value))
+        return finish_other(parser, start, SCOPED_VALUE_FORM)
+    elseif value.kind == NODE_CALL && value.name == NAME_RESTRICTIONS
+        value = make_restrictions(parser, value, NODE_RESTRICTIONS, RESTRICTIONS_FORM)
+        if value.kind == NODE_OTHER || target.kind == NODE_TYPED_NAME
+            return finish_other(parser, start, RESTRICTIONS_FORM)
         end
     end
-    return finish_other(parser, start, CONSTANT_FORM)
+    if target.kind == NODE_TYPED_NAME
+        return finish_node(parser, start, NODE_CONSTANT, target.name, make_constant_parts(parser.names, value, target.children[1]))
+    elseif is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || value.kind == NODE_RESTRICTIONS || is_scoped_value_call(value)
+        return finish_node(parser, start, NODE_CONSTANT, target.name, [value])
+    end
+    return finish_node(parser, start, NODE_CONSTANT, target.name, make_constant_parts(parser.names, value, make_node(NODE_NONE, 0, Node[])))
 end

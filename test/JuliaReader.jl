@@ -238,19 +238,12 @@ end
 
 is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(value)
 
+# The names of the values of the language, such as `nothing` and `Inf`. A constant with another name as its value can be a name for a type.
+const LANGUAGE_VALUES = (:nothing, :Inf, :NaN, :Inf32, :NaN32, :C_NULL)
+
 "Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)` with a literal or `nothing`."
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue) &&
                          (is_literal(value.args[2]) || value.args[2] === :nothing)
-
-# The names that the language itself uses for a type or a function, so no struct of a program has one.
-const LANGUAGE_NAMES = Set(Symbol.(filter(!isempty, Compiler.make_names().texts[Compiler.FIRST_TYPE:Compiler.LAST_FUNCTION])))
-
-"Whether a value is a call such as `Color(1, Point(2, 3))`, whose values are literals, `nothing` or other such calls."
-function is_struct_call(value)
-    Meta.isexpr(value, :call) || return false
-    name = Meta.isexpr(value.args[1], :curly) ? value.args[1].args[1] : value.args[1]
-    return name isa Symbol && Base.isidentifier(name) && !(name in LANGUAGE_NAMES) && all(part -> is_literal(part) || part === :nothing || is_struct_call(part), value.args[2:end])
-end
 
 function describe_definition(expression; has_values = false)
     check(expression isa Expr)
@@ -266,8 +259,14 @@ function describe_definition(expression; has_values = false)
     elseif head === :const
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
-        is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
-        check(is_type || is_literal(value) || is_scoped_value(value) || is_struct_call(value))
+        name, type = Meta.isexpr(name, :(::), 2) ? name.args : (name, nothing)
+        is_type = value isa Symbol && !(value in LANGUAGE_VALUES) || Meta.isexpr(value, :curly) || is_condition_type(value)
+        if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || is_scoped_value(value))
+            # These two calls have forms of their own, and a constant can not have another call of them as its value.
+            check(!(Meta.isexpr(value, :call) && (value.args[1] in (:ScopedValue, :restrictions) || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)))
+            declared = [join_parts("declares", word) for word in ("no_outside_effect", "same_result")]
+            return join_parts("const", describe_name(name), join_parts(), type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
+        end
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function || is_short_method(expression)
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
@@ -290,6 +289,8 @@ function describe_definition(expression; has_values = false)
         name, parts = is_value_method ? (nothing, nothing) : split_braces(signature.args[1])
         check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
+        # A line with `precompile` names a method, and no method of the program has this name.
+        check(name !== :precompile)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
@@ -528,9 +529,13 @@ function describe_type(type)
     return isempty(parts) ? describe_name(type.args[1]) : string(describe_name(type.args[1]), "{", join(parts, ","), "}")
 end
 
-"What stands in the braces of a type: a type, a limit such as `<:Item`, or a value such as the symbol of `Val{:dark}`."
+"What stands in the braces of a type: a type, a limit such as `<:Item`, or a value such as the symbol of `Val{:dark}` and of `Val{Symbol(\"a+b\")}`."
 function describe_type_part(part)
     (part isa Union{Int,Bool} || is_symbol(part)) && return describe_value(part)
+    if Meta.isexpr(part, :call, 2) && part.args[1] === :Symbol && part.args[2] isa String
+        check(!Base.isidentifier(part.args[2]))
+        return repr(Symbol(part.args[2]))
+    end
     return Meta.isexpr(part, :(<:), 1) ? "<:" * describe_type(only(part.args)) : describe_type(part)
 end
 
@@ -982,7 +987,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
-    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
+    # The tree has `Val{name}` with a variable as `typeof(Val(name))`. The parser of Julia does not know the variables, so its tree has the written type.
+    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, replace.(parts, r"^\(typeof \(Val ([^() ]+)\)\)$" => s"Val{\1}")...)
     kind == Compiler.NODE_TYPE_PARAMETERS && return join_parts("where", parts...)
     kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
@@ -999,6 +1005,7 @@ function describe_node(names, node; has_value = false)
     kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts(name == "" ? "tuple" : name, parts...)
     kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
+    kind == Compiler.NODE_DECLARES && return join_parts("declares", name)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
 end

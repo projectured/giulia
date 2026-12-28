@@ -695,6 +695,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a field whose type is a struct with an error and with types in braces names the struct as the reason, as in the server in Julia" begin
+        program = """
+            struct Wrong{T}
+                self::Wrong
+            end
+            struct Holder
+                item::Wrong{Vector{Int}}
+            end
+            function copy_holder(holder::Holder)::Holder
+                return holder
+            end
+            function make_holder()::Holder
+                return copy_holder(make_holder())
+            end
+            function test_holder()
+                return copy_holder(make_holder()) isa Holder
+            end
+            """
+        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+        @test contains(julia_answer, """"blocked": [{"test": "test_holder()", "error_in": "Wrong"}]""")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && chomp(answer) == chomp(julia_answer)
+            end
+        end
+    end
+
     @testset "a valid struct can name a type with an error, and the tests that need its type number run, as in the server in Julia" begin
         # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
         wrong_types = ("struct Wrong\n self::Wrong\nend\nstruct Holder\n items::Vector{Wrong}\nend\n",
@@ -791,6 +819,30 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test answers[7:10] == julia_answers[7:10]
                 end
             end
+        end
+    end
+
+    @testset "a merge gives an abstract type a method, and an agent decides about a method of a constant, as in the server in Julia" begin
+        program = "struct Shape\n    size::Int\nend\n\nfunction get_shape(shape::Shape)\n    return shape\nend\n\nfunction limit(size::Int)\n    return size\nend\n\nfunction get_limit()\n    return limit(1)\nend\n"
+        requests = [["set", "main"] => program, ["branch", "agent", "main"] => "",
+                    ["delete", "agent", "Shape"] => "", ["set", "agent"] => "abstract type Shape₁ end\n", ["set", "main"] => "function Shape(good::Bool)\n    return 1\nend\n",
+                    ["merge", "agent", "main"] => "", ["show", "main", "Shape"] => "", ["show", "main", "Shape(Bool)"] => "",
+                    ["set", "main"] => "function test_shape()\n    return Shape(true) == 1\nend\n", ["uses", "main", "Shape(Bool)"] => "", ["uses", "main", "Shape"] => "",
+                    ["delete", "agent", "limit"] => "", ["set", "agent"] => "const limit₄ = 3\n", ["set", "main"] => "function limit(good::Bool)\n    return 1\nend\n",
+                    ["merge", "agent", "main"] => "", ["merge", "agent", "main", "limit(Bool)"] => "", ["show", "main", "--numbers"] => ""]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        with_new_stores(2) do folder, (one, other)
+            answers = [chomp(last(one(arguments...; input))) for (arguments, input) in requests]
+            # The place of a new thing in its group comes by chance, so the whole programs can have another order.
+            @test answers[1:end-1] == julia_answers[1:end-1]
+            @test contains(answers[6], "\"errors\": []") && contains(answers[7], "abstract type Shape end") && contains(answers[8], "function Shape(good::Bool)")
+            @test contains(answers[9], "\"passed\"") && contains(answers[10], "test_shape()")
+            @test contains(answers[15], """"conflicts": [{"slot": "limit(Bool)", "part": "content", "from": null, "into": "function limit(good::Bool)""")
+            @test contains(answers[16], "limit is no function") && contains(answers[17], "const limit₄ = 3") && !contains(answers[17], "function limit₄")
+            # Another store gets the same program from the files.
+            ask_text(one, "save", "main", folder), commit_folder(folder)
+            @test contains(ask_text(other, "load", folder, "main"), "\"commits\": 1") && has_same_main(one, other)
+            @test contains(ask_text(other, "delete", "main", "Shape(Bool)"), "\"change\": \"removed\"") && contains(ask_text(other, "show", "main", "Shape"), "abstract type Shape end")
         end
     end
 
@@ -3909,6 +3961,123 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             change_code!("i64 7700x" => "i64 77001", "i64 7700y" => "i64 77002")
             with_new_server(folder; settings) do send
                 @test contains(last(send("test", "main")), "{\"passed\": 4, \"problems\": [{\"test\": \"test_failed()\"")
+            end
+        end
+    end
+
+    # A constant that the code can change needs memory that is no part of the code. No program gives such a text for LLVM, so the test writes it into the store.
+    @testset "the answer about a function that can have no machine code names no fault in the server" begin
+        mktempdir() do folder
+            settings = "copy limit=0"
+            input = """
+                function get_word()
+                    return "planted"
+                end
+                function count_letters()
+                    return ncodeunits(get_word())
+                end
+                function test_letters()
+                    return count_letters() == 7
+                end
+                function test_good()
+                    return 1 + 1 == 2
+                end
+                """
+            with_new_server(folder; settings) do send
+                @test contains(last(send("set", "main"; input)), "\"passed\": 2, \"problems\": []")
+            end
+            constant = "private unnamed_addr constant"
+            run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE text LIKE '%planted%' AND number IN (SELECT answer FROM states WHERE question % 64 = ?)", constant,
+                            rpad("dso_local global", length(constant)), Giulia.CompilerInJulia.ASK_CODE)
+            run_store_query(folder, "DELETE FROM code")
+            with_new_server(folder; settings) do send
+                reason = "Giulia can not make the machine code of get_word(): LLVM needs the section .data for it, which Giulia does not take"
+                code, text = send("test", "main", "--again")
+                answer = read_json_answer((code, text))
+                @test (code, answer["error"], answer["passed"]) == (1, reason, 1)
+                @test [(entry["test"], entry["error_in"]) for entry in answer["blocked"]] == [("test_letters()", "get_word()")]
+                code, text = send("build", "main", "count_letters()", joinpath(folder, "count-letters"))
+                @test code == 1 && contains(text, reason) && !contains(text, "a fault in the server")
+            end
+        end
+    end
+
+    # No known program gives a text that LLVM refuses, so the test writes one into the store.
+    @testset "each command that needs the machine code of a function names the function as the program writes it" begin
+        mktempdir() do folder
+            settings = "copy limit=0"
+            make_changed(supertype, number, last) = """
+                struct State$supertype
+                    position::Int
+                end
+                function (state::State)(value::Int)
+                    return value + $number
+                end
+                function get_last()
+                    return $last
+                end
+                """
+            input = """
+                abstract type Shape end
+                $(make_changed(" <: Shape", 77001, 5))
+                function make_state()
+                    return State(0)
+                end
+                function advance(state::State)
+                    return State(state.position + 77002)
+                end
+                function test_advance()
+                    return advance(make_state()).position + get_last() == 77007
+                end
+                """
+            # Break the texts for LLVM with a number, and forget all machine code.
+            function break_texts(number)
+                run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", "$number", "$(number ÷ 10)x",
+                                Giulia.CompilerInJulia.ASK_CODE)
+                run_store_query(folder, "DELETE FROM code")
+            end
+            # The answer of a command that fails, up to the message of LLVM.
+            function find_reason(send, command...)
+                code, text = send(command...)
+                return (code, first(split(get(read_json_answer((code, text)), "error", text), " LLVM: ")))
+            end
+            make_expected(name) = (1, "a fault in the server: the machine code of $name:")
+            with_new_server(folder; settings) do send
+                @test first(send("set", "main"; input)) == 0
+                @test first(send("start", "main", "a")) == 0
+                @test first(send("evaluate", "a", "state = State(4)")) == 0
+                @test first(send("set", "main"; input = make_changed("", 77003, 6))) == 0
+                # A program that runs asks for its code again after each edit of its branch.
+                @testset "an update of `run`" begin
+                    process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
+                    try
+                        with_time_limit(process, 30) do
+                            @test startswith(readline(process), "{\"program\"") && is_state(readline(process))
+                            break_texts(77002)
+                            send("set", "main"; input = "const OTHER = 1")
+                            line = readline(process)
+                            while is_state(line)
+                                line = readline(process)
+                            end
+                            @test contains(line, "\"refused\": \"$(last(make_expected("advance(State)")))")
+                        end
+                    finally
+                        kill(process, Base.SIGKILL)
+                        wait(process)
+                    end
+                end
+                # An update of an instance needs the code of the program of the instance and that of the newest one: the description of a type names the methods of its call.
+                @testset "`update`, and the fault is in the program with $number" for number in (77001, 77003)
+                    break_texts(number)
+                    @test find_reason(send, "update", "a") == make_expected("(::State)(Int)")
+                end
+            end
+            with_new_server(folder; settings) do send
+                @test first(send("start", "main", "b")) == 0
+                commands = (("run", "main", "200"), ("profile", "main", "test_advance()"), ("explain", "main", "test_advance()"), ("evaluate", "b", "advance(State(1))"))
+                @testset "`$(first(command))`" for command in commands
+                    @test find_reason(send, command...) == make_expected("advance(State)")
+                end
             end
         end
     end

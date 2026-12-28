@@ -94,15 +94,28 @@ function test_reader_takes_two_methods_with_other_types()
     return is_read("function f(x::Int)\n return 1\nend\nfunction f(y::Bool)\n return 2\nend")
 end
 
-# A constant has a literal value
+# A constant has a literal value, or the program computes its value
 
-function test_reader_refuses_a_constant_without_a_literal_value()
-    for value in ["1 + 1", "[1]", "-B", "Inf", "nothing", "length", "Int(1)", "Box(B)", "Box(value = 1)", "Box(Box(1 + 1))", "Box([1])"]
-        if !is_rejected(combine_texts(["const A = ", value]), 1, "write a constant as")
+# Whether the reader takes `const A = value` without an error, and the program computes the value or not. It computes no literal, and a name is only another name for the same value.
+function has_constant_form(value::String, is_computed::Bool)
+    reading = read_definitions(combine_texts(["const A = ", value]), make_names())
+    return length(reading.error_lines) == 0 && length(reading.definitions) == 1 && is_computed_constant(reading.definitions[1].tree) == is_computed
+end
+
+function test_reader_takes_a_constant_with_a_computed_value()
+    for value in ["1 + 1", "[1]", "-B", "Int(1)", "Box(B)", "Box(value = 1)", "Box(Box(1 + 1))", "Box([1])", "\"\$B\""]
+        if !has_constant_form(value, true)
             return false
         end
     end
-    return is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
+    for value in ["1", "-1", "2.5", "true", "'a'", "\"text\"", ":name", "Inf", "nothing", "B", "Vector{Int}"]
+        if !has_constant_form(value, false)
+            return false
+        end
+    end
+    return are_refused([RefusedText("const A = length", 1, "write a constant as"), RefusedText("const A, B = 1, 2", 1, "write a constant as"), RefusedText("const (A = 1)", 1, "write a constant as"),
+        RefusedText("const ::Int = 1", 1, "write a constant as"), RefusedText("const (::Int) = add(1, 2)", 1, "write a constant as"),
+        RefusedText("const A += 1", 1, "write a constant as"), RefusedText("const A = B += 1", 1, "write a constant as")])
 end
 
 function test_reader_refuses_a_constant_with_a_taken_name()
@@ -1054,6 +1067,7 @@ function test_reader_takes_type_parameters_and_types_in_braces()
         "function f(::Type{T}, ::Val{K}) where {T, K}\n return Box{T}(K)\nend", "function f(x::T, y)\n return T\nend",
         "function f(x::T) where {T}\n return map(x, y::T -> T[y])\nend",
         "function f()\n return Val{:dark}() === Val(:dark) || Val{-1}() === Val{true}()\nend",
+        "function f(::Val{Symbol(\"git+file\")}, x::Val{Symbol(\"a b (c)\")})\n return Val{Symbol(\"end\")}()\nend",
         "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend",
         "function Box{T}(x::T; k::T = 1)::Box{T} where {T}\n return new(x)\nend",
         "function Box{Vector{T},Val{:a},Int}() where {T<:Item}\n return 1\nend", "function Channel{Int}(x)\n return x\nend"])
@@ -1064,7 +1078,9 @@ function test_reader_prints_each_type_in_one_form()
     return find_wrong_form([
         ExpectedText("Vector{<:Any}", "Vector"), ExpectedText("Box{Int,<:Any,<:Any}", "Box{Int}"), ExpectedText("Box{<:Any,Int}", "Box{<:Any,Int}"),
         ExpectedText("Type{Union{Int,Nothing}}", "Type{Union{Nothing,Int}}"), ExpectedText("Box{Cint, Val{ :a }}", "Box{Int32,Val{:a}}"),
-        ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
+        ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Val{Symbol(\"dark\")}", "Val{:dark}"), ExpectedText("Val{ Symbol( \"a+b\" ) }", "Val{Symbol(\"a+b\")}"),
+        ExpectedText("Val{Symbol(\"end\")}", "Val{:end}"), ExpectedText("Val{Symbol(\"==\")}", "Val{:(==)}"), ExpectedText("Val{:+}", "Val{:+}"),
+        ExpectedText("Val{Symbol(\"true\")}", "Val{Symbol(\"true\")}"), ExpectedText("Val{Symbol(\"->\")}", "Val{Symbol(\"->\")}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
         "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
 end
 
@@ -1129,6 +1145,10 @@ function test_reader_refuses_a_bad_type_in_braces()
     takes = "`Val` takes a symbol"
     return are_refused([
         RefusedText("function f(x::Vector{:a})\n return x\nend", 1, takes), RefusedText("function f(x::Val{Int})\n return x\nend", 1, takes),
+        RefusedText("function f(x::Box{Symbol(\"a\")})\n return x\nend", 1, "a type is"), RefusedText("function f(x::Val{Symbol(y)})\n return x\nend", 1, takes),
+        RefusedText("function f(x::Val{Symbol(\"a,b\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
+        RefusedText("function f(x::Val{Symbol(\"a}\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
+        RefusedText("function f(x::Val{Symbol(\"a\\nb\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
         RefusedText("function f(x::Val{K})\n return x\nend", 1, takes), RefusedText("function f(x::Type{Int,Int})\n return x\nend", 1, "a type is"),
         RefusedText("function f(x::Ptr{<:Int})\n return x\nend", 1, "a type is"),
         RefusedText("function f(x::Union{Int,<:Item})\n return x\nend", 1, "a type is"),

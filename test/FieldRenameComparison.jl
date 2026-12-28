@@ -1,6 +1,6 @@
 # The random comparison of the lists in the answer to a new name of a field: a test that a new name breaks ran a definition that the answer lists.
 
-load_helpers("InstanceUse", "NewServerUse", "RandomEdit", "ServerUse", "SystemComparison")
+load_helpers("InstanceUse", "LanguageRun", "NewServerUse", "RandomEdit", "ServerUse", "SystemComparison")
 
 "Functions that find a field in a value of an open type, or by a name that is a value, with a test for each one. `W1` to `W3` and `take_named` are in the programs of the helper `SystemComparison`."
 const FOUND_FIELD_PROGRAM = """
@@ -98,6 +98,17 @@ const FOUND_FIELD_PROGRAM = """
 "The code that runs the use in a definition, when it has another name than the definition: a constant has no code, and a default value is in the code of the call without it."
 const RUN_CODES = Dict("FOUND_NAME" => "get_constant(Any)", "read_default(Any, Any)" => "default read_default(Any)")
 
+"""
+The text of a random program with tests of the open uses, whose definitions have no error. In a random program, a function can call itself without a written result type. The
+comparison then takes the next program, because the uses of a field in a program with an error do not say what a new name breaks.
+"""
+function make_field_program(random)
+    while true
+        text = join([make_tested_program(random), OPEN_WRITE_PROGRAM, FIELD_NAME_PROGRAM, FOUND_FIELD_PROGRAM], "\n")
+        any(((_, _, message),) -> endswith(message, "calls itself and has no written result type"), find_errors(ask_about(text))) || return text
+    end
+end
+
 "The entries of one list of an answer, each definition with the number of its tests."
 get_listed_uses(answer, list) = [(; field = found["field"], slot = entry["slot"], tests = entry["tests"]) for found in get(answer, list, []) for entry in found["definitions"]]
 
@@ -130,8 +141,7 @@ function compare_field_renames(random)
                 compare_results("in the answer to $(join(arguments, ' '))", string(code == 0, text), string(expected.is_good, expected.text)) || (counts[:different] += 1)
                 return read_json_answer((code, text))
             end
-            program = join([make_tested_program(random), OPEN_WRITE_PROGRAM, FIELD_NAME_PROGRAM, FOUND_FIELD_PROGRAM], "\n")
-            answer = ask("set", "main"; input = program)
+            answer = ask("set", "main"; input = make_field_program(random))
             answer["code"] == 0 && isempty(answer["errors"]) || error("the first program is not good: $answer")
             # Some tests of the helper `SystemComparison` stop in Julia too.
             old_problems = list_problems(answer)

@@ -1,7 +1,7 @@
 # The functions, the loops and the prints of `Dict`, `IdDict`, `Set` and `IdSet` in small programs, against stock Julia, and the calls that an edit refuses. `DictionaryTest` has the
 # random series of edits. Julia has another order of the entries, so no program here shows the order of two entries.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LibraryCalls")
 
 const DICTIONARY_GROUPS = ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
 const DICTIONARY_LIBRARY = string(join(map(read_library_group, DICTIONARY_GROUPS), "\n"), "\n", TEXT_FUNCTIONS)
@@ -44,6 +44,27 @@ const USES = [
         """,
     "set changes a number" => """
         return string(1.5 in Set{Float64}([1, 1.5]), length(Set{Int}([1.0, 1])))
+        """,
+    "a struct with a dictionary of itself" => """
+        entry = make_entry(4)
+        open = hide(entry.children)
+        return string(count_entries(entry), entry.children[4].name, haskey(entry.children, "4"), haskey(entry.children, "5"), open isa Dict{Any,TreeEntry}, open[4].name, length(open))
+        """,
+    "a struct with an identity dictionary and a set of itself" => """
+        key = Any[1]
+        root = TreeFolder(IdDict{Any,TreeFolder}(), nothing, Set{TreeFolder}())
+        inner = TreeFolder(IdDict{Any,TreeFolder}(), root, Set([root]))
+        root.folders[key] = inner
+        root.folders[:self] = root
+        return string(root.folders[key] === inner, haskey(root.folders, Any[1]), root.folders[:self].folders[key].above === root, root in inner.shown, inner in inner.shown, length(root.folders))
+        """,
+    "the names of a tuple with a part of an open type" => """
+        options = (size = hide(1), text = "a", make = hide(count_entries))
+        shown = string(keys(options), length(keys(options)), :text in keys(options), haskey(options, :size), haskey(options, :other), haskey(options, 3), haskey(options, 4))
+        for name in keys(options)
+            shown = string(shown, name)
+        end
+        return shown
         """,
     "set of another type of items" => """
         return string(length(Set{Any}("abca")), length(Set{Char}("abca")))
@@ -532,6 +553,30 @@ const USE_TYPES = """
     function Base.hash(value::Bad, seed::UInt64)::UInt64
         error("no hash")
     end
+    struct TreeEntry
+        name::String
+        children::Dict{Any,TreeEntry}
+    end
+    mutable struct TreeFolder
+        folders::IdDict{Any,TreeFolder}
+        above::Union{Nothing,TreeFolder}
+        shown::Set{TreeFolder}
+    end
+    function make_entry(depth::Int)::TreeEntry
+        entry = TreeEntry(string("e", depth), Dict{Any,TreeEntry}())
+        if depth > 0
+            entry.children[depth] = make_entry(depth - 1)
+            entry.children[string(depth)] = make_entry(depth - 1)
+        end
+        return entry
+    end
+    function count_entries(entry::TreeEntry)::Int
+        count = 1
+        for (key, child) in entry.children
+            count = count + count_entries(child)
+        end
+        return count
+    end
     function add_entries(key::Any, table::D)::Int where {D<:AbstractDict}
         total = 0
         for (other, value) in table
@@ -587,6 +632,14 @@ end
 end
 
 # These texts have the order of the program, or they show a type or a message that Julia writes in another way.
+# The key of the dictionary is the object that `getkey` gives, also for an equal key of another type.
+const KEY_CALLS = ["getkey(Dict(\"a\" => 1), \"a\", nothing)", "getkey(Dict(\"a\" => 1), \"b\", nothing)", "getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0)", "typeof(getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0))", "getkey(Dict(1 => 2), 1.0, \"none\")",
+                   "getkey(Dict{Any,Any}(1.0 => 2), 1, \"none\")", "getkey(Dict{String,Int}(), \"a\", 'd')"]
+
+@testset "getkey gives the key of the dictionary" begin
+    @test compare_bodies(CALL_LIBRARY, "", write_body.(KEY_CALLS)) == []
+end
+
 @testset "the prints that have no equal text in Julia" begin
     bodies = ["d = Dict{Int,Int}()\n for number in 1:12\n d[13 - number] = number\n end\n delete!(d, 11)\n return repr(d; context = IOContext(IOBuffer(), :limit => true))" =>
                   "Dict(12 => 1, 10 => 3, 9 => 4, 8 => 5, 7 => 6, 6 => 7, 5 => 8, 4 => 9, 3 => 10, 2 => 11…)",

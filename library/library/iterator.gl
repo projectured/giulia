@@ -1,0 +1,180 @@
+# Loops that take their items from another collection.
+
+# The first step of a loop over a collection. A collection of another type can be one of this group, whose loop then calls itself, so the type of its result is written.
+function start_loop₈₈₂₄(items::C) where {C<:Union{AbstractDict,AbstractSet,AbstractString,AbstractVector,NamedTuple,Tuple}}
+    return iterate(items)
+end
+
+function start_loop₈₈₂₄(items::C)::Any where {C}
+    return iterate(items)
+end
+
+# Each step after it.
+function continue_loop₈₈₂₅(items::C,
+                           state::S) where {C<:Union{AbstractDict,AbstractSet,AbstractString,AbstractVector,NamedTuple,Tuple},
+                                            S}
+    return iterate(items, state)
+end
+
+function continue_loop₈₈₂₅(items::C, state::S)::Any where {C, S}
+    return iterate(items, state)
+end
+
+# The first items of a collection. The loop takes no more items from the collection than it gives.
+struct Take₈₈₂₆{I}
+    xs₈₈₃₈::I
+    n₈₈₃₉::Int
+end
+
+function take₈₈₂₇(items::I, count::Int)::Take{I} where {I}
+    if count < 0
+        throw(ArgumentError("Take length must be non-negative"))
+    end
+    return Take{I}(items, count)
+end
+
+function Base.iterate(items::Take{I}) where {I}
+    if items.n == 0
+        return nothing
+    end
+    found = start_loop(items.xs)
+    if found === nothing
+        return nothing
+    end
+    return (found[1], (items.n - 1, found[2]))
+end
+
+function Base.iterate(items::Take{I}, state::S) where {I, S}
+    if state[1] == 0
+        return nothing
+    end
+    found = continue_loop(items.xs, state[2])
+    if found === nothing
+        return nothing
+    end
+    return (found[1], (state[1] - 1, found[2]))
+end
+
+# The items of a collection behind the first ones.
+struct Drop₈₈₂₈{I}
+    xs₈₈₄₀::I
+    n₈₈₄₁::Int
+end
+
+function drop₈₈₂₉(items::I, count::Int)::Drop{I} where {I}
+    if count < 0
+        throw(ArgumentError("Drop length must be non-negative"))
+    end
+    return Drop{I}(items, count)
+end
+
+function Base.iterate(items::Drop{I}) where {I}
+    found = start_loop(items.xs)
+    for index in 1:items.n
+        if found === nothing
+            return nothing
+        end
+        found = continue_loop(items.xs, found[2])
+    end
+    return found
+end
+
+function Base.iterate(items::Drop{I}, state::S) where {I, S}
+    return continue_loop(items.xs, state)
+end
+
+# The items of each collection in a collection, one after the other.
+struct Flatten₈₈₃₀{I}
+    it₈₈₄₂::I
+end
+
+function flatten₈₈₃₁(collections::I)::Flatten{I} where {I}
+    return Flatten{I}(collections)
+end
+
+function find_next_item₈₈₃₂(collections::I, outer::O) where {I, O}
+    while outer !== nothing
+        found = start_loop(outer[1])
+        if found !== nothing
+            return (found[1], (outer[2], outer[1], found[2]))
+        end
+        outer = continue_loop(collections, outer[2])
+    end
+    return nothing
+end
+
+function Base.iterate(items::Flatten{I}) where {I}
+    return find_next_item(items.it, start_loop(items.it))
+end
+
+# The state has the state of the outer loop, the collection of the inner one and its state.
+function Base.iterate(items::Flatten{I}, state::S) where {I, S}
+    found = continue_loop(state[2], state[3])
+    if found !== nothing
+        return (found[1], (state[1], state[2], found[2]))
+    end
+    return find_next_item(items.it, continue_loop(items.it, state[1]))
+end
+
+# The whole numbers from a first one on, without an end.
+struct Count₈₈₃₃
+    start₈₈₄₃::Int
+    step₈₈₄₄::Int
+end
+
+function countfrom₈₈₃₄(start::Int, step::Int)::Count
+    return Count(start, step)
+end
+
+function countfrom₈₈₃₄(start::Int)::Count
+    return Count(start, 1)
+end
+
+function countfrom₈₈₃₄()::Count
+    return Count(1, 1)
+end
+
+function Base.iterate(numbers::Count)::Tuple{Int,Int}
+    return (numbers.start, numbers.start + numbers.step)
+end
+
+function Base.iterate(numbers::Count, state::Int)::Tuple{Int,Int}
+    return (state, state + numbers.step)
+end
+
+# The parts of a list with a number of items each. The last part can have fewer.
+struct PartitionIterator₈₈₃₅{T}
+    c₈₈₄₅::T
+    n₈₈₄₆::Int
+end
+
+function partition₈₈₃₆(items::A, count::Int)::PartitionIterator{A} where {A<:AbstractVector}
+    if count < 1
+        throw(ArgumentError(string("cannot create partitions of length ", count)))
+    end
+    return PartitionIterator{A}(items, count)
+end
+
+function Base.length(parts::PartitionIterator{A})::Int where {A<:AbstractVector}
+    return cld(length(parts.c), parts.n)
+end
+
+function Base.iterate(parts::PartitionIterator{A}) where {A<:AbstractVector}
+    return iterate(parts, 1)
+end
+
+function Base.iterate(parts::PartitionIterator{A}, place::Int) where {A<:AbstractVector}
+    if place > length(parts.c)
+        return nothing
+    end
+    last = min(place + parts.n - 1, length(parts.c))
+    return (get_part(parts.c, place:last), last + 1)
+end
+
+function get_part₈₈₃₇(items::A, places::UnitRange{Int}) where {A<:AbstractVector}
+    return view(items, places)
+end
+
+function get_part₈₈₃₇(items::R, places::UnitRange{Int}) where {R<:AbstractRange}
+    return items[places]
+end

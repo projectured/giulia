@@ -255,7 +255,7 @@ need the same function, so the branch that lands second takes the one of the oth
 - **A `@nospecialize` alone in its line** has no node, so it stays refused with its own message.
 
 **The numbers with another base.** The smallest type with a place for each digit counts, also for a 0 at the start: `0x01f` is `UInt16(31)`. A number with bit 64, such as `0xffffffffffffffff`, is
-`reinterpret(UInt64, -1)`, because no `Int` holds it. More than 64 bits stay refused, and so does `0x1p3`. A constant holds no call, so `const MASK = 0xff` is refused as `const MASK = UInt8(255)` is today.
+`reinterpret(UInt64, -1)`, because no `Int` holds it. More than 64 bits stay refused, and so does `0x1p3`. `const MASK = 0xff` is a constant with a computed value, as `const MASK = UInt8(255)` is.
 
 **The product without a sign.** Only a number stands before a name or a bracket: `2x`, `2(x + 1)`, `-2f(x)`, `items[2end]`. Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`, so both stay refused, as
 `2true`, `(a)b` and `"a"b` do. When a new name would go on with the number, as in `2e1`, the printer writes `2(e1)`.
@@ -264,6 +264,8 @@ need the same function, so the branch that lands second takes the one of the oth
 
 **The symbols of signs and keywords.** `:+`, `:in`, `:end` and `:if` are symbols. `:==` is an error in Julia, so the text is `:(==)`, and the printer writes it for each sign that starts with `=`. `:true` is no
 symbol. `getfield(x, :end)` is refused, because no field has the name of a keyword or of a sign.
+
+**A symbol in the braces of a type** has the same forms: `Val{:+}`, `Val{:(==)}` and `Val{:end}`, as Julia prints them. `Val{Symbol("git+file")}` is the form of a symbol without a short one.
 
 **The text above a definition or a field.** Julia takes a text with at most one new line behind it, and in a struct also with empty lines. A comment between the text and its definition goes above the text.
 A text with a value, such as `"a $b"`, stays refused. So does a text above `maintains(…)`: Julia takes a call behind a text as a signature and does not run it. Stock Julia gives the same values for a type, a
@@ -322,7 +324,7 @@ A function with another LLVM text compiles one time again after the land.
 **How often a program has these forms.** The 1,064 files of the editor have 529 indexes with an `end`. An `end` only in an inner index stands in 1 place of an assignment, and its value has no call. 70 indexes have a call before an `end`, such as
 `steps[length(lead) + 1:end]`, and none of these calls changes the list. The files of `Base` have 203 indexes with an `end`, and none has the first form.
 
-**The constants change with another branch.** On `computed-constants`, a constant can have a call as its value, so `const MASK = 0xff` is right after the merge with it. The document of the language and the row of the messages change there.
+**The constants.** The merge of 2026-12-28 with `main` 41dedcc6d brought the constants with a computed value, so `const MASK = 0xff` and `const WIDE = 2LIMIT` are right. `const LIMIT += 1` stays an error, as in Julia.
 
 **What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. This holds when the value that stands two times in the long form is a name or a literal. For another value, no long text
 has the same tree. The content of the definition has the form, so the history shows the edit and a merge keeps it.

@@ -121,3 +121,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/report-night-fault.sh "$KIND" output.txt "$JOB"
+
+  # A round whose cause has a line in `test/known-differences.tsv` is not red. This job says how many there are, and which line nobody needs any more.
+  known:
+    needs: [plan, work]
+    if: ${{ !cancelled() && needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]' }}
+    name: the known causes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The rounds of each known cause
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/report-known-causes.sh

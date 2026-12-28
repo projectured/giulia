@@ -487,6 +487,9 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\\u00E9\"", "\"\\u00E9\""),
         PrintedText("\"\\x41\$a\\u00E9\$(a)\"", "\"\\x41\$(a)\\u00E9\$a\""),
         PrintedText("\"\$a\\x41\"", "\"\$(a)\\x41\""),
+        # A part with a letter by its number keeps its line ends, also when the new line is its last byte.
+        PrintedText("\"\\x41\n\$a\"", "\"\\x41\n\$a\""),
+        PrintedText("\"\$a\\x41\n\"", "\"\$(a)\\x41\n\""),
         PrintedText("'\\u00e9'", "'\\u00e9'"),
         PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
         # The new line after the last quotes is no part of the text.

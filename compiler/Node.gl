@@ -19,8 +19,8 @@ const NODE_CALL = 13                         # the arguments; `name` is a functi
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a literal, a type, a set of restrictions or a call of a struct with such literals; for a
-                                             # scoped value, a call of `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
+const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a computed constant, the children of a method without arguments; for a scoped value, a call of
+                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one; the checker gives `Float64[1, 2]` the name of the type of its elements
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
@@ -92,6 +92,7 @@ const NODE_COMMAND = 64                      # a command such as `git log $name`
 
 const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
                                              # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
+const NODE_CONSTANT_READ = 66                # only in the checker: the use of a computed constant, whose name is `name`; the target is the slot of its value
 
 const NODE_KEPT = 70                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
                                              # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
@@ -458,9 +459,9 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
 function calls_method(node::Node)
-    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL ||
+    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL || node.kind == NODE_CONSTANT_READ ||
                                 node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
 end
 
@@ -653,7 +654,7 @@ function read_tree!(reader::TextReader, names::TextTable)::Node
     return node
 end
 
-# Read the kind and the name of a node. The place of the reader is then the first child, or the end of the node.
+# Read the kind and the name of a node. A text, a symbol and a command can be empty, and another node without a name has the number 0. The place of the reader is then the first child, or the end of the node.
 function read_node_start!(reader::TextReader, names::TextTable)
     kind = get_byte(reader.text, reader.place)
     first = reader.place + 1
@@ -664,7 +665,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT || kind == NODE_COMMAND
+    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

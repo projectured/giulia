@@ -34,6 +34,13 @@ const PLACE_DEFINITIONS = """
         return board
     end
     Base.lastindex(board::Board, place::Int) = length(board.items)
+    struct Radius
+        size::Int
+    end
+    Base.convert(::Type{Radius}, size::Int) = Radius(size)
+    mutable struct Disc
+        radius::Radius
+    end
     mutable struct Outer
         inner::Inner
         items::Vector{Int}
@@ -75,6 +82,8 @@ const FIELD_CASES = [
     ("own = Own(1)\nfirst = own", "own = Own(2)", "own.total = change()", "getfield(first, :count), \" \", getfield(own, :count)"),
     ("own = Own(1)\nfirst = own", "own = Own(2)", "own.total += change()", "getfield(first, :count), \" \", getfield(own, :count)"),
     ("box = a", "box = b", "box.count, x = (change(), 1)", TWO_INNER),
+    # An own method of `convert` changes the value into the type of the field.
+    ("p = Disc(Radius(1))\nq = Disc(Radius(2))\ndisc = p", "disc = q", "disc.radius = change()", "p.radius.size, \" \", q.radius.size"),
     # Each other object is computed before the value.
     ("outer = Outer(a, [1, 2])", "outer.inner = b", "outer.inner.count = change()", TWO_INNER),
     ("outer = Outer(a, [1, 2])", "outer.inner = b", "outer.inner.count += change()", TWO_INNER),
@@ -98,6 +107,7 @@ const INDEX_CASES = [
     ("shelf = Shelf(c)", "shelf = Shelf(d)", "shelf[1] = change()", TWO_LISTS),
     ("shelf = Shelf(c)", "shelf = Shelf(d)", "shelf[1] += change()", TWO_LISTS),
     ("board = Board(c)", "board = Board(d)", "board[1, 2] = change()", TWO_LISTS),
+    ("p = [Radius(1)]\nq = [Radius(2)]\nradii = p", "radii = q", "radii[1] = change()", "p[1].size, \" \", q[1].size"),
     # The index itself changes the list. An update computes its index first, and then it reads the list.
     ("items = c", "items = d", "items[change() - 8] += 8", TWO_LISTS),
     ("shelf = Shelf(c)", "shelf = Shelf(d)", "shelf[change() - 8] += 8", TWO_LISTS),
@@ -108,6 +118,7 @@ const END_CASES = [
     # With an `end` in the index, the list is read one time and before the value, also when it is a variable. The index is computed after the value.
     ("e = [5]\nitems = e", "items = c", "items[end] = change()", "e[1], \" \", $TWO_LISTS"),
     ("e = [5]\nitems = e", "items = c", "items[end] += change()", "e[1], \" \", $TWO_LISTS"),
+    ("p = [Radius(1)]\nq = [Radius(2)]\nradii = p", "radii = q", "radii[end] = change()", "p[1].size, \" \", q[1].size"),
     ("items = c", "push!(items, 0)", "items[end] = change()", "c[1], \" \", c[2], \" \", c[3]"),
     ("items = c", "push!(items, 7)", "items[end] += change()", "c[1], \" \", c[2], \" \", c[3]"),
     ("i = 1", "i = 0", "c[end - i] = change()", TWO_LISTS),

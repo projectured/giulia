@@ -103,6 +103,9 @@ end
 # have keywords.
 function find_run_code(program::Program, method::Int)
     names = program.names
+    if is_same_type_convert(names, method)
+        return find_general_convert(names)
+    end
     count = length(ask_signature(program, get_positional_slot(names, method)).parameters)
     if count == 0 || is_exact_slot(names, method)
         return method
@@ -113,6 +116,11 @@ function find_run_code(program::Program, method::Int)
     end
     text = get_text(names, method)
     return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), EXACT_SLOT_PART, join_texts(marks, ", "), "}"]))
+end
+
+# The method of the language for each call of `convert`.
+function find_general_convert(names::TextTable)
+    return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, NAME_CONVERT, [NAME_ANY, NAME_ANY]))
 end
 
 # The slot without the list of types: `f(Vector)` for `f(Vector) where {Int}`.
@@ -479,8 +487,11 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     definition = method
     if is_counted_method(names, method)
         definition = find_counted_method(program, method)
+    elseif is_same_type_convert(names, method)
+        types = get_slot_types(names, method)
+        return MethodSignature(types, [make_node(NODE_TYPED_NAME, types[2], [make_node(NODE_NAME, NAME_ANY, Node[])])])
     elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
-        definition = 0                       # no method of the language has a type parameter
+        definition = 0                       # no other method of the language has a type parameter
     end
     text = ""
     if definition != 0
@@ -571,6 +582,9 @@ end
 # `Box` is that of `Box{Int}`.
 function find_called_slot(program::Program, method::Int, name::Int, types::Vector{Int})
     names = program.names
+    if is_same_type_convert(names, method)
+        return find_general_convert(names)
+    end
     signature = ask_signature(program, method)
     if length(signature.parameters) == 0
         return method
@@ -1152,7 +1166,7 @@ function is_filled_part(names::TextTable, type::Int)
     return is_unknown_type(names, type) && is_digit(get_byte(get_text(names, type), 2))
 end
 
-# The types that a value must meet at each argument of a method: a type parameter is its limit, and a type with one in its braces is its name.
+# The types that a value must meet at each argument of a method: a type parameter is its limit, and a type with one in its braces is its name. `Type{Box{T}}` is `Type{<:Box}`.
 function find_widest_types(program::Program, method::Int)
     types = get_method_types(program, method)
     if !has_slot_mark(program.names, types)
@@ -1196,6 +1210,8 @@ function widen_type(match::TypeMatch, type::Int)::Int
         return type
     elseif is_named_tuple_type(names, type)
         return make_named_tuple_type(names, get_part_names(names, type), make_limit(names, widen_type(match, get_parts_tuple(names, type))))
+    elseif is_type_of_type(names, type)
+        return widen_type_of_type(match, type)
     elseif !grows_with_parts(names, type)
         return get_type_family(names, type)
     end
@@ -1204,6 +1220,20 @@ function widen_type(match::TypeMatch, type::Int)::Int
         push!(parts, widen_type(match, part))
     end
     return make_braces_type(names, get_type_family(names, type), parts)
+end
+
+# The widest type for `Type{Box{T}}` is `Type{<:Box}`, because each type that fits it is below `Box`. For `Type{Tuple{T,Int}}` it is `Type{<:Tuple}`, and for a union with a type parameter it is `Type`.
+function widen_type_of_type(match::TypeMatch, type::Int)::Int
+    names = match.program.names
+    inner = get_type_of_value(names, type)
+    if is_limit(names, inner) || !has_braces(names, inner) || is_union_type(names, inner)
+        return NAME_TYPE_TYPE
+    end
+    family = get_type_family(names, inner)
+    if is_named_tuple_type(names, inner)
+        family = NAME_NAMED_TUPLE
+    end
+    return make_braces_type(names, NAME_TYPE_TYPE, [make_limit(names, family)])
 end
 
 # ------------------------------------------------------------------------------------------------------------- the comparison of two methods
@@ -1292,6 +1322,9 @@ end
 # Whether the method with a signature wins against the one with the signature `other` for each call that fits both: it accepts fewer types, or Julia prefers it because of a part
 # that repeats.
 function wins_against(program::Program, signature::MethodSignature, other::MethodSignature)
+    if is_order_of_type_and_value(program.names, signature, other)
+        return !takes_each_second_value(program, signature)
+    end
     if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) == 0
         return accepts_fewer_types(program, signature, other)
     end
@@ -1301,11 +1334,39 @@ function wins_against(program::Program, signature::MethodSignature, other::Metho
     return is_preferred(program, signature, other)
 end
 
+# Whether a signature is that of a method for a type and a value, such as `convert(::Type{Radius}, value::Union{Real,Radius})`, and the other one that of `f(::Type{T}, value::T) where {T}`, as the method
+# of Julia for `convert` with a value that has the type. None of the two accepts fewer types, and Julia compares the types of the values: the first method wins, unless its value can be each one.
+function is_order_of_type_and_value(names::TextTable, signature::MethodSignature, other::MethodSignature)
+    return is_type_and_value(names, other) && length(signature.types) == 2 && is_type_of_type(names, signature.types[1]) && !is_type_and_value(names, signature)
+end
+
+function is_type_and_value(names::TextTable, signature::MethodSignature)
+    return length(signature.types) == 2 && is_free_parameter(signature, signature.types[2]) && is_type_of_type(names, signature.types[1]) &&
+           get_type_of_value(names, signature.types[1]) == signature.types[2]
+end
+
+# Whether a type of a signature is a type parameter without a limit.
+function is_free_parameter(signature::MethodSignature, type::Int)
+    for parameter in signature.parameters
+        if parameter.name == type
+            return parameter.children[1].name == NAME_ANY
+        end
+    end
+    return false
+end
+
+# Whether the second value of a signature has the type `Any`, or a type parameter without a limit that the first type does not name.
+function takes_each_second_value(program::Program, signature::MethodSignature)
+    type = signature.types[2]
+    return type == NAME_ANY || is_free_parameter(signature, type) && count_uses(program.names, signature.types[1], type, USE_AT_EACH_PLACE) == 0
+end
+
 # Whether Julia surely prefers the method with a signature to the one with the signature `other`, where one of them has a part that repeats and none accepts fewer types. So
 # `f(::Box...)` wins against `f(::Any)` for `f(Box(1))`. Julia compares the types from the first place on, and a part that repeats has the type of a value at each place:
 #
 # - At each place, the type of the method that wins is the same as the other one or below it, and it is below at one place.
-# - When both have a part that repeats, the types there do not matter behind a place that decides.
+# - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
+#   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
 #
 # Julia has more rules, for unions and for type parameters. Where one of them can decide, the answer is `false`.
@@ -1332,11 +1393,27 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
         else
-            return is_below && repeated != 0 && other_repeated != 0 && index >= count && index >= other_count && !is_subtype(program, other_type, type) &&
-                   !is_union_type(names, type) && !is_union_type(names, other_type)
+            return is_below && repeated != 0 && other_repeated != 0 && index >= count && index >= other_count && is_never_preferred(program, other_type, type)
         end
     end
     return is_below || other_repeated != 0 && (repeated == 0 || count > other_count)
+end
+
+# Whether Julia surely does not prefer a type to another one. None of the two names a type parameter. Julia compares each member of a union with each member of the other one, so a type
+# is not preferred to a union that has it as a member: `String` beside `Union{Int,String}`. A type below a member is preferred, as `Box` beside `Union{Shape,Nothing}`. Two types with other
+# names in their chains count by these names alone, so `Score <: AbstractVector{Int}` can be preferred to `AbstractVector{String}`.
+function is_never_preferred(program::Program, type::Int, other::Int)
+    names = program.names
+    for member in get_member_types(names, type)
+        for other_member in get_member_types(names, other)
+            name = get_type_name(names, member)
+            other_name = get_type_name(names, other_member)
+            if member != other_member && (is_subtype(program, member, other_member) || name != other_name && is_subtype(program, name, other_name))
+                return false
+            end
+        end
+    end
+    return true
 end
 
 # Whether the method with a signature surely does not win in Julia against the one with the signature `other`. Julia has an order also for some types where none is below the
@@ -1345,9 +1422,15 @@ end
 # When the other one names a type parameter, only its name counts: `Score <: AbstractVector{Int}` can win against `AbstractVector{T}`.
 #
 # A part that repeats has the type of a value at each place. Two methods with such a part can have different types there: `f(::Int, ::String...)` wins against
-# `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case.
+# `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case, and for a union only when Julia can prefer the type of the other method to it
+# (`is_never_preferred`) or when no place before can decide.
 function loses_surely(program::Program, signature::MethodSignature, other::MethodSignature)
     names = program.names
+    if is_order_of_type_and_value(names, signature, other)
+        return takes_each_second_value(program, signature)
+    elseif is_order_of_type_and_value(names, other, signature)
+        return true
+    end
     repeated = find_repeated_place(names, signature.types)
     other_repeated = find_repeated_place(names, other.types)
     if repeated + other_repeated != 0
@@ -1364,6 +1447,7 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             repeated = 0
         end
     end
+    is_same = true                           # whether the types at all places before are the same
     for index in 1:length(signature.types)
         type = signature.types[index]
         other_type = other.types[index]
@@ -1375,8 +1459,11 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             above = get_type_name(program.names, other_type)
         end
         if (has_names || is_closed && is_subtype(program, other_type, type)) && !is_subtype(program, type, above)
-            return true
+            if index != repeated || is_same || !is_union_type(names, type) || !is_never_preferred(program, other_type, type)
+                return true
+            end
         end
+        is_same = is_same && type == other_type
     end
     return false
 end

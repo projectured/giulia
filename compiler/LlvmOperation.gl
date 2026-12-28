@@ -799,6 +799,11 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         type = write_value!(writer, node.children[1])
         index = write_value!(writer, node.children[2])
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_PART_TYPE), "(ptr %table, ptr ", type, ", i64 ", index, ")"])
+    elseif node.name == NAME_CHANGE
+        return write_change!(writer, node)
+    elseif node.name == NAME_NEEDED_TYPE
+        found = write_type_answer!(writer, node, TYPE_QUESTION_NEEDED, write_side!(writer, node.children[1]), "null")
+        return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET

@@ -146,6 +146,52 @@ end
     @test find_call_differences(VAL_METHODS, calls) == []
 end
 
+"Methods whose symbols are no names."
+const SIGN_METHODS = """
+    function find(::Val{Symbol("git+file")}, text::String)
+        return "git"
+    end
+    function find(::Val{Symbol("end")}, text::String)
+        return "a word of the language"
+    end
+    function find(::Val{Symbol("in")}, text::String)
+        return "an operator that is a word"
+    end
+    function find(::Val{Symbol("==")}, text::String)
+        return "an operator"
+    end
+    function find(::Val{Symbol("a b (c); :d")}, text::String)
+        return "signs"
+    end
+    function find(::Val{Symbol("")}, text::String)
+        return "empty"
+    end
+    function find(::Val{Symbol("dark")}, text::String)
+        return "a name"
+    end
+    function find(::Val, text::String)
+        return "another one"
+    end
+    function find_scheme(scheme::String)
+        return find(Val(Symbol(scheme)), scheme)
+    end
+    function take_minus(::Val{Symbol("x-y")})
+        return "minus"
+    end
+    """
+const SIGN_TEXTS = ["git+file", "end", "in", "==", "+", "<:", "||", "true", "a b (c); :d", "", "dark", "http", "git+files"]
+
+@testset "a symbol in the braces of a `Val` can have a text that is no name" begin
+    calls = String[]
+    for text in SIGN_TEXTS
+        append!(calls, ["find_scheme(\"$text\")", "find(Val{Symbol(\"$text\")}(), \"\")", "find(hide(Val(Symbol(\"$text\"))), \"\")", "string(get_value(Val{Symbol(\"$text\")}()))", "repr(Val{Symbol(\"$text\")}())",
+                        "string(Val{Symbol(\"$text\")}() === Val(Symbol(\"$text\")))"])
+    end
+    append!(calls, ["find(Val(:dark), \"\")", "find(Val{:dark}(), \"\")", "string(Val{Symbol(\"dark\")}() === Val(:dark))", "take_minus(hide(Val(Symbol(\"x-y\"))))", "string(hasmethod(take_minus, Tuple{Val{Symbol(\"x-y\")}}))",
+                    "string(hasmethod(take_minus, Tuple{Val{Symbol(\"x+y\")}}))", "read_message(() -> take_minus(hide(Val(Symbol(\"x+y\")))))"])
+    @test find_call_differences(VAL_METHODS * SIGN_METHODS, calls) == []
+end
+
 @testset "a call that no method takes names the value" begin
     texts = ["only_dark(hide(Val(:light)))" => "only_dark(::Val{:light})", "only_dark(Val(hide(3)))" => "only_dark(::Val{3})", "only_dark(hide(Val(true)))" => "only_dark(::Val{true})",
              "only_dark(hide(1))" => "only_dark(::Int64)"]

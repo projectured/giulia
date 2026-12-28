@@ -538,6 +538,49 @@ Stages 8 and 9 do not need each other. The plans of the language keep the order 
 Stage 2 makes the compiler, the server and the tools branches of a store. After it, the copy of stage 7 also carries the system between two
 computers.
 
+### 7.1 The plans that work on the same parts
+
+Five plans want to remove the same time: the search for free memory, and the check of the types that waits for it. In the first check of a program with 13,763 definitions, the search needs 13.5 of 44.5 seconds of processor time
+(one run on 2026-12-27, beside other work). So the gains of these plans do not add up. Other plans change the same files. The owner approved these five rules on 2026-12-27, as a proposal of the assistant. They approve no step and no land.
+
+| | Rule | Plans |
+|---|---|---|
+| 1 | **The memory has one owner.** One agent does all work on the search, the arenas and the garbage of the compiler. The open arenas are step 2 of the first plan, and nobody builds them as step 7 of the second one. | [a task has a memory of its own](a-task-has-a-memory-of-its-own.md), [a part of a program runs without a search](a-part-of-a-program-runs-without-a-search.md), [the compiler makes less garbage](the-compiler-makes-less-garbage.md) |
+| 2 | **The check on all processors waits for the memory.** Its agent builds nothing for the memory. Its measure with 32 processors is done. It goes on when the first change of the memory is on `main`: first the parts that need no thread. | [the check of a program uses all processors](the-check-of-a-program-uses-all-processors.md), [the processors share the answers of a check](the-processors-share-the-answers-of-a-check.md) |
+| 3 | **One measurement decides.** All five plans use the same program and one table of times, so each second counts one time. The owner then chooses which change of the memory comes first: the open arenas, a search on many threads, or a search of only the new values. | the five plans of rules 1 and 2 |
+| 4 | **Branches that need a new seed land in pairs,** so that one seed and one run of the tests serve both. The first pair is `computed-constants` with `own-convert`, and the second is `line-codes` with `function-types`. When one branch of a pair is red, both wait. Each land needs its own word of the owner. | the branches that change `compiler/` or `server/` |
+| 5 | **What a thread owns has one design,** [memory with threads](../../documentation/design/memory-with-threads.md). Step 5 of the plan of the tasks uses it and makes no other. **The write of a reference has one change at a time:** step 2 of the plan of the loops waits until the owner chose under rule 3, because a search of only the new values needs a check at the same writes. | [the tasks](a-program-has-tasks-files-and-processes.md), [the loops](a-loop-over-an-array-is-as-fast-as-in-julia.md) |
+
+**The order of the memory,** decided by the owner on 2026-12-27 after the measurement (*"Ok, do 1 and 2, but I guess 3 and 4 also makes sense"*): first the search fetches the next values before their use, then the design of a search on many threads. The open arenas stay step 2
+of [their plan](a-task-has-a-memory-of-its-own.md) and come after both. A search of only the new values is not decided, and it needs a new measurement. The check on all processors does not wait for the open arenas. The owner decided on the same day (*"Yes"*)
+that its workers are threads with one memory, and not copies of the process. So the order is: the search that fetches ahead, the search on many threads, the threads of step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md), and then the check with threads.
+The two parts of the check that need no thread start when the first change is on `main`.
+
+### 7.2 The numbers come next
+
+When the whole ProjecturEd runs as an executable, its numbers must reach those of Julia, and a build after a small change must need much less. The owner asked for this order on 2026-12-27 and approved the proposal of the assistant on the same day (*"I approve"*).
+It approves no land.
+
+| Row | Giulia, whole ProjecturEd | Julia |
+|---|---|---|
+| first build of the executable | 41 minutes with one processor, 6.5 GB | 17 minutes, 16 GB |
+| build after a change of 12 functions | 20 minutes | 17 minutes, and 8 to 9 s with a changed Julia that keeps its compiled code |
+| the whole program is ready from nothing | 7 minutes for the load into a new store | 12 to 17 minutes for the packages, with 8 processors |
+| start | 0.5 to 1.0 s | 0.9 to 1.2 s |
+| folder | 99 MB | 1.2 GB |
+| key press and draw, only in the JSON editor | 1.4 and 1.5 times the time of Julia | 1 |
+
+The numbers are rough. Each one is one run or a few of 2026-11 or 2026-12, and the rows of the build do not do exactly the same work in both languages.
+
+| | Work | When |
+|---|---|---|
+| 1 | **The build of an executable.** 20 minutes of it are not in the compiler of single functions. First the cause, then the repair. The target, a proposal: less than 5 minutes for a first build with 8 processors, and less than 10 s after a small change. | now |
+| 2 | **The first check of a program:** the memory, as above, and then [all processors](the-check-of-a-program-uses-all-processors.md). | now |
+| 3 | **A key press and a draw:** the [exact codes](a-call-selects-its-method-when-the-program-runs.md), and then a profile of the whole ProjecturEd against Julia, the largest cost first. | after the second pair of rule 4 |
+| 4 | **One table for the whole ProjecturEd in both languages,** with a real change of an agent, the start, the memory, a key and a draw. An exact comparison needs a word of the owner. | when the program opens each kind of file |
+
+**What changes in the order of the lands:** work on the numbers lands before new work on the language. These wait, if ProjecturEd does not need them: the third step of the macros and those after it, the matrices, the ranges, and the simple forms of Julia.
+
 ## 8. Not in this roadmap
 
 - **Two program tables in one process** (proposal 7). `giulia compare-test-runs` keeps its two tables.

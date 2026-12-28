@@ -444,8 +444,16 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
     elseif node.kind == NODE_CONSTANT
         print!(printer, "const ")
         print_name!(printer, node.name)
-        print!(printer, " = ")
-        print_value!(printer, node.children[1], false, 0)
+        if is_computed_constant(node)
+            if node.children[2].kind != NODE_NONE
+                print!(printer, "::")
+                print_value!(printer, node.children[2], false, 0)
+            end
+            print_assigned_value!(printer, get_constant_value(node), rest)
+        else
+            print!(printer, " = ")
+            print_value!(printer, node.children[1], false, 0)
+        end
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
     elseif node.kind == NODE_RETURN
@@ -1045,7 +1053,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             print!(printer, written)
         end
     elseif node.kind == NODE_SYMBOL
-        print_symbol!(printer, get_text(printer.names, node.name))
+        print!(printer, make_symbol_form(get_text(printer.names, node.name)))
     elseif node.kind == NODE_FIELD_NAME
         print!(printer, ":")
         print!(printer, get_printed_name(printer.names, node.name))
@@ -1412,18 +1420,6 @@ function get_written_sign(printer::Printer, node::Node)
     return get_text(printer.names, get_function_sign(node.name))
 end
 
-# Print a symbol, as `:name` or `:+`. Julia reads `:==` as another sign, so a sign with a `=` at its start is in parentheses.
-function print_symbol!(printer::Printer, name::String)
-    if ncodeunits(name) > 0 && get_byte(name, 1) == 61
-        print!(printer, ":(")
-        print!(printer, name)
-        print!(printer, ")")
-    else
-        print!(printer, ":")
-        print!(printer, name)
-    end
-end
-
 # Print a product without a sign, as `2x` or `2(x + 1)`.
 function print_product!(printer::Printer, node::Node, rest::Int)
     first = length(printer.bytes) + 1
@@ -1533,7 +1529,7 @@ function print_written_text!(printer::Printer, written::String, indent::Int)
             append_byte!(printer.bytes, byte)
         else
             end_line!(printer)
-            if is_filled || get_byte(written, index + 1) != 10
+            if is_filled || peek_byte(written, index + 1) != 10
                 print_spaces!(printer, size)
             end
         end

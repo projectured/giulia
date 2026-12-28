@@ -729,25 +729,39 @@ end
 function write_language_types!(writer::LlvmWriter)
     if !writer.has_language_types
         writer.has_language_types = true
-        types = Int[]
-        for type in FIRST_TYPE:NAME_BOOL
-            push!(types, type)
-        end
-        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
-            push!(types, type)
-        end
-        if makes_steps(writer.checker)
-            push!(types, NAME_NOTHING_TYPE)
-            push!(types, NAME_TUPLE)
-        end
-        numbers = String[]
-        for type in types
-            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
-        end
-        append_text!(writer.constants, combine_texts(["@o\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "),
-            "], align 8\n"]))
+        write_type_list!(writer, "@o\$0", "i64 0")
     end
     return "@o\$0"
+end
+
+# The same constant for a call of the run process whose code changes a value by a method of `convert` (`write_change_end!`).
+function write_change_types!(writer::LlvmWriter)
+    if !writer.has_change_types
+        writer.has_change_types = true
+        write_type_list!(writer, "@o\$0_change", "i64 1")
+    end
+    return "@o\$0_change"
+end
+
+function write_type_list!(writer::LlvmWriter, name::String, takes_needed::String)
+    types = Int[]
+    for type in FIRST_TYPE:NAME_BOOL
+        push!(types, type)
+    end
+    for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
+        push!(types, type)
+    end
+    numbers = String[]
+    for type in types
+        push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+    end
+    push!(numbers, takes_needed)
+    if makes_steps(writer.checker)
+        for type in [NAME_NOTHING_TYPE, NAME_TUPLE]
+            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+        end
+    end
+    append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "), "], align 8\n"]))
 end
 
 # Whether the code of a function is that of a call of `iterate` with a value of an open type.
@@ -1013,8 +1027,21 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if ended != 0
             add_slot!(writer.checker, ended)
         end
+        change = find_open_change(writer.checker.program, call)
+        round = ""
+        list = ""
+        if change != 0
+            round = write_change_start!(writer, "%a2")
+            second = combine_texts(["%given", round])
+            list = write_change_types!(writer)
+        else
+            list = write_language_types!(writer)
+        end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
-            ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
+            ", ptr ", third, ", ptr ", list, ")"])
+        if change != 0
+            write_change_end!(writer, change, round, value)
+        end
         if rem(operation, OPERATION_WITHOUT_METHOD) == OPERATION_OTHER_COUNT
             # The run process gives a function that takes the values and throws the `MethodError`.
             value = add_value!(writer, ["call ptr ", value, write_pointer_arguments(count)])

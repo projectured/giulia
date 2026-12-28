@@ -85,7 +85,7 @@ function selects_by_types(program::Program, methods::Vector{Int})
     return false
 end
 
-# The methods that fit a slot of a call, where none accepts fewer types than another one. A method with a type that the checker refuses, such as
+# The method that fits a slot of a call and wins against each other one that fits, or two or more methods that fit when none does. A method with a type that the checker refuses, such as
 # `Vector{<:Item}`, is the one for each call with as many values when no method has exactly the types of the call. The call then has the method as its
 # obstacle, and does not run another method.
 function list_best_methods(program::Program, slot::Int)
@@ -116,6 +116,16 @@ function list_best_methods(program::Program, slot::Int)
         end
         if is_best
             push!(best, fitting[index])
+        end
+    end
+    if length(best) == 1
+        # The order of methods with a part that repeats is not transitive: `f(::Union{Int,Nothing}, ::T...)` wins against `f(::Any)`, which wins against `f(::Any, ::Vector...)`, and the
+        # first and the last one have no order.
+        winner = signatures[find_number_place(fitting, best[1])]
+        for index in 1:length(fitting)
+            if fitting[index] != best[1] && !wins_against(program, winner, signatures[index])
+                push!(best, fitting[index])
+            end
         end
     end
     return best
@@ -271,10 +281,13 @@ function find_changing_constructor(program::Program, slot::Int, types::Vector{In
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
-# `default f(Int)` is `f(Int)`, as in Julia. The method `rest f(Int, Vararg{Cell,2})` is the method that the text has, `f(Int, Vararg{Cell})`. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
+# `default f(Int)` is `f(Int)`, as in Julia. The method `rest f(Int, Vararg{Cell,2})` is the method that the text has, `f(Int, Vararg{Cell})`. The method `language ==(Color, Color)` is `==(Color, Color)`, `first DEPTH()` is `DEPTH[]`,
+# and `value WHITE()` is `WHITE`.
 function get_shown_method(names::TextTable, method::Int)
     method = get_general_slot(names, method)
-    if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
+    if is_placed_slot(names, method)
+        return get_shown_convert(names, method)
+    elseif has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
     elseif has_slot_start(names, method, REST_SLOT_START)
         return get_rest_method(names, method)
@@ -283,6 +296,9 @@ function get_shown_method(names::TextTable, method::Int)
     elseif has_slot_start(names, method, FIRST_SLOT_START)
         text = get_text(names, get_inner_slot(names, method))
         return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 2), "[]"]))
+    elseif has_slot_start(names, method, CONSTANT_SLOT_START)
+        text = get_text(names, get_inner_slot(names, method))
+        return get_number!(names, get_text_part(text, 1, ncodeunits(text) - 2))
     end
     return method
 end
@@ -977,13 +993,17 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     end
     for method in find_possible_methods(program, call)
         add_number!(slots, find_call_code(program, method, call))
-        if !is_method_code(names, method)
+        if !is_method_code(names, method) && !is_same_type_convert(names, method)
             add_number!(slots, method)
         end
     end
     equality = find_called_equality(program, call)
     if equality != 0
         add_possible_slots!(slots, program, get_inner_slot(names, equality))
+    end
+    change = find_open_change(program, call)
+    if change != 0
+        add_number!(slots, change)
     end
     tree = find_open_tree(program, call)
     if tree != 0
@@ -1099,7 +1119,8 @@ const MEET_LIST_LIMIT = 64
 # accepts fewer types than the others, or 0. The lists are the meets of the call with each pair of methods that can fit it and of which none
 # accepts fewer types. When a list of exact types has no winner, two methods that fit it are such a pair, and their meets are above it and
 # have no winner either. So the search misses no such list, as `Test.detect_ambiguities` of Julia; but the meets can have a third method that
-# wins for each list of exact types below them.
+# wins for each list of exact types below them. The method `convert(::Type{T}, value::T)` of the language is in no pair: most own methods of `convert` have no order with it, and
+# the run throws the `MethodError` of Julia for a value that has the type already.
 function find_slot_without_winner(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
@@ -1119,7 +1140,7 @@ function find_slot_without_winner(program::Program, call::Int)
     asked = Int[]
     for index in 1:length(methods)
         for later in (index + 1):length(methods)
-            if find_apart_place(chains[index], chains[later]) != 0
+            if find_apart_place(chains[index], chains[later]) != 0 || is_same_type_convert(names, methods[index]) || is_same_type_convert(names, methods[later])
                 continue                     # no value has a type below both, so the two have no list
             elseif wins_against(program, signatures[index], signatures[later]) == wins_against(program, signatures[later], signatures[index])
                 for list in list_meet_lists(program, types, method_types[index], method_types[later])

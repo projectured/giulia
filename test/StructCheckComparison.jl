@@ -111,9 +111,12 @@ end
 is_same_model_value(value::ModelList, other) = value === other
 is_same_model_value(value::ModelStack, other) = other isa ModelStack && value.items === other.items && value.limit == other.limit
 
+"The text of an array in a reason. The run shows only the first and the last ten of more than 20 elements, as Julia does with `:limit`."
+show_items(items) = repr(items; context = :limit => true)
+
 "How the run names a value and its condition."
-describe_model_value(value::ModelList) = ("list.count <= length(list.items)` of `List`, with list = List($(value.items), $(value.count))")
-describe_model_value(value::ModelStack) = ("stack.items[1] <= stack.limit` of `Stack`, with stack = Stack($(value.items), $(value.limit))")
+describe_model_value(value::ModelList) = ("list.count <= length(list.items)` of `List`, with list = List($(show_items(value.items)), $(value.count))")
+describe_model_value(value::ModelStack) = ("stack.items[1] <= stack.limit` of `Stack`, with stack = Stack($(show_items(value.items)), $(value.limit))")
 
 is_good_model_value(value::ModelList) = value.count <= length(value.items)
 is_good_model_value(value::ModelStack) = !isempty(value.items) && value.items[1] <= value.limit

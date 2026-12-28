@@ -4,7 +4,8 @@
 load_helpers("FileComparison", "InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
-const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "environment.gl", "command.gl", "process.gl")
+const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "function.gl", "substring.gl", "trim.gl", "standard.gl", "environment.gl",
+                        "command.gl", "process.gl", "write.gl", "pair.gl", "dictionary.gl", "reference.gl", "order.gl", "list.gl", "type.gl")
 const PROCESS_LIBRARY = join(("# group library/$name\n" * read_library_file(name) for name in PROCESS_GROUPS), "\n")
 
 const DESCRIBE_TEXT = """
@@ -58,6 +59,40 @@ const COMMAND_CASES = DESCRIBE_TEXT * """
         inner = setenv(`git`, ["A=1"])
         return join([describe_result(() -> `git \$zero`), describe_result(() -> `git \$nothing`), describe_result(() -> `git \$inner`), describe_result(() -> `\$inner log`),
                      describe_result(() -> addenv(`git`, ["A"]; inherit = false)), describe_result(() -> setenv(`git`, [zero])), describe_result(() -> pipeline(`git`; append = true))], "\\n")
+    end
+    # The environment of a command in the order of its names, or the exception. The order of a `Dict` is not that of Julia.
+    function show_environment(make::Function)::String
+        try
+            env = make().env
+            if env === nothing
+                return "no environment"
+            end
+            return repr(sort(env))
+        catch exception
+            return sprint(showerror, exception)
+        end
+    end
+    function show_environments(text::String)::String
+        command = setenv(`git`, ["A=1", "B=2"])
+        part = SubString("C=1 D=2", 1, 3)
+        zero = String(copy(UInt8[97, 0]))
+        none = Dict{String,String}()
+        lines = [show_environment(() -> setenv(command, "C" => text)), show_environment(() -> setenv(command, "C" => 1, "D" => nothing, SubString(text, 1, 1) => 2.5, "é" => 'x')),
+                 show_environment(() -> setenv(command, "C" => 1, "C" => 2)), show_environment(() -> setenv(command, Dict("C" => text, "D" => ""))), show_environment(() -> setenv(command, Dict(:C => 1.5))),
+                 show_environment(() -> setenv(command, none)), show_environment(() -> setenv(command, ["C" => "1", "D" => text])), show_environment(() -> setenv(command, ("C" => 1, "D" => text))),
+                 show_environment(() -> setenv(command, [part])), show_environment(() -> Cmd(command; env = Dict("C" => text))), show_environment(() -> setenv(command, "C" => zero)),
+                 show_environment(() -> setenv(command, Dict(zero => "x"))), show_environment(() -> setenv(command, "" => "x", "a=b" => "y")),
+                 repr(setenv(command, "C" => text; dir = "/tmp")), repr(setenv(ignorestatus(command), Dict("C" => text); dir = "/"))]
+        append!(lines, [show_environment(() -> addenv(command, "B" => 3, "C" => text)), show_environment(() -> addenv(command, "A" => nothing)), show_environment(() -> addenv(command, "A" => nothing, "A" => 5)),
+                        show_environment(() -> addenv(command, "A" => 5, "A" => nothing)), show_environment(() -> addenv(command, Dict{String,Union{Nothing,Int}}("A" => nothing, "C" => 2))), show_environment(() -> addenv(command, Dict("A=B" => "c"))),
+                        show_environment(() -> addenv(command, Dict(:B => text))), show_environment(() -> addenv(command)), show_environment(() -> addenv(command, none)),
+                        show_environment(() -> addenv(`git`, "A" => 1; inherit = false)), show_environment(() -> addenv(`git`; inherit = false)), show_environment(() -> addenv(command, "C" => 1; inherit = false)),
+                        show_environment(() -> addenv(command, ["A=", "D=4"])), show_environment(() -> addenv(command, ["=C=1", "B=3=4"])), show_environment(() -> addenv(command, "C" => zero)),
+                        show_environment(() -> addenv(setenv(`git`, ["wrong"]), "A" => 1)), show_environment(() -> addenv(command, "Z" => nothing))])
+        # The environment of this process belongs to the person, so the text shows only how many variables come and go.
+        count = length(addenv(`git`, String[]).env)
+        push!(lines, string(count == length(keys(ENV)), " ", length(addenv(`git`, "GIULIA_NEW" => 1).env) - count, " ", length(addenv(`git`, "PATH" => nothing).env) - count, " ", length(addenv(`git`, "PATH" => "x").env) - count))
+        return join(lines, "\\n")
     end
     function show_pipelines(text::String)::String
         command = `git log`
@@ -121,6 +156,60 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
         write_program(joinpath(folder, "third", "tool"), "#!/bin/sh\\necho third \\\$0 \\\$1", 493)
         mkdir(joinpath(folder, "first", "other"))
         write_program(joinpath(folder, "other"), "echo other \\\$0", 493)
+    end
+    function change_for_a_time(folder::String)::String
+        name = "GIULIA_TEST_TIME"
+        other = "GIULIA_TEST_OTHER"
+        look = () -> string(get(ENV, name, "none"), ",", get(ENV, other, "none"))
+        steps = String[]
+        for value in Union{Nothing,String}[nothing, "first"]
+            if value === nothing
+                delete!(ENV, name)
+            else
+                ENV[name] = value
+            end
+            delete!(ENV, other)
+            append!(steps, [look(), describe_result(() -> withenv(look, name => "a", other => 5)), look(), describe_result(() -> withenv(look, name => nothing)), look(),
+                            describe_result(() -> withenv(look, name => "x", name => "y")), look(), describe_result(() -> withenv(() -> error("stop"), name => "z", other => 1.5)), look(),
+                            describe_result(() -> withenv(look)), describe_result(() -> withenv(() -> withenv(look, other => "inner"), name => "outer")), look(),
+                            describe_result(() -> withenv(look, SubString(name, 1, 15) => 'c')), describe_result(() -> withenv(() -> 5, name => "1") + 1), describe_result(() -> withenv(look, "" => "x")),
+                            describe_result(() -> withenv(look, "a=b" => "x")), look()])
+            # A change of the function itself: the end gives back only the variables of the pairs.
+            withenv(name => "a") do
+                ENV[name] = "b"
+                ENV[other] = "stays"
+            end
+            push!(steps, look())
+            push!(steps, describe_result(() -> withenv(() -> readchomp(`sh -c 'echo \$GIULIA_TEST_TIME'`), name => "for a program")))
+        end
+        delete!(ENV, name)
+        delete!(ENV, other)
+        return join(steps, "\\n")
+    end
+    function find_programs(folder::String)::String
+        write_programs(folder)
+        closed = joinpath(folder, "closed")
+        mkdir(closed)
+        write_program(joinpath(closed, "tool"), "echo closed", 493)
+        chmod(closed, 0)
+        inner = string(folder, "/first:", folder, "/second")
+        lines = [repr(path_separator)]
+        for path in Union{Nothing,String}[inner, string(folder, "/missing::", folder, "/third/"), string(closed, ":", folder, "/second/../third"), "", folder, nothing]
+            withenv("PATH" => path) do
+                for name in ["tool", "other", "first", "missing", "", "/", "second/", "./tool", string(folder, "/second/tool"), string(folder, "/first/tool"), string(folder, "//third/./tool"), string(closed, "/tool")]
+                    push!(lines, string(name, " ", describe_result(() -> which(name))))
+                end
+            end
+        end
+        push!(lines, describe_result(() -> withenv(() -> which(SubString("a tool", 3, 6)), "PATH" => inner)))
+        push!(lines, describe_result(() -> withenv(() -> which(String(copy(UInt8[97, 0]))), "PATH" => inner)))
+        for name in ["first/tool", "second/tool", "second", "missing", "closed", "closed/tool"]
+            push!(lines, string(name, " ", describe_result(() -> isexecutable(joinpath(folder, name)))))
+        end
+        push!(lines, describe_result(() -> isexecutable(SubString("/bin/sh x", 1, 7))))
+        push!(lines, describe_result(() -> isexecutable(String(copy(UInt8[97, 0])))))
+        chmod(closed, 493)
+        return join(lines, "\\n")
     end
     # A program without a `/` in its name stands in a folder of `PATH`. The search starts at the folder of the command.
     function search_programs(folder::String)::String
@@ -325,6 +414,22 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
         wait(writer)
         return string(length(back), back == bytes, success(process))
     end
+    function describe_read(action::Function)::String
+        try
+            return repr(action())
+        catch exception
+            return string(typeof(exception))
+        end
+    end
+    # Several values in one write, and the reads of values, which leave the bytes at the end for the next read.
+    function move_values(folder::String)::String
+        process = open(`cat`, "r+")
+        counts = string(write(process, "ab", '\\n', UInt8[1, 0, 0, 0, 65, 66]), write(process, 'é'), write(process.in, "c", 'd'))
+        close(process.in)
+        texts = [counts, string(read(process, UInt8), read(process.out, UInt8), read(process, UInt8(1)), read(process, Int32)), describe_read(() -> read(process, Int32(2))), describe_read(() -> read(process, UInt8)),
+                 describe_read(() -> read(process, Int32)), describe_read(() -> read(process, String)), describe_read(() -> read(process, Int32)), describe_read(() -> read(process, UInt8))]
+        return join(texts, "|")
+    end
     function break_pipe(folder::String)::String
         process = open(`true`, "w")
         wait(process)
@@ -386,15 +491,15 @@ list_case_names(text) = [found[1] for found in eachmatch(r"^function (\w+)\((?:t
     program = compile_program(join((PROCESS_LIBRARY, COMMAND_CASES), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\n" * COMMAND_CASES)
     names = list_case_names(COMMAND_CASES)
-    @test length(names) == 4
+    @test length(names) == 5
     @test find_differences(program, COMMAND_CASES, [name => text for name in names for text in ("a", "x y", "/tmp")]; known = nothing) == []
 end
 
 @testset "a program gives the output, the end and the exceptions that it gives in stock Julia" begin
     program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
-    julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\n" * PROCESS_CASES)
+    julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\nconst which = Sys.which\nconst path_separator = Base.Filesystem.path_separator\n" * PROCESS_CASES)
     names = list_case_names(PROCESS_CASES)
-    @test length(names) == 11
+    @test length(names) == 14
     @test list_different_cases(program, julia_module, names) == []
     @test mktempdir(folder -> only(run_calls(program, ["compare_searches" => folder]; time_limit = 20.0)).text) == ""
 end
