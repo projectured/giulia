@@ -186,6 +186,7 @@ static double time_marks(int64_t threads) {
     memory.alone_size = threads == 1 ? INT64_MAX : ALONE_SIZE;
     together.next_threads = 0;
     close_room(get_machine(table));
+    memory.covered_size = memory.page_count * PAGE_SIZE;
     find_held_values(table);
     clear_marks();
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;

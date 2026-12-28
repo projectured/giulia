@@ -4344,6 +4344,7 @@ typedef struct {
     uint64_t *marks;                    // one bit for each 8 bytes of the region, at the start of a marked value with the 8 bytes before it
     int64_t page_count;                 // no page from here on has values
     int32_t *searched_pages;            // in a search of an arena: the numbers of the pages that it covers, or NULL when the search covers all pages
+    size_t covered_size;                // the bytes of all pages while a search of all of them marks the values, and 0 in a search of an arena
     int64_t searched_count;             // and their count
     int32_t *page_list;                 // the room for these numbers, or NULL before the first block of the process
     uint16_t current;                   // the number of the memory that takes the new values
@@ -4416,23 +4417,29 @@ static MemoryRecord *get_memory_record(int64_t page) { return &memory_records[me
 // 16 bytes before its elements. So the 8 bytes before the value decide, and not its address.
 static bool is_value_in_pages(const char *value) { return is_in_pages((const char *)((uintptr_t)value - HEADER_SIZE)); }
 
+// A search calls these functions for each value and each reference. Without the attribute, the C compiler puts them outside of its loops, because other code calls them too.
+#define IN_PLACE static inline __attribute__((always_inline))
+
 // Whether a value lies in the pages that the search covers. An older value lives in a search of an arena, and the search does not follow it.
-static inline bool is_searched_value(const char *value) {
-    return is_value_in_pages(value) && (__builtin_expect(!memory.searched_pages, 1) || memory.pages[find_page(value - HEADER_SIZE)].is_searched);
+IN_PLACE bool is_searched_value(const char *value) {
+    if ((uintptr_t)value - HEADER_SIZE - (uintptr_t)memory.region < memory.covered_size) return true;
+    return __builtin_expect(memory.searched_pages != NULL, 0) && is_value_in_pages(value) && memory.pages[find_page(value - HEADER_SIZE)].is_searched;
+}
+
+static RARE _Noreturn void fail_without_description(int32_t type, const char *value) {
+    char message[200];
+    snprintf(message, sizeof message, "the value at %p has the type %d, which has no description", (void *)value, type);
+    fail(message);
 }
 
 // The description of the type of a value. The value is only for the message of a fault.
-static const TypeDescription *find_description(char **table, int32_t type, const char *value) {
-    char message[200];
-    if (type <= 0 || !table[type]) {
-        snprintf(message, sizeof message, "the value at %p has the type %d, which has no description", (void *)value, type);
-        fail(message);
-    }
+IN_PLACE const TypeDescription *find_description(char **table, int32_t type, const char *value) {
+    if (type <= 0 || !table[type]) fail_without_description(type, value);
     return (const TypeDescription *)table[type];
 }
 
 // The size of a value whose type has this description, with the 8 bytes before it, rounded up to 8.
-static inline int64_t compute_value_size(char **table, const char *value, const TypeDescription *description) {
+IN_PLACE int64_t compute_value_size(char **table, const char *value, const TypeDescription *description) {
     if (get_type(value) < 0) return round_size(HEADER_SIZE + 8 + *(const int64_t *)value * description->size);
     if (description->kind == DESCRIPTION_ARRAY) return HEADER_SIZE + sizeof(Array);
     if (description->kind == DESCRIPTION_TEXT) return round_size(HEADER_SIZE + sizeof(Text) + ((const Text *)value)->count + 1);
@@ -4470,7 +4477,7 @@ static int64_t find_mark_before(int64_t bit, int64_t first) {
 static int64_t get_mark_bit(const char *value) { return (int64_t)((size_t)(value - HEADER_SIZE - memory.region) / 8); }
 
 // Marks a value, and gives whether it had no mark.
-static bool mark_value(const char *value) {
+IN_PLACE bool mark_value(const char *value) {
     int64_t bit = get_mark_bit(value);
     uint64_t mask = (uint64_t)1 << (bit % 64), old = memory.marks[bit / 64];
     memory.marks[bit / 64] = old | mask;
@@ -4608,7 +4615,6 @@ typedef struct {
 static SearchThread search_threads[MOST_THREADS];
 
 // The functions with `is_alone` have two forms in the machine code: for a search on one thread, without atomic operations, and for one with helpers.
-#define IN_PLACE static inline __attribute__((always_inline))
 
 IN_PLACE void add_work(SearchThread *thread, char *value, bool is_alone) {
     if (!is_alone) {
@@ -4744,7 +4750,7 @@ static bool has_fields(const TypeDescription *description) {
 
 // Whether the other process still has the 4 KB with the pointer at `place`. A correction of the pointer would then make a second copy of them. The
 // other parts of the page belong to this process alone, for example because it wrote the pointer, and a write there takes no memory.
-static inline bool is_place_shared(const char *place) {
+IN_PLACE bool is_place_shared(const char *place) {
     int64_t offset = place - memory.region;
     return memory.pages[offset / PAGE_SIZE].shared_parts >> offset % PAGE_SIZE / SYSTEM_PAGE & 1;
 }
@@ -5506,6 +5512,7 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t arena, 
     start_searched_memories(run, arena);
     if (arena == COMMON_MEMORY) free_ended_pages();
     else list_arena_pages(run, arena);
+    memory.covered_size = memory.searched_pages ? 0 : memory.page_count * PAGE_SIZE;
     find_held_values(table);
     clear_marks();
     for (int64_t index = 0, count = count_searched_pages(); index < count; index++) {
