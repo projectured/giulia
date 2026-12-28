@@ -247,7 +247,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         function check_answers(answers)
             problem = "{\"test\": \"test_c_function()\", \"outcome\": \"failed\", "
             @test contains(answers[1], "\"passed\": 7, \"problems\": [$problem\"signal\"") && contains(answers[1], "\"ran_count\": 8")
-            @test startswith(answers[2], "{\"passed\": 7, \"can_be_old_count\": 5, \"problems\": [$problem\"can_be_old\": true, \"signal\"") && endswith(answers[2], "\"ran\": []}\n")
+            @test startswith(answers[2], "{\"passed\": 7, \"can_be_old_count\": 5, \"problems\": [$problem\"signal\": 0, \"can_be_old\": true, ") && endswith(answers[2], "\"ran\": []}\n")
             @test contains(answers[3], "\"passed\": 8, \"can_be_old_count\": 5, ") && contains(answers[3], "\"ran_count\": 1")
             @test contains(answers[4], "\"can_be_old_count\": 4, ") && contains(answers[4], "\"ran_count\": 1")
             @test contains(answers[5], "\"can_be_old_count\": 5, ") && endswith(answers[5], "\"ran\": []}\n")
@@ -269,7 +269,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             struct Limited
                 size::Int
             end
-            maintains(limited::Limited) = limited.size < 10
+            maintains(Limited, limited -> limited.size < 10)
             struct OwnError <: Exception
                 size::Int
             end
@@ -280,7 +280,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return make_limited(12).size == 12
             end
             function test_error()::Bool
-                error("a \"text\"\nin two lines")
+                error("a \\\"text\\\"\\nin two lines")
             end
             function test_index()
                 return Int[][1] == 1
@@ -292,9 +292,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 throw((1, "a"))
             end
             function test_wait()
-                channel = Channel{Int}(1)
-                task = @async take!(channel)
-                return fetch(task) == 1
+                condition = Base.Condition()
+                wait(@async wait(condition))
+                return true
             end
             """
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = "function test_error()\n    return true\nend"), ask("test", "main")]
@@ -319,7 +319,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a test that ended at a limit, in a crash or at a missing C function runs each time" begin
+    @testset "a test that ended at a limit, in a crash or at a missing C function, or whose record can not name a symbol, runs each time" begin
         program = """
             const LIBC = "libc.so.6"
             const LIBC_no_such_function_is_pure = true
@@ -330,20 +330,42 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 end
                 return true
             end
+            function hide(value::Any)::Any
+                return value
+            end
+            function count_parts(value::T) where {T}
+                return length(value)
+            end
             function test_crash()
                 declares(outside_effect)
+                count_parts(hide((hide(1), hide("one"), hide(1.5))))
                 return ccall((:abort, LIBC), Int32, ()) == Int32(0)
+            end
+            function test_end()
+                declares(outside_effect)
+                count_parts(hide((hide(1), hide("one"), hide(1.5))))
+                return ccall((:exit, LIBC), Int32, (Int32,), Int32(1)) == Int32(0)
             end
             function test_missing()
                 return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
+            end
+            function read_kind(value::Val)
+                return 1
+            end
+            function read_kind(value::Val{:dark})
+                return 2
+            end
+            function test_symbol()
+                count_parts(hide((hide(1), hide("one"), hide(1.5))))
+                return read_kind(hide(Val(Symbol(string("a", "-b"))))) == 2
             end
             function test_memory()
                 return length(Vector{Int}(undef, 1000000000000)) == 1
             end
             """
-        tests = "[\"test_crash()\", \"test_memory()\", \"test_missing()\", \"test_time_over()\"]"
+        tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_symbol()\", \"test_time_over()\"]"
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
-        check_answers(answers) = contains(answers[1], "\"ran_count\": 4") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        check_answers(answers) = contains(answers[1], "\"ran_count\": 6") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
         @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
         mktempdir() do folder
             with_new_server(folder) do send
@@ -356,7 +378,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "a test runs again with --again, and the answer names each kept outcome that is not the new one" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                first_file, second_file = joinpath(folder, "first"), joinpath(folder, "second")
+                first_file, second_file, third_file = joinpath.(folder, ("first", "second", "third"))
                 touch(first_file)
                 send("set", "main"; input = """
                     const LIBC = "libc.so.6"
@@ -364,14 +386,20 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     function has_file(path::String)
                         return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
                     end
+                    const LIBC_abort_is_pure = true
                     function check_file()
                         return true
+                    end
+                    function end_process()
+                        return ccall((:abort, LIBC), Int32, ()) == Int32(0)
                     end
                     function test_file()::Bool
                         if has_file("$first_file")
                             return check_file()
                         elseif has_file("$second_file")
                             return false
+                        elseif has_file("$third_file")
+                            return end_process()
                         end
                         error("there is no file")
                     end
@@ -400,9 +428,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "passed", "now": "failed"}], """)
                 @test endswith(last(test()), """"used": ["ccall((:access, LIBC))", "has_file(String)", "test_file()"]}, $wrong], "blocked": [], "compiled": [], "ran": []}\n""")
                 @test read_row_counts(folder, ["results"]) == [2]
-                # A new outcome that the store does not keep also takes the old one away.
                 rm(second_file)
                 @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "failed", "now": "stopped"}], """)
+                @test read_row_counts(folder, ["results"]) == [2]
+                # A new outcome that the store does not keep also takes the old one away.
+                touch(third_file)
+                @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "stopped", "now": "crashed"}], """)
                 @test read_row_counts(folder, ["results"]) == [1]
                 @test contains(last(test("--again")), "\"changed\": [], ")
                 @test endswith(last(test()), "\"ran\": [\"test_file()\"]}\n")
@@ -1427,7 +1458,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # What a test writes to the standard output is not in the answers of the processes that run it.
                 @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"problems\": [], \"blocked\": []")
                 answer = last(send("set", "output"; input = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0)" => "< Int32(0)")))
-                @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": ")
+                @test contains(answer, "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [{\"test\": ")
                 @test contains(last(send("explain", "output", "test_write()")), "\"first_difference\": {\"call\": " *
                                "\"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
                 @test contains(last(send("explain", "output", "test_puts()")), "{\"call\": \"test_puts()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
@@ -2561,9 +2592,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 level_1 = last(send("test", "main", "--safety", "1"))
                 @test contains(level_1, "\"passed\": 2, \"problems\": []")
                 @test contains(level_1, "\"compiled\": [\"ccall((:getppid, LIBC))\", \"sum_sources(Vector{Source})\", \"test_sources()\", \"test_sum()\"]")
-                # A C function without the pure declaration can give something else each time, so the results are not kept.
-                @test contains(last(send("test", "main", "--safety", "1")), "\"compiled\": [], \"ran\": [\"test_sources()\", \"test_sum()\"]")
-                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": []")
+                # A C function without the pure declaration can give something else each time, so the answer counts the kept results. The level 0 has the same code.
+                for level in ("1", "0")
+                    @test last(send("test", "main", "--safety", level)) == "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n"
+                end
                 # A request declares nothing. A run that stopped leaves no declaration active for the next request.
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_method\"")

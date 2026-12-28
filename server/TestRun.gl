@@ -208,14 +208,16 @@ function plan_tests(bound::BoundProgram, request::TestRequest)
     kept_outcomes = make_number_map()
     for test in tests
         error_slot = find_value(obstacles.error_slots, test)
-        if request.is_old_only && (error_slot != 0 || find_kept_result(program, known, test).validity != RESULT_CAN_BE_OLD)
-            continue
-        elseif error_slot != 0
-            push!(report.blocked, test)
-            push!(report.error_slots, error_slot)
+        if error_slot != 0
+            if !request.is_old_only
+                push!(report.blocked, test)
+                push!(report.error_slots, error_slot)
+            end
         else
-            result = find_kept_result(program, known, test)
-            if result.outcome < 0 || request.is_again
+            result = find_kept_result(program, known, test, false)
+            if request.is_old_only && result.validity != RESULT_CAN_BE_OLD
+                continue
+            elseif result.outcome < 0 || request.is_again
                 push!(waiting, test)
                 set_value!(kept_outcomes, test, result.outcome + 1)
             else
@@ -799,49 +801,47 @@ end
 # What a search for kept results knows about the names of the runs, by the numbers of the store. Many tests ran the same functions, so a search for the results of many
 # tests uses one of these. It holds as long as the program does not change.
 struct NameKeys
-    keys::NumberMap                          # the key of each name, plus 1
-    marks::NumberMap                         # one of the marks below
+    keys::Vector{Int}                        # of the name with a number: 2 times the key plus 2, and 1 more for a C function, or 0 for a name that the search did not look at
 end
 
-const MARK_PLAIN = 1                         # the name is no C function, and its code gives no float to C and takes none from it
-const MARK_C = 2                             # a C function
-const MARK_C_FLOAT = 3                       # a function whose code gives C a float or takes one from it
-
 function make_name_keys()
-    return NameKeys(make_number_map(), make_number_map())
+    return NameKeys(Int[])
 end
 
 function find_known_key!(program::Program, known::NameKeys, number::Int)
-    key = find_value(known.keys, number)
+    while length(known.keys) < number
+        push!(known.keys, 0)
+    end
+    if known.keys[number] == 0
+        name = load_name!(program, number)
+        set_known_key!(program, known, number, name, find_name_key!(program, name))
+    end
+    return known.keys[number]
+end
+
+function set_known_key!(program::Program, known::NameKeys, number::Int, name::Int, key::Int)
+    known.keys[number] = 2 * key + 2 + Int(is_c_slot(program.names, name))
+end
+
+# The number of a key in the store, or 0 when the store does not have it, from what `find_known_key!` gives.
+function read_known_key(known_key::Int)
+    return known_key >> 1 - 1
+end
+
+# The number of the key for a name that is no input, and the store has the key after the call.
+function store_known_key!(program::Program, known::NameKeys, number::Int)
+    key = read_known_key(find_known_key!(program, known, number))
     if key == 0
-        key = find_name_key!(program, load_name!(program, number)) + 1
-        set_value!(known.keys, number, key)
+        name = load_name!(program, number)
+        key = store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name))
+        set_known_key!(program, known, number, name, key)
     end
-    return key - 1
+    return key
 end
 
-function find_known_mark!(program::Program, known::NameKeys, number::Int)
-    mark = find_value(known.marks, number)
-    if mark == 0
-        mark = compute_name_mark!(program, load_name!(program, number))
-        set_value!(known.marks, number, mark)
-    end
-    return mark
-end
-
-# The code of a function also has the calls of the small functions that it holds a copy of.
-function compute_name_mark!(program::Program, name::Int)
-    if is_c_slot(program.names, name)
-        return MARK_C
-    elseif !is_input_name(program.names, name) && !is_selected_name(program.names, name) &&
-           find_part(find_question_text!(program, ASK_CODE, name), combine_texts(["\n  ", C_FLOAT_LINE, "\n"]), 1) != 0
-        return MARK_C_FLOAT
-    end
-    return MARK_PLAIN
-end
-
-# The kept result of a test, or a result with the outcome -1.
-function find_kept_result(program::Program, known::NameKeys, test::Int)
+# The kept result of a test, or a result with the outcome -1. A test that passed gets the lists of its names only with `has_names`, because an answer about all tests does
+# not show them.
+function find_kept_result(program::Program, known::NameKeys, test::Int, has_names::Bool)
     store = program.store.store
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
@@ -857,6 +857,9 @@ function find_kept_result(program::Program, known::NameKeys, test::Int)
             numbers = read_numbers_column(statement, 3)
             text = read_text_column(statement, 4)
             end_rows!(statement)
+            if !has_names && outcome == OUTCOME_PASSED
+                run = TestedRun(run.number, Int[])
+            end
             return make_kept_result!(program, test, run, outcome, validity, numbers, text)
         end
     end
@@ -886,27 +889,49 @@ end
 
 # The codes under which a result of a run holds in a program: the maker or the machine, and the key of each name.
 function find_run_codes!(program::Program, known::NameKeys, run::TestedRun)
-    codes = [find_run_maker!(program, known, run.names)]
+    codes = [0]
+    has_c = false
     for number in run.names
-        push!(codes, find_known_key!(program, known, number))
+        key = find_known_key!(program, known, number)
+        has_c = has_c || key % 2 == 1
+        push!(codes, read_known_key(key))
     end
+    codes[1] = find_run_maker!(program, run.names, codes, has_c)
     return codes
 end
 
 # What the result of a run with these names belongs to: the maker of the code, so the result holds on each processor. When the run reached C, and one of its
-# functions gives C a float or takes one from it, it is the machine, which has the processor. `numbers` has the names as numbers of the store.
-function find_run_maker!(program::Program, known::NameKeys, numbers::Vector{Int})
-    has_c = false
-    has_float = false
-    for number in numbers
-        mark = find_known_mark!(program, known, number)
-        has_c = has_c || mark == MARK_C
-        has_float = has_float || mark == MARK_C_FLOAT
-    end
-    if has_c && has_float
-        return program.store.store.machine
+# functions gives C a float or takes one from it, it is the machine, which has the processor. `numbers` has the names as numbers of the store, and `codes` the key of the
+# first name at its second place, and so on.
+function find_run_maker!(program::Program, numbers::Vector{Int}, codes::Vector{Int}, has_c::Bool)
+    if has_c
+        for index in 1:length(numbers)
+            if has_c_float!(program, numbers[index], codes[index + 1])
+                return program.store.store.machine
+            end
+        end
     end
     return program.store.store.maker
+end
+
+# Whether the code of a name gives C a float or takes one from it. The code of a function also has the calls of the small functions that it holds a copy of. The number of
+# a code in the store never gets another text, so the holder keeps the answer for its next requests.
+function has_c_float!(program::Program, number::Int, key::Int)
+    if key == 0
+        return false
+    end
+    marks = program.store.store.float_marks
+    mark = find_value(marks, key)
+    if mark == 0
+        name = load_name!(program, number)
+        mark = 1
+        if !is_input_name(program.names, name) && !is_selected_name(program.names, name) &&
+           find_part(find_question_text!(program, ASK_CODE, name), combine_texts(["\n  ", C_FLOAT_LINE, "\n"]), 1) != 0
+            mark = 2
+        end
+        set_value!(marks, key, mark)
+    end
+    return mark == 2
 end
 
 # Delete each kept result of a test that holds in a program. A test that gives two outcomes can have more than one, each with other names that ran.
@@ -954,16 +979,20 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             bind_number!(statement, 1, test)
             bind_numbers!(statement, 2, numbers)
             run = take_number!(statement)
-            codes = [find_run_maker!(program, known, numbers)]
-            for name in load_names!(program, numbers)
+            codes = [0]
+            has_c = false
+            for number in numbers
+                name = load_name!(program, number)
                 if is_input_name(program.names, name)
                     place = find_number_place_from(result.inputs, name, find_value(input_places, name) + 1)
                     push!(codes, store_text!(store, result.input_keys[place]))
                     set_value!(input_places, name, place)
                 else
-                    push!(codes, store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name)))
+                    push!(codes, store_known_key!(program, known, number))
+                    has_c = has_c || is_c_slot(program.names, name)
                 end
             end
+            codes[1] = find_run_maker!(program, numbers, codes, has_c)
             statement = prepare_shared_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?, ?, ?, ?)")
             bind_number!(statement, 1, run)
             bind_numbers!(statement, 2, codes)
@@ -1277,14 +1306,14 @@ function describe_problem(bound::BoundProgram, problem::TestResult, name::String
     open_object!(entry)
     write_text_field!(entry, "test", name)
     write_text_field!(entry, "outcome", get_outcome_name(problem.outcome))
-    if is_old
-        write_key!(entry, "can_be_old")
-        append_text!(entry.bytes, "true")
-    end
     if problem.outcome == OUTCOME_STOPPED
         write_shown_fault!(entry, bound, problem.fault)
     else
         write_number_field!(entry, "signal", problem.signal)
+    end
+    if is_old
+        write_key!(entry, "can_be_old")
+        append_text!(entry.bytes, "true")
     end
     if has_names
         write_waiting_calls!(entry, bound, problem.calls)

@@ -46,10 +46,14 @@ static void clear_fault(void) {
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
-// The name of the type with a number, or "" in a process that does not have it.
+static void record_slot_name(char **table, int64_t slot, const Text *text);
+
+// The name of the type with a number, or "" in a process that does not have it. The name is for a text of the run, so it goes into the record of a test.
 static const char *name_type(char **table, int64_t type) {
     Text *const *names = get_machine(table)->names;
-    return names && names[type] ? names[type]->bytes : "";
+    if (!names || !names[type]) return "";
+    record_slot_name(table, type, names[type]);
+    return names[type]->bytes;
 }
 
 // The float with the bits `bits`.
@@ -786,7 +790,11 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
                                "the count of a new array is negative or too large"));
         break;
     case FAULT_UNDEFINED:
-        if (first > 0) write_undefined_text(table, first, get_machine(table)->names[second]->bytes, get_machine(table)->names[second]->count);
+        if (first > 0) {
+            const Text *name = get_machine(table)->names[second];
+            record_slot_name(table, second, name);
+            write_undefined_text(table, first, name->bytes, name->count);
+        }
         else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
@@ -822,13 +830,12 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
     case FAULT_TYPE: {
-        Text *const *names = get_machine(table)->names;
-        const Text *type = names && second > 0 ? names[second] : NULL;
+        const char *type = second > 0 ? name_type(table, second) : "";
         if (second < 0)
             snprintf(fault_text, sizeof fault_text, "non-boolean (%s) used in boolean context", get_type_name(table, first));
         else
             snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
-                     type ? type->bytes : "of an unknown type");
+                     *type ? type : "of an unknown type");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
         break;
@@ -2535,8 +2542,6 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
-static void record_slot_name(char **table, int64_t slot, const Text *text);
-
 // Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
 // name of the function decides this, so the names of the call go into the record of a test, also for another function.
 static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
@@ -3034,7 +3039,7 @@ static Selection *add_selection_row(const int64_t *methods, int64_t count, int64
 
 // Puts the slot whose name is in a text of a test into the record, one time, as its row without types: a type, a method in a list of calls, or a block of methods.
 // So a kept result of the test goes when a thing in the name gets another name. The row in the table has the address of the name as its methods. A type that the
-// run made has no slot, and its test runs at each request.
+// run made has no slot, and the row that says what it is stands for its name too.
 static void record_slot_name(char **table, int64_t slot, const Text *text) {
     if (!selection_record || slot > SLOT_LIMIT) return;
     const int64_t *name = (const int64_t *)text;
@@ -3045,7 +3050,7 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
     add_selection_row(name, 1, 0, NULL, NULL);
 }
 
-static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
+void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
 

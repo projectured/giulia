@@ -342,7 +342,8 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
 
 The store keeps the outcomes `passed` and `failed`, and `stopped` for an error of the program, with its reason. A kept result holds in each program in which the slots that ran
 have the same keys, the questions of the test about files have [the same answers](#the-inputs-of-a-test), the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
-name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other ends come from the machine, so these tests run each time: a limit of the time or of the memory, a crash, and a C function that the system does not have.
+name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other ends come from the machine, so these tests run each time: a limit of the time or of the memory, a crash, a C function
+that ends the process, such as `exit`, and a C function that the system does not have.
 A test whose stack was full also runs each time, when it passed too, because its result depends on the size of the frames in the code.
 
 A result can be old when the test used what the store does not see: a clock, the random numbers, a file or another program of the system, which only a test that declares `outside_effect` can reach, a C function, or a

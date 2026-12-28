@@ -98,6 +98,16 @@ Each step is a commit with its tests, on one branch. The land needs the word of 
   measures the search for 1,395 kept results. When it needs more than 0.5 s, a `set` looks only at the tests with a name whose key changed.
   *Done when* a second `set` that no test reaches needs at most 3 s in the store with all platform tests, with 4 processors; `--again-outside` runs exactly the counted tests; and each kind of touch and
   each end without a result has a test.
+  **The facts so far:**
+  - **The key of a long tuple type was too large.** A record names each type that the run made, also a tuple with thousands of parts. The code of its description had the whole type of LLVM for each part, so
+    its size grew with the square of the length: 164 MB for one tuple, and 336 MB for the 7,092 types in the records of the platform tests. The code now has the type one time, with a name (`DESCRIBED_TYPE` in
+    `compiler/Description.gl`).
+  - **A record that is not complete has no selections.** The rows that say what the made types are come at the end of a test. They were missing for a test that crashed, and for one whose record can not
+    name a symbol. The other rows still had the numbers of these types, so the server stopped with a fault. Such an answer now has no selections and holds only for its run (`has_record` in
+    `runtime/TestRun.c`).
+  - **A kept reason depends on the names that it shows.** After a new name of a struct, the kept reason of a stopped test still had the old name. Each name of a type in a text of the run process now goes into
+    the record (`name_type` in `runtime/Machine.c`, `put_name` in `runtime/Print.c`), so the test runs again after a new name.
+  - **The save of the results** gives each name its key one time for each request, and not one time for each test: the 1,420 records have 9,963,807 names, and 170,081 of them are different.
 - [ ] **Step 3: `read_selections` makes each name one time.** The server keeps the name of a row that it already read in the same answer.
   *Done when* the read of the 1,395 results needs at most 3 s in place of 12 s, with the same names, and the exact measures have a row for a `set` that no test reaches, in a program with 200 tests that make
   types and touch the outside.

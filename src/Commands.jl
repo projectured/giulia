@@ -560,8 +560,8 @@ function describe_problem(checked::CheckedProgram, result::TestResult, is_old::B
     outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))
     calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
     age = is_old ? (; can_be_old = true) : (;)
-    result.outcome == stopped && return (; result.test, outcome, age..., describe_stop(checked, result.fault)..., calls..., tasks..., used)
-    return (; result.test, outcome, age..., result.signal, calls..., used)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., age..., calls..., tasks..., used)
+    return (; result.test, outcome, result.signal, age..., calls..., used)
 end
 
 "The short form of a problem. It has the numbers of the functions that the test used, of the calls that waited and of the tasks, and not their names."

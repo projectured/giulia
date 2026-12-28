@@ -102,7 +102,7 @@ end
 
 # The kept result of a test, or that of a new run.
 function find_test_result(program::Program, test::Int)
-    result = find_kept_result(program, make_name_keys(), test)
+    result = find_kept_result(program, make_name_keys(), test, true)
     if result.outcome >= 0
         return result
     end

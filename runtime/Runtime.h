@@ -1006,6 +1006,8 @@ void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 bool has_type_name(char **table, const char *value, const char *type_name);
+// Puts the name of a type into the record of a test, because a text of the run has it.
+void record_type_name(char **table, int64_t type);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
 

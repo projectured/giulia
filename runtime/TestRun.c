@@ -36,13 +36,15 @@ enum { INPUT_SIZE = 1 << 24 };          // the bytes of the inputs of one test; 
 
 // A copy of this process that runs one test. `process` is 0 when no test runs in this place. The copy and this process share the
 // memory of the marks, of the selections, of the inputs and of the fault. The first number of `selections` is the number of the numbers after it, and that of
-// `inputs` the number of the bytes after it.
+// `inputs` the number of the bytes after it. The selections can name types that the test made, and the rows that say what these are come only at the end of the run. So a
+// copy without `has_record` gives no selections, and its outcome holds only for this run: one that crashed, one that a C function ended, or one whose record can not name
+// a symbol or has no room.
 typedef struct {
     pid_t process;
     int64_t slot;
     char *marks;
     int64_t *selections, *inputs;
-    struct { int64_t validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { bool has_record; int64_t validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 // How long the outcome of a test holds: until a name of its record changes, the same for a run that used something outside of the program or whose search for free
@@ -69,7 +71,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
     record_made_types();
-    if (was_stack_full() || has_unnamed_selection()) copy->fault->validity = RESULT_FOR_ONE_RUN;
+    if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
     else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
@@ -81,6 +83,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
         copy->fault->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
+    copy->fault->has_record = !has_unnamed_selection();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 
@@ -107,7 +110,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->validity;
+    answer[3] = copy->fault->has_record ? copy->fault->validity : RESULT_FOR_ONE_RUN;
     answer[4] = copy->fault->kind;
     answer[5] = copy->fault->first;
     answer[6] = copy->fault->second;
@@ -116,7 +119,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
         if (copy->marks[program.marks_size - slot]) answer[ANSWER_HEADER_COUNT + mark_count++] = slot;
     answer[8] = mark_count;
-    answer[9] = copy->selections[0];
+    answer[9] = copy->fault->has_record ? copy->selections[0] : 0;
     answer[10] = copy->inputs[0];
     write_bytes(answer_file, answer, (ANSWER_HEADER_COUNT + mark_count) * sizeof *answer);
     write_bytes(answer_file, copy->selections + 1, answer[9] * sizeof *answer);
