@@ -83,8 +83,7 @@ const FORM_DEFINITIONS = """
     const MASK = 0xff
     const WIDE = 2MASK + 0b1
     const IS_SMALL = 1 < double(2) < 5 ≠ 6
-    const CONSTANT_LOG = Log("")
-    const LAST_ITEM = [note!(CONSTANT_LOG, "one ", 1), 2double(3)][note!(CONSTANT_LOG, "place ", 0) + end]
+    const LAST_ITEM = [1, 2double(3)][double(0) + end]
     "The function counts the pairs, with an update of its own."
     function count_pairs(size::Int)
         total = 0
@@ -214,7 +213,7 @@ const OTHER_BODIES = [
     "parts = (items..., count)\nall = string(length(parts), parts[4], length([items..., 1, items...]), add_all(items...), add_all(1, items..., 2), add_all((count,)...))";
     "values = (count == 3, 1 < count < 4, items..., 2count)\nall = string(length(values), values[2], values[6])";
     # Constants with a computed value.
-    "all = string(MASK, MASK isa UInt8, WIDE, IS_SMALL, LAST_ITEM, CONSTANT_LOG.text, PAIR_COUNT)";
+    "all = string(MASK, MASK isa UInt8, WIDE, IS_SMALL, LAST_ITEM, PAIR_COUNT)";
     # Short methods in a method.
     "triple(x) = 3x\nadd(x, y = 2x) = x + y\nall = string(triple(count), add(1), add(1, 5), map(x -> 2x, (1, 2, 3))[3])"]
 

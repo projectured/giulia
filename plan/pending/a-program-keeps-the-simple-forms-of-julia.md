@@ -358,8 +358,9 @@ report of the tests of Julia belong to each step.
   - [x] the documents: the language, the guide of the agent, decision 241, and the lists of the report of the tests of Julia
   - [x] the forms in the random programs of the comparison `language` ([RandomShortForm.jl](../../test/RandomShortForm.jl)). They found that the printer lost a mark in a chain and in the place of an update, which is corrected.
   - [x] the build of the package with `ReaderTest`, `PrinterTest`, `SimpleFormTest` and `ShortFormServerTest`; 300 random programs of only the short forms, and 30 of the comparison `language`: 0 differences
-  - [ ] the near test files
-  - [ ] the merges with the branches that land before, the seed, and `run-measures.jl exact`
+  - [x] the merge with `main` 41dedcc6d of 2026-12-28, which has the own methods of `convert` and the constants with a computed value
+  - [x] the near test files after this merge: 44 files pass
+  - [ ] the seed, `run-measures.jl exact`, and the complete tests on GitHub
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
 - [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
