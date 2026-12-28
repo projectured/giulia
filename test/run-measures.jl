@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `first-set`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -546,6 +546,68 @@ function measure_open_calls()
             measure_run!(() -> send_edit(server.folder, "set"; input = method(index)), samples, server, index, warm_count)
         end
         return make_request_results("a new method of a function with $OPEN_METHOD_COUNT methods that have an error", samples)
+    end
+end
+
+"The kinds of items in the program of `measure_first_set`."
+const ITEM_KIND_COUNT = 20
+
+"""
+A program where the run selects much: for each kind of items, an own `getproperty`, a method of `measure`, a general method, a closure and a struct with a call that stand in a field as values,
+and functions that call and read values of open types.
+"""
+function make_selecting_program()
+    group(index) = """
+        struct Item$index <: Item
+            size::Int
+        end
+        struct Counter$index
+            step::Int
+        end
+        function (counter::Counter$index)(size)
+            return size + counter.step
+        end
+        function Base.getproperty(item::Item$index, name::Symbol)
+            if name === :double
+                return 2 * getfield(item, :size)
+            end
+            return getfield(item, name)
+        end
+        function measure(item::Item$index)
+            return item.size + $index
+        end
+        function choose_$index(value::T) where {T}
+            return value
+        end
+        function hold_$index()
+            return Any[Holder(choose_$index), Holder(Counter$index($index)), Holder(size -> choose_$index(size) + $index)]
+        end
+        function use_$index(holder::Holder, item)
+            return holder.action(measure(item)) == item.double
+        end
+        """
+    return "abstract type Item end\nstruct Holder\n    action::Any\nend\n" * join(group(index) for index in 1:ITEM_KIND_COUNT)
+end
+
+"""
+The answers that the first edit of a program writes into its store. An answer that only a run needs makes each check of a large program longer, and no test sees it. The count does not
+depend on the machine.
+"""
+function measure_first_set()
+    with_counted_server() do server
+        answer = send_edit(server.folder, "set"; input = make_selecting_program())
+        occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "the program where the run selects much has an error")
+        return [MeasureResult("answers that the first edit writes, a program where the run selects much", count_states(server.folder))]
+    end
+end
+
+"The answers of all checks in the store of a folder."
+function count_states(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        return only(only(Giulia.run_query!(database, "SELECT COUNT(*) FROM states")))
+    finally
+        Giulia.close_database!(database)
     end
 end
 
@@ -1176,7 +1238,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

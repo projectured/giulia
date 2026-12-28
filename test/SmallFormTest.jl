@@ -162,8 +162,8 @@ end
     printed = compare_printed(definitions)
     @test printed.different == 0
     @test printed.accepted == readers.accepted
-    # The bytes in the program that runs.
-    accepted = first(filter(text -> !startswith(text, '\'') && isempty(find_messages("const A = $text")), texts), 300)
+    # The bytes in the program that runs, of texts without a value in them.
+    accepted = first(filter(text -> Meta.parse(text; raise = false) isa String && isempty(find_messages("const A = $text")), texts), 300)
     program = join("function run_text_$index(text::String)\n    return $text\nend\n" for (index, text) in enumerate(accepted))
     @test find_differences(program, ["run_text_$index" => "" for index in eachindex(accepted)]) == []
 end

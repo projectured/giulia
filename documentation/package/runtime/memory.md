@@ -96,6 +96,9 @@ old address there would keep a dead value alive.
    address, because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
    later element of its block, and the search finds the start of the block from the number before this element
    ([An array that drops its first elements](#an-array-that-drops-its-first-elements)).
+   The bytes of a value are mostly not in the cache of the processor. So the search asks for the first 128 bytes of the next 32 values, and follows the
+   one that waited for the longest time (`take_work`,
+   [decision 282](../../design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them)).
 3. It puts `nothing` into each marked weak reference whose value has no mark ([Weak references](#weak-references)).
 4. It frees each page without a marked value. A large value frees all its pages.
 5. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
@@ -123,6 +126,12 @@ The marks are one bit for each 8 bytes of the region, beside it. A walk over the
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
+The time limit of a run does not stop a search in the middle. An instance without a backup keeps its memory after a stop, and a half search leaves marks without their values and pointers to old addresses. So the signal of the limit waits until the search ends
+([the run of a function](runtime.md#the-run-of-a-function)).
+
+A search clears the stack below its first function, because an old address there would keep a dead value alive. The frame of that function itself is not clear. So it holds only words that the function fills: no struct that the system
+fills in part, such as a set of signals, and no single byte. [MemorySearchTest.jl](../../../test/MemorySearchTest.jl) leaves old addresses on the stack and counts the values that live after a search.
+
 ### The last search
 
 A large value needs free pages in a row, and a normal search can leave the free pages apart. So when the run has no row that is long enough, one more search starts before the run stops. This search empties one row for the value
@@ -135,6 +144,29 @@ after:   | free           | b b b . | L L L L | c c . . | a a . . | d d . . |   
 
 A row has no large value, and no page that can not move. The run stops only when no row has a cost that the free pages can pay. A run that does not come to this point pays nothing
 ([decision 277](../../design/architecture-decisions.md#277-the-last-search-before-a-run-stops-empties-a-row-of-pages)).
+
+## The values of the constants
+
+The value of a [computed constant](../compiler/language.md#constants) lies outside of the region, in memory that belongs to the constants alone
+([ConstantValue.h](../../../runtime/ConstantValue.h)). Its computation makes it in the region as each other value. At the end, the run process copies all that the value reaches:
+
+- **The copies lie one after the other,** in the order of the computations. An array gets a block with the room of its elements, so each growth of it is a write into the array. Before the copies of a
+  constant, an entry has its slot and the end of its copies, so an address says which constant it belongs to.
+- **A copy needs no list of its own.** Each 8 bytes of the region have a place with the number of the copy of the value that starts there. The places lie in the memory that a search uses for its open
+  work. The run process then walks through the new copies and copies what they point to.
+- **The constants of a program can take a quarter of the memory of the run.** The run then ends at its memory limit. A program without constants reserves only the list of their addresses, with 8 bytes
+  for each slot of the program.
+- **The memory is read-only after the copy.** A write into it is a fault of the processor. The signal handler finds the constant of the address and ends the run. So a write costs no test in the code,
+  and the run finds it at each safety level.
+- **A search reads no constant,** because no copy has a pointer into the region. A program with large tables in constants has no longer searches.
+- **A part of another constant and a symbol** stay where they are, so `const FIRST_BOX = BOXES[1]` is the same object as the element.
+- **`objectid`** of a constant that can change writes its number into the word before the value. This is no change of the constant, so the run process opens the page for this write.
+- **A task that did not end** can not be a part of a value, because its stack is no value that a copy can hold. The run ends with a reason that names the constant.
+
+The time limit can end a run in the middle of a copy. The pages of this copy are not read-only then, and an instance without a backup goes on. So the start of each run closes the pages that are open.
+The next copy starts at the end of the last complete constant.
+
+A copy of the process, such as the backup of an instance, has the constants too. A process that runs a test forgets them before the next test, so each test computes the constants that it uses.
 
 ## An array that drops its first elements
 

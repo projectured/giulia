@@ -15,8 +15,9 @@ Each function gets the address of the **program table** as a hidden first argume
   `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
-A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
-[the table of its calls](#the-table-of-the-calls) follows the code. Other programs reach a function through a small
+A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code and the size of the next part.
+This part follows the code: the sizes of its frames, which an executable gets ([FrameSizes.gl](../../../server/FrameSizes.gl)). Then
+[the table of its calls](#the-table-of-the-calls) follows. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
 The code holds no address. Each address that it needs comes from the table: of another function, of a description, of a C function, and of the
@@ -97,6 +98,11 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
 - **A place that changes a number.** A value of an open type that goes to a field, an element, a variable or a result of the type `Float64` gets a test of its type. A value of another type
   goes to `convert_value` of the run process, which gives the changed value or the exception of `convert` in Julia.
+- **A place that calls a method of `convert`.** When the compiler knows the type of the place and a method can take the value, the check puts the call `%placed(Radius, 2)` around the value
+  ([PlacedValue.gl](../../../compiler/PlacedValue.gl)). It calls the slot `language %placed(Type{Radius}, Int)`, whose tree tests the type and calls `convert`. The code writes the value first and the call at the place, because Julia
+  computes all values of an array before it changes the first one.
+- **A place whose type only the run knows,** such as the field of `object.name = x` for an open `object`. The run process writes nothing for a value that needs a method. It names the type and the value, and the code calls the slot `language %placed(Type, Any)` and asks the run process again with the result. This is a loop, because
+  a struct can name a type for each of its fields. The run process calls no code itself: the walk of the calls that wait goes only from code to code.
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
   open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
   slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
@@ -210,13 +216,14 @@ result.
 
 ## The machine
 
-The machine of a process holds 157 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 194 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
 the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 122nd is the line of the tasks,
-and the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)), and the 192nd is the list of the values of the constants
+([Computed constants](#computed-constants)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -262,6 +269,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `start_constant`, `keep_constant` | starts the computation of a constant; puts its value into read-only memory and into the list of the values |
 | `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 | `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
 | `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
@@ -809,7 +817,8 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
 place where the code continues, and the third one is the stack pointer. The first word has the number of the newest touched value
 ([The condition of a struct](#the-condition-of-a-struct)), and LLVM does not read it. The sixth word holds the handler that waited before, and the entry `handler` of the
-machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
+machine then points to the new one. In the handler of a `finally` and in that of a task, the sixth word has the address plus 1. So the run process of an executable sees at a throw whether a `catch` waits
+([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)). Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
 A stop by a person waits while `stop_delays` of the machine is not 0. Each copy of a `finally` block writes the number of its `try` plus 1 at its start, and the number of its `try` at its end. A
@@ -886,6 +895,26 @@ value marks this slot, and an edit of the first value gives a program that runs 
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
 [Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
 
+## Computed constants
+
+The machine has a second list with one address for each slot of the program, for the values of the [computed constants](language.md#constants). The constant `WHITE` has the place of its slot `value WHITE()`. The
+address names a value in the form of a value of an open type, and 0 says that the constant has no value yet:
+
+```text
+WHITE                         the address at its place: 0 calls the function `value WHITE()`, and another one gives the value behind it
+value WHITE()                 start_constant(table, record), the computation, keep_constant(table, slot, a box with the result)
+```
+
+The compiler makes the function `value WHITE()` from the definition (`make_value_tree` of [ComputedConstant.gl](../../../compiler/ComputedConstant.gl)). It declares `no_outside_effect` and `same_result`, so
+the word of the [active declaration](#the-declaration-that-is-active) checks it at the safety level 2. `keep_constant` copies the value into the
+[memory of the constants](../runtime/memory.md#the-values-of-the-constants), and gives the copy to the first use too. So each use has the same object.
+
+- **A read marks the slot of the constant,** also when the value is there. So the tests that need a constant are known, and an edit of its computation starts them again.
+- **The record** of `start_constant` lies in the frame of the function and names the slot. A second start of the same constant in one task finds its record, and the run ends because the constant needs itself.
+  An exception takes the records back as it does with a `with`, and the constant has no value.
+- **A small function `value WHITE()`** has no copy in its callers, because each use would then hold the code of the computation.
+- **A literal** without a written type is no computed constant: its value stands in the code of each use.
+
 ## Tasks
 
 The code of a task is the code of a closure, so a task needs no code of its own. The compiler reads `@async value` as `schedule(Task(() -> value))`:
@@ -910,7 +939,7 @@ instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md)
 
 ## The table of the calls
 
-Behind the code of a block lies a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
+The last part of a block in the code file is a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
 The code itself does nothing for this. The table answers two questions about a place in the code ([CallTable.gl](../../../server/CallTable.gl) has its form):
 
 - **How many words lie between the stack pointer and the return address of the function.** LLVM writes it into the section `.eh_frame` of the object file.
@@ -941,7 +970,8 @@ has this call. The first call of a function, which looks whether its test must s
 A function with a frame of more than 32 KB touches the pages of its frame one after the other at its start. The distance changes there with each page, so the table says that nobody knows it. No call
 and no fault that has a list lies there, but a full stack does. Then the outcome has no list.
 
-[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
+[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)). An executable has the first answer of each table in a shorter form, and not the second one
+([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)).
 
 A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer. The table then does not know the frame, or the server refuses the block. So each `alloca` of the text
 stands at the start of the function, before the first call. LLVM also needs a frame pointer for a frame with an alignment of its own, which it takes when it keeps a register of 32 or 64 bytes

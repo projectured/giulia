@@ -687,7 +687,7 @@ end
 
 # Put the meaning of each name for a type into the tree of a definition. The tree of the name itself keeps the type as it is written, and so does a scoped value.
 function put_type_meanings!(program::Program, tree::Node)
-    if tree.kind != NODE_CONSTANT || is_struct_constant(tree)
+    if tree.kind != NODE_CONSTANT || is_computed_constant(tree)
         type_names = ask_type_names(program)
         if length(type_names) > 0
             put_node_meanings!(program, tree, type_names)

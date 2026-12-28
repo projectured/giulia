@@ -94,9 +94,11 @@ function find_errors(program)
     errors = Tuple{String,Int,String}[]
     for slot in get_slots(program)
         number = Compiler.get_number!(program.names, slot)
-        text = get_answer(program, endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, slot)
+        get_answer(program, Compiler.ASK_TREE, slot)
+        code_slot = program.names.texts[Compiler.find_code_slot(program, number)]
+        text = get_answer(program, endswith(code_slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, code_slot)
         text == "" && continue
-        answer = endswith(slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
+        answer = endswith(code_slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
         for (line, message) in zip(Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
             push!(errors, (slot, line, message))
         end
@@ -112,7 +114,7 @@ const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
 make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile_stored_block(llvm_text, machine)), CODE_BLOCKS, llvm_text)
 
 "The block of a text for LLVM alone."
-make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
+make_block(llvm_text) = get_block_code(make_stored_block(llvm_text))
 
 "Write the block of a text for LLVM at the end of a code file, and return its offset. `get_block` gives the block of the text."
 function append_block!(file, llvm_text, get_block = make_stored_block)

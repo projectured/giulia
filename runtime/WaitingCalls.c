@@ -1,6 +1,6 @@
 // The list of the calls that wait for a place in the code.
 //
-// The code of a program does nothing for this list. Behind each block of code lies a table, which `server/CallTable.gl` writes and describes. It says for
+// The code of a program does nothing for this list. The last part of each block of the code file is a table, which `server/CallTable.gl` writes and describes. It says for
 // each place in the code how many words lie between the stack pointer and the return address of the function, and for each call which one it is. So the
 // walk starts with a place in the code and the stack pointer there, and goes from each function to the one that called it. A sample of a run is such a walk too.
 //
@@ -42,15 +42,6 @@ void forget_frames(void) {
     memset(sampled_frames, 0, sizeof sampled_frames);
 }
 
-static int64_t read_packed_number(const unsigned char **table) {
-    int64_t number = 0;
-    for (int shift = 0;; shift += 7) {
-        unsigned char byte = *(*table)++;
-        number |= (int64_t)(byte & 127) << shift;
-        if (byte < 128) return number;
-    }
-}
-
 // The start of the block with a place, and its slot, or NULL.
 static const char *find_block(const char *place, int64_t *slot) {
     const Program *program = run.program;
@@ -64,19 +55,20 @@ static const char *find_block(const char *place, int64_t *slot) {
             *slot = index;
         }
     }
-    int64_t size;
-    if (!block) return NULL;
-    memcpy(&size, block - sizeof size, sizeof size);
-    return place - block < size ? block : NULL;
+    return block && place - block < read_block_sizes(block).code_size ? block : NULL;
+}
+
+static const unsigned char *get_call_table(const char *block) {
+    BlockSizes sizes = read_block_sizes(block);
+    return (const unsigned char *)block + sizes.code_size + sizes.frame_size;
 }
 
 static Frame read_frame(const char *instruction) {
     Frame frame = {.instruction = instruction, .distance = -1};
     const char *block = find_block(instruction, &frame.slot);
     if (!block) return frame;
-    int64_t offset = instruction - block, size;
-    memcpy(&size, block - sizeof size, sizeof size);
-    const unsigned char *table = (const unsigned char *)block + size;
+    int64_t offset = instruction - block;
+    const unsigned char *table = get_call_table(block);
     int64_t row_place = 0;
     for (int64_t count = read_packed_number(&table); count > 0; count--) {
         row_place += read_packed_number(&table);
@@ -97,18 +89,6 @@ static const Frame *find_frame(Frame *known, const char *instruction) {
     Frame *frame = &known[((uintptr_t)instruction ^ (uintptr_t)instruction >> 10) % FRAME_COUNT];
     if (frame->instruction != instruction) *frame = read_frame(instruction);
     return frame;
-}
-
-// The place of the first of the last calls. A later call takes this place, and then the next one is the first.
-static int64_t get_last_place(const WaitingCalls *list) { return WAITING_CALL_LIMIT - LAST_CALL_COUNT + list->count % LAST_CALL_COUNT; }
-
-// A call of a made slot has the number 0, because it belongs to no expression.
-static void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
-    if (slot == 0 || call == 0) return;
-    int64_t index = list->count < WAITING_CALL_LIMIT ? list->count : get_last_place(list);
-    list->calls[index].slot = (int32_t)slot;
-    list->calls[index].call = (int32_t)call;
-    list->count++;
 }
 
 // Adds the calls that wait for an instruction, from the function with the instruction to the function whose frame has the address `end`, or to the start of
@@ -132,12 +112,6 @@ void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_wait
         instruction = *stack++ - 1;     // the last byte of the call, because the place after it can lie behind the end of a function that never returns
         is_waiting = true;
     }
-}
-
-// The index of the call at a place of a list, in the order of the calls.
-static int64_t find_call_index(int64_t count, int64_t place) {
-    int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
-    return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
 }
 
 // Writes the numbers of a list, and gives how many they are.
@@ -175,9 +149,8 @@ static Frame find_running_frame(const char *instruction) {
     Frame frame = {.instruction = instruction, .distance = -1};
     const char *block = find_block(instruction, &frame.slot);
     if (!block) return frame;
-    int64_t offset = instruction - block, size;
-    memcpy(&size, block - sizeof size, sizeof size);
-    const unsigned char *table = (const unsigned char *)block + size;
+    int64_t offset = instruction - block;
+    const unsigned char *table = get_call_table(block);
     int64_t row_place = 0;
     bool is_behind = false;
     for (int64_t count = read_packed_number(&table); count > 0; count--) {
@@ -226,8 +199,7 @@ static void add_sampled_call(SampledCalls *list, int64_t slot, int64_t call) {
 // Lists the calls that wait for an instruction, up to the start of the task that runs. `instruction` and `stack` are those of `add_waiting_calls`. Gives false
 // when the walk does not come to the start, because a table knows no distance.
 bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack) {
-    int64_t start_size;
-    memcpy(&start_size, run.start_code - sizeof start_size, sizeof start_size);
+    int64_t start_size = read_block_sizes(run.start_code).code_size;
     list->count = 0;
     Frame running;
     if (!is_waiting) running = find_running_frame(instruction);

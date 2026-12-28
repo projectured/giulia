@@ -51,7 +51,7 @@ compiler/TypeQuestion.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
-compiler/Constant.gl
+compiler/PlacedValue.gl
 compiler/Command.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -62,6 +62,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/ComputedConstant.gl
 compiler/Iteration.gl
 compiler/JoinedLoop.gl
 compiler/Task.gl
@@ -102,6 +103,7 @@ server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
 server/CallTable.gl
+server/FrameSizes.gl
 server/Code.gl
 server/WaitingCalls.gl
 server/ProgramOutput.gl
@@ -126,6 +128,7 @@ server/ComputedTables.gl
 server/Seed.gl
 server/ExecutableSlots.gl
 server/Build.gl
+server/FaultPlace.gl
 server/BranchAnswer.gl
 server/BranchSetting.gl
 server/Keeper.gl

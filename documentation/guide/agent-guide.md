@@ -92,6 +92,8 @@ END
 - A test is a function without arguments whose name starts with `test_`. It passes if it returns `true`.
 - `store/giulia test agent-a` prints the results of all tests. `store/giulia explain agent-a test_get_total` explains why a test does not pass: it shows the first call that returns something
   different than in the last program in which the test passed.
+- If an executable of `build` stops with an error, the last line on its standard error ends with numbers, such as `calls 512:1a 77:3f`. Save its standard error to a file, and
+  `store/giulia explain-fault shop < error.txt` names the calls that were active.
 - `store/giulia start agent-a work` starts an instance called `work`, which keeps variables like a REPL. `store/giulia evaluate work 'items = make_sample_cart()'` runs code in it and
   prints the value. For several lines of code, use `store/giulia evaluate work - <<'END'`. The code is stopped after 10 seconds, or after 60 seconds if you add `--time 60` at the end of
   the command. What the code prints is in the field `output`.
@@ -113,8 +115,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Give every argument a type, even in closures: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then still works as in
   Julia, but the compiler cannot check it, so a wrong type is only found when a test runs.
 - A function that calls itself needs an explicit result type: `function count(x::Int)::Int`.
-- The top level can only contain structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol, a text, or an immutable struct
-  whose fields are all such values, as in `const RED = Color(255, 0, 0)`. It cannot be a computed value.
+- The top level can only contain structs, abstract types, functions and constants. A constant may have a computed value, as in `const WHITE = make_color(255, 255, 255)`. The program computes it on first use. The value can never change, so `push!(NAMES, "a")` is an error if `NAMES` is a constant. Use `copy(NAMES)` to get an array you can change.
 - The following work as in Julia: tuples and `a, b = pair`, named tuples, keyword arguments and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
 - `draw(text; options...)` takes the keyword arguments from a named tuple. In a method, `options...` as the last keyword collects all other keyword arguments, and the body can only pass them on, as in the same call.

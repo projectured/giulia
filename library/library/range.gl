@@ -83,6 +83,10 @@ function Base.:(:)(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
+function Base.:(:)(start::Int32, stop::Int32)::UnitRange{Int32}
+    return UnitRange{Int32}(start, stop)
+end
+
 function Base.:(:)(start::Char, stop::Char)::StepRange{Char,Int}
     return StepRange{Char,Int}(start, 1, stop)
 end
@@ -180,6 +184,38 @@ function Base.getindex(range::StepRange{T,Int}, place::Int)::T where {T}
         throw(BoundsError(range, place))
     end
     return range.start + (place - 1) * range.step
+end
+
+# The same for a range of `Int32`. Its step is an `Int32` too, and its length and its places are of the type `Int`.
+function isempty₆(range::R)::Bool where {R<:AbstractUnitRange{Int32}}
+    return last(range) < first(range)
+end
+
+function Base.length(range::R)::Int where {R<:AbstractUnitRange{Int32}}
+    return Int(last(range)) - Int(first(range)) + 1
+end
+
+function Base.getindex(range::R, place::Int)::Int32 where {R<:AbstractUnitRange{Int32}}
+    if place < 1 || place > length(range)
+        throw(BoundsError(range, place))
+    end
+    return Int32(Int(first(range)) + place - 1)
+end
+
+function Base.iterate(range::R)::Union{Nothing,Tuple{Int32,Int32}} where {R<:AbstractUnitRange{Int32}}
+    if isempty(range)
+        return nothing
+    end
+    item = first(range)::Int32
+    return (item, item)
+end
+
+function Base.iterate(range::R,
+                      item::Int32)::Union{Nothing,Tuple{Int32,Int32}} where {R<:AbstractUnitRange{Int32}}
+    if item == last(range)
+        return nothing
+    end
+    return (item + Int32(1), item + Int32(1))
 end
 
 # The state of a loop over a range is the item of the last pass.
@@ -466,4 +502,50 @@ end
 # The items of a range differ.
 function unique₈₃₀₀(items::UnitRange{Int})::UnitRange{Int}
     return items
+end
+
+# The places of the characters of a text.
+struct EachStringIndex₈₉₃₇{S}
+    s₈₉₃₈::S
+end
+
+function Base.eachindex(text::S)::EachStringIndex{S} where {S<:AbstractString}
+    return EachStringIndex{S}(text)
+end
+
+function Base.length(places::EachStringIndex{S})::Int where {S}
+    return length(places.s)
+end
+
+function first₇₁₇₅(places::EachStringIndex{S})::Int where {S}
+    return 1
+end
+
+function last₇₁₇₆(places::EachStringIndex{S})::Int where {S}
+    return lastindex(places.s)
+end
+
+function Base.iterate(places::EachStringIndex{S},
+                      place::Int = 1)::Union{Nothing,Tuple{Int,Int}} where {S}
+    if place > ncodeunits(places.s)
+        return nothing
+    end
+    return (place, nextind(places.s, place))
+end
+
+function collect₇₁₂₅(places::EachStringIndex{S})::Vector{Int} where {S}
+    items = Int[]
+    for place in places
+        push!(items, place)
+    end
+    return items
+end
+
+function Base.convert(::Type{UnitRange{Int}}, range::OneTo{Int})::UnitRange{Int}
+    return UnitRange(1, last(range))
+end
+
+function Base.convert(::Type{StepRange{Int,Int}},
+                      range::R)::StepRange{Int,Int} where {R<:AbstractUnitRange{Int}}
+    return StepRange(first(range), 1, last(range))
 end
