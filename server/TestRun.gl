@@ -214,7 +214,7 @@ function plan_tests(bound::BoundProgram, request::TestRequest)
                 push!(report.error_slots, error_slot)
             end
         else
-            result = find_kept_result(program, known, test, false)
+            result = find_kept_result(program, known, test, length(request.lost_uses) > 0)
             if request.is_old_only && result.validity != RESULT_CAN_BE_OLD
                 continue
             elseif result.outcome < 0 || request.is_again
@@ -412,17 +412,19 @@ end
 # server makes this name one time. A row is a path of slots and of other small numbers: `steps` gives the number of a path that is one number longer, from the path so far.
 struct RowNames
     steps::NumberMap
-    names::NumberMap                         # what a whole path gives: the name of a selection, or the slot of a made type
+    names::NumberMap                         # what a whole path gives: the name of a selection or of a field, or the slot of a made type
+    type_slots::NumberMap                    # the slot of `Type{X}` for the slot of `X`
     shown_places::NumberMap                  # the place in `shown` of a slot
     shown::Vector{Vector{Int}}               # the names `name X` of this slot
 end
 
 const PATH_SELECTION = 1                     # the start of the paths of the rows of selections
 const PATH_MADE = 2                          # and of the rows that say what a made type is
-const PATH_COUNT = 2
+const PATH_FIELD = 3                         # and of the rows of a field whose name was a value
+const PATH_COUNT = 3
 
 function make_row_names()
-    return RowNames(make_number_map(), make_number_map(), make_number_map(), Vector{Int}[])
+    return RowNames(make_number_map(), make_number_map(), make_number_map(), make_number_map(), Vector{Int}[])
 end
 
 # The path that goes one number further. The number is below 2^32, and 0 or more.
@@ -472,31 +474,55 @@ function read_selections(rows::RowNames, program::Program, slots::NumberMap, wor
         end
         slot = find_value(slots, words[place])
         if get_text(program.names, slot) == VALUE_FIELD_SLOT
-            add_name!(set, make_found_name(program.names, read_row_name(words, place), find_value(slots, words[place + 2])))
+            add_name!(set, read_field_row!(rows, program.names, slots, words, place))
         elseif is_shown_slot(program.names, slot)
             for name in find_shown_names!(rows, program, slot)
                 add_name!(set, name)
             end
         else
-            types = Int[]
-            path = take_step!(rows, PATH_SELECTION, slot)
-            offset = 1
-            while offset <= words[place + 1]
-                type = read_type_slot(program.names, slots, words, place + 1 + offset)
-                push!(types, type)
-                path = take_step!(rows, path, type)
-                offset = offset + count_type_words(words[place + 1 + offset])
-            end
-            name = find_value(rows.names, path)
-            if name == 0
-                name = make_selected_name(program.names, slot, types)
-                set_value!(rows.names, path, name)
-            end
-            add_name!(set, name)
+            add_name!(set, read_selection_row!(rows, program.names, slots, words, place, slot))
         end
         place = place + 2 + words[place + 1]
     end
     return set.names
+end
+
+# The name of the selection in a row, whose slot has the number `slot`.
+function read_selection_row!(rows::RowNames, names::TextTable, slots::NumberMap, words::Vector{Int}, row::Int, slot::Int)
+    path = take_step!(rows, PATH_SELECTION, slot)
+    after = row + 2 + words[row + 1]
+    place = row + 2
+    while place < after
+        path = take_step!(rows, path, read_type_slot!(rows, names, slots, words, place))
+        place = place + count_type_words(words[place])
+    end
+    name = find_value(rows.names, path)
+    if name == 0
+        types = Int[]
+        place = row + 2
+        while place < after
+            push!(types, read_type_slot!(rows, names, slots, words, place))
+            place = place + count_type_words(words[place])
+        end
+        name = make_selected_name(names, slot, types)
+        set_value!(rows.names, path, name)
+    end
+    return name
+end
+
+# The name of a row for a field whose name was a value. The path has both halves of each word of the name.
+function read_field_row!(rows::RowNames, names::TextTable, slots::NumberMap, words::Vector{Int}, row::Int)
+    slot = find_value(slots, words[row + 2])
+    path = take_step!(rows, PATH_FIELD, slot)
+    for place in (row + 3):(row + 1 + words[row + 1])
+        path = take_step!(rows, take_step!(rows, path, words[place] >>> 32), words[place] & 4294967295)
+    end
+    name = find_value(rows.names, path)
+    if name == 0
+        name = make_found_name(names, read_row_name(words, row), slot)
+        set_value!(rows.names, path, name)
+    end
+    return name
 end
 
 const MADE_BRACES = 1                       # the kinds of a made type, as `KEY_BRACES` and the others in `runtime/MadeType.h`
@@ -545,7 +571,7 @@ function read_made_type!(rows::RowNames, names::TextTable, slots::NumberMap, wor
             is_limit = words[place] == 1
             place = place + 1
         end
-        push!(parts, read_made_part(names, slots, words, place))
+        push!(parts, read_made_part(rows, names, slots, words, place))
         push!(limits, is_limit)
         path = take_step!(rows, take_step!(rows, path, Int(is_limit)), parts[length(parts)])
         place = place + count_type_words(words[place])
@@ -582,11 +608,11 @@ function make_read_type(names::TextTable, kind::Int, family::Int, is_limited::Bo
 end
 
 # What stands in the braces of a made type at a place: a value or a type.
-function read_made_part(names::TextTable, slots::NumberMap, words::Vector{Int}, place::Int)
+function read_made_part(rows::RowNames, names::TextTable, slots::NumberMap, words::Vector{Int}, place::Int)
     if words[place] >= PART_VALUE_SYMBOL_START
         return get_number!(names, read_val_text(names, words, place))
     end
-    return get_slot_type(names, read_type_slot(names, slots, words, place))
+    return get_slot_type(names, read_type_slot!(rows, names, slots, words, place))
 end
 
 function read_family(names::TextTable, slots::NumberMap, number::Int)
@@ -600,15 +626,20 @@ end
 
 # The slot of the type of a value in a row, from the word at a place. A value that is a type has its own number there with a mark, and its type is `Type{Label}`. A `Val` has its 8 bytes,
 # with the count of the bytes of a symbol in the place of its address, and the bytes behind it.
-function read_type_slot(names::TextTable, slots::NumberMap, words::Vector{Int}, place::Int)
+function read_type_slot!(rows::RowNames, names::TextTable, slots::NumberMap, words::Vector{Int}, place::Int)
     number = words[place]
     if number & TYPE_VALUE_MARK == 0
         return find_value(slots, number)
     elseif number >= PART_VALUE_SYMBOL_START
         return get_type_slot(names, make_braces_type(names, NAME_VAL, [get_number!(names, read_val_text(names, words, place))]))
     end
-    type = get_slot_type(names, find_value(slots, number & 4294967295))
-    return get_type_slot(names, make_braces_type(names, NAME_TYPE_TYPE, [type]))
+    slot = find_value(slots, number & 4294967295)
+    type_slot = find_value(rows.type_slots, slot)
+    if type_slot == 0
+        type_slot = get_type_slot(names, make_braces_type(names, NAME_TYPE_TYPE, [get_slot_type(names, slot)]))
+        set_value!(rows.type_slots, slot, type_slot)
+    end
+    return type_slot
 end
 
 # How many words of a row stand for the type that starts with a word.
@@ -840,8 +871,8 @@ function store_known_key!(program::Program, known::NameKeys, number::Int)
     return key
 end
 
-# The kept result of a test, or a result with the outcome -1. A test that passed gets the lists of its names only with `has_names`, because an answer about all tests does
-# not show them.
+# The kept result of a test, or a result with the outcome -1. A test that passed gets the lists of its names only with `has_names`, because an answer about all tests
+# needs them only to count the tests of a lost use.
 function find_kept_result(program::Program, known::NameKeys, test::Int, has_names::Bool)
     store = program.store.store
     key = find_question_answer!(program, ASK_CODE, test)

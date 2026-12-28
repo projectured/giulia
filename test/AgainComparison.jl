@@ -249,7 +249,9 @@ function check_new_run!(counts, random, folder, send, branch, tests, check)
     is_named = named != tests && !isempty(named)
     named = is_named ? named : tests
     answer = ask_test("--again", (is_named ? named : ())...)
-    expected = Dict(test => (outcome, outcomes[test]) for (test, outcome) in wrong if test in named)
+    # A change has the word `stopped` for a stopped test, and not the reason.
+    get_word(outcome) = outcome in ("passed", "failed", "crashed") ? outcome : "stopped"
+    expected = Dict(test => (get_word(outcome), get_word(outcomes[test])) for (test, outcome) in wrong if test in named)
     check(read_changes(answer) == expected, "at $level, a new run of $named names other changes than $expected:\n$answer\n$text")
     check(read_list(answer, "ran") == intersect(Set(named), keys(outcomes)), "at $level, a new run of $named ran other tests:\n$answer\n$text")
     counts[:wrong] += length(wrong)

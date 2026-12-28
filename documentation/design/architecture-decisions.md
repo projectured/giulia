@@ -4659,8 +4659,9 @@ and that a `rename` runs the tests when the program finds fields by their names.
   2026-12-24. Such code has a mark in `field_users`: a row with the name `getfield`. One query of the store finds the definitions whose text has `"size"` or `:size`, and their trees decide.
 - **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** No run looks for any other name of a field. But a new name can also change a text that a test compares, such as
   `string(Label(1))`. The answer then runs no test, and the next `giulia test` does. The changes of a `rename` have half of the room in each case, because only the stored program says whether the tests run.
-- **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
-  For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that `fieldnames` gives.
+- **An entry has the number of its tests,** from the record of each test, also of one with a kept result: the definitions that it used, and the names that it looked for in a struct. The
+  process of the tests counts them, because it has the records in memory. For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that
+  `fieldnames` gives.
   In an exact code of a method with type parameters, the compiler answers `hasfield(T, :size)` itself, so the record of the test has no name. A test that used such a code counts too.
   The small code that computes a default value belongs to its method, and the value of a constant is in the code of each definition that uses it.
 - **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that

@@ -58,7 +58,7 @@ search made a `WeakRef` empty.
 - The run notes if the test touched the outside: a C function without the pure declaration, a file or another program, a clock of the system or a wait for it, or the random numbers of the system.
   A result with this note, or with an emptied `WeakRef`, **can be old**. The answer has the number of these kept results in `can_be_old_count`. For the platform tests, it is at most 649.
 - `giulia test <branch> --again-outside` runs exactly these tests again.
-- A limit of time or memory, a full stack and a crash never count as a result, as now. The one test with the symbol without a plain name runs each time, as now.
+- A limit of time or memory, a full stack and a crash never count as a result, as now. A test that makes a type with a symbol that no type can hold, such as `Symbol("a,b")`, runs each time.
 - The note is one flag of the runtime, `note_outside_use` in `runtime/Task.c`. A program that is no test pays one write of a byte beside each call of the system. **Changed while I built it:** the approved plan
   had functions with the note in the table of the machine, which only the run process of a test gets. The flag needs no second function for each call, and the exact measures show if it costs something.
 - **The price:** a test that stopped because the machine was busy, for example at the end of a `timedwait`, keeps this result until its code changes or somebody runs it again.
@@ -94,11 +94,12 @@ Each step is a commit with its tests, on one branch. The land needs the word of 
   - **A fault that the random comparison found:** a call such as `Wrap{T}(value)`, whose `T` only the run knows, stood in the record with the open type. So a new method `Wrap{T}(value::Vector{T})` did not start
     the test again. The record now has the type in the braces that the run gave (`make_selected_name`).
   - **The random comparison:** `again` with 10 rounds has 500 edited programs, 14,816 kept results and no difference. 206 of the edits change a program whose tests make types.
-- [ ] **Step 2: each result stays.** Rule 2, with the columns for the note and for the error of a stopped test, `can_be_old_count`, `--again-outside`, the help text and the sentences above. The step also
+- [x] **Step 2: each result stays.** Rule 2, with the columns for the note and for the error of a stopped test, `can_be_old_count`, `--again-outside`, the help text and the sentences above. The step also
   measures the search for 1,395 kept results. When it needs more than 0.5 s, a `set` looks only at the tests with a name whose key changed.
   *Done when* a second `set` that no test reaches needs at most 3 s in the store with all platform tests, with 4 processors; `--again-outside` runs exactly the counted tests; and each kind of touch and
   each end without a result has a test.
-  **The facts so far:**
+  **Done on 2026-12-28.** In the store with all platform tests, with 4 processors, a `set` that no test reaches needs 1.7 s and then 1.3 s. It needed 60 to 71 s before. The first one after a start of the
+  server needs 10.8 s. 1,346 tests pass, 636 of them have a result that can be old, and `--again-outside` ran exactly these 636 in 62 s. The facts:
   - **The key of a long tuple type was too large.** A record names each type that the run made, also a tuple with thousands of parts. The code of its description had the whole type of LLVM for each part, so
     its size grew with the square of the length: 164 MB for one tuple, and 336 MB for the 7,092 types in the records of the platform tests. The code now has the type one time, with a name (`DESCRIBED_TYPE` in
     `compiler/Description.gl`).
@@ -108,9 +109,19 @@ Each step is a commit with its tests, on one branch. The land needs the word of 
   - **A kept reason depends on the names that it shows.** After a new name of a struct, the kept reason of a stopped test still had the old name. Each name of a type in a text of the run process now goes into
     the record (`name_type` in `runtime/Machine.c`, `put_name` in `runtime/Print.c`), so the test runs again after a new name.
   - **The save of the results** gives each name its key one time for each request, and not one time for each test: the 1,420 records have 9,963,807 names, and 170,081 of them are different.
-- [ ] **Step 3: `read_selections` makes each name one time.** The server keeps the name of a row that it already read in the same answer.
+  - **The search for the kept results** needed 1.6 s, more than the 0.5 s of this step. So it became cheaper, and a `set` still looks at each test. The server reads the names of a run as one block of memory
+    (`read_words_column` in `server/Database.gl`), keeps the key of a name and its marks in one list by the number of the name (`NameKeys` in `server/TestRun.gl`), and makes no list of names for a test
+    that passed.
+  - **The record names each symbol that a type can hold.** One test of the platform ran at each `set`, because its type has a symbol with a `-`. The run process and the server now write it as
+    `Val{Symbol("a-b")}`, as the compiler does.
+  - **The count of the tests of a lost field name** took only the tests that ran in the request. After a new name of a field, a test that stops at the old name can now have a kept result from another branch,
+    and the answer then said that no test reaches the use. Both servers now count each test from its record, also one with a kept result, and decision 184 says so.
+  - **The random comparison:** `again` with 10 rounds has 500 edited programs, 15,224 kept results and no difference. It compares the reasons too, and the count of `--again-outside`.
+- [x] **Step 3: `read_selections` makes each name one time.** The server keeps the name of a row that it already read in the same answer.
   *Done when* the read of the 1,395 results needs at most 3 s in place of 12 s, with the same names, and the exact measures have a row for a `set` that no test reaches, in a program with 200 tests that make
   types and touch the outside.
+  **Done on 2026-12-28.** The read of the results of all 1,448 tests needs 2.4 s of processor time in place of 12 s. `RowNames` in `server/TestRun.gl` gives the name of a row from the path of its numbers, so
+  the server makes each name one time. The row of the exact measures is in the group `kept-tests` of `test/run-measures.jl`.
 
 **Before the land:** the near tests, the random comparisons, the exact measures, and a new seed that is equal in two rounds. The computed tables change, so each store computes its answers again at the
 first start.

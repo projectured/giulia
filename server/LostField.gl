@@ -186,29 +186,26 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------------- the tests
 
-# Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too. So does a
+# Count for each use the tests of a report that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too. So does a
 # test that used a code in which the compiler answers the use.
 function count_use_tests(program::Program, report::TestReport, uses::Vector{LostUse})
     counts = make_zeros(length(uses))
-    is_run = make_number_map()
-    for test in report.ran
-        set_value!(is_run, test, 1)
+    if length(uses) == 0
+        return counts
     end
     for result in report.results
-        if find_value(is_run, result.test) != 0
-            looked = list_looked_uses(program.names, result.selections, uses)
-            if length(looked) > 0
-                definitions = find_used_definitions(program, result.used)
-                for place in looked
-                    if has_used_definition(program.names, definitions, uses[place].slots)
-                        counts[place] = counts[place] + 1
-                    end
-                end
-            end
-            for place in 1:length(uses)
-                if length(uses[place].codes) > 0 && !has_number(looked, place) && has_used_code(program.names, result.used, uses[place].codes)
+        looked = list_looked_uses(program.names, result.selections, uses)
+        if length(looked) > 0
+            definitions = find_used_definitions(program, result.used)
+            for place in looked
+                if has_used_definition(program.names, definitions, uses[place].slots)
                     counts[place] = counts[place] + 1
                 end
+            end
+        end
+        for place in 1:length(uses)
+            if length(uses[place].codes) > 0 && !has_number(looked, place) && has_used_code(program.names, result.used, uses[place].codes)
+                counts[place] = counts[place] + 1
             end
         end
     end
