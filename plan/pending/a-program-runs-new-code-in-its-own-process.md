@@ -267,7 +267,10 @@ Steps 5 and 6 can go in any order.
 The store keeps the machine code of a function under a key that comes from the content: the text of the function, what it uses, and the settings of the compiler. A formula of yesterday has the same key today. So the
 program can find its machine code in the store, as the server does for each other function, and no second kind of file is necessary. The owner wants this on the long run.
 
-It is not a step of this plan, because the program then also writes the store. This needs answers to four questions:
+**All code in the store is immutable,** and this makes the later work small. The code under a key never changes, so it can not get old. A change of a formula makes a new key and no edit of the old code. Two programs that write the same formula write
+the same bytes under the same key, so there is nothing to merge. A write that does not arrive costs only one more compile.
+
+It is not a step of this plan, because the program then also writes the store. These questions stay:
 
 - **Who writes?** Only one process can write the database at one time. The editor must not wait for a large edit of an agent. A way: the program writes after the code ran, and only when the store is free.
 - **What if the program can not write?** The small store of a program in a folder of the system is only for reading. The code then stays in memory, as in this plan.
