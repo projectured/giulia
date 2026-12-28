@@ -66,7 +66,7 @@ static bool can_never_change(const TypeDescription *description) {
 
 // Whether a write can copy a value into the memory `to`: the value and each value of a younger memory that it reaches can not change, C has the address of none of them, and `room`, the
 // number of the bytes that the copies can still have, is enough. A long text needs no room when it goes to the common memory, because its pages change their memory.
-static bool can_copy(char **table, char *value, uint16_t to, int64_t *room) {
+static RARE bool can_copy(char **table, char *value, uint16_t to, int64_t *room) {
     if (get_depth(find_memory(value)) <= get_depth(to)) return true;
     const int32_t type = get_type(value);
     if (type < 0 || *get_flags(value) & C_ADDRESS_BIT) return false;
@@ -89,7 +89,7 @@ static bool can_copy(char **table, char *value, uint16_t to, int64_t *room) {
 }
 
 // The pages of a text with pages of its own go to the common memory, and nothing is copied. The chain has only the way from its start to its end, so the walk looks for the page before the text.
-static void give_text_pages(char *text) {
+static RARE void give_text_pages(char *text) {
     const int64_t first = find_page(text - HEADER_SIZE), last = first + (memory.pages[first].used + PAGE_SIZE - 1) / PAGE_SIZE - 1, size = (last - first + 1) * PAGE_SIZE;
     MemoryRecord *record = &memory_records[find_memory(text)];
     int64_t before = NO_PAGE;
@@ -124,7 +124,7 @@ static char *copy_text_out(char **table, char *text, int64_t size) {
 }
 
 // Copies a value for which `can_copy` said yes. The run takes its memory from `to` now. The addresses of the values that wait for their copy lie on the stack, so a search does not move them.
-static char *copy_unchanging(char **table, char *value, uint16_t to) {
+static RARE char *copy_unchanging(char **table, char *value, uint16_t to) {
     if (get_depth(find_memory(value)) <= get_depth(to)) return value;
     const TypeDescription *description = find_description(table, get_type(value), value);
     const int64_t size = compute_value_size(table, value, description);
@@ -273,7 +273,7 @@ static bool copy_out_parts(char **table, char *copy) {
 }
 
 // Copies the values that the places of `data` reach out of an arena into the memory of the machine. When they can not be copied, it changes nothing and gives false.
-static bool copy_result(char **table, char *data, const int64_t *places, int64_t place_count, const MemoryRecord *arena) {
+static __attribute__((noinline)) bool copy_result(char **table, char *data, const int64_t *places, int64_t place_count, const MemoryRecord *arena) {
     // A copy that needs more than a half of the arena would have the memory of a large result two times for some time.
     static const int64_t SMALL_RESULT = 64 << 10;
     const int64_t half = (arena->since + arena->live) / 2;
@@ -319,7 +319,7 @@ static bool has_fixed_value(int64_t depth) {
 
 // The end of the innermost block. `data` is its result, with the references at `places`, or the address of an exception that leaves the block. The values that it reaches go into the memory around
 // the block, and the others are free.
-static void end_block(char **table, char *data, const int64_t *places, int64_t place_count) {
+static __attribute__((noinline)) void end_block(char **table, char *data, const int64_t *places, int64_t place_count) {
     Machine *run = get_machine(table);
     Block *block = run->blocks;
     if (block->arena == COMMON_MEMORY) {
@@ -346,7 +346,7 @@ static void end_block(char **table, char *data, const int64_t *places, int64_t p
 
 // Whether the exception of the last fault names a value of a memory with this depth or a younger one. The `catch` makes this exception from the words of the fault, and a word that is the
 // address of a value by accident does no harm.
-static bool has_thrown_value(int64_t depth) {
+static RARE bool has_thrown_value(int64_t depth) {
     if (get_depth(find_memory((const char *)thrown.first)) >= depth || get_depth(find_memory((const char *)thrown.second)) >= depth) return true;
     for (int64_t index = 0; thrown.kind == FAULT_METHOD && index < refused_call.count; index++)
         if (get_depth(find_memory(refused_call.values[index])) >= depth) return true;
@@ -354,7 +354,7 @@ static bool has_thrown_value(int64_t depth) {
 }
 
 // Ends each block that an exception leaves. The machine has the exception, or NULL for that of a fault.
-static void leave_blocks(char **table, const Handler *handler) {
+static RARE void leave_blocks(char **table, const Handler *handler) {
     static const int64_t place = 0;
     Machine *run = get_machine(table);
     while (run->blocks && is_left(run->blocks, handler)) {
@@ -386,7 +386,7 @@ void leave_lost_blocks(const Block *blocks) {
 }
 
 // Each open arena joins the common memory, because its run ended: nothing knows any more which blocks were open. The next search frees the values.
-static void close_arenas(Machine *run) {
+static RARE void close_arenas(Machine *run) {
     run->blocks = NULL;
     if (memory.record_count == 0) return;
     close_room(run);

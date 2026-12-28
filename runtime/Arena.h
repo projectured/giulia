@@ -27,7 +27,7 @@ static uint16_t find_memory(const char *value) {
 static int64_t get_depth(uint16_t number) { return memory_records[number].depth; }
 
 // Writes the counts of an arena. Only the arenas without a limit of their own share one limit, so only these count in the sums.
-static void set_arena_counts(MemoryRecord *record, int64_t since, int64_t live) {
+static __attribute__((noinline)) void set_arena_counts(MemoryRecord *record, int64_t since, int64_t live) {
     if (record->limit == 0) {
         memory.arena_since += since - record->since;
         memory.arena_live += live - record->live;
@@ -55,7 +55,7 @@ static void close_room(Machine *run) {
 }
 
 // Lets another memory take the new values from now on.
-static void enter_memory(Machine *run, uint16_t number) {
+static __attribute__((noinline)) void enter_memory(Machine *run, uint16_t number) {
     if (number == memory.current) return;
     note_room(run);
     memory_records[memory.current].next = run->next;
@@ -83,7 +83,7 @@ static RARE void leave_memory(Machine *run, uint16_t before) {
 // --------------------------------------------------------------------------------------------------------------------------- the pages
 
 // Adds `count` pages in a row to the end of the chain of an arena.
-static void add_to_chain(MemoryRecord *record, int64_t first, int64_t count) {
+static __attribute__((noinline)) void add_to_chain(MemoryRecord *record, int64_t first, int64_t count) {
     for (int64_t page = first; page < first + count - 1; page++) memory.pages[page].next_page = (int32_t)page + 1;
     memory.pages[first + count - 1].next_page = NO_PAGE;
     if (record->last_page == NO_PAGE) record->first_page = (int32_t)first;
@@ -142,7 +142,7 @@ static void claim_pages(int64_t first, int64_t count, enum PageState state) {
 // -------------------------------------------------------------------------------------------------------------------------- the search
 
 // Lists the pages of an arena of the task that runs and of the arenas inside it. A search of the list covers no other page.
-static void list_arena_pages(const Machine *run, uint16_t arena) {
+static RARE void list_arena_pages(const Machine *run, int64_t arena) {
     memory.searched_pages = memory.page_list;
     memory.searched_count = 0;
     for (const Block *block = run->blocks;; block = block->before) {
@@ -161,7 +161,7 @@ static void start_searched_memory(MemoryRecord *record) {
 }
 
 // Closes the room of each memory that a search covers, and starts its count again. A search covers all memories, or those from an arena of the task that runs on.
-static void start_searched_memories(Machine *run, uint16_t arena) {
+static RARE void start_searched_memories(Machine *run, int64_t arena) {
     if (get_depth(memory.current) >= get_depth(arena)) close_room(run);
     if (arena == COMMON_MEMORY) {
         memory_records[COMMON_MEMORY].next = NULL;
@@ -180,7 +180,7 @@ static void release_record(uint16_t number) {
 }
 
 // The caller knows that no page has the number of an arena that joined.
-static void release_joined_records(void) {
+static RARE void release_joined_records(void) {
     for (int64_t number = memory.record_count; number > 0; number--)
         if (memory_records[number].state == MEMORY_JOINED) release_record((uint16_t)number);
 }
@@ -192,7 +192,7 @@ static void empty_chain(MemoryRecord *record) {
 
 // Makes the chains again from the pages of the last search, and gives the bytes that live in the arenas. A page of an arena that joined gets the number of its memory now. After a
 // walk over all pages, no page has the number of such an arena any more, so its record is free.
-static int64_t link_pages(const Machine *run, uint16_t arena) {
+static RARE int64_t link_pages(const Machine *run, int64_t arena) {
     if (memory.record_count == 0) return 0;
     int64_t live = 0;
     if (arena == COMMON_MEMORY) {
@@ -223,7 +223,7 @@ static int64_t link_pages(const Machine *run, uint16_t arena) {
 // The arena that needs a search now, or the common memory for none. An arena with a limit of its own needs one when it took so many bytes, and as many as live in it. The others
 // need one when all of them together took as many bytes as the common memory with their live bytes takes between two searches. Then the search covers the one of the task that runs
 // that took the most, when this one took at least 1 MB and as many bytes as live in it.
-static uint16_t find_due_arena(const Machine *run) {
+static RARE uint16_t find_due_arena(const Machine *run) {
     static const int64_t LEAST_ARENA_SIZE = (int64_t)1 << 20;
     const MemoryRecord *current = &memory_records[memory.current];
     if (current->limit > 0) return current->since >= current->limit && current->since >= current->live ? memory.current : COMMON_MEMORY;
@@ -238,7 +238,7 @@ static uint16_t find_due_arena(const Machine *run) {
 }
 
 // With a setting of the tests, each search takes its turn: first that of the common memory, then those of the arenas of the task that runs, from the innermost one on.
-static uint16_t choose_tried_arena(const Machine *run) {
+static RARE uint16_t choose_tried_arena(const Machine *run) {
     int64_t turn = memory.search_turn++;
     for (const Block *block = run->blocks; block; block = block->before)
         if (block->arena != COMMON_MEMORY && turn-- == 0) return block->arena;
@@ -268,7 +268,7 @@ static uint16_t take_record(const Machine *run) {
 }
 
 // Gives the innermost block of the task an arena, from which it takes the memory of its new values from now on. Without a free record, the block goes on without one.
-static void open_arena(Machine *run) {
+static __attribute__((noinline)) void open_arena(Machine *run) {
     Block *block = run->blocks;
     const uint16_t number = take_record(run);
     if (number == COMMON_MEMORY) return;
@@ -313,7 +313,7 @@ static void start_beside_block(char **table, Block *block, const char *owner) {
 }
 
 // Takes the innermost block out of the list. The block around it takes the new values into its memory again.
-static void drop_block(Machine *run) {
+static __attribute__((noinline)) void drop_block(Machine *run) {
     run->blocks = run->blocks->before;
     if (has_pages(run)) enter_memory(run, run->blocks ? run->blocks->memory : COMMON_MEMORY);
 }

@@ -4366,7 +4366,8 @@ static size_t get_memory_size(const Machine *run) { return has_pages(run) ? memo
 static char *get_page_start(int64_t page) { return memory.region + page * PAGE_SIZE; }
 // The number of the page of an address in the region. The address is not before the region, so the division needs no sign.
 static int64_t find_page(const char *address) { return (int64_t)((size_t)(address - memory.region) / PAGE_SIZE); }
-static bool is_in_pages(const char *address) { return address >= memory.region && address < get_page_start(memory.page_count); }
+// One comparison is enough, because the distance of an address before the region is a very large number without a sign.
+static bool is_in_pages(const char *address) { return (uintptr_t)address - (uintptr_t)memory.region < (size_t)(memory.page_count * PAGE_SIZE); }
 // The walks of a search go over its pages. The later pages of a large value follow its first one in a list too.
 static inline int64_t count_searched_pages(void) { return memory.searched_pages ? memory.searched_count : memory.page_count; }
 static inline int64_t get_searched_page(int64_t index) { return memory.searched_pages ? memory.searched_pages[index] : index; }
@@ -5455,7 +5456,7 @@ static void check_marks(char **table) {
 // the nearly empty pages, and frees these pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 // When more than `most_live` bytes live, it changes no value and no page, the next search starts when the run took the largest size, and the result
 // is false. With the number of an arena, it does so only in this arena and in those inside it.
-static __attribute__((noinline)) bool search_pages(char **table, uint16_t arena, int64_t most_live) {
+static __attribute__((noinline)) bool search_pages(char **table, int64_t arena, int64_t most_live) {
     __builtin_unwind_init();
     Machine *run = get_machine(table);
     const int64_t kept_limit = memory.limit;
@@ -5523,8 +5524,8 @@ static __attribute__((noinline)) void clear_stack(void) {
 
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
 // keep a dead value alive. The frame of this function lies above the clear part, so it holds only words that the function writes as a whole: an old address in a byte
-// or in a struct that nothing filled would keep a dead value alive.
-static __attribute__((noinline)) void search_from(char **table, uint16_t arena, int64_t most_live) {
+// or in a struct that nothing filled would keep a dead value alive. So the number of the arena has 64 bits here.
+static __attribute__((noinline)) void search_from(char **table, int64_t arena, int64_t most_live) {
     int64_t start = memory.report_path ? read_steady_time() : 0;
     clear_stack();
     bool is_done = search_pages(table, arena, most_live);
