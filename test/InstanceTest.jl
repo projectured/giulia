@@ -595,6 +595,40 @@ const INSTANCE_TASKS = """
         process_running(instance.process) && stop_instance(instance)
     end
 
+    @testset "a time limit in the middle of a function of the machine leaves an instance without a backup whole" begin
+        # The loop asks the C library for memory in most of its time, so a run that ended at any instruction would leave the lists of this memory half changed.
+        symbols = compile_program("""
+            const LIBC = "libc.so.6"
+            function make_symbols(first::Int, count::Int)::Int
+                total = 0
+                for index in first:first+count-1
+                    total = total + length(string(Symbol(string("name_", index))))
+                end
+                return total
+            end
+            function read_forever()::Int32
+                file = ccall((:fopen, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Ptr{UInt8}), "/dev/zero", "r")
+                return ccall((:fscanf, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), file, "%*[^x]")
+            end
+        """)
+        instance = start_instance(symbols; has_backup = false)
+        (; text, process) = evaluate!(instance, "first = [0]\nmake_symbols(1000, 3000)")
+        for round in 1:60
+            answer = evaluate!(instance, "first[1] = first[1] + 1000000\nmake_symbols(first[1], 100000000)"; time_limit = 0.003 + 0.00031 * round)
+            @test answer !== nothing && answer.outcome == Giulia.time_over
+            answer === nothing && break
+            answer = evaluate!(instance, "make_symbols(1000, 3000)")
+            @test answer !== nothing && (answer.text, answer.process) == (text, process)
+            answer === nothing && break
+        end
+        # A C function without an end never comes to a check. The signal ends its run one second after the limit.
+        answer = evaluate!(instance, "read_forever()"; time_limit = 0.01)
+        @test answer !== nothing && answer.outcome == Giulia.time_over
+        answer = evaluate!(instance, "make_symbols(1000, 3000)")
+        @test answer !== nothing && (answer.text, answer.process) == (text, process)
+        process_running(instance.process) && stop_instance(instance)
+    end
+
     @testset "an instance gives its state, and forgets only the variables that it has" begin
         instance = start_instance(compiled; name = "first", branch = "work")
         evaluate!(instance, "table = make_table(2)\ncount = 3")

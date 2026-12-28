@@ -6398,3 +6398,19 @@ of each value that moved. Helper threads now share these two steps with the thre
 - **Cost:** the smallest executable has 344,155 bytes, 12 kB more (3.7 %), and `giulia` 891,928 bytes, 21 kB more (2.5 %). The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
 - **Shown by:** [SearchThreadsTest.jl](../../test/SearchThreadsTest.jl), where a program in C makes the same random values with 1, 2, 3 and 8 threads and compares each place after each search. With `GIULIA_CHECK_MEMORY`, each search with helpers marks again on one thread and compares. The comparison
   `memory` runs its random programs also with three threads. The check for data races of the C compiler found nothing in runs with 8 threads.
+
+## 291. The time limit of a run ends it at a check
+
+**Built** (`note_time_limit` in [Call.c](../../runtime/Call.c), `arrive_at_check` in [Machine.c](../../runtime/Machine.c)). **The owner** chose this way on 2026-12-28. **The form: a proposal.** The signal of the time limit came at any instruction and ended the run there. Now it only sets a mark, and the
+run ends at its next [check](../package/compiler/machine-code.md#the-checks), the place where Ctrl-C stops a run too ([decision 59](#59-a-thread-stops-at-a-check)).
+
+- **Why:** an instance without a backup continues after a run that ended. When the signal came in the middle of `malloc`, the lists of the free memory of the process stayed half changed. The same is true for the table of the symbols and for each other list of the run process. A later request then ended the
+  instance with all its variables.
+- **What was before:** the signal waited during three kinds of work: a search, the exchange of a question, and a line of the answer. Each other function of the run process needed the same words, and nothing found a place that forgot them.
+- **The differences from Ctrl-C:** no `catch` takes the end at the limit, and no `finally` runs.
+- **The signal comes again** after each millisecond of processor time, because a check can lose the mark ([tasks.md](../package/runtime/tasks.md#the-stop-by-a-person)).
+- **A C function without an end never comes to a check.** So the signal ends such a run itself, after one more second of processor time. What the C function did then stays half done, as before. A search can need more than a second, and it always ends, so the signal does not end a run in one.
+- **Rejected:** the signal waits in each function of the run process that asks for memory. A new function could forget it, and the code of a program calls C functions too. **Rejected:** the instance ends after a run that came to its limit. A person who works without a backup loses all variables then.
+- **Cost:** no exact measure changes by more than its own variation, and the small run process has the same size to 50 bytes. A request with a limit of 50 ms, whose loop makes texts or calls functions, ends after 50.8 ms in the median, as before, and at most 4 ms later. An endless loop with an almost empty body ends
+  after 52 to 53 ms in the median and after 60 ms at most, against 51 ms before. Such a loop does little more than its check, so it loses the mark often, and the next signal brings it back. These are 82 requests of each kind on each side.
+- **Shown by:** [InstanceTest.jl](../../test/InstanceTest.jl). It stops 60 requests in a loop that makes symbols and compares the next request each time. Before the change, the instance ended in this test. It also stops a C function that reads a file without an end.

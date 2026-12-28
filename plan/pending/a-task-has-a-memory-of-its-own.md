@@ -599,7 +599,7 @@ The new address of a moved value lies in its old place. The moves are complete b
 | Part | Today | Change |
 | --- | --- | --- |
 | the time limit of a run | counts the processor time of the process (`ITIMER_PROF`) | counts the time of the thread of the program. Else 8 helpers use the limit 8 times as fast. When a program has threads, step 5 of the plan of the tasks decides whose time counts |
-| a stop at the time limit | leaves the search at once, also in the middle (fault 251) | done with the repair of fault 251: it waits until the search ends (`hold_time_limit`). Else helpers would write into the memory while the program goes on |
+| a stop at the time limit | leaves the search at once, also in the middle (fault 251) | done: the signal only sets a mark, and the run ends at its next check, so never in a search (section 11.15). Else helpers would write into the memory while the program goes on |
 | the clock of the print | the processor time of the process | that of the thread |
 | the samples of a profile | the clock of the thread | no change. The time of a search is then shorter in a profile |
 | the exact measures, and the limit of a test file | count the instructions of all threads | run with `GIULIA_SEARCH_THREADS=1` |
@@ -719,3 +719,18 @@ Without any of them, the rules of section 11.5 choose. A value that is no number
 - **Each function of the C library costs the start of an executable about 900 instructions,** because the start looks for all of them. The first form needed 12 more functions, so the smallest executable started with 208,448 instructions in place of 197,300. The search now asks the system
   directly for the processors, and it uses functions that the executable already has. Three more functions remain, and the start needs 202,315 instructions.
 - **The processors of a step can be measured.** On 8 processors, the threads of a step got 7.9 processors in most steps, 6.9 or 5.9 when other programs used some, and beside busy programs two threads got 1.0 to 1.5.
+
+### 11.15 The time limit ends a run at a check
+
+Fault 262 is the reason: a request that came to its time limit in the middle of `malloc` broke an instance without a backup. The owner chose on 2026-12-28 that the signal of the limit only sets a mark, and that the run ends at its next check. The reasons are in
+[decision 291](../../documentation/design/architecture-decisions.md#291-the-time-limit-of-a-run-ends-it-at-a-check).
+
+- [x] The signal sets `is_time_over` and asks for a check. `arrive_at_check` ends the run. A sleep ends it too.
+- [x] The three places that held the signal do not hold it any more, and `hold_time_limit` is gone.
+- [x] A C function without an end: the signal ends its run after one more second of processor time.
+- [x] A test in `InstanceTest.jl` that failed before the change.
+- [x] The near test files: 24 of them passed. The new test ended the instance before the change.
+- [x] The measures: the exact ones do not change. One row, "from the edit to its results, 10000 functions, all others reach `wrap`", was 10 % larger in one run. The same jump came on both sides in three more runs, so it is its variation.
+- [ ] The word of the owner about the land.
+
+What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`, and a library cannot load with a variable that nothing defines. So the mark stands in `Machine.c`. An endless loop with an almost empty body loses the mark often, because the check is most of its work.

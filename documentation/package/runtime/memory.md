@@ -129,8 +129,8 @@ The marks are one bit for each 8 bytes of the region, beside it. A walk over the
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
-The time limit of a run does not stop a search in the middle. An instance without a backup keeps its memory after a stop, and a half search leaves marks without their values and pointers to old addresses. So the signal of the limit waits until the search ends
-([the run of a function](runtime.md#the-run-of-a-function)).
+The time limit of a run does not stop a search in the middle, because a run ends only at a check ([the run of a function](runtime.md#the-run-of-a-function)). An instance without a backup keeps its memory after a stop, and a half search would leave marks without their values and
+pointers to old addresses.
 
 A search clears the stack below its first function, because an old address there would keep a dead value alive. The frame of that function itself is not clear. So it holds only words that the function fills: no struct that the system
 fills in part, such as a set of signals, and no single byte. [MemorySearchTest.jl](../../../test/MemorySearchTest.jl) leaves old addresses on the stack and counts the values that live after a search.

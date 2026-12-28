@@ -77,7 +77,7 @@ static int answer_file;                 // the number of the file of the answer
 static Side sides[2];                   // the run of the old program and that of the new one
 static jmp_buf main_place;              // where the process goes on when a run stops
 static Side *volatile current;          // the run that has the processor, or NULL
-static volatile bool is_time_over;      // the run of the new program did not end in its time
+static volatile bool is_new_run_over_time;      // the run of the new program did not end in its time
 static bool is_call_endless;            // it was in the call that the pass found
 
 static CallPair *open_calls;
@@ -218,7 +218,7 @@ static void stop_side(int number, siginfo_t *information, void *context) {
         if (!side) return;
         side->tick_count++;
         if (is_in_time(side)) return;
-        is_time_over = side == &sides[1];
+        is_new_run_over_time = side == &sides[1];
     } else if (!side) {
         signal(number, SIG_DFL);        // a fault of this program; it happens again and ends the process
         return;
@@ -503,7 +503,7 @@ static int64_t find_first_difference(Side *old_side, Side *new_side, int64_t num
         }
         if (!found) {
             found = pair.new_call->number;
-            is_call_endless = new_side->event == EVENT_FAULT && is_time_over;
+            is_call_endless = new_side->event == EVENT_FAULT && is_new_run_over_time;
             if (found == number) describe_call(old_side, new_side, pair);
         }
         if (is_wait) return found;
@@ -516,7 +516,7 @@ static int64_t find_first_difference(Side *old_side, Side *new_side, int64_t num
 // Runs the test in both programs until a call of a changed function gives something else, and this changes the result of each call around it.
 static enum Difference compare_sides(Side *old_side, Side *new_side, int64_t *number) {
     open_call_count = open_difference.number = 0;
-    is_time_over = false;
+    is_new_run_over_time = false;
     for (;;) {
         continue_run(old_side, NULL);
         continue_run(new_side, NULL);

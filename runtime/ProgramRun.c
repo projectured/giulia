@@ -167,14 +167,12 @@ static void print_json_bytes(const char *bytes, int64_t size) {
     }
 }
 
-// The line of one text of the program. The signal of the time limit waits until the line is complete.
+// The line of one text of the program.
 static void print_text(const char *field, const char *bytes, int64_t size) {
-    bool was_held = hold_time_limit();
     printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
-    release_time_limit(was_held);
 }
 
 static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }

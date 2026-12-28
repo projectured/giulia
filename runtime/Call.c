@@ -40,6 +40,9 @@ void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow
 static timer_t limit_timer;
 static long limit_thread;
 
+static int64_t last_time;               // when the signal ends the run itself, in the processor time of the thread
+static const int64_t LAST_TIME = 1000000, SIGNAL_PAUSE = 1000;      // in microseconds
+
 static void set_timer(int64_t microseconds) {
     const long thread = syscall(SYS_gettid);
     if (limit_thread != thread) {
@@ -49,7 +52,7 @@ static void set_timer(int64_t microseconds) {
         if (timer_create(CLOCK_THREAD_CPUTIME_ID, &event, &limit_timer) < 0) fail("cannot make the timer of the time limit");
         limit_thread = thread;
     }
-    struct itimerspec limit = {.it_value = {microseconds / 1000000, microseconds % 1000000 * 1000}};
+    struct itimerspec limit = {.it_interval = {0, SIGNAL_PAUSE * 1000}, .it_value = {microseconds / 1000000, microseconds % 1000000 * 1000}};
     if (timer_settime(limit_timer, 0, &limit, NULL) < 0) fail("cannot set the time limit");
 }
 
@@ -60,10 +63,11 @@ static int64_t take_time_limit(void) {
     return (int64_t)limit.it_value.tv_sec * 1000000 + (limit.it_value.tv_nsec + 999) / 1000;
 }
 
-// Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
+// Each run sets its limit at its start, and takes it away at its end, whichever way it ends. The mark goes after the timer changed, so none stays for later.
 static void set_time_limit(int64_t microseconds) {
     if (follow_run) follow_run(call.program, microseconds > 0);
     set_timer(microseconds);
+    is_time_over = false;
 }
 
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
@@ -88,30 +92,21 @@ _Noreturn static void end_run(enum Outcome outcome) {
 // Ends the run from inside of the function.
 static void leave_function(void) { end_run(get_fault()->kind == FAULT_STACK ? STACK_FULL : STOPPED); }
 
-static void stop_at_time_limit(int number) {
+// The signal of the time limit. It can come at any instruction: in `malloc`, in a search, in a line of the answer. The process continues after the run, so no
+// such work must stay half done. So the signal only sets a mark, and the run ends at its next check (`arrive_at_check` of `Machine.c`) or at its next sleep. The
+// signal comes again until then, because a check can lose the mark (`ask_for_check`). A C function without an end never comes to a check, so the signal ends the
+// run itself after `LAST_TIME` more. A search can need more time than this, and it always ends, so the signal does not end the run in one.
+static void note_time_limit(int number) {
     (void)number;
-    end_run(TIME_OVER);
+    int64_t now = read_processor_time();
+    if (!is_time_over) last_time = now + LAST_TIME;
+    is_time_over = true;
+    if (now > last_time && !is_searching()) end_run(TIME_OVER);
+    ask_for_check();
 }
 
-// The time limit ends a run at any instruction, also in the middle of a function of the machine. From here until `release_time_limit`, its signal waits. It is
-// for work that must not stay half done, because the process continues after the run. The result is whether the signal waited already, which `release_time_limit`
-// takes.
-bool hold_time_limit(void) {
-    sigset_t limit, before;
-    sigemptyset(&limit);
-    sigaddset(&limit, SIGPROF);
-    sigprocmask(SIG_BLOCK, &limit, &before);
-    return sigismember(&before, SIGPROF) == 1;
-}
-
-// A signal that waited ends the run here, so this function does not return then.
-void release_time_limit(bool was_held) {
-    if (was_held) return;
-    sigset_t limit;
-    sigemptyset(&limit);
-    sigaddset(&limit, SIGPROF);
-    sigprocmask(SIG_UNBLOCK, &limit, NULL);
-}
+// Ends a run whose time is over.
+void end_at_time_limit(void) { end_run(TIME_OVER); }
 
 // Handles a place without access. When it is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
 // does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
@@ -193,7 +188,7 @@ void prepare_calls(size_t memory_size) {
     // The handler needs a stack of its own, because the stack of the function can be full.
     stack_t signal_stack = {.ss_sp = map_memory(SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE), .ss_size = SIGNAL_STACK_SIZE};
     struct sigaction full_stack = {.sa_sigaction = handle_full_stack, .sa_flags = SA_SIGINFO | SA_ONSTACK};
-    struct sigaction time_limit = {.sa_handler = stop_at_time_limit, .sa_flags = SA_ONSTACK};
+    struct sigaction time_limit = {.sa_handler = note_time_limit, .sa_flags = SA_ONSTACK | SA_RESTART};
     if (sigaltstack(&signal_stack, NULL) < 0 || sigaction(SIGSEGV, &full_stack, NULL) < 0 || sigaction(SIGPROF, &time_limit, NULL) < 0)
         fail("cannot handle the signals");
     // The process that starts this one can block them.
@@ -223,6 +218,7 @@ int64_t read_steady_time(void) {
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     finish_output(false);
     int64_t rest = take_time_limit(), start = read_steady_time();
+    if (is_time_over) end_run(TIME_OVER);
     bool is_limited = rest > 0;
     if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
     int64_t pause = end > start ? end - start : 0;

@@ -86,8 +86,9 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 
 - The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
   page without access ([A full stack](#a-full-stack)).
-- The time limit counts the processor time of the thread of the call, without the helpers of [a search](memory.md#the-threads-of-a-search), and the time in which all its tasks sleep. The request gives it. Its signal ends the call at any instruction. Three kinds of work do not stop half done, so the signal waits for
-  their end (`hold_time_limit`): a search for free memory, the exchange of a question with the server, and a line of the answer. So a call can use the time of one search more than its limit.
+- The time limit counts the processor time of the thread of the call, without the helpers of [a search](memory.md#the-threads-of-a-search), and the time in which all its tasks sleep. The request gives it. Its signal only sets the mark `is_time_over`, and the call ends at its next
+  [check](../compiler/machine-code.md#the-checks) or sleep ([decision 291](../../design/architecture-decisions.md#291-the-time-limit-of-a-run-ends-it-at-a-check)). So no function of the machine and no C function stays half done, and a call can use the time of one such function more than its limit.
+  No `catch` takes this end, and no `finally` runs. A C function without an end never comes to a check, so the signal ends such a call itself after one more second of processor time.
 - A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
 - A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run. What it reads from other files is [an input of its result](#the-inputs-of-a-test).
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
