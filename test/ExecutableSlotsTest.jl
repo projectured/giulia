@@ -1004,7 +1004,7 @@ const ENDS = """
                 bytes = read(path)
                 list = only(read_words(length(bytes) - 16, 1))
                 table_size, block_count = read_words(list, 2)
-                @test table_size > maximum(read_words(list + 13 * 8, 2 * block_count)[1:2:end])
+                @test table_size > maximum(read_words(list + 14 * 8, 2 * block_count)[1:2:end])
             end
         end
     end
