@@ -19,6 +19,7 @@ digraph plan_map_progress {
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   NC [label="New code in a program,\nas with eval\n0 of 6 done", group=NC];
+  OP [label="Options for the\nmachine code\n0 of 10 done", group=OP];
   K [label="Compiler\n6 of 8 done", group=K];
   N [label="No Julia\n4 of 6 done", group=N];
   L [label="Update of a live program\n1 of 7 done", group=L];
@@ -163,7 +164,7 @@ digraph plan_map_progress {
   MO2 [label="2 · open arena,\none thread\n(in work)", group=MO];
   MJ7 [label="7 · places with\ntwo types\n(1 message open)", group=MJ];
   P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
-  B5 [label="5 · exact codes\n1 of 4 parts done\n(in work)", group=B];
+  B5 [label="5 · exact codes\n2 of 4 parts done\n(in work)", group=B];
   MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
@@ -188,6 +189,7 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   SX3 [label="3 · guard\n(can start now)", group=SX];
   NC1 [label="1 · measurement\n(starts on\n2026-12-29)", group=NC];
+  OP1 [label="1 · measurement\n(can start now)", group=OP];
   MX1 [label="1 · number as a\ntype parameter\n(can start now)", group=MX];
   JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
   PF3 [label="3 · memory\n(can start now)", group=PF];
@@ -201,6 +203,15 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   CP3 [label="3 · divided\ncheck, with\nthreads", group=CP];
   NC2 [label="2 · program\nfinds its store", group=NC];
+  OP2 [label="2 · options\nas data\n(can start now)", group=OP];
+  OP3 [label="3 · store keeps\neach set", group=OP];
+  OP4 [label="4 · words in\nthe compiler\n(can start now)", group=OP];
+  OP5 [label="5 · words in\nthe server\n(can start now)", group=OP];
+  OP6 [label="6 · direct calls,\nno checks", group=OP];
+  OP7 [label="7 · facts\nfor calls", group=OP];
+  OP8 [label="8 · facts for\nthe stack", group=OP];
+  OP9 [label="9 · one module", group=OP];
+  OP10 [label="10 · server,\nproof", group=OP];
   NC3 [label="3 · expression\nwith values", group=NC];
   NC4 [label="4 · functions\nand types", group=NC];
   NC5 [label="5 · small store\nfor another\ncomputer", group=NC];
@@ -291,7 +302,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> MX -> D -> J -> E -> H -> P -> M -> X -> NC -> K -> N -> L -> V -> I -> O -> CO -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
+    B -> C -> A -> MX -> D -> J -> E -> H -> P -> M -> X -> NC -> OP -> K -> N -> L -> V -> I -> O -> CO -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -305,6 +316,7 @@ digraph plan_map_progress {
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
   NC -> NC1 [style=invis]; NC1 -> NC2 -> NC3 -> NC4 -> NC5 -> NC6;
+  OP -> OP1 [style=invis]; OP1 -> OP2 -> OP3 -> OP4 -> OP5 -> OP6 -> OP7 -> OP8 -> OP9 -> OP10;
   MX -> MX1 [style=invis]; MX1 -> MX2 -> MX3 -> MX4 -> MX5 -> MX6;
   K -> K1 [style=invis]; K1 -> K2 -> K3 -> K4 -> K5 -> K6 -> K7 -> K8;
   N -> N1 [style=invis]; N1 -> N2 -> N3 -> N4 -> N5 -> N6;
