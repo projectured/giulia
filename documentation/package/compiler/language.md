@@ -515,7 +515,9 @@ The call `convert(Radius, 2)` then gives `Radius(2.0)`. A place with a type call
   an ambiguous call, in Julia and here. Write `value::Real`, or another type without `Radius`.
 - **A method between two types of the language is refused,** such as `convert(::Type{Int}, value::String)`, when the language computes a call that it takes.
 - **The order is that of Julia.** An array and a call of a struct compute all their values before they change the first one. `new(a, b)` changes `a` before it computes `b`.
-- **Two forms are not in the language yet.** `disc.radius, count = (1, 2)` is an error of the edit, and `radius, count = (1, 2)` with `disc.radius = radius` does the same. An array with `...`, such as `Radius[first, rest...]`, ends the run at a part that needs a method. No `catch` takes this end.
+- **A part of a tuple** changes as each other value: `disc.radius, count = 1, 2` calls the method when the place gets its value.
+- **Of a union, only the types that do not fit need a method.** A `radius::Radius` takes a value of the type `Union{Nothing,Int,Radius}`. For `nothing`, which no method takes, the run throws the `MethodError` of Julia.
+- **One form is not in the language yet.** An array with `...`, such as `Radius[first, rest...]`, ends the run at a part that needs a method. No `catch` takes this end.
 
 ## A text from values
 
@@ -2343,7 +2345,6 @@ end
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |
 | `` `convert` needs a type and a value, …``, ``the first value of `convert` is a type, …`` | another form of the call |
-| ``…, and a part of a tuple changes by no method of `convert` yet; give the part to a variable first, …`` | `disc.radius, count = (1, 2)` with a method for the first part |
 | ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
 | ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)`, `:(a)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |

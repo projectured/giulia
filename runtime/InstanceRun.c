@@ -309,10 +309,7 @@ static void add_old_values(Writer *answer, const OldReport *report) {
 // Send a question, and keep its answer for `giulia_read_answer`. Return the number of bytes of the answer, or -1 when none came. The limit of a request
 // counts processor time, so the wait for the answer does not count. Its signal waits until the end of the exchange, so no message stays half written.
 int64_t giulia_send_question(const char *bytes, int64_t size) {
-    sigset_t limit, old;
-    sigemptyset(&limit);
-    sigaddset(&limit, SIGPROF);
-    sigprocmask(SIG_BLOCK, &limit, &old);
+    bool was_held = hold_time_limit();
     free(answer_bytes);
     answer_bytes = NULL;
     answer_size = -1;
@@ -335,7 +332,7 @@ int64_t giulia_send_question(const char *bytes, int64_t size) {
             free((char *)reader.bytes);
         }
     }
-    sigprocmask(SIG_SETMASK, &old, NULL);
+    release_time_limit(was_held);
     return answer_size;
 }
 

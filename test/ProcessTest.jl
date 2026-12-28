@@ -5,7 +5,7 @@ load_helpers("FileComparison", "InstanceUse", "LanguageRun", "LanguageText", "Ne
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
 const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "function.gl", "substring.gl", "trim.gl", "standard.gl", "environment.gl",
-                        "command.gl", "process.gl", "pair.gl", "dictionary.gl", "reference.gl", "order.gl", "list.gl", "type.gl")
+                        "command.gl", "process.gl", "write.gl", "pair.gl", "dictionary.gl", "reference.gl", "order.gl", "list.gl", "type.gl")
 const PROCESS_LIBRARY = join(("# group library/$name\n" * read_library_file(name) for name in PROCESS_GROUPS), "\n")
 
 const DESCRIBE_TEXT = """
@@ -414,6 +414,22 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
         wait(writer)
         return string(length(back), back == bytes, success(process))
     end
+    function describe_read(action::Function)::String
+        try
+            return repr(action())
+        catch exception
+            return string(typeof(exception))
+        end
+    end
+    # Several values in one write, and the reads of values, which leave the bytes at the end for the next read.
+    function move_values(folder::String)::String
+        process = open(`cat`, "r+")
+        counts = string(write(process, "ab", '\\n', UInt8[1, 0, 0, 0, 65, 66]), write(process, 'é'), write(process.in, "c", 'd'))
+        close(process.in)
+        texts = [counts, string(read(process, UInt8), read(process.out, UInt8), read(process, UInt8(1)), read(process, Int32)), describe_read(() -> read(process, Int32(2))), describe_read(() -> read(process, UInt8)),
+                 describe_read(() -> read(process, Int32)), describe_read(() -> read(process, String)), describe_read(() -> read(process, Int32)), describe_read(() -> read(process, UInt8))]
+        return join(texts, "|")
+    end
     function break_pipe(folder::String)::String
         process = open(`true`, "w")
         wait(process)
@@ -483,7 +499,7 @@ end
     program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\nconst which = Sys.which\nconst path_separator = Base.Filesystem.path_separator\n" * PROCESS_CASES)
     names = list_case_names(PROCESS_CASES)
-    @test length(names) == 13
+    @test length(names) == 14
     @test list_different_cases(program, julia_module, names) == []
     @test mktempdir(folder -> only(run_calls(program, ["compare_searches" => folder]; time_limit = 20.0)).text) == ""
 end

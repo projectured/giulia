@@ -474,14 +474,16 @@ function list_reaching_callers!(search::CallerSearch, slot::Int)
     names = search.bound.program.names
     readers = find_slot_readers!(search, slot)
     selecting_readers = readers
+    is_change_slot = false
     if has_slot_start(names, slot, LANGUAGE_SLOT_START)
         # A call that can select the tree of a comparison read the methods of the comparison, as each other call of it.
         selecting_readers = find_slot_readers!(search, get_inner_slot(names, slot))
+        is_change_slot = slot == get_change_slot(names)
     end
     callers = Int[]
     seen = make_number_map()
     add_naming_callers!(callers, seen, search, readers, slot)
-    if count_called_values(names, slot) > 0 || slot == get_change_slot(names)
+    if is_change_slot || count_called_values(names, slot) > 0
         if !search.made.is_known
             find_made_callers!(search.made, search.bound)
         end

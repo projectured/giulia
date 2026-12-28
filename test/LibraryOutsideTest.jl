@@ -3,7 +3,7 @@
 load_helpers("NewServerUse", "StreamComparison")
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
-const OUTSIDE_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "environment.gl", "pair.gl", "dictionary.gl",
+const OUTSIDE_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "write.gl", "environment.gl", "substring.gl", "pair.gl", "dictionary.gl",
                         "reference.gl", "order.gl", "list.gl", "function.gl")
 const OUTSIDE_LIBRARY = join((["# group library/$name\n" * read_library_file(name) for name in OUTSIDE_GROUPS]..., "# group use.gl\n\nstruct EOFError <: Exception end"), "\n")
 
@@ -252,9 +252,71 @@ const USER_TEXT = """
         return username()
     end
     function find_user_by_number(text::String)::String
-        return string(find_user_name(UInt32(parse(Int, text)), 1))
+        return string(find_user_text(UInt32(parse(Int, text)), USER_NAME, 1))
     end
     """
+
+# The reads and the writes of values that are no text and no array of bytes, with a stream of a known and of an open type, and the reads at the end of the file.
+const VALUE_TEXT = """
+    function open_value(value)::Any
+        return value
+    end
+    function read_byte(io::IO)
+        return read(io, UInt8)
+    end
+    function add_byte(io::IO)
+        return Int(read(io, UInt8)) + 1
+    end
+    function use_values(path::String)::String
+        file = open(path, "w+")
+        stream = open_value(file)
+        parts = String[]
+        for action in Function[() -> write(file, "ab", 'é', UInt8(1), UInt8[2, 3]), () -> write(file, '€'), () -> write(stream, "x", open_value("y")), () -> write(file, SubString("abc", 2), 'z', "", 'a', "b"),
+                               () -> write(stream, UInt8[254, 255, 255, 255, 0, 0, 0, 128, 1, 0, 0, 0, 7, 8, 9, 10, 11, 12, 13]), () -> position(seekstart(file)), () -> read_byte(file), () -> add_byte(file),
+                               () -> read(stream, UInt8), () -> read(file, Int32(2)), () -> read(file, UInt8(3)), () -> position(skip(file, Int32(-1))), () -> position(skip(file, UInt8(11))), () -> read(stream, Int32),
+                               () -> read(file, Int32), () -> read(file, Int32) + Int32(1), () -> typeof(read(file, UInt32(0))), () -> read(file, Int32(-1)), () -> read(file, Int32), () -> read(file, Int32),
+                               () -> position(file), () -> read(file, String), () -> read(file, Int32), () -> read(stream, UInt8), () -> read(file, UInt32(3)), () -> read(file, String), () -> read(path, String),
+                               () -> read(devnull, UInt8), () -> read(devnull, Int32), () -> write(devnull, "ab", 'c'), () -> write(open_value(devnull), 'é', "b", UInt8(1))]
+            push!(parts, describe_outside(action))
+        end
+        close(file)
+        return join(parts, "; ")
+    end
+    function use_paths(path::String)::String
+        parts = String[]
+        for name in String["", "~", "~/", "~/a b", "~//a", "a~", "/~", "~root", "~root/a", "~nobody-has-this-name/a", "~a b/c", "~é/a", string("~", Char(0), "/a")]
+            push!(parts, expanduser(name))
+            push!(parts, expanduser(SubString(string("x", name), 2)))
+        end
+        for number in 0:135
+            push!(parts, strerror(number))
+        end
+        for number in Int32[-1, 2, 1000]
+            push!(parts, strerror(number))
+        end
+        folder = string(tempname(path; cleanup = false))
+        other = tempname(; cleanup = false)
+        push!(parts, string(dirname(folder) == path, dirname(other) == tempdir(), ispath(folder), ispath(other)))
+        return join(parts, "; ")
+    end
+    """
+
+@testset "the values in a file, the paths with a home folder and the texts of the errors are those of stock Julia" begin
+    text = join((ACTION_TEXT, STREAM_ACTION_TEXT, FAILURE_TEXT, VALUE_TEXT), "\n")
+    program = compile_program(join((OUTSIDE_LIBRARY, text), "\n"))
+    julia_module = define_in_julia("const IOError = Base.IOError\nconst strerror = Libc.strerror\n" * text)
+    call_julia(name, text) = Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(text))
+    mktempdir() do folder
+        file = joinpath(folder, "file")
+        given = only(run_calls(program, ["use_values" => file])).text
+        rm(file)
+        @test split(given, "; ") == split(call_julia("use_values", file), "; ")
+        given = split(only(run_calls(program, ["use_paths" => folder])).text, "; ")
+        # A test that fails prints its values, and the home folder belongs to the person.
+        different = [index for (index, (a, b)) in enumerate(zip(given, split(call_julia("use_paths", folder), "; "))) if a != b]
+        @test (length(given), different) == (166, [])
+    end
+end
 
 @testset "the environment, the home folder and the number of the process are those of stock Julia" begin
     program = compile_program(join((OUTSIDE_LIBRARY, ACTION_TEXT, ENVIRONMENT_TEXT), "\n"))

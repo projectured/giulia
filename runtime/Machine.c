@@ -4384,6 +4384,7 @@ typedef struct {
     int64_t watched_room;               // the bytes that the run can take from the system before it reads the free memory again
     int64_t row_count;                  // in the last search before a run stops: the free pages in a row that the run needs, or 0
     int64_t row_first;                  // and the first page of the row that this search empties
+    bool was_limit_held;                // in a search: the signal of the time limit waited already before it
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
@@ -4405,7 +4406,8 @@ static Memory memory;
 static size_t get_memory_size(const Machine *run) { return has_pages(run) ? memory.size : (size_t)(run->end - run->region); }
 
 static char *get_page_start(int64_t page) { return memory.region + page * PAGE_SIZE; }
-static int64_t find_page(const char *address) { return (address - memory.region) / PAGE_SIZE; }
+// The number of the page of an address in the region. The address is not before the region, so the division needs no sign.
+static int64_t find_page(const char *address) { return (int64_t)((size_t)(address - memory.region) / PAGE_SIZE); }
 static bool is_in_pages(const char *address) { return address >= memory.region && address < get_page_start(memory.page_count); }
 
 // Whether a value lies in the pages. The address of a value can be the end of its memory: the block of an array without room has only the
@@ -4422,18 +4424,18 @@ static const TypeDescription *find_description(char **table, int32_t type, const
     return (const TypeDescription *)table[type];
 }
 
-// The size of the value at `value`, with the 8 bytes before it, rounded up to 8.
-static int64_t get_value_size(char **table, const char *value) {
-    int32_t type = get_type(value);
-    if (type < 0) {
-        const TypeDescription *description = find_description(table, -type, value);
-        return round_size(HEADER_SIZE + 8 + *(const int64_t *)value * description->size);
-    }
-    const TypeDescription *description = find_description(table, type, value);
+// The size of a value whose type has this description, with the 8 bytes before it, rounded up to 8.
+static inline int64_t compute_value_size(char **table, const char *value, const TypeDescription *description) {
+    if (get_type(value) < 0) return round_size(HEADER_SIZE + 8 + *(const int64_t *)value * description->size);
     if (description->kind == DESCRIPTION_ARRAY) return HEADER_SIZE + sizeof(Array);
     if (description->kind == DESCRIPTION_TEXT) return round_size(HEADER_SIZE + sizeof(Text) + ((const Text *)value)->count + 1);
     if (description->kind == DESCRIPTION_TUPLE) return round_size(HEADER_SIZE + get_tuple_size(table, value));
     return round_size(HEADER_SIZE + description->size);
+}
+
+static int64_t get_value_size(char **table, const char *value) {
+    int32_t type = get_type(value);
+    return compute_value_size(table, value, find_description(table, type < 0 ? -type : type, value));
 }
 
 static bool has_bit(const uint64_t *bits, int64_t bit) { return bits[bit / 64] >> (bit % 64) & 1; }
@@ -4458,7 +4460,7 @@ static int64_t find_mark_before(int64_t bit, int64_t first) {
     }
     return -1;
 }
-static int64_t get_mark_bit(const char *value) { return (value - HEADER_SIZE - memory.region) / 8; }
+static int64_t get_mark_bit(const char *value) { return (int64_t)((size_t)(value - HEADER_SIZE - memory.region) / 8); }
 
 // Marks a value, and gives whether it had no mark.
 static bool mark_value(const char *value) {
@@ -4691,15 +4693,47 @@ static RARE void follow_task(const Task *task) {
     for (int64_t index = 0; record && index < record->held_count; index++) add_work(memory.held[record->first_held + index]);
 }
 
+enum { NEXT_VALUES = 32 };              // a power of 2
+
+// The next values that the search follows. The bytes of a value are mostly not in the cache of the processor, so the processor fetches the first
+// 128 bytes of each one while it waits here. The values lie one after the other, up to the place `next_place` - 1 modulo `NEXT_VALUES`, and
+// each other place is NULL.
+static struct {
+    char *values[NEXT_VALUES];
+    uint64_t next_place, count;
+} waiting;
+
+// Takes the value that waited for the longest time, or NULL without one.
+static char *take_waiting_value(void) {
+    if (waiting.count == 0) return NULL;
+    char **place = &waiting.values[(waiting.next_place - waiting.count--) % NEXT_VALUES], *value = *place;
+    *place = NULL;
+    return value;
+}
+
+// Takes the value that the search follows next, or NULL when it followed all of them. While the work has values, each one takes the place of the value
+// that waited for the longest time.
+static inline char *take_work(void) {
+    while (memory.work_count > 0) {
+        char *next = memory.work[--memory.work_count];
+        __builtin_prefetch(next - HEADER_SIZE);
+        __builtin_prefetch(next - HEADER_SIZE + 64);
+        char **place = &waiting.values[waiting.next_place++ % NEXT_VALUES], *value = *place;
+        *place = next;
+        if (value) return value;
+        waiting.count++;
+    }
+    return take_waiting_value();
+}
+
 // Follows each pointer of each value in the work, and marks each value that it reaches. It gives up, with values in the work, when more than `most_live`
 // bytes live.
 static void follow_values(char **table, int64_t most_live) {
     int64_t live = 0;
-    while (memory.work_count > 0 && live <= most_live) {
-        char *value = memory.work[--memory.work_count];
+    for (char *value; live <= most_live && (value = take_work());) {
         int32_t type = get_type(value);
         const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
-        int64_t size = get_value_size(table, value);
+        int64_t size = compute_value_size(table, value, description);
         live += size;
         memory.pages[find_page(value - HEADER_SIZE)].live += size;
         memory.live_values++;
@@ -4731,6 +4765,7 @@ static void follow_values(char **table, int64_t most_live) {
                 if (is_value_in_pages(pointer)) add_followed_value(pointer, place, is_shared);
             }
     }
+    for (char *value; (value = take_waiting_value());) memory.work[memory.work_count++] = value;
 }
 
 // The value `nothing` for a weak reference that a search makes empty. It lies outside of the pages, as the constant of the code does, and the search
@@ -5121,8 +5156,11 @@ static __attribute__((noinline)) void clear_stack(void) {
 }
 
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
-// keep a dead value alive.
+// keep a dead value alive. The time limit waits for the end of the search: one that stops in the middle leaves marks and pointers that the next run of an
+// instance cannot use. The frame of this function lies above the clear part, so it holds only words that the function writes as a whole: an old address in a byte
+// or in a struct that nothing filled would keep a dead value alive.
 static __attribute__((noinline)) void search_memory(char **table, int64_t most_live) {
+    memory.was_limit_held = hold_time_limit();
     int64_t start = memory.report_path ? read_steady_time() : 0;
     clear_stack();
     bool is_done = search_pages(table, most_live);
@@ -5131,6 +5169,7 @@ static __attribute__((noinline)) void search_memory(char **table, int64_t most_l
         memory.search_count += is_done;
         if (time > memory.longest_search) memory.longest_search = time;
     }
+    release_time_limit(memory.was_limit_held);
 }
 
 // With the setting `GIULIA_SEARCH_REPORT`, adds a line about the searches of this process to the file that the setting names:

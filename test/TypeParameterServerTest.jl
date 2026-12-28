@@ -1156,6 +1156,57 @@ end
     end
 end
 
+# No function names these codes: a method that the run selects gives the value, the run makes its type, or the run changes a value for a place. The check asks for no code of such a call, so it
+# must find the error of the general code by the types and by the methods.
+@testset "an error behind a call that the run selects is there after the edit, in both servers" begin
+    loop = "    if size < 1\n        return 1\n    end\n"
+    types = """
+        abstract type Counted end
+        struct Counter <: Counted
+            step::Int
+        end
+        struct Keeper{K} <: Counted
+            step::K
+        end
+        struct Place
+            size::Int
+        end
+        mutable struct Row
+            place::Place
+        end
+        function open_it(x)::Any
+            return x
+        end
+        function make(x::String)
+            return 2
+        end
+        """
+    call(type, parameters) = "function (counter::$type)(size::T) where {$parameters}\n$loop    return counter(size - 1)\nend\n"
+    change = "function Base.convert(::Type{Place}, size::T) where {T<:Integer}\n    return convert(Place, size)\nend\n"
+    make(value) = "function make(x::T) where {T}\n    return $value\nend\n"
+    get_made = "value = make(open_it(1))"
+    forms = [(make("Counter(1)"), get_made, call("Counter", "T")), (make("[(Counter(1), x)]"), get_made, call("Counter", "T")), (make("Keeper(1)"), get_made, call("Keeper{K}", "K,T")),
+             (make("Keeper{T}(x)"), get_made, call("Keeper{K}", "K,T")), (make("Keeper{T}(x)"), get_made, call("Counted", "T")), ("", "row = Row(open_it(1))", change),
+             ("", "row = open_it(Row(Place(1)))\n    row.place = open_it(1)", change), ("", "places = open_it(Place[])\n    push!(places, open_it(1))", change),
+             ("", "places = open_it(Place[Place(1)])\n    places[1] = open_it(1)", change)]
+    # The body of a closure puts the struct into an open place: as its result, as an item, in a variable of the method, and as a default value. No answer about the method names these places.
+    append!(forms, [(maker, "action = open_it($closure)", call("Counter", "T")) for (maker, closure) in (
+        "" => "() -> Counter(1)", "" => "() -> (Counter(1), 2)", "" => "() -> (() -> Counter(1))", "" => "(x, y = Counter(1)) -> y", make("Counter(1)") => "x -> make(x)")])
+    push!(forms, ("", "items = Any[]\n    action = open_it(() -> push!(items, Counter(1)))", call("Counter", "T")))
+    push!(forms, ("", "held = open_it(1)\n    action = open_it(() -> begin\n        held = Counter(1)\n        return 1\n    end)", call("Counter", "T")))
+    for (maker, line, method) in forms
+        start = types * maker * "function test_go()\n    $line\n    return true\nend\n"
+        @testset "$maker$line, $(is_later ? "with the method in a later edit" : "in one edit")" for is_later in (false, true)
+            with_both_servers() do ask
+                is_later && @test contains(ask("set", "--all"; input = start), "\"program\"")
+                answer = ask("set", "--all"; input = is_later ? method : start * method)
+                @test contains(answer, "for a call that selects in the run: ") && contains(answer, "calls itself and has no written result type")
+                @test contains(ask("test", "--all"), "\"blocked\": [{\"test\": \"test_go()\"")
+            end
+        end
+    end
+end
+
 # The store still has the code of the method from before the edit, and no call can select it.
 @testset "an edit of a method that the program uses as a value leaves no error of its old code" begin
     write_program(type) = """

@@ -27,9 +27,51 @@ const PLACE_BODIES = ["""
 
 const BYTE_CALLS = ["codeunits(\"ab\")[3]", "codeunits(\"ab\")[0]", "codeunits(\"abcd\")[2:3]", "codeunits(\"abc\")[2:4]", "sort!(copy(codeunits(\"cab\")))", "last(codeunits(\"cab\"))", "2 in codeunits(\"cab\")",
                     "eltype(codeunits(\"a\"))", "codeunits(\"a\") === codeunits(\"a\")", "typeof(codeunits(\"a\"))"]
-const CHARACTER_CALLS = ["isvalid(Char, $number)" for number in (-1, 0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)]
+const CHARACTER_CALLS = [["isvalid(Char, $number)" for number in (-1, 0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)];
+                         ["isvalid(Char, $type($number))" for type in ("UInt32", "Int32") for number in (0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)]; "isvalid(Char, UInt8(255))"; "isvalid(Char, UInt32(4294967295))"]
+
+# `contains`, `startswith` and `endswith` with one value give a function, and `eachindex` gives the places of the characters.
+const SEARCH_CALLS = [["contains(text, $part)" for part in ("\"b\"", "'b'", "\"\"", "SubString(\"xb\", 2)")];
+                      ["$name($part)(text)" for name in ("contains", "startswith", "endswith") for part in ("\"a\"", "'c'", "\"\"", "SubString(\"xa\", 2)")];
+                      ["filter($name($part), [\"abc\", string(text), \"cba\", \"\"])" for name in ("contains", "startswith", "endswith") for part in ("\"a\"", "'c'")]]
+const INDEX_CALLS = ["collect(eachindex(text))", "length(eachindex(text))", "first(eachindex(text))", "last(eachindex(text))"]
+
+"The characters that `isprint` knows, for the code points of the first two planes, for some of the last ones, and for bytes that are no character."
+const PRINT_BODY = """
+    result = UInt8[]
+    for code in vcat(collect(0:131071), collect(917504:918015), [1114109, 1114110, 1114111])
+        kind = 48
+        if isprint(Char(code))
+            kind = 49
+        end
+        push!(result, UInt8(kind))
+    end
+    for character in "\\xff\\xc0\\x80\\xe2\\x82a\\xc1\\x81\\xe0\\x82\\x81"
+        push!(result, codeunit(string(isprint(character)), 1))
+    end
+    return String(copy(result))"""
+
+"A loop over the places of a text of a known and of an open type."
+const INDEX_BODY = """
+    result = ""
+    for text in Any["", "aé€😀", SubString("xé\\xff", 2)]
+        for place in eachindex(text)
+            result = string(result, place, text[place], " ")
+        end
+    end
+    for place in eachindex("é€")
+        result = string(result, place + 1)
+    end
+    return result"""
 
 @testset "the bytes, the lines and the parts of a text" begin
     bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); PLACE_BODIES]
     @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "", bodies; forget = text -> replace(text, "Base.CodeUnits" => "CodeUnits")) == []
+end
+
+@testset "the search with a function that waits for its text, and the places of a text" begin
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY]
+    @test compare_bodies(CALL_LIBRARY, "", bodies) == []
+    different = compare_bodies(CALL_LIBRARY, "", [PRINT_BODY])
+    @test length(different) == 0
 end
