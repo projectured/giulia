@@ -201,7 +201,7 @@ Each step is a land of its own, and each land needs the word of the owner. The s
 
 ## 8. Not in this plan
 
-- Which values stay alive, and who keeps them.
+- Which values stay alive, and who keeps them. Section 13 has a proposal for this, and nobody approved it yet.
 - The time in which a program waits, beyond its sum.
 - A profile of a program that runs already, such as an open editor, without a request.
 - Samples for each count of instructions in place of the time. They need rights that a container often does not give.
@@ -300,3 +300,75 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 - **A value that a function makes in its last call** counts for the caller, because this call is a jump. The expression of the caller still names the function: `make_line(1000)`.
 - **`count_memory` is the count,** and not a new one. It has each byte that a program without a profile counts, also an array that grows at its place. The arenas and the time limit that sets a mark change the places where the machine gives memory. The
   branch that lands second calls `follow_taken_bytes` at each place that sets the end of the room.
+
+## 13. A proposal: the values that stay alive
+
+> Written on 2026-12-28 as a design without code. The owner asked for the design. Nothing of it is approved, and nobody builds it before the owner decides.
+
+**The problem.** `--memory` says who makes the values. A program that needs 3 GB can have two causes, and this profile does not tell them apart:
+
+```text
+it makes many values that nobody uses any more    a search for free memory gives them back    the cure is to make fewer values
+it keeps values that it does not need             no search can give them back                 the cure is to find what holds them
+```
+
+For the second cause, a person must know which values live, and what holds them.
+
+### 13.1 An example of the answer
+
+The numbers are invented:
+
+```json
+{"program": 14, "function": "test_report()", "taken_bytes": 89920000, "living_bytes": 31457280,
+ "moment": {"taken_bytes": 52428800, "calls": [{"method": "make_table(Int)", "expression": "push!(table.rows, row)"}, {"method": "test_report()", "expression": "make_table(4000)"}]},
+ "types": [{"type": "String", "count": 120000, "share": 60}, {"type": "Row", "count": 4000, "share": 12}],
+ "holders": [{"share": 58, "type": "String", "way": "table.rows[…].text", "start": "a value of make_table(Int)"},
+             {"share": 12, "type": "Row", "way": "table.rows[…]", "start": "a value of make_table(Int)"}]}
+```
+
+`moment` is the point of the run at which the most bytes live. `types` says what lives. `holders` says what holds it: a start, and the fields from there to the values. A start is a call that waits, a variable of an instance, a constant, a task,
+or a value that C has.
+
+### 13.2 What exists
+
+| Part | Where | What it gives |
+|---|---|---|
+| The marks of a search | `Machine.c` | each value that lives, one after the other |
+| The type and the size of a value | the 8 bytes before it, and the description of its type | the table `types` |
+| The walk from the starts to the values, the nearest ones first | `find_ways` of `OldValue.h`, for the update of an instance | for each value the shortest way, with the same number for all indexes of an array |
+| The text of a way, such as `table.rows[3]` | `InstanceUpdate.gl` | the field `way` |
+| The calls that wait, with the place of each frame on the stack | `WaitingCalls.c` | which call has the word of the stack that holds a value |
+
+So the largest part exists. New are the choice of the moment, the sum of the bytes for each way, the starts of a run outside of an instance, and the answer.
+
+### 13.3 The ways to build it
+
+| | Way | What it says | Cost while it runs | New code, a guess |
+|---|---|---|---|---|
+| 1 | Only the types | what lives | one walk over the marks | 100 lines |
+| 2 | The types, and the shortest way to each value | what lives, and one holder of it. When two things hold a value, the answer names the nearer one. | 32 bytes for each value that lives, so 1 GB for 30 million values, and the time of about two searches | 350 lines |
+| 3 | The types, and what holds each value alone | what lives, and how many bytes become free when a holder goes away. Each value counts for the last thing that all ways to it have in common. | all pointers in both directions: 2 to 3 times the memory of way 2 | 700 lines |
+| 4 | The samples of `--memory`, but only those whose value still lives | which call made the values that live. It does not say what holds them. | one list of the samples, which each search shortens | 150 lines |
+
+### 13.4 The moment
+
+- **At the end of a run,** nothing of a test lives. So the list needs a moment inside of the run.
+- **The moment with the most living bytes.** A first run makes a search after each 1/32 of the bytes that the run takes, and notes after which one the most bytes live. A second run stops at this search and makes the list there. A search starts at a count
+  of taken bytes and at no clock, so both runs have the same searches. The error is at most 1/32 of the taken bytes.
+- **In a server,** a process can not run a second time. There, a process makes the list at a search when a quarter more bytes live than at its last list, and the last list stays in the file of the process.
+- **Rejected: a function that the program calls at the moment.** Julia has none with this meaning, so the program would not run in Julia, and an agent must change the program to measure it.
+
+### 13.5 The recommendation of the assistant
+
+**Way 2, with the moment of the most living bytes, as `giulia profile <branch> <function> --live`.** It answers both questions, what lives and what holds it, and most of its code exists. Way 1 is a part of it.
+
+- **Way 4 as a second step,** because it is small and it uses the samples of step 3. Together with way 2, the answer then says who made a value and what holds it.
+- **Not way 3 now.** It is the exact answer when many things hold one value, but it costs twice the code, and 2 to 3 times the memory in a run that has too little memory already. When the answers of way 2 name a wrong holder in practice, way 3 can replace the sum and
+  keep the form of the answer.
+- **First for a function of a branch and for an instance,** then for the server. An instance needs no choice of a moment: its variables hold what lives between two requests.
+
+**The limits of way 2.** A word on the stack can look like an address, so a call can hold a value that the program does not use any more, as in each search. The code does not know the name of a variable of a function, so a start names the call and the type of the
+value, and only an instance has the names of its variables.
+
+**The checks, when it is built.** A program with a known tree of values, for which the test counts the bytes of each type itself; two runs give the same answer; the sum of `types` is the number of living bytes of the search; and ten programs that each keep one kind of value too
+long, for which the first three rows of `holders` must name the cause in at least nine.
