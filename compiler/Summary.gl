@@ -1415,6 +1415,22 @@ function add_walk_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, 
     end
 end
 
+# A value of the type `type` changes into the written type of a variable. Return the value that the variable gets.
+function add_variable_change!(facts::LocalFacts, checker::FunctionChecker, node::Node, variable::Int, value::Int, type::Int)::Int
+    written = get_written_type(checker, variable)
+    if written == 0 || type == 0
+        return value
+    elseif is_run_type(checker, written)
+        value = place_value!(facts, checker, value, type, NAME_ANY, node)
+        add_change_call!(facts, checker, type, value, node)
+        add_run_change!(facts, checker, node)
+        add_make!(facts, checker, checker.variable_types[variable], node)
+        return value
+    end
+    add_placed_throws!(facts, checker, type, checker.variable_types[variable], node)
+    return value
+end
+
 # A variable, a field or an element gets a value of the type `type`. The value is 0 when it can hold no object, and `variable` is the number of the variable.
 function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int, type::Int)
     source = node.children[2]
@@ -1423,6 +1439,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
             # The code of a closure takes the box of a shared variable out of the closure.
             add_step!(facts, STEP_COPY, variable, value, node)
         elseif variable != 0
+            value = add_variable_change!(facts, checker, node, variable, value, type)
             value = place_value!(facts, checker, value, type, checker.variable_types[variable], node)
             if value != 0 || is_shared(checker, variable)
                 add_variable_step!(facts, checker, STEP_COPY, variable, value, node)

@@ -1488,13 +1488,13 @@ function write_assignment!(writer::LlvmWriter, node::Node)
     unplaced = get_unplaced_value(source)
     value = ""
     if target.kind == NODE_NAME
-        value = write_value!(writer, source)
+        value = write_value!(writer, unplaced)
         if checker.box_scopes[node.target] == GIVEN_BOX && is_shared_type(checker.program.names, source.type)
             # The code of a closure takes the box out of the closure.
             write_store_box!(writer, node.target, value)
             return value
         end
-        write_given_value!(writer, node.target, value, source.type)
+        write_variable_value!(writer, node, node.target, value, source)
     elseif target.kind == NODE_TUPLE
         return write_taken_apart!(writer, node)
     elseif target.kind == NODE_FIELD
@@ -2497,6 +2497,21 @@ end
 function write_place_address!(writer::LlvmWriter, object::String, struct_type::Int, place::Int)
     layout = get_layout!(writer.checker, struct_type)
     return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(get_memory_place(layout, place) - 1)])
+end
+
+# Give a variable the value of `source`, which changes into the type of the variable when the text writes one.
+function write_variable_value!(writer::LlvmWriter, node::Node, variable::Int, value::String, source::Node)
+    checker = writer.checker
+    written = get_written_type(checker, variable)
+    type = checker.variable_types[variable]
+    if written == 0
+        write_given_value!(writer, variable, value, source.type)
+    elseif is_run_type(checker, written)
+        note_node!(writer, node)
+        write_given_value!(writer, variable, write_run_conversion!(writer, value, source.type, write_type_number!(writer, written), type), type)
+    else
+        write_given_value!(writer, variable, write_changed!(writer, node, source, value, type), type)
+    end
 end
 
 # Give a variable a value of a type, as an assignment does.

@@ -1,0 +1,162 @@
+# The type of a variable. A variable without a written type has a type that takes all its values, or the text has an error that names the form `name::Type = value`. In this form, each value of the variable
+# changes into the type, as `convert` of Julia does. Each program is compared with stock Julia.
+
+using Random: MersenneTwister
+load_helpers("CallComparison", "LanguageRun", "LanguageText")
+
+const VARIABLE_LIBRARY = string(join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl"]), "\n"), "\n")
+
+const VARIABLE_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Shape end
+    struct Circle <: Shape
+        size::Int
+    end
+    struct Square <: Shape
+        size::Int
+    end
+    struct Radius
+        size::Float64
+    end
+    struct Box{T}
+        content::T
+    end
+    function Base.convert(::Type{Radius}, value::Int)
+        return Radius(value)
+    end
+    function Base.convert(::Type{Shape}, value::Bool)
+        return Circle(7)
+    end
+    @noinline function hide(value)::Any
+        return value
+    end
+    function find_sizes(size::Int)::Union{Nothing,Vector{Int}}
+        if size == 0
+            return nothing
+        end
+        return [size]
+    end
+    function describe(value)
+        if value isa Tuple
+            return string("a tuple ", value)
+        end
+        return string(typeof(value), " ", value)
+    end
+    """
+
+const VARIABLE_TYPES = ["Any", "Shape", "Real", "Float64", "Int", "UInt8", "Bool", "Char", "String", "Radius", "Union{Nothing,Int}", "Union{Nothing,Float64}", "Union{Nothing,Shape}", "Union{Nothing,Radius}",
+                        "Union{Int,String}", "Vector", "Vector{Int}", "Vector{Float64}", "Union{Nothing,Vector{Int}}", "Box", "Box{Int}", "Pair{Symbol,Int}", "Tuple{Real,Int}", "Symbol"]
+
+# `convert(Real, 'c')` gives a `UInt32` in Julia, and the run process has no such change yet.
+const VARIABLE_VALUES = ["1", "2.5", "3.0", "300", "UInt8(4)", "true", "'c'", "text", "nothing", ":name", "Circle(1)", "Square(2)", "Radius(2.5)", "[1]", "[2.5]", "find_sizes(0)", "find_sizes(2)", "Box(1)", "Box(text)",
+                         ":name => 1", "(1, 2)", "(2.5, 1)"]
+
+"The programs that give a variable of a type two values, each with a text that shows the values that the variable has. `x` is the variable, `a` and `b` are the values."
+const VARIABLE_FORMS = [
+    (type, a, b) -> "    x::$type = $a\n    before = describe(x)\n    x = $b\n    return string(before, \", \", describe(x))\n",
+    (type, a, b) -> "    if length(text) > 1\n        x::$type = $a\n    else\n        x = $b\n    end\n    return describe(x)\n",
+    (type, a, b) -> "    if length(text) > 5\n        x::$type = $a\n    else\n        x = $b\n    end\n    return describe(x)\n",
+    (type, a, b) -> "    x::$type = $a\n    texts = String[]\n    for index in 1:3\n        push!(texts, describe(x))\n        if index == 2\n            x = $a\n        else\n            x = $b\n        end\n    end\n    return join_texts(texts, \", \")\n",
+    (type, a, b) -> "    texts = String[]\n    for index in 1:2\n        x::$type = $a\n        push!(texts, describe(x))\n        x = $b\n        push!(texts, describe(x))\n    end\n    return join_texts(texts, \", \")\n",
+    (type, a, b) -> "    x::$type = $a\n    function change()\n        x = $b\n        return nothing\n    end\n    before = describe(x)\n    change()\n    return string(before, \", \", describe(x))\n",
+    (type, a, b) -> "    x::$type = $a\n    read = () -> describe(x)\n    before = read()\n    x = $b\n    return string(before, \", \", read())\n",
+    (type, a, b) -> "    x::$type = $a\n    x, y = $b, 1\n    return string(describe(x), y)\n",
+    (type, a, b) -> "    pair = ($b, 1)\n    x::$type = $a\n    x, y = pair\n    return string(describe(x), y)\n",
+    (type, a, b) -> "    x::$type = $a\n    try\n        x = $b\n    catch\n        return string(\"kept \", describe(x))\n    end\n    return describe(x)\n",
+]
+
+"Random programs of the forms. With `is_open`, the compiler does not know the types of the values."
+function draw_variable_programs(random, count; is_open)
+    return map(1:count) do _
+        type = rand(random, VARIABLE_TYPES)
+        values = type == "Real" ? filter(!=("'c'"), VARIABLE_VALUES) : VARIABLE_VALUES
+        a, b = rand(random, values), rand(random, values)
+        return is_open ? rand(random, VARIABLE_FORMS)(type, "hide($a)", "hide($b)") : rand(random, VARIABLE_FORMS)(type, a, b)
+    end
+end
+
+"The programs whose result is not that of stock Julia, with both results, and the errors of those that the compiler refuses, each with the program."
+function find_variable_differences(bodies)
+    functions = ["run_$index" => "function run_$index(text::String)\n$(body)end\n" for (index, body) in enumerate(bodies)]
+    errors = find_errors(ask_about(VARIABLE_LIBRARY * VARIABLE_PROGRAM * join(last.(functions))))
+    get_body(name) = bodies[parse(Int, chopprefix(name, "run_"))]
+    refused = [get_body(chopsuffix(error[1], "(String)")) => error[3] for error in errors]
+    kept = [(name, text) for (name, text) in functions if get_body(name) ∉ first.(refused)]
+    found = find_differences(VARIABLE_PROGRAM * join(last.(kept)), [name => "ab" for (name, _) in kept]; known_text = VARIABLE_LIBRARY, time_limit = 60.0)
+    return [(get_body(call[1]), expected[2], result.text) for (call, expected, result) in found], refused
+end
+
+# `VARIABLE_PROGRAMS=2000 julia --project test/runtests.jl VariableTypeTest` compares more programs.
+const VARIABLE_PROGRAM_COUNT = parse(Int, get(ENV, "VARIABLE_PROGRAMS", "300"))
+
+@testset "a variable with a written type gets the values of stock Julia" begin
+    different, _ = find_variable_differences(draw_variable_programs(MersenneTwister(1), VARIABLE_PROGRAM_COUNT; is_open = true))
+    @test different == []
+    different, refused = find_variable_differences(draw_variable_programs(MersenneTwister(2), 3 * VARIABLE_PROGRAM_COUNT; is_open = false))
+    @test different == []
+    # The compiler refuses a value that Julia can not change into the type.
+    @test all(contains(r"^x is .*, .* gives [^;]*$"), last.(refused))
+    julia = define_in_julia(VARIABLE_PROGRAM * join("function run_$index(text::String)\n$(body)end\n" for (index, (body, _)) in enumerate(refused)))
+    results = [run_in_julia(julia, "run_$index", "ab") for index in eachindex(refused)]
+    @test [body for ((body, _), result) in zip(refused, results) if !(result[3] in ("MethodError", "InexactError")) && !startswith(result[2], "kept ") && !contains(body, "if length(text)")] == []
+end
+
+@testset "the type of a variable can name a type parameter" begin
+    bodies = ["    x::T = value\n    before = describe(x)\n    x = value\n    return string(before, \", \", describe(x))\n",
+              "    x::Union{Nothing,T} = nothing\n    before = describe(x)\n    x = value\n    return string(before, \", \", describe(x))\n",
+              "    x::Vector{T} = T[]\n    push!(x, value)\n    return describe(x)\n",
+              "    x::T = value\n    function change()\n        x = value\n        return nothing\n    end\n    change()\n    return describe(x)\n"]
+    methods = join("function give_$index(box::Box{T}, value) where {T}\n$(body)end\n" for (index, body) in enumerate(bodies))
+    calls = ["give_$index($box, $value)" for index in eachindex(bodies) for (box, value) in ["Box(1.5)" => "1", "Box(1)" => "2.0", "Box(Radius(1))" => "3", "Box(text)" => "text", "Box(1)" => "2.5", "Box(1)" => "text"]]
+    calls = [calls; [replace(call, r"\((Box\(.*\)), (.*)\)$" => s"(hide(\1), hide(\2))") for call in calls]]
+    program = VARIABLE_PROGRAM * methods * join("function run_$index(text::String)\n    return $call\nend\n" for (index, call) in enumerate(calls))
+    @test find_errors(ask_about(VARIABLE_LIBRARY * program)) == []
+    found = find_differences(program, ["run_$index" => "ab" for index in eachindex(calls)]; known_text = VARIABLE_LIBRARY, time_limit = 60.0)
+    @test [(calls[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found] == []
+end
+
+@testset "a variable without a written type takes a value of a wider type" begin
+    bodies = ["    x = [1]\n    x = find_sizes(length(text))\n    return describe(x)\n",
+              "    x = find_sizes(0)\n    x = [1]\n    return describe(x)\n",
+              # The compiler knows only that the first value is an array.
+              "    x = [hide(1)]\n    x = find_sizes(length(text))\n    return describe(x)\n",
+              "    x = [hide(1)]\n    for index in 0:3\n        if x === nothing\n            x = [hide(2.5)]\n        else\n            x = find_sizes(index)\n        end\n    end\n    return describe(x)\n",
+              "    x = [hide(1)]\n    x = find_sizes(0)\n    if x === nothing\n        return \"no sizes\"\n    end\n    return describe(length(x))\n",
+              "    x = Box(hide(1))\n    x = nothing\n    x = Box(2)\n    return describe(x)\n",
+              "    x = nothing\n    x = 1\n    return describe(x)\n",
+              "    x = Circle(1)\n    x = hide(Square(2))::Shape\n    return describe(x)\n",
+              "    x = hide(Circle(1))::Union{Nothing,Shape}\n    x = Square(2)\n    return describe(x)\n"]
+    different, refused = find_variable_differences(bodies)
+    @test different == []
+    @test refused == []
+end
+
+"The errors of a function with some lines."
+find_messages(lines) = [error[3] for error in find_errors(ask_about(VARIABLE_LIBRARY * VARIABLE_PROGRAM * "function run(text::String, count::Int)\n    $(join(lines, "\n    "))\nend\n"))]
+
+@testset "the error of a variable with values of two types names the form with a type" begin
+    @test find_messages(["limit = 1", "limit = \"none\"", "return limit"]) == ["limit is Int, the value gives String; write `limit::Any = …` at its first value"]
+    @test find_messages(["shape = Circle(1)", "shape = Square(1)", "return shape"]) == ["shape is Circle, Square gives Square; write `shape::Shape = …` at its first value"]
+    @test find_messages(["limit = nothing", "limit = 1", "limit, other = text, 2", "return other"]) == ["limit is Union{Nothing,Int}, text gives String; write `limit::Any = …` at its first value"]
+    @test find_messages(["count = text", "return count"]) == ["count is Int, text gives String; give the new value another name"]
+    @test find_messages(["for index in 1:3", "    index = text", "end", "return count"]) == ["index is Int, text gives String; give the new value another name"]
+    @test find_messages(["limit::Float64 = 1", "limit = text", "return limit"]) == ["limit is Float64, text gives String"]
+    @test find_messages(["limit::Limit = 1", "return limit"]) == ["there is no type Limit"]
+    @test find_messages(["limit::Any = 1", "limit = \"none\"", "return limit"]) == []
+end
+
+@testset "a type stands at the first value of a variable" begin
+    message = "limit has a value before this place; write its type at its first value"
+    @test find_messages(["limit = 1", "limit::Any = 2", "return limit"]) == [message]
+    @test find_messages(["limit::Any = 1", "limit::Any = 2", "return limit"]) == [message]
+    @test find_messages(["if count > 1", "    limit::Any = 1", "else", "    limit::Any = 2", "end", "return limit"]) == [message]
+    @test find_messages(["limit::Any = 1", "change = () -> begin", "    limit::Any = 2", "    return nothing", "end", "return change()"]) == [message]
+    @test find_messages(["count::Any = 2", "return count"]) == [replace(message, "limit" => "count")]
+    # The variables of two loops and of two closures are different ones.
+    @test find_messages(["for index in 1:2", "    limit::Any = 1", "end", "for index in 1:2", "    limit::Real = 1", "end", "return count"]) == []
+    # A variable of the function is the one of its loops too.
+    @test find_messages(["for index in 1:2", "    limit::Any = 1", "end", "limit::Int = 1", "return limit"]) == [message]
+    @test find_messages(["first = () -> begin", "    limit::Any = 2", "    return limit", "end", "second = () -> begin", "    limit::Real = 2", "    return limit", "end", "return first() === second()"]) == []
+    get_reader_message(line) = sprint(showerror, (@test_throws ErrorException ask_about("function run(text::String)\n    $line\n    return 1\nend\n")).value)
+    @test contains(get_reader_message("_::Any = 2"), "a name such as `_` keeps no value, so it has no type")
+    @test contains(get_reader_message("limit::text = 2"), "text is a variable here")
+end

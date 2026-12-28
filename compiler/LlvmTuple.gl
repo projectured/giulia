@@ -790,7 +790,7 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
         push!(parts, part)
         if places[index].kind == NODE_NAME
             if places[index].target != 0
-                write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
+                write_variable_value!(writer, node, places[index].target, part, make_part_source(get_read_type(writer.checker, source.type, index)))
             end
         elseif has_values
             write_place!(writer, places[index], "", part, make_part_source(get_read_type(writer.checker, source.type, index)))

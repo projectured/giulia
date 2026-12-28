@@ -46,9 +46,11 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
   `Vector{Int}` and then `Union{Nothing,Vector{Int}}`: the variable gets the wider type, as in Julia. *Who:* "Giulia plain tuples", after the land of `own-convert`.
   *Work:* the branch `places-with-two-types`. Its parts:
   - [x] **The array:** `[a, b]` has the type of stock Julia for values with known and with open types
-    ([decision 285](../../documentation/design/architecture-decisions.md#285-an-array-without-a-written-type-has-the-type-of-julia)). 2,800 random groups of two and three values, 1,056 groups with a written open type and 150 arrays with the
+    ([decision 285](../../documentation/design/architecture-decisions.md#285-the-array-and-the-variable-whose-values-have-two-types)). 2,800 random groups of two and three values, 1,056 groups with a written open type and 150 arrays with the
     parts of a list are equal to Julia. Found on the way: Julia joins the types from the first value to the last one, and the order counts: `[Any[1], Shape[...], [1]]` is a `Vector{Vector{Any}}`.
-  - [ ] **The variable** (fault 259), and the form `limit::Any = 1`, which the reader refuses today.
+  - [x] **The variable** (fault 259), and the form `limit::Any = 1`
+    ([decision 285](../../documentation/design/architecture-decisions.md#the-variable)). The cause of fault 259 was a first value whose type only the run knows in part: `[first[1]]` and then a
+    `Union{Nothing,Vector{Int}}`. 3,200 random programs with a written type are equal to Julia.
   - [ ] **The measures,** and the list of the forms of the converter that can go away.
 
 ### Part 3: functions of the library with the results of Julia

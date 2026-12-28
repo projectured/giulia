@@ -246,12 +246,30 @@ variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such 
 ([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). A branch whose test can
 never hold for the types of the values, such as `x isa Label` for `x::Int`, never runs. As in Julia, it gives no error, no result type and no code.
 
+### The type of a variable
+
 A variable that gets values of two types has the wider of the two types, or a union with `Nothing`, as in `best = nothing` and later
-`best = label`. Two other types are an error.
+`best = label`. The wider type can come first or later: `sizes = [1]` and then `sizes = find_sizes(count)::Union{Nothing,Vector{Int}}` gives
+`Union{Nothing,Vector{Int}}`. Two other types are an error, and the error names the form that takes both:
+
+```julia
+limit = 1
+limit = "none"                               # limit is Int, the value gives String; write `limit::Any = …` at its first value
+```
+
+`limit::Any = 1` gives the variable a type for all its values ([decision 285](../../design/architecture-decisions.md#the-variable)):
+
+- **Each value changes into this type,** as `convert` of Julia does. After `size::Float64 = 1`, the variable has the value `1.0`. A method of `convert` of the program counts too, as at
+  [each other place](#an-own-method-of-convert). A value that can not change is an error, or it throws when only the run knows its type.
+- **The type stands at the first value of the variable** in the text. A second type for the same variable is an error, as in Julia. An argument and the variable of a `for` have their first value already.
+- **The type can name a type parameter,** as in `best::Union{Nothing,T} = nothing`.
+- **The checker still knows the type of the value that the variable has now.** So `limit + 1` right after `limit::Any = 1` is the sum of two values of the type `Int`.
+- **A closure that changes the variable** changes its value into the type too.
+- **A variable of a request has no written type,** because each request can give a variable of the instance another type.
 
 ### An array without a written type
 
-`[a, b]` has the type of Julia for values of two types ([decision 285](../../design/architecture-decisions.md#285-an-array-without-a-written-type-has-the-type-of-julia)). The array finds one type for all its values, from the first value to
+`[a, b]` has the type of Julia for values of two types ([decision 285](../../design/architecture-decisions.md#285-the-array-and-the-variable-whose-values-have-two-types)). The array finds one type for all its values, from the first value to
 the last one, and changes each value into it:
 
 | Values | Example | Type |
@@ -364,7 +382,7 @@ end
 
 | Statement | Form |
 | --- | --- |
-| an assignment | `name = value`, `value.field = other`, `values[index] = other` |
+| an assignment | `name = value`, `value.field = other`, `values[index] = other`; `name::Type = value` at the [first value](#the-type-of-a-variable) of a variable |
 | a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
 | a loop | `for name in first:last`, `for name in first:step:last`, `for name in eachindex(values)` ([below](#the-places-of-an-array)), `for (index, name) in enumerate(values)` and `for (name, other) in zip(values, others)` ([below](#the-count-and-the-element-and-two-lists-together)), `for name in values`, `for character in text`, `while condition`. `for name in object` with a struct of the program calls its [`iterate`](#a-loop-over-a-value-of-the-program-iterate). |
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
@@ -2710,4 +2728,5 @@ Each of them has a plan:
   for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
 - The print of a union names its members with `Nothing` first and the others in the order of their names. Julia puts the types without fields
   first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
-- The language takes no union that a variable makes from two types, except a union with `Nothing`.
+- The language takes no union that a variable makes from two types, except a union with `Nothing`. [`name::Type = value`](#the-type-of-a-variable) names one.
+- Julia takes the type of a variable at a later value too, such as `limit = 1` and then `limit::Any = "none"`, and at a part of `a::Int, b = pair`. Both are refused.
