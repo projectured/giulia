@@ -1,0 +1,170 @@
+# The sizes of the frames of a block for an executable. At a fault, its run process goes with them from a call to the call that waits for it
+# (`runtime/FrameSizes.h`). They come from the first part of the table of the calls (`CallTable.gl`), and the store keeps them between the code and this table, so
+# a build only copies them. An executable has no other part of the table, so it has no name and no expression.
+#
+# A size is one more than the words between the stack pointer and the return address of the function, as in the table, or 0 when nobody knows them. A block has one
+# or more sizes, and each one holds from its place up to the place of the next one. The first one holds from the start of the block, and it is a number that the
+# entry of the block in an executable has:
+#   4 * size + 2 * starts + more
+# `starts` is 1 when the frame of a function starts at this place: the size is 1 there, and with the instructions that push registers it grows to the size that the
+# number has. The run process reads these instructions from the code. `more` is 1 when the block has a next size. Each next size is a number in the form of
+# `append_packed_number!`:
+#   8 * bytes + 2 * kind + more
+# `bytes` are those from the place before. The kinds are the constants below. LLVM can put small functions behind the function of a block, so a block can have more
+# than one start.
+#
+# The part leaves out the size 1 behind an instruction that returns. No call has this size, and such code writes nothing to the stack.
+
+const RETURN_SIZE = 1                        # at the first instruction of a function, and at an instruction that returns
+const AFTER_PUSH_KIND = 0                    # one more than the size before, behind an instruction that pushes an argument
+const FIRST_SIZE_KIND = 1                    # the first size of the block, behind a call with such arguments
+const SMALL_FUNCTION_KIND = 2                # the start of a frame of the size 2
+const OTHER_SIZE_KIND = 3                    # the number `2 * size + starts` follows
+const PUSH_MASK = 248                        # an instruction that pushes a register is one byte: these bits have the value `PUSH_BITS`
+const PUSH_BITS = 80
+const HIGH_REGISTER_PREFIX = 65              # the byte before it for the registers from `r8` on
+const WIDE_PREFIX = 72                       # the three bytes of an instruction that subtracts from the stack pointer: this one, then one of the next
+const SUBTRACT_BYTE = 131                    # two, and then the last. The number follows in one byte
+const SUBTRACT_NUMBER = 129                  # or in four bytes.
+const FROM_STACK_POINTER = 236
+
+# The sizes of the frames of a block: the first number and then the others, each one in the form of `append_packed_number!`. `rows` are the rows of the frames in
+# its table, and `starts` are the places of its functions in their order. A block without a function has no rows and the size 0.
+function make_frame_sizes(rows::TableRows, starts::Vector{Int}, code::Vector{UInt8})
+    requires(length(rows.places) == 0 || rows.places[1] == 0 && starts[1] == 0)
+    sizes = list_frame_sizes(rows, starts, code)
+    bytes = UInt8[]
+    count = length(sizes.places)
+    if count == 0
+        append_packed_number!(bytes, 0)
+        return bytes
+    end
+    append_packed_number!(bytes, 2 * sizes.values[1] + count_more(1, count))
+    for index in 2:count
+        kind = find_size_kind(sizes, index)
+        append_packed_number!(bytes, 8 * (sizes.places[index] - sizes.places[index - 1]) + 2 * kind + count_more(index, count))
+        if kind == OTHER_SIZE_KIND
+            append_packed_number!(bytes, sizes.values[index])
+        end
+    end
+    return bytes
+end
+
+function count_more(index::Int, count::Int)
+    if index < count
+        return 1
+    end
+    return 0
+end
+
+function find_size_kind(sizes::TableRows, index::Int)
+    value = sizes.values[index]
+    size = value >>> 1
+    if value & 1 == 1
+        if size == 2
+            return SMALL_FUNCTION_KIND
+        end
+        return OTHER_SIZE_KIND
+    elseif size == (sizes.values[index - 1] >>> 1) + 1
+        return AFTER_PUSH_KIND
+    elseif size == sizes.values[1] >>> 1
+        return FIRST_SIZE_KIND
+    end
+    return OTHER_SIZE_KIND
+end
+
+# The sizes of the frames of a block. Each value of a row is `2 * size + starts`.
+function list_frame_sizes(rows::TableRows, starts::Vector{Int}, code::Vector{UInt8})
+    sizes = TableRows(Int[], Int[])
+    size = 0 - 1
+    next = 1
+    index = 1
+    while index <= length(rows.places)
+        row = index
+        while next <= length(starts) && (row == length(rows.places) || starts[next] < rows.places[row + 1])
+            if rows.values[row] == RETURN_SIZE && starts[next] >= rows.places[row]
+                index = find_frame_row(rows, row, code, starts[next])
+                size = rows.values[index]
+                add_row!(sizes, starts[next], 2 * size + 1)
+            end
+            next = next + 1
+        end
+        if index == row && rows.values[row] == RETURN_SIZE
+            # A function can push its registers behind a part that needs no frame.
+            start = find_push_place(rows, row, code)
+            if start >= 0
+                index = find_frame_row(rows, row, code, start)
+                size = rows.values[index]
+                add_row!(sizes, start, 2 * size + 1)
+            end
+        elseif index == row && rows.values[row] != size
+            size = rows.values[row]
+            add_row!(sizes, rows.places[row], 2 * size)
+        end
+        index = index + 1
+    end
+    return sizes
+end
+
+# The place of the instruction that pushes a register at the end of the stretch of a row, or -1. When the byte before the push has the value of the prefix, it can
+# also be the end of another instruction. Then the place is that of this byte, and `find_running_size` gives the size 1 for both places.
+function find_push_place(rows::TableRows, row::Int, code::Vector{UInt8})
+    if row == length(rows.places) || rows.values[row + 1] != RETURN_SIZE + 1
+        return 0 - 1
+    end
+    place = rows.places[row + 1] - 1
+    if place < rows.places[row] || !is_push_code(code, place)
+        return 0 - 1
+    elseif place > rows.places[row] && is_byte(code, place - 1, HIGH_REGISTER_PREFIX)
+        return place - 1
+    end
+    return place
+end
+
+# The row with the whole frame that starts at `start`, in the stretch of the row `row`: it is behind the instructions that push registers and the one subtraction
+# from the stack pointer. A function without a frame has the row `row` itself.
+function find_frame_row(rows::TableRows, row::Int, code::Vector{UInt8}, start::Int)
+    last = row
+    place = start
+    size = get_push_size(code, place)
+    while size > 0 && last < length(rows.places) && rows.places[last + 1] == place + size
+        last = last + 1
+        place = place + size
+        size = get_push_size(code, place)
+    end
+    size = get_subtraction_size(code, place)
+    if size > 0 && last < length(rows.places) && rows.places[last + 1] == place + size
+        last = last + 1
+    end
+    return last
+end
+
+# The bytes of an instruction that pushes a register, or 0 for another instruction. `find_running_size` of `runtime/FrameSizes.h` has the same rule.
+function get_push_size(code::Vector{UInt8}, place::Int)
+    if is_byte(code, place, HIGH_REGISTER_PREFIX) && is_push_code(code, place + 1)
+        return 2
+    elseif is_push_code(code, place)
+        return 1
+    end
+    return 0
+end
+
+function is_push_code(code::Vector{UInt8}, place::Int)
+    return place < length(code) && Int(code[place + 1]) & PUSH_MASK == PUSH_BITS
+end
+
+# The bytes of an instruction that subtracts a number from the stack pointer, or 0 for another instruction.
+function get_subtraction_size(code::Vector{UInt8}, place::Int)
+    if !is_byte(code, place, WIDE_PREFIX) || !is_byte(code, place + 2, FROM_STACK_POINTER)
+        return 0
+    elseif is_byte(code, place + 1, SUBTRACT_BYTE)
+        return 4
+    elseif is_byte(code, place + 1, SUBTRACT_NUMBER)
+        return 7
+    end
+    return 0
+end
+
+function is_byte(code::Vector{UInt8}, place::Int, byte::Int)
+    return place < length(code) && Int(code[place + 1]) == byte
+end

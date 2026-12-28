@@ -41,10 +41,23 @@ typedef struct {
                                         // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes,
                                         // and for a slot `field X` the name of the field
     struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
-    // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
-    // table of its calls behind it. An executable has no tables, so its run process does not have this code.
+    // The code that reads the tables of the calls, or NULL without tables. The code file of a store has the table of the calls of each block
+    // behind its code (`BlockSizes`). An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.h`).
     AddWaitingCalls *add_waiting_calls;
+    bool lists_each_fault;              // the end of a run also has the calls that waited when no exception was the cause
 } Program;
+
+// The two numbers before each block in the code file of a store: the size of its code, and the size of the sizes of its frames for an executable, which lie
+// behind the code. The table of its calls lies behind them. `server/CodeBlock.gl` writes these parts.
+typedef struct {
+    uint32_t code_size, frame_size;
+} BlockSizes;
+
+static inline BlockSizes read_block_sizes(const char *block) {
+    BlockSizes sizes;
+    memcpy(&sizes, block - sizeof sizes, sizeof sizes);
+    return sizes;
+}
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
 // the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold
@@ -271,8 +284,11 @@ typedef struct Call {
 // reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
-    struct Handler *before;
+    uintptr_t before;                   // the address of this handler, plus 1 for the handler of a `finally` and of a task, which have no `catch`
 } Handler;
+
+static inline bool has_catch(const Handler *handler) { return !(handler->before & 1); }
+static inline Handler *get_handler_before(const Handler *handler) { return (Handler *)(handler->before & ~(uintptr_t)1); }
 
 // The calls that waited at a throw, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of the
 // method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first ones
@@ -283,6 +299,31 @@ typedef struct WaitingCalls {
     int64_t count;                      // of all calls
     struct { int32_t slot, call; } calls[WAITING_CALL_LIMIT];
 } WaitingCalls;
+
+// The index of the call at a place of a list, in the order of the calls.
+static inline int64_t find_call_index(int64_t count, int64_t place) {
+    int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
+    return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
+}
+
+// Adds a call to a list. Behind a full list, it takes the place of the first of the last calls. A call of a made slot has the number 0, because it belongs to no expression.
+static inline void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
+    if (slot == 0 || call == 0) return;
+    int64_t index = list->count < WAITING_CALL_LIMIT ? list->count : WAITING_CALL_LIMIT - LAST_CALL_COUNT + list->count % LAST_CALL_COUNT;
+    list->calls[index].slot = (int32_t)slot;
+    list->calls[index].call = (int32_t)call;
+    list->count++;
+}
+
+// Reads a number with 7 bits in each byte, the lowest bits first. The highest bit of a byte says that the number goes on.
+static inline int64_t read_packed_number(const unsigned char **bytes) {
+    int64_t number = 0;
+    for (int shift = 0;; shift += 7) {
+        unsigned char byte = *(*bytes)++;
+        number |= (int64_t)(byte & 127) << shift;
+        if (byte < 128) return number;
+    }
+}
 
 // The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
 enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };

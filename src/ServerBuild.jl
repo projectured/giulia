@@ -3,7 +3,7 @@
 
 const ROOT_FOLDER = dirname(@__DIR__)
 # The files that make a block of machine code from a text for LLVM. A block holds only for their version.
-const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl"]
+const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl", "server/FrameSizes.gl"]
 const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.

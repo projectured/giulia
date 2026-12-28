@@ -6378,6 +6378,29 @@ only when it is the version that the server needs. [seed.md](../package/server/s
 - **Shown by:** "a store that has its own server runs its own `giulia`" and "a server that another version of `giulia` runs gives a warning, and leaves the `giulia` of the store" in
   [CloneErrorTest.jl](../../test/CloneErrorTest.jl), and the version in [CloneTest.jl](../../test/CloneTest.jl). A trial with stores of the commits `e52d627f2` and `655f5f9b4` ran each kind of command with the new `giulia`.
 
+## 279. An executable writes the places of the calls, and the store names them
+
+**The owner** approved on 2026-12-27 that the store names the calls of a fault, and that each file has the sizes of its frames for it. **The form: a proposal** in
+[a-fault-in-an-executable-names-its-place.md](../../plan/pending/a-fault-in-an-executable-names-its-place.md).
+
+```text
+editor: the index 5 is outside, the number of elements is 4
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+```
+
+- **The file has numbers, and the store has the names.** `giulia explain-fault editor < errors.txt` gives the method and the expression of each call, as `test` does. So a file has no names of its functions, and a person who sends the two lines sends nothing of the source.
+- **The size of each frame is in the file.** Then the run process finds exactly the calls that wait, at each instruction. The first size of a function lies in unused bits of its entry in the list of the blocks. Each other size needs one or two bytes.
+- **The compile makes the sizes.** The store keeps them between the code of a block and its table, so a build only copies them. **Rejected:** to make them at each build from the tables. A build of the compiler without an edit then needed 5.7 % more instructions, and now it needs 0.6 % more.
+- **Rejected: all rows of the table for a function with more than one size.** The first form had them. More than half of the functions of the compiler have a second size, because LLVM puts a small function for a fault behind them. So this form needed 16.9 bytes for each function of the compiler, and the chosen form needs 1.8. For the 107,007 functions of the whole editor, that is 1.8 MB against 0.18 MB.
+- **Rejected: a scan of the stack without the sizes.** Many words of the stack look like a place in the code and are old. An old one often leads to a true one, so the store can not find the last calls with certainty, and the line would be long.
+- **Rejected: the whole table of the calls in each file.** It has about 96 bytes for each 1,000 bytes of code, and the names come on top.
+- **No name for other code.** The command compares the code in the file with that of the store. So a file of another store or of another version of Giulia gets an error and no wrong name.
+- **A `catch` pays almost nothing.** A program can throw often. So a throw that a `catch` takes keeps the first four words of the stack and makes no list, which costs 11 instructions of 615. When the `catch` throws again and the run ends, the line has the first call, and the second one when the first frame is small. Then come the calls from the function with the `catch` on.
+- **Why four words.** The limit of the owner for such a throw is 2 %. Each word costs 2 instructions, and each word more can hold one more call. Six words gave two calls in the test, but a copy with reads of 16 bytes needed 10 to 14 % more cycles, because the code wrote these words just before. Five words, read one by one, cost 2.1 % and 2.2 % in two of four rows. Four words cost at most 1.9 %, and they always hold the place of the fault itself.
+- **A `finally` loses nothing.** The lowest bit of the address of the handler before it marks the handler of a `finally`. A throw makes the complete list when no `catch` waits. The main loop of an editor often lies in a `finally`, and the place alone does not help
+  there: it is often in a general function such as `getindex`.
+- **Shown by:** [FaultPlaceTest.jl](../../test/FaultPlaceTest.jl), and the random comparison `executables` ([ExecutableComparison.jl](../../test/ExecutableComparison.jl)): each fault of a random program has the calls that a test of the same call has. Both also compare each size of a frame with the tables of the store at each byte of the code (`compare_frame_sizes` in [CallTableUse.jl](../../test/CallTableUse.jl)).
+
 ## 280. The run process does not repeat work for an open value
 
 **Built** ([Machine.c](../../runtime/Machine.c), [MadeType.h](../../runtime/MadeType.h)). **The owner** approved the build on a branch on 2026-12-27, after a measure of the start of the whole editor. **The way: a proposal.** A program such
