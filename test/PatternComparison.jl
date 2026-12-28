@@ -270,7 +270,7 @@ function compare_pattern_calls(program, program_module, calls; first_text = 3, a
             missing += 1
         elseif outcome != Giulia.passed || result.outcome != Giulia.passed
             is_wrong_in_both = outcome == result.outcome && all(startswith("PCRE compilation error: "), (stock_text, result.text))
-            is_wrong_in_both ? (wrong += 1; other_texts += stock_text != result.text) : report(call, stock_text, result.text)
+            is_wrong_in_both ? (wrong += 1; other_texts += stock_text != result.text) : report(call, "$outcome $stock_text", "$(result.outcome) $(result.text)")
         else
             parts = split(call, '\1')
             for (place, (stock, own)) in enumerate(zip(split(stock_text, '\2'), split(result.text, '\2')))

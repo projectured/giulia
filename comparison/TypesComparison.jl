@@ -312,7 +312,9 @@ end
 
 function find_julia_result_type(julia_module, slot)
     name, types... = (Core.eval(julia_module, part) for part in Meta.parse(slot).args)
-    type = only(Base.return_types(name, Tuple{types...}))
+    # A method for fewer types can take a part of these calls, and Julia then gives a type for each of the two.
+    methods_of_calls = methods(name, Tuple{types...})
+    type = Base.return_types(name, Tuple{types...})[findfirst(==(which(name, Tuple{types...})), collect(methods_of_calls))]
     return type === Union{} ? "no result" : describe_type(type)
 end
 
