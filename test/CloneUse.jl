@@ -29,11 +29,15 @@ end
 """
 Start the server of a clone on the store `store` of the clone. Call a function with the folder of the store and the round in which the server got ready, or
 return the error of a server that did not start.
+
+The server searches for free memory as often as that of a person, because the setting `GIULIA_SEARCH_EACH` of the tests makes the compile of the whole server 15 %
+more expensive. With `GIULIA_SEARCH_IN_CLONE=1`, as in the run of each night, it searches as often as the servers of the other tests.
 """
 function with_clone_server(action, clone)
     store = joinpath(clone, "store")
     errors = joinpath(clone, "errors")
-    process = open(pipeline(`$(joinpath(clone, "giulia")) start $store`; stderr = errors))
+    search_each = get(ENV, "GIULIA_SEARCH_IN_CLONE", "") == "1" ? ENV["GIULIA_SEARCH_EACH"] : nothing
+    process = open(pipeline(addenv(`$(joinpath(clone, "giulia")) start $store`, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
     limit = Timer(_ -> kill(process, Base.SIGKILL), CLONE_START_LIMIT)
     line = try
         readline(process)
