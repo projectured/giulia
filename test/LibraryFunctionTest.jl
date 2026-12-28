@@ -35,6 +35,43 @@ function test_own_list()
     return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
 end
 """
+"The print of an open value reaches each `show` whose value the program can make, and all that these methods call."
+const PRINTED_RANGES = """
+    function print_places()::Int
+        items = Any[2:3, "a"]
+        println(items[1])
+        return 0
+    end
+
+    function print_halves()::Int
+        items = Any[0.5:0.5:1.5, "a"]
+        println(items[1])
+        return 0
+    end
+    """
+
+"The end of a loop has an open type. A place of the loop is an `Int` all the same, so the item of an array has its exact type."
+const OPEN_COUNTS = """
+    struct CountedRow
+        size::Int
+    end
+
+    function pick_row(rows::Vector{CountedRow}, count)
+        for place in 1:count
+            return rows[place]
+        end
+        return rows[1]
+    end
+
+    function print_rows()::Int
+        count = Any[2, "a"][1]
+        for place in 1:count
+            println(place)
+        end
+        return pick_row([CountedRow(0)], count).size
+    end
+    """
+
 "An own dictionary and an own set. Only the run knows the types of the values, so each call can take each method of the library."
 const OWN_COLLECTIONS = """
 struct Table{K,V} <: AbstractDict{K,V}
@@ -444,6 +481,17 @@ const KEEPER_SOURCE = """
                     end
                     @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
                     @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 10, \"problems\": [], \"blocked\": []")
+
+                    # A range of whole numbers brings no function of the ranges with items of the type `Float64` into the file.
+                    answer = ask("set", "main"; input = PRINTED_RANGES * "\n" * OPEN_COUNTS)
+                    @test contains(answer, "\"errors\": []")
+                    @test contains(answer, "{\"slot\": \"pick_row(Vector{CountedRow}, Any)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"CountedRow\"}")
+                    @testset "the file of $name" for (name, text, has_floats) in (("print_places", "2:3\n", false), ("print_rows", "1\n2\n", false), ("print_halves", "0.5:0.5:1.5\n", true))
+                        path = joinpath(folder, name)
+                        @test first(send("build", "main", "$name()", path)) == 0
+                        @test read(`$path`, String) == text
+                        @test contains(read(path, String), "make_step_range") == has_floats
+                    end
                 end
             end
         end

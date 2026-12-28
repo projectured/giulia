@@ -177,7 +177,7 @@ function compare_uses(checked)
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
         selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
-        # A `precompile` names the function, and it calls no method, so it is a use of each one.
+        # A `precompile` with an error can mean each method of its function, so it is a use of each one.
         is_precompile(user) = contains(get_definition_text(program, user), r"^precompile\("m)
         # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one. The condition of a struct
         # has the type parameters of the struct.

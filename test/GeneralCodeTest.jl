@@ -411,10 +411,7 @@ const WALKS = GENERAL_ARRAYS * "function make_broken_text()\n return String(copy
 
 @testset "a value of an open type gives its elements one after the other" begin
     calls = ["$start$name(hide($value))" for (name, _) in WALK_BODIES for start in ("", "general_") for value in WALK_VALUES]
-    differences = withenv(() -> find_call_differences(WALKS, calls), "GIULIA_SEARCH_EACH" => "1")
-    # A struct and a function without an `iterate` end the run, and Julia throws a `MethodError`. A `Label` in an array has no parts either.
-    @test all(contains(r"^a walk over the elements of a value of the type .* is not in the language yet$"), last.(differences))
-    @test Set(match(r"\(hide\((.*)\)\)$", first(difference))[1] for difference in differences) == Set(["Label(1)", "name", "Item[Label(1), Label(2)]"])
+    @test withenv(() -> find_call_differences(WALKS, calls), "GIULIA_SEARCH_EACH" => "1") == []
 end
 
 # The type of the elements is that of the values: here each value gives an `Int`, or nothing at all.
@@ -920,6 +917,13 @@ end
     @test first.(find_errors(program)) == ["broken(Cell)"]
     @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacle] == "broken(Cell)"
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "broken(Cell)") == ""
+    # With a written result type, the caller of a function with an error is not blocked, and neither is the line. The function has the error, and the line has no warning about it.
+    program = ask_about(LINE_PROGRAM * "function broken(value::Int)\n    return missing_function(value)\nend\nfunction describe(cell::Cell{T})::String where {T}\n    return broken(cell.value)\nend\n" *
+                        "precompile(describe, (Cell{Int},))\n")
+    @test first.(find_errors(program)) == ["broken(Int)"]
+    line = read_function(program, "precompile(describe, Cell{Int})")
+    @test line.result_type != 0 && isempty(line.warning_messages)
+    @test get_answer(program, Compiler.ASK_LINE_CALLS, "describe(Cell)") == ""
 end
 
 @testset "at most $(Compiler.LINE_CODE_LIMIT) lines give a method an exact code" begin

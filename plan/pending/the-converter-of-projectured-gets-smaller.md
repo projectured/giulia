@@ -78,7 +78,15 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
   - **The cause:** the test kills a holder right after it made a copy for a request. On a busy machine, the copy can finish the edit, send the good answer and end before the holder gets the signal. The server does not know this copy, so the copy
     stays as an ended process, and `check_kills` in [HolderKills.jl](../../test/HolderKills.jl) takes it for a second process that did the request.
   - **The proof:** with a tracer that kills the holder only after its copy ended by itself, the message comes in 3 of 3 runs, with this branch and with the fast build. The store has the edit one time in each of these runs. Without this tracer, 40 of 40 runs of the case are good on each side.
-  - **A repair is not built.** The check needs to know if the copy ended by itself or by the signal.
+  - **The repair**, which the owner approved on 2026-12-28: [KillAtCall.c](../../test/KillAtCall.c) counts the processes that get the request after a holder made its copy for it, and the check reads this count when the agent has its answer. The server and
+    a holder make a copy only for a request, so each one counts. The way in which a copy ended says nothing: a copy can also get the signal after its good answer.
+  - **The proof of the repair:** the case `copy` with three other tracers, on 2026-12-28.
+
+    | The tracer | The old check | The new check |
+    | --- | --- | --- |
+    | the holder gets the signal after its copy ended by itself | 4 wrong reports in each of 6 runs | no report in 6 runs |
+    | the copy gets the signal at its last system call, after its answer, and then the holder | 4 wrong reports in each of 6 runs | no report in 6 runs |
+    | the byte with which a holder says that it makes the copy gets lost, so the server gives the request to a second process | 4 reports | 4 reports |
 
   The new forms bring 8 test sets of the kernel and 12 of the platform past their first cause, the array. No test set stops at the variable as its first cause, only one method of the editor does. This count comes from the runs of the
   converter with Giulia 046972585 and 41dedcc6d. A test set can stop at a later cause.

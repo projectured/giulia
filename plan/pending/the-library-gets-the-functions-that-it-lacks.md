@@ -7,7 +7,7 @@ The counts of the methods come from `main` 66db71d8d.
 - **What is built:** 331 lines more in `library/library`, with the comments and the empty lines: 359 new lines and 28 removed ones. Each function has a comparison with stock Julia in the tests.
 - **What it costs:** one load of the whole library into a new store needs 11,871 million instructions, and 11,387 million with the library of `main` 444945075: 4.2 % more. The median time of 3 loads is 1.12 s against 1.09 s.
   A first small function on a branch of the library needs 978 million instructions against 969 million. The exact measure has no row that loads the library, so a script counted these numbers one time. No row of the exact measure is worse than its record beyond its step.
-- **What is not built:** `range(first, last; length)`, because it needs about 120 lines more, which is above what the owner agreed to; `IOBuffer(text)`; and `atexit(action)`.
+- **What is not built:** `IOBuffer(text)` and `atexit(action)`.
 
 The program `projectured` calls functions of Julia that the library of Giulia does not have. This list names them, and says how many methods of the program each one stops.
 
@@ -52,7 +52,7 @@ This is 33 methods and one constant. `main` has the functions for 24 of them and
 
 ## What the editor still lacks
 
-The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 2026-12-27 and 2026-12-28, from the trials of the program and of its tests. None of them is built, and none has an estimate of its lines but the ranges.
+The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 2026-12-27 and 2026-12-28, from the trials of the program and of its tests. None of them is built, and none has an estimate of its lines.
 
 | Call | Where the editor needs it |
 | --- | --- |
@@ -60,7 +60,6 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | `nonmissingtype(type)` with a type that only the run knows | the pages "Open files" and "Workflows"; the branch `missing-and-empty-union` has the function |
 | `applicable(action, value)` with an open function | the page "Tasks" |
 | `Matrix{T}(undef, 0, 0)`, `Array`, `CartesianIndices` | "Cell matrix"; the design of the matrices has them |
-| `range(first, last; length)` and `start:step:stop` of `Float64` | the chart of a function, and three settings, which read only `first`, `last` and `step`. Both need the exact sums of Julia, so one step can build both |
 | `Dates` | a chart with an axis of time |
 | `skip(io, count)` for an `IOBuffer` or an open `IO` | the size of a GIF or a JPEG |
 | `Base.Fix1` and `Base.Fix2` as types with the fields `f` and `x` | the text of a filter |
@@ -75,6 +74,43 @@ Step 4 of the plan of the smaller converter, on the local branch `range-and-fix`
 - **`Fix1(f, x)`,** beside `Fix2`, which the library had. `_get_comparison` of the arrangement asks `comparison isa Base.Fix1` and reads `f` and `x`.
 - **What can go away in the converter:** its form for `Base.Fix1` and `Base.Fix2`, when it writes the names without the module.
 - **The cost:** the load of the library needs 12,852 million instructions, where the commit before needs 12,817 million, so 0.3 % more. An edit of a program needs the same as before.
+
+## `append!` and `prepend!` of each collection
+
+Built on the local branch `own-append-and-float-ranges` above `main` 8e6fa6edb: 58 lines of the library, no change of the compiler and no seed. The user agreed to the build on 2026-12-28.
+
+- **The gap:** `append!(items, others)` took only an `AbstractVector` or a tuple. ProjecturEd adds the items of its own list type, a `CellVector` with an own `iterate`. This gap stopped 18 parts of the tests of the program.
+- **What is there now:** `append!` and `prepend!` take each value that a `for` loop takes, also more than one of them, and `pushfirst!` takes more than one item. The value and the array after the call are those of Julia, also after an item that does not fit.
+- **`push!(items, a, b)` is not built.** A method of the library `push!(items, first, second, rest...)` gives an error, because `push!` of an array belongs to the language. No call of the editor is known that needs it.
+
+## Ranges of `Float64`
+
+Built on the local branch `own-append-and-float-ranges`, one commit after `append!`: 623 lines of the library, almost all in the new group `floatrange.gl`, no change of the compiler and no seed. The user agreed to the build on 2026-12-28.
+
+- **Where ProjecturEd needs it:** the chart of a function calls `range(first, last; length)`, and three settings hold `start:step:stop`. The missing function stopped 10 parts of the tests of the program.
+- **What is there now:** `first:step:last` and `first:last` with a `Float64` as the first value or as the step, and each form of `range` with the types `Int` and `Float64`, as a `StepRangeLen` with the names, the fields and the prints of Julia. `sum`, `in`, `==`, `reverse` and a part of the range came with
+  them.
+- **The way** (the choice of the session "Giulia coordinator" from three ways): the numbers with twice the precision of Julia, `TwicePrecision`, so that each item has the bits of Julia. The two shorter ways, `first + place * step` and a `Vector` with
+  the items, give other bits or another type, so a program that prints or compares an item gets another answer.
+- **Whole numbers with 128 bits** are functions of the group and no public type. `range(1, 10; length = 4)` needs them for the exact quotient.
+- **The time:** a loop needs 13 ns for an item where Julia needs 3 ns, because the call of the item does not come into the loop.
+- **The comparison:** 26,647 ranges, with random and with hard numbers, had the bits of stock Julia in two runs. The test in the repository has 7,512 of them, because it must stay inside the limit of a file.
+- **One difference to Julia: `1:2.5` and `1:2:7.5` have no method,** so a program writes `1.0:2.5`. The first form had them. The session "Giulia projectured" then tried the branch with the editor: `1:count` with a `count` of an open type had an open type
+  too, `list[place]` in such a loop lost its type, and 10 functions of the editor stopped. Now the editor keeps these types. The choice is that of the coordinator, and the user decides it with the land.
+- **A method that only throws "write `1.0:2.5`" is no way out.** It keeps the types, but each program with a loop over `1:count` then gets the code for the text of an exception: 372,955 bytes in place of 354,715. Without it, the size is that of `main`. With
+  known types, the edit has the error of `for` or "there is no method :(Int, Float64)". In the run, the reason is "Giulia has no range from `Int64` to `Float64` yet, and Julia has one". The next change of the compiler can say `1.0:2.5` in the two texts, in
+  `Checker.gl` and in `OpenOperation.h`.
+- **`1:step:9` with a `step` of an open type** had the type `StepRange{Int,Int}`, and now it has an open type, because `1:0.5:9` is a range of `Float64`.
+- **An executable gets the code of these ranges only when it makes one.** The first form did not keep this: `reverse` of a range and a part of a range used the sign `:` in code for all types, and an open `:` reaches each method of it. So each
+  program that prints an open value and has some range got 40 to 48 kB more. Both functions make a `StepRange` directly now, and `LibraryFunctionTest` looks into the file.
+- **What stays for a program with open calls:** the names and the types of the new methods, because an open `==`, `length` or `show` compares with each of them. A program that calls `split`, `sort`, `println` and `items[2:end]` has 784,923 bytes, where it had
+  776,347 bytes: 1.1 % more. `counts[key]` of a dictionary and `println` with seven values have open calls too, so a small program with them gets 0.8 % more.
+- **A program with exact types only does not change:** the same 98 functions, the same instructions and the same 376,539 bytes. 136 of its bytes are other numbers of types and of definitions, because the store has more of them before the program.
+  With `append!` and `prepend!` alone, both programs are equal byte by byte.
+- **The cost of the load:** the load of the whole library into a new store needs 12,580 million instructions. `main` needs 11,693 million, and `append!` with `prepend!` 11,721 million. So the ranges cost 7.3 %. The median time of three loads is
+  1.0 to 1.2 s for each of the three.
+- **The cost of an edit:** the first small function after the load needs 752 million instructions, where `main` needs 711 million, so 5.8 % more. Each later edit costs the same: 24.9 million against 24.8 million, and 34.1 million against 33.9 million
+  for a function with `1:4`.
 
 ## Own dictionaries and own sets
 
@@ -101,7 +137,7 @@ not show the types, so a number with a star is an upper limit.
 | 7 | `clamp` with mixed types | 191* | 10 |
 | 8 | `typemax` and `typemin` of the other number types, `Bool` and `Char`, and of a value; `floatmax`, `floatmin` and `eps` of Float32; `floor` and `ceil` to Int32 | 17 | 60 |
 | 9 | `items[places] = values` | not known | 25 |
-| 11 | `ismissing`, `minmax`, `isvalid(character)`, `mapreduce`, `axes`, `prepend!`, `argmax(items)`, `symdiff` of two lists, `titlecase(text)`, `similar`, `trailing_zeros`, `count_ones`, `sincosd`, `iscntrl`, `extrema`, `findfirst`, `findlast` and `unique` of a tuple | 36 | 150 |
+| 11 | `ismissing`, `minmax`, `isvalid(character)`, `mapreduce`, `axes`, `argmax(items)`, `symdiff` of two lists, `titlecase(text)`, `similar`, `trailing_zeros`, `count_ones`, `sincosd`, `iscntrl`, `extrema`, `findfirst`, `findlast` and `unique` of a tuple | 36 | 150 |
 | 12 | `escape_raw_string(io, text)` | 0 | 5 |
 | 13 | `abs` of `Bool` and `UInt8`, and `*` of two texts; found by the session "Giulia plain tuples", and not in the 127 calls of the probe | not counted | 15 |
 

@@ -186,6 +186,22 @@ function list_line_types(types::Vector{Int})
     return list
 end
 
+# The call of a line, at the node of its function. The text of the line has no call, so only its check knows the method.
+function find_line_calls(program::Program, slot::Int, tree::Node)
+    checker = make_checker(program, slot, tree, false, false, Int[])
+    check_precompile_line!(checker)
+    calls = make_zeros(count_nodes(tree))
+    called = get_line_function(tree)
+    if called.target != 0
+        calls[called.number] = checker.called_slots[called.target]
+    end
+    return CodeCalls([calls], StructStep[], length(checker.error_nodes) > 0)
+end
+
+function get_line_function(tree::Node)
+    return tree.children[1].children[1].children[1]
+end
+
 # The method with type parameters for which a line names types, or 0 for a line with an error and for another method.
 function find_line_method(program::Program, line::Int)
     answer = read_function_answer(program, ask(program, ASK_BODY, line))
@@ -199,6 +215,13 @@ end
 # goes on, as in a `for` over a number. So a call keeps the general code, and the line changes no result.
 function stops_line_code(program::Program, line::Int)
     return stops_code(program, read_function_answer(program, ask(program, ASK_BODY, line)).called_slots[1])
+end
+
+# Whether the exact code of a line only waits for another function, which has an error. The error has its own message there.
+function is_line_code_blocked(program::Program, line::Int)
+    code = read_function_answer(program, ask(program, ASK_BODY, line)).called_slots[1]
+    answer = read_function_answer(program, ask(program, ASK_BODY, code))
+    return !is_function_valid(answer) && length(answer.error_nodes) == 0 && length(answer.warning_nodes) == 0
 end
 
 function stops_code(program::Program, code::Int)
@@ -360,7 +383,7 @@ end
 function write_line_function(program::Program, slot::Int, body::String)
     names = program.names
     method = find_line_method(program, slot)
-    if method == 0
+    if method == 0 || is_line_code_blocked(program, slot)
         return body
     end
     types = get_slot_types(names, slot)
