@@ -3334,6 +3334,41 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
 type of a value stay out. The exact code in place of the general code (the rest of step 3.6) comes after the JSON editor.
 
+### Two designs for the test sets of ProjecturEd
+
+These are proposals of the assistant of 2026-12-28. Nothing of them is built, and each one waits for its own word of the owner. The counts come from the fifth run of the platform tests of ProjecturEd and from the
+kernel tests. Stock Julia gives the results in the two examples. The costs are estimates; no build shows them.
+
+**Design 1: the fields of a type that leaves a type parameter open** (a part of step 4.4)
+
+    struct Page{A<:Item,B}  title::A;  size::Int;  list::Vector{B}  end
+    type = Page
+    fieldnames(type), hasfield(type, :size), fieldtype(type, :title)     # Julia: (:title, :size, :list), true, Item
+
+- *Today:* the check refuses the call with `Page` in the text, and the run stops: "the language does not find the fields of Page, which leaves a type parameter open".
+- *The run:* `fieldnames`, `fieldcount` and `hasfield` read only the names of the definition. The compiler has them for a type that the run makes (`make_made_field_names`), and gives them to the run for `Page` too.
+- *`fieldtype` belongs to it,* because `convert_document_to_object` asks it for each name. The type of a field has the limit in each open place: `Item` for `title::A`, `Any` without a limit, `Vector` for `list`.
+- *Stays a stop:* `fieldtype` where Julia gives a type with a `where` that the language has not, such as `Tuple{A,Int} where {A<:Item}`, and the fields of `Vector`, `UnionAll` and `DataType`, which only Julia has.
+- *Time:* as for `Box{Int}`: one row for each type at the first question, then one look up. *Size:* only a program that asks for fields has the names. The complete test program has 375 such structs with 1,468 fields:
+  about 12 kB of names and 12 kB of field types.
+- *Gain:* 20 test sets of the platform stop first at this message. A second stop can stand behind it, so the number of the sets that pass is not known. Three more sets ask for the fields of `UnionAll` or `DataType`,
+  and this design does not help them.
+
+**Design 2: `Box{V}(value)` when an own method and the default constructor can both take the call** (the stop that step 3.5 left)
+
+    Box{T}(::Computation) where {T} = throw(ArgumentError("a box takes no computation"))
+    make_box(::Type{V}, value) where {V} = Box{V}(value)
+    make_box(Float64, 3)                 # Julia: Box{Float64}(3.0)
+    make_box(Any, Computation(1))        # Julia: ArgumentError: a box takes no computation
+
+- *Today:* the check refuses `Box{V}(value)`: "a method of Box{V} in a call that selects its method in the run is not in the language yet". With a type in the text, such as `Box{Float64}(3)`, the call has the result of Julia.
+- *The run:* the default constructor becomes the last method of this selection, `new Box{T}(Any) where {T}`, as in Julia. Each own method is more specific, because it can not have the same signature (the check refuses
+  that). So the run takes an own method when one fits, and `new{T}(value)` if not, which changes the value into the type of the field or throws the `MethodError` of Julia.
+- *An edit:* the first own method of a struct changes a direct call into a selection, and the deletion of the last one changes it back. The check asks for the list of the methods already, so I expect only a test here.
+- *Time:* one selection in the run for a call of such a struct, 6 to 20 ns, beside about 80 ns for the box itself (both measured before). A struct without own methods, and each call with a known type, stay as they are.
+  *Size:* one general code for each such struct that a program reaches. The complete test program has 322 structs with a type parameter and an own method of the type in braces.
+- *Gain:* 11 test sets stop first at this message, 7 of the kernel with `ImmutableCell{V}(value)` and 4 of the platform with `MutableCell{V}(value)`.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.
