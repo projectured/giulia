@@ -1,7 +1,7 @@
 # A power uses the instruction of the processor
 
 > **Status (2026-12-27):** a design. No code is written. The owner approved the build on a local branch on 2026-12-27, with two versions of the few functions in an executable for each x86-64 processor (section 3, point 4), and without a
-> land. The work waits for the measure of the start of `projectured` in section 2. All other choices here are proposals of the assistant. Section 4 has a smaller way, which needs a word of the owner. Decision 282 is kept for this plan.
+> land. The measure of the start of `projectured` in section 2 came on 2026-12-28, and the work stopped: the power needs only about 10 ms. All other choices here are proposals of the assistant. Section 4 has a smaller way, which needs a word of the owner. Decision 282 is kept for this plan.
 
 ## 1. The goal
 
@@ -33,6 +33,10 @@ The idea came from a profile of the start of `projectured`, the whole editor as 
 
 A change in the editor makes most of these default values unnecessary: `make_style_field` then asks only for the type of a default value, and not for the value. In Julia, the calls of this function in one renderer need 14.7 million
 instructions in place of 172.6 million. So this plan probably saves about 15 ms of the start, and not 400 ms. The next build of the whole editor shows the real number. After it, the owner decides if the work goes on.
+
+**The result, on 2026-12-28: the power needs about 10 ms of the start, so the work stops here.** The fourth build of the whole editor has the change of the editor. Its first picture comes after 719 ms, the middle of 10 starts in a hidden
+window, and the picture of the second build after 1,945 ms in the same measure. A profile of one start of 732 ms gives about 10 ms to the power. To stop is a proposal of the assistant, and the coordinator of Giulia agreed. The design stays
+here for a program that computes many powers, logarithms or sines.
 
 ## 3. The design
 
