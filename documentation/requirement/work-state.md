@@ -111,6 +111,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 284 | a call with keywords of a function that is a value throws a `MethodError` in one large random program. A small program with the same call is right. "Giulia operation functions" has it. | `keyword-lists` with the seed 281244 |
 | 103, 163, 265 | the exception has another type or another place than in Julia | `BoundsErrorOfParts.jl`, `OwnConvertOfValues.jl` |
 | 283 | a line `precompile` gets a wrong warning when its own method has an error. "Giulia operation functions" repairs it, and `test/known-differences.tsv` has a line for it until then. | `own-errors` with the seed 1005 |
+| 285 | a store that `./giulia start` made has no files of `giulia-parser`, so a merge of `parse_code` into a branch there fails. It is only on `macro-forms-next`, and "Giulia macro" repairs it. | start a new store and merge `giulia-parser` |
 | 121, 125 | a name or a text in an error message is not the one of Julia | `IndexTextWithOwnShow.jl` |
 
 **A crash, or a stop of the server or the compiler.**
@@ -182,7 +183,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 285 |
+| fault | 286 |
 | decision | 305 |
 | kind of a question | 61 |
 | kind of a node | 73 |
