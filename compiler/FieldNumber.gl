@@ -109,7 +109,7 @@ function find_type_at!(checker::FunctionChecker, node::Node, type::Int)
     if struct_type == 0 && names_unknown_type(names, type)
         # Each exact code of the method knows the type.
         return 0
-    elseif struct_type == 0
+    elseif struct_type == 0 || is_function_type(names, struct_type)
         checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
         return NAME_ANY
     elseif number.kind == NODE_INTEGER && struct_type == type && give_field_symbol!(checker, number, type)

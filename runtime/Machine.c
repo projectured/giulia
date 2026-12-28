@@ -3155,7 +3155,15 @@ static const int64_t *find_open_fields(const TypeDescription *description) {
     return (const int64_t *)(braces->parts + braces->count);
 }
 
-// Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description. The entry of a field of a struct that leaves a type parameter
+// The place in the description of a closure for the variable of a line. The lines have the order of the names, and the last one has the places, such as `+2 1`.
+static int64_t find_variable_place(const Text *fields, int64_t place) {
+    const char *number = strrchr(fields->bytes, HIDDEN_FIELD_MARK);
+    for (; number && place > 0; place--) number = strchr(number + 1, ' ');
+    if (!number) fail("a closure has more names of fields than places");
+    return read_count(number + 1) - 1;
+}
+
+// Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description or of `find_variable_place`. The entry of a field of a struct that leaves a type parameter
 // open is the address of the word before its type, so the type stands at the same place as in each other entry. A type of this form that the run made has no such words, and the address of
 // its description says that it has the field.
 static int64_t find_field_entry(const TypeDescription *description, const Text *fields, const Text *name) {
@@ -3168,6 +3176,7 @@ static int64_t find_field_entry(const TypeDescription *description, const Text *
         if (!line_end) line_end = end;
         if (*line != HIDDEN_FIELD_MARK && line_end - line == name->count + 1 && memcmp(line + 1, name->bytes, name->count) == 0) {
             if (*line == JULIA_FIELD_MARK) return JULIA_FIELD;
+            if (part->kind == VALUE_FUNCTION) return (int64_t)(part->fields + 2 * find_variable_place(fields, place));
             if (place >= count) fail("a type has more names of fields than fields");
             if (found != NO_FIELD) return MORE_FIELDS;
             found = (int64_t)(is_made ? (const int64_t *)description : is_open ? find_open_fields(description) + place : part->fields + 2 * place);
@@ -3175,6 +3184,11 @@ static int64_t find_field_entry(const TypeDescription *description, const Text *
         line = line_end + 1;
     }
     return found;
+}
+
+// The entry for a use with the name of the field in the text. Its code has the type of the fields of the structs with this name, and a variable of a closure can have another one.
+static int64_t refuse_variable(const TypeDescription *description, int64_t entry) {
+    return entry > MORE_FIELDS && find_julia_part(description)->kind == VALUE_FUNCTION ? JULIA_FIELD : entry;
 }
 
 // Ends the run for a value in which the search found no field that the program can use.
@@ -3201,7 +3215,8 @@ static int64_t find_used_entry(char **table, int64_t slot, const char *value) {
     key[1] = (int64_t)table[type];
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 2) : NULL;
     if (row && row->methods) return row->entry;
-    int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t entry = refuse_variable(description, find_field_entry(description, fields, name));
     if (selection_record) add_to_record(table, slot, &type, 1);
     add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
     return entry;
@@ -3469,6 +3484,7 @@ static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const
 
 static const int64_t *find_called_part(char **table, int64_t slot, const char *value, const Text *symbol) {
     int64_t entry = find_called_entry(table, slot, get_type(value), symbol);
+    if (!symbol) entry = refuse_variable((const TypeDescription *)table[get_type(value)], entry);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, symbol ? symbol : get_machine(table)->names[slot]);
     return (const int64_t *)entry;
 }
@@ -3570,7 +3586,9 @@ static RARE FoundProperty find_property(char **table, int64_t list_slot, const i
         // The method of Julia itself takes the values that no own method takes.
     }
     if (symbol) check_julia_fields(table, type, fields);
-    return (FoundProperty){find_field_entry((const TypeDescription *)table[type], fields, name), NULL};
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t entry = find_field_entry(description, fields, name);
+    return (FoundProperty){symbol ? entry : refuse_variable(description, entry), NULL};
 }
 
 static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
@@ -3675,6 +3693,7 @@ static int64_t find_entry_at(char **table, int64_t slot, int64_t type, int64_t n
         entry = JULIA_FIELD;
     } else {
         const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+        if (part->kind == VALUE_FUNCTION) place = find_variable_place(fields, place);
         if (place >= part->count) fail("a type has more names of fields than fields");
         entry = (int64_t)(part->fields + 2 * place);
     }
@@ -3713,8 +3732,8 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
     if (entry == JULIA_FIELD) stop_field(table, "the language does not have the field %s of %s", name->bytes, name_type(table, type));
     if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
-    // All fields of a type of the language have the same mark.
-    if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK)
+    // All fields of a type of the language have the same mark. A closure can also have a variable in a `Core.Box`.
+    if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK || find_julia_part((const TypeDescription *)table[type])->kind == VALUE_FUNCTION)
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
     const char *asked = table[type];
     if (entry == (int64_t)asked)
@@ -3824,7 +3843,8 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
             index--;
             continue;
         }
-        if (*line == JULIA_FIELD_MARK) stop_field(table, "the language does not have all fields of %s", name_type(table, part->type));
+        // A closure has the name of a variable in a `Core.Box`, and only the box is missing.
+        if (*line == JULIA_FIELD_MARK && part->kind != VALUE_FUNCTION) stop_field(table, "the language does not have all fields of %s", name_type(table, part->type));
         _Alignas(Text) char room[sizeof(Text) + (line_end - line)];
         Text *name = (Text *)room;
         name->count = line_end - line - 1;

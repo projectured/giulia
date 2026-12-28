@@ -3455,6 +3455,44 @@ the run is not in the language yet". `return T` and `isabstracttype(T)` worked t
 - *Two small differences to Julia, also with `type::Type` in place of `T`:* `fieldnames(Union{Int,Label})` of a type that only the run knows gives an `ArgumentError`, and in Julia a `MethodError`. The `FieldError` of `fieldtype(Pack, :size)` holds the type `Pack`, and
   in Julia `Pack{T}`, the struct without its `where`.
 
+### The fields of a closure
+
+**The problem.** The converted editor walks through the fields of values whose types it does not know. The variables of a closure are fields in Julia, and in Giulia such a walk ended at the first closure with a variable. Eight sets of the platform tests stop there.
+
+```julia
+closure = make_step(3, "a")          # step -> string(title, size, step)
+fieldnames(typeof(closure))          # Julia: (:size, :title); Giulia before: the end of the run
+```
+
+**The owner** decided on 2026-12-28 that Giulia gives these fields as Julia does, that a variable in a box and `fieldtype` stay a stop, and that a program that does not ask must not change ("I agree, it's A").
+
+- [x] `getfield`, `isdefined`, `hasfield`, `fieldnames`, `fieldcount`, `getproperty`, `hasproperty` and `propertynames` take a closure, with a known type and with one that only the run knows. The compiler gives the names (`list_closure_names`).
+- [x] *The order is that of the names.* Julia 1.14 sorts the fields of a closure (`closure_conversion.jl` of `JuliaLowering`). Julia 1.12.7 has another order, which comes from its older lowering: the first version of this step followed it, and the
+  comparison with Julia 1.14 in the test showed the difference. Julia 1.14 is the reference of Giulia.
+- [x] *The object of a closure did not change.* It has the variables in the order of their first use. One more line for the run process has the place of each name. The other way, to sort the object too, needs no such line, but it changes the code of each program with a closure.
+- [x] *A variable in a box.* `is_boxed` has the rule of Julia: more than one place of the text gives the variable a value, or the only place is in a branch without the closure, or it is a local function that uses its own name. The names have such a variable, and a
+  read of it ends the run. With a known closure, `counter.count` is an error now. Before, it gave the program an inner struct of the compiler.
+- *Stays a stop:* `item.size` and `getfield(item, :size)` with a closure in `item` that only the run knows. The type of the use comes from the structs with a field `size`, and the variable can have another type. A name that is a value works.
+- *Stays a stop:* `fieldtype`, and `setfield!`, which throws an `ErrorException` in Julia.
+
+**Checked against Julia 1.14.0-beta2.37:** the calls of [ClosureFieldTest.jl](../../test/ClosureFieldTest.jl) with three settings, and by hand 59 written functions and 960 random ones in an executable. All are equal but one written function and two random ones, which have the same cause:
+
+```julia
+function loop_values(z)
+    out = Any[]
+    for i in 1:2
+        z = i
+        push!(out, () -> z)
+    end
+    return [closure() for closure in out]     # Julia 1.14: [1, 2]; Giulia: [2, 2]
+end
+```
+
+Each pass of the loop writes `z`, which belongs to the function around the loop. In Giulia the closures share it, so its field is a stop here. Julia 1.14 copies the value into each closure. **This is an older difference, and it is open:** the calls of the closures give other
+values too, without a question about a field. Julia 1.12.7 gives `[1, 2]` for an argument `z`, and `[2, 2]` for a variable with `local z`.
+
+**The cost.** An executable of a program with four closures and without a question about fields has the same code for the program. The C runtime in it has 696 more bytes of code, and the file is one page of 4,096 bytes larger.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.

@@ -187,7 +187,7 @@ function describe_asked_fault(program::Program, name::Int, type::Int)
     is_open = is_open_type(program, type) && !is_open_struct(program, type) && get_type_name(names, type) != NAME_VECTOR
     if has_other_fields(type)
         return combine_texts([user, " takes no ", text, ", because Julia has other fields there than the language"])
-    elseif is_function_type(names, type)
+    elseif is_function_type(names, type) && name == NAME_FIELDTYPE
         return combine_texts([user, " takes no type of a function"])
     elseif name == NAME_HASFIELD || name == NAME_ISDEFINED || name == NAME_HASPROPERTY || hides_fields(names, name, type)
         return ""
@@ -363,7 +363,7 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         return find_named_part_type!(checker, node, type)
     end
     struct_type = find_field_struct(program, type)
-    if struct_type == 0
+    if struct_type == 0 || is_function_type(names, struct_type)
         checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
         return NAME_ANY
     end
@@ -881,12 +881,11 @@ function has_named_field(program::Program, type::Int, name::Node)
         return true
     end
     text = get_text(program.names, name.name)
-    for field in list_julia_fields(program.names, type)
-        if field == text
-            return true
-        end
+    if is_closure_type(program.names, type)
+        marked = list_marked_names(program, type)
+        return is_text_in(marked, combine_texts([OTHER_FIELD_MARK, text])) || is_text_in(marked, combine_texts([JULIA_FIELD_MARK, text]))
     end
-    return false
+    return is_text_in(list_julia_fields(program.names, type), text)
 end
 
 # How many fields Julia gives to a type which is no open type.
