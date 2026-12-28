@@ -52,7 +52,7 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
     ([decision 285](../../documentation/design/architecture-decisions.md#the-variable)). The cause of fault 259 was a first value whose type only the run knows in part: `[first[1]]` and then a
     `Union{Nothing,Vector{Int}}`. 3,200 random programs with a written type are equal to Julia.
   - [x] **The list of the forms of the converter that can go away,** in the table below. The converter does not change in this step.
-  - [x] **The measures** with the first seed (454725a00) against `main` 80511b4f9, all 20 groups. No row is more than 2 % worse by a cause of the branch. The land needs a second seed, because another branch lands first.
+  - [x] **The measures** with the first seed (454725a00) against `main` 80511b4f9, all 20 groups. No row is more than 2 % worse by a cause of the branch.
 
   | What | Worse than `main` |
   | --- | ---: |
@@ -65,6 +65,13 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
   | the memory of `CompilerRounds` | 1.6 % |
 
   The row "Bodies: memory of the work" was 2.6 % over its record. On `main` it jumps between the same two values, 21,504 and 22,016 kB.
+
+  **The land has the array, the variable, `range`, `Fix1` and the functions for own collections together,** on top of the fast build. Its seed is bfcd8e0a3. Against the fast build 7289091e0, two rows are more than 2 % worse:
+
+  | Row | Fast build | Together | Cause |
+  | --- | ---: | ---: | --- |
+  | `CompilerRounds`: instructions of a round, in millions | 16,726 | 17,402 (+4.0 %) | The measure is the difference between 6 and 3 rounds. In this span, the compiler does 33 searches for free memory in place of 32. Over 12 rounds, the whole work is 1.1 % more. |
+  | `DictionaryCopies`: the size of its file, in bytes | 539,361 | 550,689 (+2.1 %) | 4,096 bytes for the code that joins two types. The rest is the new methods of `==` for each `AbstractDict` and `AbstractSet`: this program compares values of open types, so its file has each method that can fit. |
 
   The new forms bring 8 test sets of the kernel and 12 of the platform past their first cause, the array. No test set stops at the variable as its first cause, only one method of the editor does. This count comes from the runs of the
   converter with Giulia 046972585 and 41dedcc6d. A test set can stop at a later cause.
