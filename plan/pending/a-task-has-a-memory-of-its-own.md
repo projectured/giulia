@@ -4,7 +4,7 @@
 > owner said *"You can implement this plan"* (19:48 UTC). The steps go in their order, and the plan still stops where section 4 names a decision of the owner: step 2 needs the new measurement and a word of the owner with its numbers.
 > **The new measurement is done (2026-12-27)** ([its results](#104-the-results)), and all three ways hold. In the evening of the same day the owner chose the order: *"Ok, do 1 and 2, but I guess 3 and 4 also makes sense"*. So the
 > search first fetches ahead (F), then it runs on many threads (B), and then step 2 comes (A) ([the order](#the-proposal)).
-> Nothing of the language is built. The exact design of step 2 is in [section 12](#12-step-2-in-detail-the-open-arena-on-one-thread) since 2026-12-28, and it waits for the answer of the owner.
+> Nothing of the language is built. The exact design of step 2 is in [section 12](#12-step-2-in-detail-the-open-arena-on-one-thread) since 2026-12-28. The owner approved it on the same day, and its parts are in work.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
 >
 > **The order with the other plans (the owner, 2026-12-27):** one agent does all work on the search, the arenas and the garbage of the compiler, and this plan leads it. Its new measurement decides which change of the memory comes first. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
@@ -69,7 +69,7 @@ the lost time, the order goes back to the owner. They show the opposite: the sea
   *Done when* the model finds no fault in 100,000 random runs, and this plan has the numbers. **When 8 threads with own memories are less than 1.5 times as fast as 8 threads with one memory, the plan stops for the owner.** The probe also gives the time of 8 processes that share nothing.
 - [ ] **Step 2: the open arena on one thread.** Before it, the owner chooses with the comparison of [section 10](#10-the-choice-before-step-2). `run_in_arena` and `make_beside`, the check of a write, the join, the copy of small values, the wait inside a block, the search of one arena, and `search_after`.
   The switch of a task also exchanges its room and its limit. The search gets lists of its own for each memory and walks over the pages of this memory, where it walks over all pages today. The containers of the library make a new array with `make_beside`. It replaces parts 2 and 3 of step 7 of the older plan.
-  **Its exact design is in [section 12](#12-step-2-in-detail-the-open-arena-on-one-thread) (2026-12-28).** The build needs a word of the owner.
+  **Its exact design is in [section 12](#12-step-2-in-detail-the-open-arena-on-one-thread) (2026-12-28).** The owner approved it and its build on the same day.
   *Done when* 10,000 random programs with arenas and tasks on one thread give the result of stock Julia, and measures 1 to 3 hold.
 - [ ] **Step 3: own memories beside running threads.** It needs step 5 of the plan of the tasks. The pages and the room of a task with an arena, the search of one arena while other threads run, the search of the common memory
   through all arenas, the limits, and the copy of the process.
@@ -738,7 +738,7 @@ What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`,
 
 ## 12. Step 2 in detail: the open arena on one thread
 
-> **Status (2026-12-28):** a design. The owner agreed on 2026-12-28 that the assistant writes it (*"yes"*). Nothing of it is built, and the build needs a word of the owner. All choices in it are proposals of the assistant.
+> **Status (2026-12-28):** approved by the owner on 2026-12-28 with *"Yes, let's go"*: the design, the differences D1 to D5, part 7, and the build of all seven parts. Each land needs a word of the owner of its own. The choices in it are proposals of the assistant.
 
 [The design](../../documentation/design/memory-with-threads.md) has the rules, and [the model](#91-the-model-of-the-rules) attacked them with random programs. This section says where each rule goes in the code, in which order the parts come, and what shows that each part is right.
 
@@ -930,7 +930,8 @@ A limit between the two gives a part of both. **Part 7 measures the whole editor
 - **A program that always joins** pays for the blocks and gains nothing. The report shows it.
 - **Other branches change the same files,** above all `runtime/Machine.c`, `compiler/LlvmText.gl` and `library/set.gl`. The coordinator decides the order of the lands. Part 6 and part 7 each need a land and a seed.
 
-### 12.14 The questions for the owner
+### 12.14 The answers of the owner
 
-1. Is this design approved, with the differences D1 to D5?
-2. Does part 7, the first use in the compiler, belong to this step? The assistant recommends it.
+The assistant asked on 2026-12-28 if the design is approved with the differences D1 to D5, and if part 7 belongs to this step. The owner answered both with *"Yes, let's go"*.
+
+**Still open:** the size of an executable when it grows by more than 2 % (part 3), the limit of the common memory (part 7), and each land.
