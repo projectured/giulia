@@ -61,7 +61,7 @@ end
 
 # Whether a definition is the line of a function with its set.
 function has_function_set(tree::Node)
-    return tree.kind == NODE_FUNCTION_NAME && length(tree.children) > 0
+    return tree.kind == NODE_FUNCTION_NAME && length(tree.children) > 0 && tree.children[1].kind == NODE_KEEPS
 end
 
 # Whether a definition is a constant with a set of restrictions.

@@ -1,0 +1,591 @@
+# The parser of Giulia as a function for programs: `parse_code` reads a text and gives its code as a value. A store has this file and the files of the parser as the branch `parser`,
+# which it makes from the files beside the program `giulia`.
+
+# Code as a value, with the tree that an `Expr` of Julia has: `head` says what the code is, such as `:call`, and `args` has its parts. A part is a `Code`, a `Symbol` for a name, a number, a
+# character, a text, a `Bool` or `nothing`. A symbol in the code, such as `:size`, is a `Code` with the head `:quote`, and the symbol is its part.
+struct Code
+    head::Symbol
+    args::Vector{Any}
+end
+
+# A text that `parse_code` can not read, with the line of the text and the message of the compiler.
+struct CodeException <: Exception
+    line::Int
+    message::String
+end
+
+# The code of a text with one expression, one statement or one definition. The text can have what a `quote` can have, and also a `macro`. Each other text throws a `CodeException`. As for a
+# `quote`, nothing checks what only a whole program shows, such as whether a name has a definition.
+#
+# Two texts with one meaning mostly have one code, where Julia gives two trees:
+# - `x -> x`, `(x,) -> x`, `function (x) x end` and a `do` block have the head `:->` and a tuple of arguments.
+# - `f(x) = x` in a function and `function f(x) x end` have the head `:function`.
+# - An `elseif` is an `if` in the other block, and an empty other block is not there.
+# - `a + b + c` is `(a + b) + c`.
+# - The names of a tuple and `f(; size)` have the form `(; size = size)`.
+function parse_code(text::String)::Any
+    names = make_names()
+    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false)
+    part = read_code_part!(reading)
+    code = nothing
+    if length(reading.error_lines) == 0
+        # The check changes the tree.
+        code = make_code(CodeMaker(names, Node[]), part)
+        check_read_part!(reading, part)
+    end
+    if length(reading.error_lines) > 0
+        throw(CodeException(reading.error_lines[1], reading.error_messages[1]))
+    end
+    return code
+end
+
+# The tree of the one part of a text.
+function read_code_part!(reading::Reading)::Node
+    parser = make_parser(reading.text, reading.names, read_tokens(reading.text, reading.names).tokens)
+    skip_new_lines!(parser)
+    parts = Node[]
+    if is_keyword(get_token(parser), NAME_MACRO)
+        push!(parts, parse_definition!(parser))
+    end
+    parser.is_in_code = true
+    for part in parse_block!(parser, BLOCK_OF_CODE).children
+        push!(parts, part)
+    end
+    token = get_token(parser)
+    if !parser.has_fault && token.kind != TOKEN_END_OF_TEXT
+        fail!(parser, combine_texts(["`", get_text(reading.names, token.name), "` has no start"]))
+    end
+    if parser.has_fault
+        add_error!(reading, parser.fault_line, parser.fault_message)
+    elseif length(parts) == 0
+        add_error!(reading, 1, "the text has no code")
+    elseif length(parts) > 1
+        add_error!(reading, parts[2].line, "the text has more than one expression, statement or definition")
+    end
+    if length(reading.error_lines) > 0
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    add_tree_errors!(reading, parts[1])
+    return parts[1]
+end
+
+# Add an error for each part of a tree that is not in the language.
+function add_tree_errors!(reading::Reading, node::Node)
+    if node.kind == NODE_OTHER
+        add_code_error!(reading, node, get_text(reading.names, node.name))
+    end
+    for child in node.children
+        add_tree_errors!(reading, child)
+    end
+end
+
+# Check the tree as the code of a `quote`, or as the definition of a macro.
+function check_read_part!(reading::Reading, part::Node)
+    if part.kind == NODE_FUNCTION && is_macro(part)
+        check_definition!(reading, part)
+        return
+    end
+    reading.is_in_code = true
+    reading.holds_definitions = true
+    reader = make_path_reader(reading, false)
+    assigned = Bool[]
+    add_block_variables!(reader, assigned, part)
+    check_code_part!(reader, part, assigned)
+end
+
+# What the way from a tree to a `Code` needs: the names of the tree, and the children of the `quote` around a node, or none. A name such as `$11` stands for one of them.
+struct CodeMaker
+    names::TextTable
+    quoted::Vector{Node}
+end
+
+function make_code(head::String, args::Vector{Any})
+    return Code(Symbol(head), args)
+end
+
+function make_code(maker::CodeMaker, node::Node)::Any
+    kind = node.kind
+    if kind == NODE_NAME
+        return make_path_code(maker, node.name)
+    elseif kind == NODE_INTEGER
+        return node.name
+    elseif kind == NODE_BOOL
+        return node.name == 1
+    elseif kind == NODE_FLOAT
+        return make_float_value(get_text(maker.names, node.name))
+    elseif kind == NODE_CHARACTER
+        return get_character_text(node.name)[1]
+    elseif kind == NODE_TEXT
+        return get_text(maker.names, node.name)
+    elseif kind == NODE_SYMBOL || kind == NODE_FIELD_NAME
+        return make_symbol_code(maker, node.name)
+    elseif kind == NODE_LAST_INDEX
+        return Symbol("end")
+    elseif kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL
+        return make_call_code(maker, node)
+    elseif kind == NODE_MACRO_CALL
+        return make_code("macrocall", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
+    elseif kind == NODE_FIELD
+        return make_code(".", Any[make_code(maker, node.children[1]), make_symbol_code(maker, node.name)])
+    elseif kind == NODE_INDEX || kind == NODE_EMPTY_ARRAY
+        return make_code("ref", make_codes(maker, node.children))
+    elseif kind == NODE_PARAMETERS || kind == NODE_SUPERTYPE
+        return make_type_code(maker, node)
+    elseif kind == NODE_TYPED_NAME || kind == NODE_TYPED_VALUE
+        return make_typed_code(maker, node)
+    elseif kind == NODE_CLOSURE
+        return make_closure_code(maker, node)
+    elseif kind == NODE_QUOTE
+        return make_code("quote", Any[make_code(CodeMaker(maker.names, node.children), node.children[1])])
+    elseif kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_NAMED_TUPLE
+        return make_code("tuple", Any[make_code("parameters", make_keyword_codes(maker, node.children, true))])
+    elseif kind == NODE_JOINED_TEXT
+        return make_joined_code(maker, node)
+    elseif kind == NODE_COMMAND
+        return make_command_code(maker, node)
+    elseif kind == NODE_C_CALL
+        return make_c_call_code(maker, node)
+    elseif is_definition_node(node)
+        return make_definition_code(maker, node)
+    elseif kind == NODE_IF
+        return make_if_code(maker, node)
+    elseif kind == NODE_FOR
+        return make_for_code(maker, node)
+    elseif kind == NODE_TRY
+        return make_try_code(maker, node)
+    elseif kind == NODE_RETURN && length(node.children) == 0
+        return make_code("return", Any[nothing])
+    elseif kind == NODE_REQUIRES || kind == NODE_PROVIDES
+        return make_condition_code(maker, node)
+    elseif kind == NODE_DECLARES
+        values = make_keyword_codes(maker, node.children, true)
+        return make_code("call", join_values(Any[Symbol("declares"), make_name_code(maker, node.name)], values))
+    elseif kind == NODE_KEEPS
+        return make_code("call", add_codes!(Any[Symbol("keeps")], maker, node.children))
+    elseif kind == NODE_ASSIGNMENT && length(node.children) == 3
+        target = make_code("::", Any[make_code(maker, node.children[1]), make_code(maker, node.children[3])])
+        return make_code("=", Any[target, make_code(maker, node.children[2])])
+    elseif kind == NODE_RESTRICTIONS
+        return make_code("call", add_codes!(Any[Symbol("restrictions")], maker, node.children))
+    end
+    return make_code(get_simple_head(kind), make_codes(maker, node.children))
+end
+
+# The head of a node whose parts are the codes of its children.
+function get_simple_head(kind::Int)
+    if kind == NODE_BLOCK
+        return "block"
+    elseif kind == NODE_ASSIGNMENT
+        return "="
+    elseif kind == NODE_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_LIST
+        return "tuple"
+    elseif kind == NODE_ARRAY
+        return "vect"
+    elseif kind == NODE_SPLAT
+        return "..."
+    elseif kind == NODE_RETURN
+        return "return"
+    elseif kind == NODE_WHILE
+        return "while"
+    elseif kind == NODE_BREAK
+        return "break"
+    elseif kind == NODE_CONTINUE
+        return "continue"
+    end
+    error(combine_texts(["a tree of the parser has a node of the kind ", make_number_text(kind)]))
+end
+
+function make_codes(maker::CodeMaker, nodes::Vector{Node})
+    return add_codes!(Any[], maker, nodes)
+end
+
+function add_codes!(values::Vector{Any}, maker::CodeMaker, nodes::Vector{Node})
+    for node in nodes
+        push!(values, make_code(maker, node))
+    end
+    return values
+end
+
+function join_values(values::Vector{Any}, others::Vector{Any})
+    for value in others
+        push!(values, value)
+    end
+    return values
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- names and literals
+
+# A name as a symbol, or `$value` for a name that stands for a value of the `quote`.
+function make_name_code(maker::CodeMaker, name::Int)::Any
+    text = get_text(maker.names, name)
+    if length(maker.quoted) > 0 && is_value_mark(text)
+        value = maker.quoted[get_mark_number(text) + 1]
+        return make_code("\$", Any[make_code(CodeMaker(maker.names, Node[]), value)])
+    end
+    return Symbol(text)
+end
+
+function make_symbol_code(maker::CodeMaker, name::Int)
+    return make_code("quote", Any[make_name_code(maker, name)])
+end
+
+# The code of a name, which can be one in a module, such as `GC.gc`. The tree has it as one name.
+function make_path_code(maker::CodeMaker, name::Int)::Any
+    if name != NAME_CONDITION && !has_module_name(name)
+        return make_name_code(maker, name)
+    end
+    text = get_text(maker.names, name)
+    place = find_part(text, ".", 1)
+    return make_member_code(get_text_part(text, 1, place - 1), get_text_part(text, place + 1, ncodeunits(text)))
+end
+
+function make_member_code(owner::String, name::String)
+    return make_code(".", Any[Symbol(owner), make_code("quote", Any[Symbol(name)])])
+end
+
+function make_float_value(text::String)::Any
+    bits = read_float_bits(text, 1, ncodeunits(text))
+    if is_single_float_text(text, 1, ncodeunits(text))
+        return reinterpret(Float32, UInt32(bits))
+    end
+    return reinterpret(Float64, bits)
+end
+
+# A command is a call of the macro `@cmd`, as in Julia. Its part is the text between the backticks, with one space between two words.
+function make_command_code(maker::CodeMaker, node::Node)
+    text = print_flat_value(maker.names, node)
+    bytes = UInt8[]
+    for place in 2:(ncodeunits(text) - 1)
+        if get_byte(text, place) != 92 || get_byte(text, place + 1) != 96
+            append_byte!(bytes, get_byte(text, place))
+        end
+    end
+    return make_code("macrocall", Any[Symbol("@cmd"), make_text(bytes)])
+end
+
+# A text with values in it. The tree has a fixed text on both sides of each value, and an empty one is no part of the code.
+function make_joined_code(maker::CodeMaker, node::Node)
+    values = Any[]
+    for child in node.children
+        if child.kind != NODE_TEXT || get_text(maker.names, child.name) != ""
+            push!(values, make_code(maker, child))
+        end
+    end
+    return make_code("string", values)
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------------------- types
+
+# A type with braces such as `Box{Int}`, or `@NamedTuple{size::Int}`, whose only child is a list. A supertype can be without braces.
+function make_type_code(maker::CodeMaker, node::Node)::Any
+    if length(node.children) == 0 && node.kind == NODE_SUPERTYPE
+        return make_path_code(maker, node.name)
+    elseif length(node.children) == 1 && node.children[1].kind == NODE_LIST
+        return make_code("macrocall", Any[Symbol("@NamedTuple"), make_code("braces", make_codes(maker, node.children[1].children))])
+    end
+    return make_code("curly", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
+end
+
+# `size::Int`, `::Int` or `value::Int`.
+function make_typed_code(maker::CodeMaker, node::Node)
+    values = Any[]
+    if node.kind == NODE_TYPED_VALUE
+        push!(values, make_code(maker, node.children[1]))
+        push!(values, make_code(maker, node.children[2]))
+        return make_code("::", values)
+    elseif node.name != 0
+        push!(values, make_name_code(maker, node.name))
+    end
+    push!(values, make_code(maker, node.children[1]))
+    return make_code("::", values)
+end
+
+# The type parameters `T` and `T<:Item`.
+function make_parameter_codes(maker::CodeMaker, node::Node)
+    values = Any[]
+    for parameter in node.children
+        name = make_name_code(maker, parameter.name)
+        limit = parameter.children[1]
+        if limit.kind == NODE_NAME && limit.name == NAME_ANY
+            push!(values, name)
+        else
+            push!(values, make_code("<:", Any[name, make_code(maker, limit)]))
+        end
+    end
+    return values
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------------------- calls
+
+function make_call_code(maker::CodeMaker, node::Node)
+    if node.name == 0
+        arguments = get_last_nodes(node.children, 2)
+        return make_code("call", add_argument_codes!(Any[make_code(maker, node.children[1])], maker, arguments, true))
+    elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE
+        return make_code(get_text(maker.names, node.name), make_codes(maker, node.children))
+    elseif node.name == NAME_ASYNC
+        return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])
+    elseif node.name == NAME_SCOPED_VALUE && length(node.children) == 1 && node.children[1].kind == NODE_TYPED_VALUE
+        # `ScopedValue{Int}(0)` has its type at its value in the tree.
+        typed = node.children[1]
+        called = make_code("curly", Any[Symbol("ScopedValue"), make_code(maker, typed.children[2])])
+        return make_code("call", Any[called, make_code(maker, typed.children[1])])
+    end
+    return make_code("call", add_argument_codes!(Any[make_path_code(maker, node.name)], maker, node.children, true))
+end
+
+# The arguments of a call or of a definition. Those behind the `;` are the parts of a `Code` with the head `:parameters`, which stands before the others.
+function add_argument_codes!(values::Vector{Any}, maker::CodeMaker, arguments::Vector{Node}, is_call::Bool)
+    keywords = Node[]
+    others = Any[]
+    for argument in arguments
+        if argument.kind == NODE_KEYWORD
+            push!(keywords, argument)
+        elseif argument.kind == NODE_ASSIGNMENT
+            push!(others, make_code("kw", make_codes(maker, argument.children)))
+        else
+            push!(others, make_code(maker, argument))
+        end
+    end
+    if length(keywords) > 0
+        push!(values, make_code("parameters", make_keyword_codes(maker, keywords, is_call)))
+    end
+    return join_values(values, others)
+end
+
+# The keywords of a call, of a tuple with names or of a definition, and the values of a `declares`, which can have no name. In a definition, `size` alone is a keyword without a default value.
+function make_keyword_codes(maker::CodeMaker, keywords::Vector{Node}, is_call::Bool)
+    values = Any[]
+    for keyword in keywords
+        if keyword.kind != NODE_KEYWORD
+            push!(values, make_code(maker, keyword))
+        elseif keyword.name == 0
+            value = keyword.children[1]
+            if has_default_value(value)
+                push!(values, make_code("kw", Any[make_typed_code(maker, value), make_code(maker, value.children[2])]))
+            else
+                push!(values, make_code(maker, value))
+            end
+        elseif length(keyword.children) > 0
+            push!(values, make_code("kw", Any[make_name_code(maker, keyword.name), make_code(maker, keyword.children[1])]))
+        elseif is_call
+            push!(values, make_code("kw", Any[make_name_code(maker, keyword.name), make_name_code(maker, keyword.name)]))
+        else
+            push!(values, make_name_code(maker, keyword.name))
+        end
+    end
+    return values
+end
+
+# `ccall((:name, LIBRARY), Result, (Type,), value)`.
+function make_c_call_code(maker::CodeMaker, node::Node)
+    name = make_code("tuple", Any[make_symbol_code(maker, node.name), make_code(maker, node.children[1])])
+    values = Any[Symbol("ccall"), name, make_code(maker, node.children[2]), make_code(maker, node.children[3])]
+    return make_code("call", add_codes!(values, maker, get_last_nodes(node.children, 4)))
+end
+
+# `@async` with one statement has this statement as its part, and else a block.
+function make_task_code(maker::CodeMaker, block::Node)::Any
+    code = make_body_code(maker, block)
+    if length(code.args) == 1
+        return code.args[1]
+    end
+    return code
+end
+
+# The block of a closure. The parser puts a `return` before the value behind an `->`, and the code has only what the text has.
+function make_body_code(maker::CodeMaker, block::Node)
+    if length(block.children) == 1
+        statement = block.children[1]
+        if statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
+            return make_code("block", Any[make_code(maker, statement.children[1])])
+        end
+    end
+    return make_code("block", make_codes(maker, block.children))
+end
+
+# A closure, or a function with a name in another one.
+function make_closure_code(maker::CodeMaker, node::Node)
+    arguments = node.children[1].children
+    body = make_body_code(maker, node.children[3])
+    if node.name == 0
+        return make_code("->", Any[make_code("tuple", add_argument_codes!(Any[], maker, arguments, false)), body])
+    end
+    return make_code("function", Any[make_signature_code(maker, make_name_code(maker, node.name), arguments, node.children[2]), body])
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- statements
+
+# An `if`, or a guard such as `is_done && return`.
+function make_if_code(maker::CodeMaker, node::Node)
+    condition = make_code(maker, node.children[1])
+    if is_guard(node)
+        return make_code(get_text(maker.names, node.name), Any[condition, make_code(maker, get_guarded_statement(node))])
+    end
+    values = Any[condition, make_code(maker, node.children[2])]
+    if length(node.children[3].children) > 0
+        push!(values, make_code(maker, node.children[3]))
+    end
+    return make_code("if", values)
+end
+
+function make_for_code(maker::CodeMaker, node::Node)
+    place = make_loop_place(maker, node)
+    return make_code("for", Any[make_code("=", Any[place, make_code(maker, node.children[1])]), make_code(maker, node.children[2])])
+end
+
+function make_loop_place(maker::CodeMaker, node::Node)::Any
+    if node.name != 0
+        return make_name_code(maker, node.name)
+    end
+    return make_code(maker, node.children[3])
+end
+
+# As in Julia, a part of a `try` that is not written is `false`, and the last one is not there.
+function make_try_code(maker::CodeMaker, node::Node)
+    values = Any[make_code(maker, node.children[1])]
+    if node.name != 0
+        push!(values, make_name_code(maker, node.name))
+    else
+        push!(values, false)
+    end
+    if node.children[2].kind != NODE_NONE
+        push!(values, make_code(maker, node.children[2]))
+    else
+        push!(values, false)
+    end
+    if node.children[3].kind != NODE_NONE
+        push!(values, make_code(maker, node.children[3]))
+    end
+    return make_code("try", values)
+end
+
+# `requires(condition)` or `provides(result -> condition)`, with the level when it is not the default.
+function make_condition_code(maker::CodeMaker, node::Node)
+    values = Any[Symbol("requires")]
+    if node.kind == NODE_PROVIDES
+        values = Any[Symbol("provides")]
+    end
+    condition = make_code(maker, node.children[1])
+    if node.name != 0
+        condition = make_code("->", Any[make_code("tuple", Any[make_name_code(maker, node.name)]), make_code("block", Any[condition])])
+    end
+    push!(values, condition)
+    return make_code("call", add_codes!(values, maker, get_last_nodes(node.children, 2)))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------ definitions
+
+function is_definition_node(node::Node)
+    return is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME || node.kind == NODE_ABSTRACT_TYPE || node.kind == NODE_CONSTANT
+end
+
+function make_definition_code(maker::CodeMaker, node::Node)
+    if node.kind == NODE_CONSTANT
+        return make_constant_code(maker, node)
+    elseif node.kind == NODE_ABSTRACT_TYPE
+        return make_code("abstract", Any[make_head_code(maker, node)])
+    elseif is_struct(node)
+        return make_struct_code(maker, node)
+    elseif node.kind == NODE_FUNCTION_NAME && is_macro(node)
+        return make_code("macro", Any[make_macro_name(maker, node.name)])
+    elseif node.kind == NODE_FUNCTION_NAME
+        return make_code("function", Any[make_name_code(maker, node.name)])
+    end
+    return make_function_code(maker, node)
+end
+
+function make_constant_code(maker::CodeMaker, node::Node)
+    target = make_name_code(maker, node.name)
+    value = node.children[1]
+    if is_computed_constant(node)
+        value = get_constant_value(node)
+        if node.children[2].kind != NODE_NONE
+            target = make_code("::", Any[target, make_code(maker, node.children[2])])
+        end
+    end
+    return make_code("const", Any[make_code("=", Any[target, make_code(maker, value)])])
+end
+
+# The name of a struct or of an abstract type, with its type parameters and its supertype.
+function make_head_code(maker::CodeMaker, node::Node)::Any
+    head = make_name_code(maker, node.name)
+    for child in node.children
+        if child.kind == NODE_TYPE_PARAMETERS
+            head = make_code("curly", join_values(Any[head], make_parameter_codes(maker, child)))
+        end
+    end
+    for child in node.children
+        if child.kind == NODE_SUPERTYPE
+            return make_code("<:", Any[head, make_code(maker, child)])
+        end
+    end
+    return head
+end
+
+function make_struct_code(maker::CodeMaker, node::Node)
+    parts = Node[]
+    for child in node.children
+        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS
+            push!(parts, child)
+        end
+    end
+    return make_code("struct", Any[node.kind == NODE_MUTABLE_STRUCT, make_head_code(maker, node), make_code("block", make_codes(maker, parts))])
+end
+
+# A method or a macro. The children behind the block are the types in the braces of the name, the type parameters, and the `@noinline` or the mark of a macro.
+function make_function_code(maker::CodeMaker, node::Node)
+    arguments = node.children[1].children
+    name = make_function_name(maker, node.name)
+    if node.name == NAME_DECLARE
+        # The value that a call calls is the first argument in the tree.
+        name = make_code(maker, arguments[1])
+        arguments = get_last_nodes(arguments, 2)
+    end
+    head = "function"
+    parameters = Any[]
+    has_mark = false
+    for child in get_last_nodes(node.children, 4)
+        if child.kind == NODE_BRACES
+            name = make_code("curly", add_codes!(Any[name], maker, child.children))
+        elseif child.kind == NODE_TYPE_PARAMETERS
+            parameters = make_parameter_codes(maker, child)
+        elseif child.kind == NODE_MACRO
+            head = "macro"
+            name = make_macro_name(maker, node.name)
+        else
+            has_mark = true
+        end
+    end
+    signature = make_signature_code(maker, name, arguments, node.children[2])
+    if length(parameters) > 0
+        signature = make_code("where", join_values(Any[signature], parameters))
+    end
+    code = make_code(head, Any[signature, make_code(maker, node.children[3])])
+    if has_mark
+        return make_code("macrocall", Any[Symbol("@noinline"), code])
+    end
+    return code
+end
+
+# The name of a function, or `Base.length` for a method of a function of the language.
+function make_function_name(maker::CodeMaker, name::Int)::Any
+    if takes_methods(name)
+        return make_member_code("Base", get_text(maker.names, name))
+    end
+    return make_name_code(maker, name)
+end
+
+# The name of a macro as its definition has it, without the `@`.
+function make_macro_name(maker::CodeMaker, name::Int)
+    text = get_text(maker.names, name)
+    return Symbol(get_text_part(text, 2, ncodeunits(text)))
+end
+
+function make_signature_code(maker::CodeMaker, name::Any, arguments::Vector{Node}, result_type::Node)
+    call = make_code("call", add_argument_codes!(Any[name], maker, arguments, false))
+    if result_type.kind == NODE_NONE
+        return call
+    end
+    return make_code("::", Any[call, make_code(maker, result_type)])
+end

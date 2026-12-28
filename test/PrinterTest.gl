@@ -357,6 +357,10 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(+)(a, b)", "a + b"),
         PrintedText("(-)(a)", "-a"),
         PrintedText("(!)(a)", "!a"),
+        PrintedText("(+)(a...)", "(+)(a...)"),
+        PrintedText("(-)(1, a..., b).c", "(-)(1, a..., b).c"),
+        PrintedText("(!)(a...)", "(!)(a...)"),
+        PrintedText("(<=)(a...)", "(<=)(a...)"),
         PrintedText("f(<)(a)", "f(<)(a)"),
         PrintedText("f(a; b = 1)", "f(a; b = 1)"),
         PrintedText("f(a, b = 1)", "f(a; b = 1)"),
@@ -729,6 +733,10 @@ function test_printer_keeps_the_condition_of_a_struct()
     return print_text(make_maintained_program()) == make_maintained_program()
 end
 
+function test_printer_keeps_each_form_of_a_macro()
+    return print_text(make_macro_program()) == make_macro_program()
+end
+
 function test_printer_writes_the_condition_of_a_struct_in_its_form()
     return print_text("maintains( List,(list,)->list.count<=length( list.items ) );struct List;count::Int;end") ==
            "maintains(List, list -> list.count <= length(list.items))\n\nstruct List\n    count::Int\nend\n"
@@ -926,6 +934,10 @@ end
 
 function test_printer_gives_the_same_definitions_for_the_maintained_program()
     return find_printer_fault(make_maintained_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_macro_program()
+    return find_printer_fault(make_macro_program()) == ""
 end
 
 function test_printer_gives_the_same_definitions_for_the_named_tuple_program()

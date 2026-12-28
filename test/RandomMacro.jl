@@ -1,0 +1,166 @@
+# Random programs with macros: the definition of a macro, calls of macros as definitions, as statements and as values, and code in a `quote` with values in it.
+
+"""
+Where a piece of code stands. In a function, only the variables of the function have a value. In code for a macro, values stand as statements. Definitions stand only in the code of a
+`quote` and in a call between the definitions, and not in another definition there.
+"""
+struct MacroPlace
+    random::MersenneTwister
+    is_in_code::Bool
+    is_in_quote::Bool
+    holds_definitions::Bool
+end
+
+const VARIABLES = ("a", "b", "c", "list")
+const TYPE_NAMES = ("Int", "String", "Any", "Vector{Int}", "Union{Nothing,Int}", "Box{Int}", "Tuple{Int,String}", "Symbol", "Item")
+
+choose(place::MacroPlace, values) = rand(place.random, values)
+is_chosen(place::MacroPlace, chance) = rand(place.random) < chance
+enter_code(place::MacroPlace) = MacroPlace(place.random, true, place.is_in_quote, place.holds_definitions)
+enter_quote(place::MacroPlace) = MacroPlace(place.random, true, true, true)
+enter_definition(place::MacroPlace) = MacroPlace(place.random, place.is_in_code, place.is_in_quote, false)
+"The place of the value of a `\$`: it is code outside of the `quote`."
+leave_quote(place::MacroPlace) = MacroPlace(place.random, false, false, false)
+
+"A `\$` with a value: a variable, or a value in parentheses."
+function make_dollar(place, depth)
+    is_chosen(place, 0.6) && return "\$" * choose(place, VARIABLES)
+    return "\$(" * make_macro_value(leave_quote(place), depth - 1) * ")"
+end
+
+make_name(place, names = ("name", "size", "x", "y")) = place.is_in_quote && is_chosen(place, 0.2) ? make_dollar(place, 0) : choose(place, names)
+
+function make_macro_type(place)
+    place.is_in_quote && is_chosen(place, 0.25) || return choose(place, TYPE_NAMES)
+    value = make_dollar(place, 1)
+    return replace(choose(place, ("@", "Vector{@}", "Union{@,Nothing}", "Union{Vector{@},Int}", "Box{Int,@}", "Tuple{@,Int}", "Val{@}")), "@" => value)
+end
+
+"The values of a call, an array or a tuple. A list with `...` can be one of them."
+function make_values(place, depth, count)
+    make(index) = is_chosen(place, 0.1) ? choose(place, VARIABLES) * "..." : place.is_in_quote && is_chosen(place, 0.1) ? "\$(list...)" : make_macro_value(place, depth - 1)
+    return join(map(make, 1:count), choose(place, (", ", ", ", ",", ",\n  ")))
+end
+
+function make_macro_value(place, depth)
+    if depth <= 0 || is_chosen(place, 0.25)
+        place.is_in_quote && is_chosen(place, 0.4) && return make_dollar(place, 0)
+        return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", "`log 'a \$1' \$c`", ":name", "'x'", "nothing"))
+    end
+    make(rest = depth - 1) = make_macro_value(place, rest)
+    choice = choose(place, 1:(place.is_in_code ? 17 : 15))
+    choice <= 3 && return string("f", choose(place, 1:3), "(", make_values(place, depth, choose(place, 0:3)), ")")
+    choice == 4 && is_chosen(place, 0.2) && return string("(", choose(place, ("+", "-", "*", "==", "<=", "!")), ")(", choose(place, VARIABLES), "..., ", make_values(place, depth, 1), ")")
+    choice == 4 && return string("(", make(), ")", choose(place, (" + ", " * ", " == ", " && ", " - ", " | ")), "(", make(), ")")
+    choice == 5 && return string(choose(place, VARIABLES), choose(place, (" + ", " * ", " < ", " || ", " => ")), make(0))
+    choice == 6 && return string(choose(place, VARIABLES), ".", make_name(place))
+    # In an index, `begin` is the first place.
+    choice == 7 && return string(choose(place, VARIABLES), "[", make_macro_value(MacroPlace(place.random, false, place.is_in_quote, false), 0), "]")
+    choice == 8 && return string("[", make_values(place, depth, choose(place, 1:3)), "]")
+    choice == 9 && return string("(", make_values(place, depth, choose(place, 2:3)), ")")
+    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()")), " -> ", make(), ")")
+    choice == 11 && return string("f(", choose(place, VARIABLES), ") do x\n", make_macro_block(place, depth - 1), "\nend")
+    choice in (12, 13) && return make_enclosed_call(place, depth - 1)
+    choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
+    choice == 16 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
+    return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+end
+
+"Code in a `quote`. It has no text above a statement, which Julia reads as a call of a macro of its own."
+function make_quote(place, depth)
+    inner = enter_quote(place)
+    is_chosen(place, 0.5) && return string("quote\n", make_code_block(inner, depth), "\nend")
+    code = is_chosen(place, 0.3) ? make_macro_definition(inner, depth) : is_chosen(place, 0.3) ? make_macro_statement(inner, depth) : make_macro_value(inner, max(depth, 1))
+    return string(":(", code, ")")
+end
+
+is_text(statement) = startswith(statement, '"')
+
+"The statements of a block. In code for a macro, the last one can be a value."
+function make_macro_block(place, depth)
+    statements = filter(!is_text, [make_macro_statement(place, depth) for _ in 1:choose(place, 1:3)])
+    return join([statements; string("return ", make_macro_value(place, depth))], "\n")
+end
+
+function make_code_block(place, depth)
+    make() = place.holds_definitions && is_chosen(place, 0.25) ? make_macro_definition(place, depth) : make_macro_statement(place, depth)
+    return join(filter(!is_text, [make() for _ in 1:choose(place, 0:3)]), choose(place, ("\n", "\n\n", "\n")))
+end
+
+function make_macro_statement(place, depth)
+    value() = make_macro_value(place, depth)
+    choice = choose(place, 1:(place.is_in_code ? 12 : 9))
+    choice <= 2 && return string(place.is_in_quote && is_chosen(place, 0.3) ? make_dollar(place, 0) : choose(place, VARIABLES),
+                                 place.is_in_code && is_chosen(place, 0.2) ? "::$(make_macro_type(place)) = " : " = ", value())
+    choice <= 5 && return make_line_call(place, depth)
+    choice == 6 && return string("if ", make_macro_value(place, 0), "\n", choose(place, VARIABLES), " = ", value(), "\nend")
+    choice == 7 && return string("for x in ", choose(place, VARIABLES), "\n", make_line_call(place, depth - 1), "\nend")
+    choice == 8 && return string("f(", make_values(place, depth, 2), ")")
+    choice == 9 && return string(choose(place, VARIABLES), choose(place, (" && ", " || ")), choose(place, (make_line_call(place, 0), "f(1)", "(a = 1)")))
+    choice == 10 && return string("(a, b) = ", value())
+    choice == 11 && return string("return ", value())
+    return value()
+end
+
+"The value of a constant, or a `ScopedValue` that has it as its first value."
+function make_first_value(place, value)
+    is_chosen(place, 0.7) && return value
+    return is_chosen(place, 0.5) ? "ScopedValue($value)" : "ScopedValue{$(make_macro_type(place))}($value)"
+end
+
+"A definition in code for a macro."
+function make_macro_definition(place, depth)
+    place = enter_definition(place)
+    name, type = make_name(place, ("Item", "Entry")), () -> make_macro_type(place)
+    choice = choose(place, 1:6)
+    if choice <= 2
+        fields = [choose(place, ("$(make_name(place)) # note", "$(make_name(place))::$(type())", "$(make_name(place))::$(type()) = $(make_macro_value(place, depth - 1))", "\"the text of a field\"\nz$index::Int")) for index in 1:choose(place, 0:4)]
+        place.is_in_quote && is_chosen(place, 0.3) && push!(fields, "\$(list...)")
+        # Two fields of one struct have two names.
+        fields = unique(field -> first(split(field, r"::| ")), fields)
+        return string(choose(place, ("struct ", "mutable struct ")), name, choose(place, ("", " <: Document", "{T}")), "\n", join(fields, "\n"), "\nend")
+    end
+    choice == 3 && return string("function ", name, "(x::", type(), ", y", choose(place, ("", " = 1", "...")), ")\n", make_macro_block(place, depth - 1), "\nend")
+    choice == 4 && return string("const ", name, is_chosen(place, 0.2) ? "::$(type()) = $(make_macro_value(place, depth))" : " = $(make_first_value(place, make_macro_value(place, depth)))")
+    choice == 5 && return string("abstract type ", name, " end")
+    return string("function ", name, " end")
+end
+
+"A part of a macro call, which can stand behind a space."
+function make_part(place, depth)
+    code = enter_code(place)
+    choice = choose(place, 1:12)
+    choice == 1 && place.holds_definitions && return make_macro_definition(code, depth)
+    choice == 2 && return string("begin\n", make_code_block(code, depth - 1), "\nend")
+    choice == 3 && return string(is_chosen(place, 0.3) ? "x::$(make_macro_type(code)) = " : "x = ", make_macro_value(code, depth))
+    choice == 4 && return string("x::", make_macro_type(code))
+    choice == 5 && return "list..."
+    choice == 6 && return choose(place, ("!a", "(-a)", place.is_in_quote ? "[a]" : ":(a + 1)", "a - 1", "a:b", "(a, b) = c", "(return a)", "x -> x"))
+    return make_macro_value(code, depth)
+end
+
+make_macro_name(place) = choose(place, ("@document", "@wrap_at", "@log", "@n"))
+
+"`@name part other`. Julia reads a `begin` before an operator as a part of its own, and a text directly behind the name of a macro is a part too."
+make_line_call(place, depth) = join([make_macro_name(place); make_parts(place, depth)], " ")
+make_enclosed_call(place, depth) = string(make_macro_name(place), "(", join(make_parts(place, depth), ", "), ")")
+
+"The parts of a call. Only the last one can be a constant."
+function make_parts(place, depth)
+    parts = [make_part(place, depth) for _ in 1:choose(place, 0:3)]
+    return [part for (index, part) in enumerate(parts) if index == length(parts) || !startswith(part, "const")]
+end
+
+"A random text with one to four definitions, each with a macro."
+function make_macro_text(random)
+    place = MacroPlace(random, false, false, false)
+    definitions = map(1:choose(place, 1:4)) do index
+        choice = choose(place, 1:5)
+        choice == 1 && return make_line_call(MacroPlace(random, false, false, true), 2)
+        choice == 2 && return string("const VALUE$index = ", make_enclosed_call(place, 2))
+        choice == 3 && return "macro made$index end"
+        head = choice == 4 ? "macro made$index" : "function make$index"
+        return string(head, "(a, b, c, list)\n", make_macro_block(place, 3), "\nend")
+    end
+    return join(definitions, choose(place, ("\n\n", "\n", "\n# a comment\n")))
+end

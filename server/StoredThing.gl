@@ -138,7 +138,7 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
         stored.keeps = thing.keeps
         read_links!(bound, thing, content, versions)
     else
-        thing.owner = find_struct!(bound, index, stored.number)
+        read_definer!(bound, index, stored.number)
     end
     stored.kind = thing.kind
     stored.owner = thing.owner
@@ -184,7 +184,10 @@ function read_links!(bound::BoundProgram, thing::Thing, content::Int, side_versi
     open_names = read_numbers_column(statement, 6)
     open_fields = read_numbers_column(statement, 7)
     end_rows!(statement)
-    if slot != 0
+    if thing.kind == NODE_MACRO_CALL
+        # Two calls can have one content.
+        thing.slot = thing.number
+    elseif slot != 0
         thing.slot = load_name!(program, slot)
     end
     if owner != 0
@@ -212,15 +215,39 @@ function load_old_users!(bound::BoundProgram, number::Int)
     return users
 end
 
-# The struct that has a field, or 0.
-function find_struct!(bound::BoundProgram, field::Int, number::Int)
+# A thing without a content is a field of a struct, a thing that the call of a macro defines, a field of such a struct, or nothing that the program has now. Its struct or
+# the call says which one.
+function read_definer!(bound::BoundProgram, index::Int, number::Int)
+    thing = bound.things[index]
     for user in load_old_users!(bound, number)
-        thing = load_thing!(bound, user)
-        if (thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT) && has_number(thing.members, field)
-            return user
+        definer = load_thing!(bound, user)
+        if is_struct_thing(definer) && has_number(definer.members, index)
+            thing.owner = user
+            return
+        elseif is_macro_call_thing(definer) && has_number(definer.members, index)
+            for node in list_defined_nodes(bound.program.names, read_content(bound, user).tree)
+                read_defined_node!(bound, index, user, node)
+            end
+            return
         end
     end
-    return 0
+end
+
+# Read what the definition `node` in the content of a call says about a thing.
+function read_defined_node!(bound::BoundProgram, index::Int, call::Int, node::Node)
+    thing = bound.things[index]
+    is_defined = node.name == thing.number
+    if is_defined
+        thing.kind = node.kind
+        thing.owner = call
+    end
+    for field in get_defined_fields(node)
+        if is_defined
+            push!(thing.members, get_thing!(bound, field.name))
+        elseif field.name == thing.number
+            thing.owner = get_thing!(bound, node.name)
+        end
+    end
 end
 
 function load_members!(bound::BoundProgram, index::Int)
@@ -427,7 +454,7 @@ function load_groups!(bound::BoundProgram)
     return groups
 end
 
-# Each thing of the program is in a group, or it is a field of a struct there, or another thing uses it.
+# Each thing of the program is in a group, or it is a field of a struct there, or a call there defines it, or another thing uses it.
 function load_things!(bound::BoundProgram)
     for group in load_groups!(bound)
         load_members!(bound, group)

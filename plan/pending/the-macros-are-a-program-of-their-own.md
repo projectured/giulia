@@ -3,8 +3,10 @@
 > **Status (2026-12-17):** approved by the owner, who decided its main points on 2026-12-16. Step 1 is done. It found one
 > rule that did not work, because ordinary code of the editor uses fields that only a macro makes. The owner agreed to a new
 > rule and to seven smaller ones on the same day, and [section 15](#15-what-step-1-gave) has the reasons. The plan stands on
-> [the bound database](../done/the-program-is-a-bound-database.md). The other steps start after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the store are written one time, and after the JSON editor runs: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> [the bound database](../done/the-program-is-a-bound-database.md). The two conditions for the other steps hold: the server and the store
+> are programs of Giulia, and the JSON editor runs. **Step 2 is done on 2026-12-27,** on the word of the owner. It is on the local branch `macro-forms` and not on `main` yet.
+> [Section 16](#16-the-design-of-step-2) has its design and its parts. The order of the plans is in
+> [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
@@ -30,6 +32,7 @@ This plan answers one question:
 | 9 | The macro program, the main program and the code that macros make are in one database. | the owner, 2026-12-17 |
 | 10 | A field that a macro adds is a thing of the macro program, with one number. All structs that get this field share it (section 5). | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 11 | The seven smaller rules that the model of step 1 needed (section 15 lists them). | a proposal after step 1; the owner agreed, 2026-12-17 |
+| 12 | `Code` is a type of our own with the tree of `Expr` of Julia: `head` and `args`. A program can call the parser of Giulia with `parse_code` (section 16). | the owner, 2026-12-27 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -301,7 +304,7 @@ have false hits.
 
 ## 10. What changes in the system
 
-- **The language** gets `macro`, `quote … end`, `$` in a `quote`, the macro call, the default value of a field in a call,
+- **The language** gets `macro`, `quote … end`, `:( … )`, `$` in a `quote`, the macro call, the default value of a field in a call,
   and the type `Code`. The syntax is that of Julia.
 - **The binder** can look at the plain program to find a field (section 5).
 - **The store.** A program has one more part: the macro program that it names, or none. The results of macro calls
@@ -323,10 +326,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   equal to a new one, and the order of the calls changes nothing. Copies of the model with a deliberate fault must fail. If
   a real macro does not fit the rules, the plan stops for a decision of the owner. *It stopped:* `@document`, `@settings`,
   `@theme` and `@content_view` make fields that ordinary code uses. The owner agreed to decisions 10 and 11.
-- [ ] **Step 2: the language.** The reader, the printer and the binder know the new syntax, with the rule for a name in a
-  `quote`.
+- [x] **Step 2: the language.** The reader, the printer and the binder know the new syntax, with the rule for a name in a
+  `quote`. A program can call the parser of Giulia and gets a `Code`. Section 16 has the design.
   *Done when* text with macros gives the same tree and the same bytes again for 10,000 random programs, and each rule of
-  section 5 has a test. The rules for a field that a macro adds need the macro step, so step 4 tests them.
+  section 5 has a test. The rules for a field that a macro adds need the macro step, so step 4 tests them. A program that
+  does not call the parser is not larger than before, shown with a number.
 - [ ] **Step 3: the macro program.** A program names its macro program. The path `/macro` works in each command, and in
   `merge`, `save`, `load` and `collect`. The small merge of
   [its plan](a-merge-brings-single-definitions.md) brings one function into a macro program.
@@ -494,3 +498,273 @@ The forms need four functions that the editor has only as syntax today: `at`, `g
 - **The code of the 32 macros.** Only their calls have a new form. The port writes the 3,300 lines of the macro program.
 - **Fields whose object has no type in the code.** They keep their name, as the plan of the bound database says. Most of
   the 225 uses of `selection` are of this kind today.
+
+## 16. The design of step 2
+
+Written on 2026-12-27, before the code. All of it is a proposal, except where the text names the owner. The owner decided the form of
+`Code` on the same day ([below](#what-code-is-for-a-program)).
+
+### What is different from the day of the plan
+
+- **The conditions hold.** Step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md) is done, and the JSON editor runs since 2026-12-27.
+- **The parser is a program of Giulia now.** So a program can use it. **The owner, 2026-12-27:** "Why not make the parser of Giulia available to programs. If a program uses it it
+  stays in the executable, it works the same way as the Julia parser? What's the downside?" The owner decided on the same day: "small reader now, parser of Giulia later with the macros". The
+  small reader is the one that the editor has for its own files. The function for the parser is a part of step 2.
+- **A tree has one form for one meaning.** `x += 1` gets the tree of `x = x + 1`, and `0x1f` that of `UInt8(31)` ([the plan of the simple forms](a-program-keeps-the-simple-forms-of-julia.md)).
+  A note beside the tree keeps the spelling. A macro gets the tree, so it has fewer cases than in Julia.
+- **The editor writes `:( … )` more often than `quote`.** A count of the text found about 486 places with `:( … )` and 35 with `quote … end`, and none inside another one. So step 2 has both forms.
+
+### The forms of the tree
+
+Three new kinds of nodes are enough: 67, 68 and 69.
+
+| Form | The tree |
+|---|---|
+| `macro wrap_at(limit, target) … end` | a `NODE_FUNCTION` with the name `@wrap_at` and a `NODE_MACRO` as its last child |
+| `@wrap_at 100 function wrap end` | a `NODE_MACRO_CALL` with the name `@wrap_at`; its children are the parts of the call, as they are written |
+| `quote … end`, `:( … )` | a `NODE_QUOTE`: its first child is the code, and the others are the values of its `$`, in the order of the text; `name` says which form it is |
+| `$name`, `$(f(x))`, `$(items...)` in a `quote` | in the code, the name `$11`, `$12`, …; the value stands behind the code |
+
+**A macro is a function whose name starts with `@`, as in Julia.** Decision 1 calls it a function. So it has methods, a line `macro wrap_at end`, tests and a group with no second mechanism. `@reference` of the
+editor has three methods today. A macro and a function can have the same word, such as `@document` and `document`. Rejected: a kind of thing of its own, because each part that
+handles a function and its methods then needs a second case.
+
+**A `$` is a name with a number.** The language holds a type such as `Vector{Int}` as one name, and the name of a function, a struct or a field is a number in its node. With `$11` as a name, a
+`$` can stand in each of these places, and no other kind of node changes. Rejected: a node for `$`. It has no place in `function $name(position::Int)` or in `Vector{$type}`.
+
+The first digit is the count of the digits that follow: `$11` is value 1, and `$210` is value 10. Without it, the text `$1` with a `0` behind it is not different from `$10`. The same variable has the same number
+in one `quote`, so `$name` is `$11` at each place.
+
+**A default value of a field** in a call has the tree of a default value of an argument: a typed name with two children. A text before a field stays in the tree of a
+call, because `@settings` of the editor reads it.
+
+### What a call and a `quote` can hold
+
+Ordinary code refuses some code that a macro needs. In the parts of a call and in a `quote`, the reader takes it:
+
+| Code | Example |
+|---|---|
+| a definition, also in a `begin` block of the call | `@domain begin struct JsonNothing <: JsonDocument end end` |
+| a value as a statement | `KeyPress('n') => "Replace with null" => value` |
+| a field with a default value | `undo_capacity::Int = 100` |
+
+- **The rules for the paths of a function do not apply there,** such as "a variable has a value on each path". They hold for the code that the macro makes, and step 4 checks it.
+- **A call has two forms, as in Julia:** `@wrap_at 100 wrap` and `@wrap_at(100, wrap)`. The printer writes the first one for a call between the definitions, and the second one in an expression.
+- **Two texts are an error, because they are easy to read in a wrong way:** `@wrap_at a -b`, which has two parts in Julia, and `@wrap_at a, b`, which has one part there. The error names the clear forms.
+- **A `quote` in a `quote`** is an error. The editor has none.
+- **`@async`, `@noinline`, `@NamedTuple` and the other words of the language** stay what they are. A macro can not have such a name.
+
+### The simple forms in a `quote`
+
+[The simple forms](a-program-keeps-the-simple-forms-of-julia.md) are on a branch of their own, which lands later. Its session and this one agreed on 2026-12-27: one meaning has one
+tree, also in a `quote` and in a call. The parser itself makes the hidden variable of a form such as `low <= f(x) < high`. After the merge of the two branches, four cases need a rule:
+
+| Case | The rule |
+|---|---|
+| `low <= $x < high` and `items[$i] += 1` | The value of a `$` also gets a hidden variable, else it stands two times in the tree. |
+| `$place += 1` | An error. The parser does not know the parts of the place, so a call in it would run two times. |
+| the numbers of the hidden variables | A `quote` counts for itself. Step 4 gives each hidden variable of the made code a new number, because two texts come into one method. |
+| a `$` or a macro call as a statement in the block of `for i in a, j in b` | An error. A `break` that comes from it would leave only the inner loop. |
+
+### A call is a thing
+
+- **What it defines.** `function wrap end`, a struct, an abstract type and a constant in a call are things of the main program, and the call is their owner, as a struct is the owner of its fields. They have a
+  number and a name, and their text is in the call. A method with a body defines no function. Its name is a use, so the call also needs `function wrap end` for a new name.
+- **Which call an edit means.** A call has no name, so the binder needs a rule:
+  1. A call with the number of a call behind its name, such as `@gestures₄₁₃ …`, is this call. `giulia show` writes this number for each call that defines nothing.
+  2. A call that defines something is the call that defined it before, when no other call of the text is it.
+  3. A call with the same content as a call in the program is this call.
+  4. Each other call is new.
+- **A name in a call** is a use, as in ordinary code. A new name for `wrap` or for a used thing changes no content of a call.
+
+### A name in a `quote`
+
+- **It means a thing of the main program.** The binder gets two programs: the one of the macro, and the one that names it. It looks up the name in the second one. In step 2, only a test gives it a second
+  program. The server does it from step 3 on.
+- **Three names are different:** a variable that the `quote` itself makes, the value of a `$`, which is code of the macro, and the name of a macro call, which is a macro of the same macro program.
+- **The number stays in the content of the macro,** so a rename of the thing does not touch the macro.
+
+### What `Code` is for a program
+
+**The owner, 2026-12-27: way B.** "Yes, use our own type Code with the tree of Expr". The question was open because it decides what each macro looks like. The smallest example is a program
+that reads the text `limit + 1`:
+
+| | Way | The program writes | For and against |
+|---|---|---|---|
+| A | A type with our own words | `code.kind === :call`, `code.name === :+`, `code.parts[1]` | Each part is a `Code`, so the compiler knows its type. But each macro of the editor needs new words. |
+| B | A type `Code` with the tree of `Expr` | `code.head === :call`, `code.args[1] === :+`, `code.args[2] === :limit` | The words of Julia stay. `code.args` is a `Vector{Any}`, as in Julia, so the program asks for the type of a part when it runs. |
+| C | The `Expr` of Julia and `Meta.parse` | as B | Code of the editor needs no change. But the result must then be equal to that of Julia in each case, and it can not be. |
+
+**The reasons for B.** The macros of the editor use `head` and `args` everywhere, and the parser of Julia can check each tree of a random text. C breaks the first rule of the language, "the same result as Julia, or an error", in two places:
+
+- `Meta.parse("x += 1")` gives a tree with the head `:+=` in Julia. The tree of Giulia is that of `x = x + 1`.
+- Julia puts the number of the line before each statement of a block. A macro with one more empty line then makes other code, and each of its calls gives a new result.
+
+With B, the name `Code` shows that it is not the `Expr` of Julia. **What a part is:** a `Code`, a number, a text, a character, a `Bool`, `nothing`, or a `Symbol` for a name. The symbol `:size` in the text is
+`Code(:quote, [:size])`. In a macro, a name that is bound is not a `Symbol` but the thing, for `content(thing)` and `name(thing)` of section 6. Step 4 makes this value.
+
+`Code` is an ordinary struct in the file `parser/Code.gl`, beside `parse_code`. Step 4 lets the compiler know it by its name and its form, as `Ref`. So a program without `Code` has nothing of it.
+
+### The reader of Julia code in the editor
+
+The whole editor reads code of Julia when it runs: a file that a person opens, and the text in a hole for Julia code. The question was whether it can use `parse_code`. The count is of 2026-12-27, with
+the fourth trial of the converted editor, where 177 methods stop with a message.
+
+| What the methods need | They stop in the trial | They are not in the trial, because `Expr` or `GlobalRef` is in their first line |
+|---|---|---|
+| only the tree: `head`, `args`, `QuoteNode`, `isexpr` | 13 | 49 |
+| the tokens of a text, with the comments | 3 | |
+| a tree with the place of each node in the text | 4 | |
+| a whole file of Julia as a tree | 2 | |
+| the operators of Julia and their order (`isoperator`, `operator_precedence`) | 2 | |
+| a compiler in the executable, because they run the code | 10 | 5 |
+
+- **No method runs with `parse_code` as it is.** With `Code` in the place of `Expr`, the 62 methods of the first row have what they need, but nobody tried it. They get their tree
+  from `parse_julia`, a method of the fourth row.
+- **`parse_code` reads another language.** It got each of the 24,121 definitions and statements in the source of the editor. It gives the tree of Julia for 31 %, another tree for 24 %, such as that of a long
+  function for `f(x) = x`, and an error for 45 %. With another tree, the editor would show other code than the person wrote, without an error.
+- **A proposal, not decided: the converter takes the parser of Julia itself.** `JuliaSyntax` is Julia code with 11,137 lines in 18 files, and it uses only `Base`. Then the 71 methods of the first four
+  rows keep their text, and the result is that of Julia. `Expr`, `QuoteNode` and `GlobalRef` are then structs of the library of the converter. The parser has a `primitive type` of 16 bits, 6 lines
+  with `ccall` and 30 with `unsafe_…`. Nobody counted yet how many of its functions Giulia accepts.
+- **`parse_code` and `Code` stay for the macros of Giulia** and for a program that reads code of Giulia.
+- **The names of the parser of Giulia meet five names of the editor:** `Parser`, `parse_statement!`, `peek`, `is_before` and `find_shared_type`. The parser has 2,930 names in its 41 files, and the editor has
+  11,995. `Node` meets none. A merge keeps both things with one name, because each has its own number. Only a text that is read later needs the number. The converter already writes `peek_SqlModule` when two
+  modules have one name, so it can count the parser as one more module.
+
+### The parser as a function for a program
+
+```julia
+code = parse_code("limit + 1")
+```
+
+- **It takes a text with one expression, one statement or one definition,** as `Meta.parse`. The text is in the language of Giulia. For another text it throws a `CodeException` with the line and the message of the
+  compiler, so an editor can show the error beside the text. Not in this step: a text with many definitions, and code of Julia that Giulia does not know.
+- **It is the parser of the compiler itself, and no copy.** The branch `giulia-parser` of a store holds the files of the compiler that read a text, and `parser/Code.gl`, which makes a `Code` from the tree. The
+  server gives this branch the files beside `giulia` when a merge names it, as it makes the branch `tools`. A program takes the function with a command that exists:
+
+  ```
+  giulia merge giulia-parser main --only parse_code --with-used
+  ```
+
+  Rejected: a second parser in the library, because each new form of the language then needs two changes. Rejected: a copy in the folder `library/`, because each change of the parser must then write it again.
+- **Its things have the same numbers in each store,** or a second merge brings each of them twice. The number of a thing in a branch from files comes from the name of the branch, the kind and the name of the thing.
+- **An agent does not need to know the command.** When a program calls `parse_code` and does not have it, the error names this command.
+- **A program that does not call the parser does not get larger,** because an executable has only the methods that it can reach.
+
+### What a program with a macro does before step 4
+
+The store takes the program, and `show`, `merge`, `save` and `load` work with it. But no macro runs, so these places have an error, and all that uses them is blocked:
+
+| Place | The error |
+|---|---|
+| a macro, such as `@wrap_at` | `` the macro `@wrap_at` can not run yet: Giulia has no macro programs `` |
+| a call | `` `@wrap_at` is a macro, and Giulia can not run a macro call yet `` |
+| a use of `wrap` | `` `wrap` comes from a call of the macro `@wrap_at`, which can not run yet `` |
+
+Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and the test of the same bytes needs the way through the store.
+
+### What the parts showed
+
+**Part 1, the forms.** The parser of Julia is the measure, so the reader refuses each text that Julia reads in a way that is easy to misread, or that Giulia does not know:
+
+- **The last part of a call:** `@m a -b` has two parts, `@m - 1` is a call with `-1`, and `@m a, b` is one tuple. Each is an error that names the clear form.
+- **A constant, a `return`, a `break` or a `continue` before another part** is an error, because Julia then reads the rest as a part of it, or stops. The printer writes `@m (continue) a`.
+- **A text above a statement** in a `begin` block or in a `quote` is `@doc` in Julia. It is an error there.
+- **A `$` behind the head of a construct** in the same line, as in `while $x`, is an operator for Julia. It is an error, and `while ($x)` is the clear form.
+- **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
+- **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`. `:(a; b)` is an error that names `quote … end`, and `:(; a = 1)` is a tuple with names.
+- **A `$` in the line behind its `.` or its `::`** is an error, because Julia reads `[a.` and `$b]` in two lines as the operator `a.$`, and `@m a::` and `$b` as two parts, `a::$` and `b`.
+- **A comment behind the `end` of a `quote`** goes into the last line of its block when the `quote` is a statement, as behind the `end` of an `if`.
+- **A command in a `quote`** has its text as the name of its node, as a text has. So a `$` in it, such as the one in `` `awk '$1'` ``, is no value of the `quote`.
+- **The random programs agree with Julia.** On the final code, the reader gave the tree of Julia for 40,989 random programs with macros in 41 rounds, and the printer gave the same tree and the same bytes again for 7,893 in 10 rounds.
+  Earlier rounds, with 40 seeds each, found the rare faults that ten rounds did not show. One text ended the reader.
+  After the last changes, 40 rounds of the printer and 10 of the reader found no difference. They followed the repair of three rare faults: a line of more than 100 letters between two long parts of a call, a `$` in the line behind a `::`,
+  and the message for a list before an operator, as in `a == b... && c`.
+- **The random programs also found faults of the reader without macros.** They have one number, 238, and this branch corrects them:
+  - `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement.
+  - The reader took `with(values..., NAME => 1)`, `hasmethod(values...)` and `invoke(values...)`, which the checker refuses. Now the reader refuses them, with a message that says what to write.
+  - `giulia show` printed `(+)(values...)` as `+(values...)`, and the parser refuses this text. Now the printer writes the parentheses.
+
+  **None of them gives a wrong result.** 76 calls with the compiler of `main` (046972585) showed it: the checker refuses all 18 with `with`, `hasmethod` and `invoke`. It takes 40 calls of an operator: 39 give the value or the
+  exception of Julia, and one stops at a limit that `a * b` has too. So `(+)(values...)` stays in the language.
+  **A proposal, not built:** the parser also takes `+(values...)`, which has the same tree in Julia. `main` refuses it with a message.
+- **A definition in a call inside of a function** is an error, because a function can not define things of the program.
+- **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
+  `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.
+
+**Part 2, a call is a thing:**
+
+- **A definition keeps its number, its methods and its fields** when it goes from the program into a call, out of it, or from one call to another one. Two definitions of one thing are an error that names both.
+- **A merge keeps a deleted call** while something that only this call defines has a method. This is the rule of a function that one side deleted. When the other side took the function out of the call, the
+  function gets a line of its own directly before the method.
+- **In the store, a call has members,** as a struct has its fields. No table of the store changed.
+- **The server in Julia, which only tests use, knows no call.** It refuses such a program with an error. The work for a second form of these rules has no use, because step 4 needs the server in Giulia.
+- **`giulia bind` gives the uses of a macro only to another macro,** also when the first one was deleted, and a macro takes no other uses. A call has a `@` before the name, so a function in its place gave the text
+  `@ouble 1` for the function `double`, and `save` wrote this text into git. This was fault 248, only on this branch.
+- **The errors before step 4 came in this part,** because the compiler stopped with a fault at a program with a call.
+- **One thing looks strange until step 4:** `giulia show` writes `line.size₁₆` with the number for a field of a struct in a call. The compiler knows no layout of this struct yet, so it can not say that
+  `line.size` means the same.
+- **The order of the text has no effect** when a struct leaves a call: its fields keep their numbers also when the struct stands behind the call.
+
+**Part 3, a name in a `quote`:**
+
+- **A program of macros holds the program that it writes code for,** in the field `quoted_programs`. The list has one program or none. In step 2 only a test fills it. The
+  server fills it from step 3 on, and until then a name in a `quote` stays as it is written.
+- **The names that the second program does not see:** a variable and a definition of the `quote` itself, the value of a `$`, a field after a dot, and a macro. A macro is a thing of the macro program.
+- **A new name in the other program** changes only the text that `show` writes, because the content of the macro has the number. When a variable of the `quote` has the shown name, the thing gets its number
+  behind its name, as `position₄`.
+- **A name that means nothing** stays open and is no error, because the macro can come before the function. It does not bind later by itself. Step 3 decides when it does.
+- **Three questions for step 3:** what the program says when somebody deletes a thing that a macro names, what a check of the shown names costs in a large program, and how `uses` answers for two programs.
+- **Code for a macro takes each constant** that Julia takes, such as `const PLUS = +` and `const DEPTH = ScopedValue($value)`. In a program, the name of an operator as a value and a first value that needs a call stay
+  errors.
+- **The comparison with the parser of Julia found one old fault:** the parser took `catch x:y`, where Julia reads one value and stops with an error. It is an error now.
+
+**Part 4, `Code` and `parse_code`.** All of it is a proposal of this session, except the type `Code` itself:
+
+- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs about half of the 1,321 definitions. It takes texts that no program can
+  have, such as a struct with two equal fields, and then an editor shows no error for them.
+- **`Code` stands beside `parse_code` and not in the library.** So it has one definition with one number, also in a program without the library.
+- **The branch has the name `giulia-parser`.** The design had the name `parser`, but agents name a branch after their work, and `parser` is then a likely name.
+- **The branch has 41 files and not the whole compiler,** which has 89 with the parser. It then needs 1.9 s and 32 MB in a store, against 5.7 s and 94 MB. Definitions of these files that `parse_code` does not use name things that the branch does not have.
+  They have errors in the branch, and no merge of `parse_code` brings them.
+- **The numbers come from a hash,** in the way that a group has its number. Rejected: a file with the numbers beside the files, as the library has one, because each change of the compiler must then write it again. A renamed
+  definition of the parser is a new thing for a program that has the old one.
+- **Each merge from the branch first gives it the files of the server.** So after a new version of Giulia, the branch gets a second program, and a merge with `--known` starts from the version that the main program has. Rejected: an
+  agent deletes the branch and merges again. Then the two versions have no common one, and each changed definition is a question.
+- **The names of the parser are names of the program that takes it.** A text with `struct Node` in such a program changes the struct of the parser. This is the largest cost of the function today, and only modules or a
+  program of its own can end it. A macro does not have this problem, because it calls the parser in the macro program.
+- **Two stores with two versions of the parser** can exchange their programs. A test by hand with one changed, one new and one renamed function gave one question in each direction.
+- **The sizes** of an executable that prints one line, at level 2:
+
+  | The program | Bytes | Functions |
+  | --- | --- | --- |
+  | without the merge | 332,321 | 4 |
+  | with the merge, without a call | 332,321 | 4 |
+  | with a call of `parse_code` | 929,057 | 879 |
+
+  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 876 functions in 7.2 s.
+- **The trees agree with the parser of Julia:** in 4,863 random texts with macros, in 1,076 definitions of the compiler, and in 682 texts that a random change made from a program with each form. No tree was different. Julia
+  has two trees for one meaning in some cases, and [the document of the parser](../../documentation/package/parser/parser.md#what-a-code-is) has the list.
+- **One limit for the macros of step 4:** the language has no symbol with the name of a keyword or of an operator. A macro that asks for `:if` or `:(=)` must write `Symbol("if")` and `Symbol("=")`.
+
+### The merge with the work of other branches
+
+The branch got the changes of 297 commits before its land (2026-12-28). Two of them changed a form that the code for a macro has too:
+
+- **A constant can have each value and a written type** ([decision 266](../../documentation/design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it)). So `const NAME = f(1)` has
+  one tree in a program, in a `quote` and with a macro call as its value, and the tree of a `Code` has the written type. Rejected: the shorter tree that this branch had in a `quote`, because one meaning has one tree.
+- **`name::Type = value` is an assignment with a type.** So a field with a default value reads its type from there.
+- **The random programs found a third effect:** a comment in a macro call that is the value of a constant moved, because the new tree of a constant has a block of its own.
+- **A definition in the call of a macro has no slot,** and the search for the code of a constant now knows this. Before, `giulia collect` stopped with a fault for a store with such a constant.
+
+### The parts
+
+The number of parts is fixed. Each one ends with its near tests green, the documents up to date, and one commit.
+
+- [x] **Part 1: the parser, the reader and the printer** know the forms. *Done when* 10,000 random programs with macros give the same tree and the same bytes again, the reader with the parser of Julia gives the
+  same trees, and the new form of each of the 32 macros of [real-macros.jl](../../probe/real-macros.jl) goes through both.
+- [x] **Part 2: a call is a thing,** with what it defines, its uses, its number in an edit, a rename, a merge, and `save` and `load`. *Done when* each rule of section 5 has a test, except for the fields that a
+  macro adds.
+- [x] **Part 3: a name in a `quote`,** with two programs, and the errors before step 4. *Done when* each rule for a name and each of the three errors has a test.
+- [x] **Part 4: `Code` and `parse_code`.** *Done when* random texts give the tree that the parser of Julia gives, without the lines and with one form for one meaning, and the three sizes are in this section.
+- [x] **Part 5: the documents,** with decision 273. *Done when* no document says that the language has no macros.

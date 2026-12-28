@@ -180,7 +180,7 @@ function read_text!(bound::BoundProgram, text::String, group_name::String, is_wh
             push!(bound.error_lines, reading.error_lines[index] + part.line_count)
             push!(bound.error_messages, reading.error_messages[index])
         end
-        push!(edits, TextEdit(bound, 0, false, is_whole, 0, 2 * length(reading.definitions), String[], reading, Int[]))
+        push!(edits, TextEdit(bound, 0, false, is_whole, 0, 2 * length(reading.definitions), String[], reading, Int[], Vector{Int}[]))
     end
     if length(bound.error_lines) > 0
         return TextEdit[]
@@ -259,7 +259,9 @@ function set_whole_text!(bound::BoundProgram, text::String, group_name::String)
     end
     mark_given!(whole)
     for index in 1:length(bound.things)
-        if load_thing!(bound, index).kind == NODE_FUNCTION && is_missing(whole, index)
+        # The content of a method, or of a call of a macro that defines nothing, says which one it is. What another call defined can be in a call of the text now.
+        kind = load_thing!(bound, index).kind
+        if (kind == NODE_FUNCTION || kind == NODE_MACRO_CALL) && is_missing(whole, index)
             remove_thing!(bound, index)
         end
     end
@@ -279,9 +281,9 @@ function set_whole_text!(bound::BoundProgram, text::String, group_name::String)
     end
 end
 
-# Whether the text is about the group of a thing.
+# Whether the text is about the group of a thing, or about that of the call of a macro that defines it.
 function is_covered(whole::WholeEdit, index::Int)
-    group = load_thing!(whole.bound, index).group
+    group = load_thing!(whole.bound, get_defining_thing(whole.bound, index)).group
     return group != 0 && get_entry(whole.covered, group) == 1
 end
 
@@ -330,6 +332,12 @@ function mark_given!(whole::WholeEdit)
     for edit in whole.edits
         for place in 1:length(edit.things)
             index = edit.things[place]
+            for defined in edit.defined_things[place]
+                set_entry!(whole.given, defined, 1)
+            end
+            if index == 0
+                continue                     # a call of a macro that `find_equal_call!` finds later
+            end
             set_entry!(whole.given, index, 1)
             definition = edit.reading.definitions[place]
             if definition.tree.kind == NODE_FUNCTION_NAME
@@ -346,7 +354,7 @@ function remove_left_out_things!(whole::WholeEdit)
         thing = load_thing!(bound, index)
         if thing.kind == NODE_FUNCTION_NAME && get_entry(whole.given, index) == 0
             remove_left_out_function!(whole, index)
-        elseif thing.kind != NODE_FUNCTION && is_missing(whole, index)
+        elseif thing.kind != NODE_FUNCTION && !is_macro_call_thing(thing) && is_missing(whole, index)
             remove_left_out_definition!(whole, index)
         end
     end
@@ -356,7 +364,7 @@ end
 # The function goes directly before the first of these methods, where no text needs its line.
 function remove_left_out_definition!(whole::WholeEdit, index::Int)
     bound = whole.bound
-    remove_thing!(bound, index)
+    leave_definition!(bound, index)
     has_method = false
     for member in load_members!(bound, index)
         has_method = has_method || load_thing!(bound, member).kind == NODE_FUNCTION && !is_covered(whole, member)
@@ -395,8 +403,9 @@ function remove_left_out_function!(whole::WholeEdit, index::Int)
             has_lost_method = true
         end
     end
-    if !is_language_thing(thing) && length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method && !has_function_text(thing))
-        remove_thing!(bound, index)
+    is_line_there = !is_covered(whole, index) && (is_defined_in_call(thing) || has_function_text(thing))
+    if !is_language_thing(thing) && length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method) && !is_line_there
+        leave_definition!(bound, index)
     end
 end
 
@@ -405,26 +414,27 @@ function check_shared_names!(whole::WholeEdit)
     bound = whole.bound
     for edit in whole.edits
         for definition in edit.reading.definitions
-            if !is_name_with_number(bound, definition.tree.name)
-                entry = get_named_things!(bound, definition.tree.name)
-                if length(entry.things) > 1
-                    refuse_shared_name!(bound, definition.tree.name, entry.things)
+            nodes = list_defined_nodes(edit.reading.names, definition.tree)
+            if definition.tree.kind != NODE_MACRO_CALL
+                push!(nodes, definition.tree)
+            end
+            for node in nodes
+                if !is_name_with_number(bound, node.name)
+                    entry = get_named_things!(bound, node.name)
+                    if length(entry.things) > 1
+                        refuse_shared_name!(bound, node.name, entry.things)
+                    end
                 end
             end
         end
     end
 end
 
-# The content of a function without a comment and without a set.
-function make_function_line(bound::BoundProgram, index::Int)
-    return print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, load_thing!(bound, index).number, Node[]), Note[])
-end
-
 # Whether the line of a function goes before its first method in the text. It does not leave another group where the function has a method. A
 # struct has its own definition in the text, and a function of the language has no line.
 function is_line_following(whole::WholeEdit, owner::Int)
     thing = load_thing!(whole.bound, owner)
-    if thing.kind != NODE_FUNCTION_NAME || is_language_thing(thing) || get_entry(whole.lines, owner) != LINE_FOLLOWS
+    if thing.kind != NODE_FUNCTION_NAME || is_language_thing(thing) || is_defined_in_call(thing) || get_entry(whole.lines, owner) != LINE_FOLLOWS
         return false
     elseif is_covered(whole, owner)
         return true

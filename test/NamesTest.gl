@@ -337,6 +337,17 @@ function test_names_that_no_function_can_have_are_in_order()
     return has_eval && has_include && length(words) > 200
 end
 
+# The names that no macro can have are in the order of their bytes too, and `@show` is one of them.
+function test_names_that_no_macro_can_have_are_in_order()
+    words = split_words(JULIA_MACROS)
+    for index in 2:length(words)
+        if !is_text_before(words[index - 1], words[index])
+            return false
+        end
+    end
+    return is_julia_macro("show") && !is_julia_macro("sho") && !is_julia_macro("shows") && !is_julia_name("show")
+end
+
 # Two operators have the same order as in Julia. `<|` is not in the language, so it is not in this list.
 function test_names_give_the_operators_the_order_of_julia()
     return find_wrong_rank([

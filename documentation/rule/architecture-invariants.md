@@ -64,7 +64,7 @@ questions is not in the record, so an edit of that input leaves a stale answer.
   [decision 266](../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
 - **In the code:** a program computes the value of a constant at its first use, without an effect that the program can see, and puts it into read-only memory.
 - **Why it matters:** a copy of a process, a holder and a kept result are all correct only because a function depends on its arguments alone.
-- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` ``
+- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro ``
   ([Parser.gl](../../compiler/Parser.gl), [language.md](../package/compiler/language.md)).
 
 ### GAR-COMPILER-IN-ITS-LANGUAGE

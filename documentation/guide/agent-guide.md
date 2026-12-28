@@ -20,7 +20,7 @@ end.
 6. Bring your work into `main` with `store/giulia merge agent-a main --message "why you made this change"`. If the answer contains `refused`, a test or a definition is broken, and `main` did not
    change. Repeat step 5, fix the problem in your branch, and merge again.
 
-Do not change the branches `server` and `tools`. If a command says that no server has the store open, ask the user to start it.
+Do not change the branches `server`, `tools` and `giulia-parser`. If a command says that no server has the store open, ask the user to start it.
 
 ## The commands
 
@@ -124,7 +124,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
 - Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,
   the method is selected when the program runs. The compiler refuses a few of these calls and says so.
-- There are no comprehensions, broadcasts, macros or modules, and no `using`.
+- There are no comprehensions, broadcasts or modules, and no `using`. A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
   `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, not with `*`. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
@@ -138,6 +138,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   ignore the list.
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`. There is no `*` for texts, so write
   `string(text, part)`. `strip`, `replace` and `findfirst` work as in Julia.
+- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
+  ([the parser for a program](../package/parser/parser.md)).
 - For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)`, `occursin(pattern, text)`, and `replace`, `split`, `findall`, `startswith` and the others with a pattern work as in Julia. In the place of `s"\1"`, write `SubstitutionString("\\1")`. A group such as `found[1]` can be `nothing`, so write `String(found[1])` where a
   function needs a text, as in `parse(Int, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and

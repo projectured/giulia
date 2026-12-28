@@ -10,7 +10,9 @@ function get_exact_name(bound::BoundProgram, index::Int)::String
         return show_value_slots(combine_texts([get_exact_name(bound, thing.owner), write_names(bound, types)]))
     end
     name = get_thing_name(bound, index)
-    if is_language_thing(thing)
+    if is_macro_call_thing(thing)
+        name = get_shown_macro_name(bound, get_called_macro(bound, index))
+    elseif is_language_thing(thing)
         return name
     end
     size = ncodeunits(name)
@@ -22,6 +24,15 @@ function get_exact_name(bound::BoundProgram, index::Int)::String
     append_short_number!(bytes, thing.short_number)
     append_text!(bytes, get_text_part(name, size + 1, ncodeunits(name)))
     return make_text(bytes)
+end
+
+# The name of the macro in a call without a number. `name` is the long number of the macro, or a name that no thing has.
+function get_shown_macro_name(bound::BoundProgram, name::Int)
+    text = get_text(bound.program.names, name)
+    if is_thing_number(text)
+        return get_thing_name(bound, get_thing!(bound, name))
+    end
+    return text
 end
 
 # Whether a name alone means this thing, where no variable has it. For a field, the struct of the object is known.
@@ -65,7 +76,7 @@ function write_names(bound::BoundProgram, text::String)::String
         if has_thing_number(text, first)
             thing = find_known_thing!(bound, get_number!(bound.program.names, get_text_part(text, first, first + THING_NUMBER_SIZE - 1)))
         end
-        if thing == 0 || load_thing!(bound, thing).name == 0
+        if thing == 0 || load_thing!(bound, thing).name == 0 && !is_macro_call_thing(load_thing!(bound, thing))
             push!(bytes, codeunit(text, index))
             index = index + 1
         else
@@ -89,6 +100,7 @@ function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Boo
         unfit = answer.field_nodes
     end
     definition = show_names!(bound, read_content(bound, index), unfit, is_for_file)
+    show_call_number!(bound, index, definition.tree, is_for_file)
     for method in list_inner_methods(bound, index)
         add_inner_method!(definition, make_shown_definition(bound, method, is_for_file))
     end
@@ -155,7 +167,7 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
         if is_thing_number(get_text(names, name))
             thing = get_thing!(bound, name)
             shown = get_number!(names, get_shown_name(bound, thing))
-            is_defined = use.role == USE_OWNER || use.role == USE_MEMBER
+            is_defined = use.role == USE_OWNER || use.role == USE_MEMBER || use.role == USE_DEFINED
             # A type parameter hides also the name of the method before the braces, as in `T₃{T}(value)`.
             is_before_braces = use.role == USE_OWNER && has_name_braces(use.node)
             is_hidden = (!is_defined || is_before_braces) && use.role != USE_FIELD && has_number(variables, shown) ||
@@ -166,7 +178,58 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
             set_used_name!(names, use, shown)
         end
     end
+    show_quoted_names!(bound, definition.tree)
     return definition
+end
+
+# Put the names of the program that the code of a `quote` goes into in the place of its long numbers.
+function show_quoted_names!(bound::BoundProgram, tree::Node)
+    names = bound.program.names
+    for quoted in bound.quoted_programs
+        for node in list_quotes(tree)
+            variables = collect_quote_variables(names, node)
+            add_closure_variables!(variables, names, node.children[1])
+            for use in collect_quote_uses(names, node)
+                name = get_used_name(names, use)
+                if is_thing_number(get_text(names, name))
+                    thing = get_thing!(quoted, get_number!(quoted.program.names, get_text(names, name)))
+                    shown = get_number!(names, get_shown_name(quoted, thing))
+                    if has_number(variables, shown)
+                        shown = get_number!(names, get_exact_name(quoted, thing))
+                    end
+                    set_used_name!(names, use, shown)
+                end
+            end
+        end
+    end
+end
+
+# The things of the program that the code of a `quote` goes into, for each name in a definition that means one.
+function list_quoted_things(bound::BoundProgram, quoted::BoundProgram, index::Int)
+    names = bound.program.names
+    things = Int[]
+    thing = load_thing!(bound, index)
+    if thing.content != "" && thing.kind != KIND_GROUP
+        definition = read_content(bound, index)
+        for node in list_quotes(definition.tree)
+            for use in collect_quote_uses(names, node)
+                name = get_text(names, get_used_name(names, use))
+                if is_thing_number(name)
+                    push!(things, get_thing!(quoted, get_number!(quoted.program.names, name)))
+                end
+            end
+        end
+    end
+    return things
+end
+
+# Put the number of a call of a macro behind the name of its macro. What a call defines shows an agent which call it is, so the text for an agent has this number only when the call
+# defines nothing.
+function show_call_number!(bound::BoundProgram, index::Int, tree::Node, is_for_file::Bool)
+    names = bound.program.names
+    if tree.kind == NODE_MACRO_CALL && (is_for_file || length(list_defined_nodes(names, tree)) == 0)
+        tree.name = get_number!(names, get_exact_name(bound, index))
+    end
 end
 
 # The line of each of some nodes in this text.
@@ -349,9 +412,13 @@ function find_code_thing(bound::BoundProgram, slot::Int)
     return find_slot_thing(bound, definition)
 end
 
-# Whether the text of a group has a thing. The line of a function without a comment and without a set says nothing that its methods do not say.
+# Whether the text of a group has a thing. The line of a function without a comment and without a set says nothing that its methods do not say, and what the call of a
+# macro defines has its text in the call.
 function has_shown_text(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
+    if is_defined_in_call(thing)
+        return false
+    end
     return thing.kind != NODE_FUNCTION_NAME || length(load_members!(bound, index)) == 0 || has_function_text(thing)
 end
 

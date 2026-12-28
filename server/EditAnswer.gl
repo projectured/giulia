@@ -309,10 +309,8 @@ end
 # owner, the merge brings it back for the method, and the branch can have none of these names.
 function list_owner_names(edited::BoundProgram, owner::Int)
     names = copy(load_thing!(edited, owner).uses)
-    if is_struct_thing(load_thing!(edited, owner))
-        for field in list_struct_fields(edited, owner)
-            push!(names, field)
-        end
+    for inner in list_inner_things(edited, owner)
+        push!(names, inner)
     end
     return names
 end
@@ -641,14 +639,14 @@ end
 # The change of a thing from its parts `before`, or "" for one that says nothing to an agent.
 function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_given::Bool)
     thing = load_thing!(bound, index)
-    if before.content == "" && thing.content != ""
+    if before.content == "" && thing.content != "" && before.kind == KIND_NONE
         return "added"
-    elseif before.content != "" && thing.content == ""
+    elseif before.content != "" && thing.content == "" && thing.kind == KIND_NONE
         return "removed"
     elseif before.content != thing.content || before.requires != thing.requires || before.provides != thing.provides || before.declares != thing.declares ||
            before.keeps != thing.keeps
-        # A text that leaves a struct out makes its thing a function when a method of it stays.
-        if is_given || before.kind != thing.kind
+        # A text that leaves a struct out makes its thing a function when a method of it stays. A definition can also go into the call of a macro, or leave it.
+        if is_given || before.kind != thing.kind || (before.content == "") != (thing.content == "")
             return "changed"
         end
         return "bound"
@@ -868,7 +866,7 @@ function list_same_names(bound::BoundProgram, changed::ChangedThings)
                 set_value!(is_listed, index, 1)
             end
             push!(found, fields)
-        elseif thing.content != "" && thing.name != 0 && (before.content == "" || before.name != thing.name) && !has_number(names, thing.name)
+        elseif (thing.content != "" || is_defined_in_call(thing)) && thing.name != 0 && (before.kind == KIND_NONE || before.name != thing.name) && !has_number(names, thing.name)
             push!(names, thing.name)
             push!(found, find_things(bound, get_text(bound.program.names, thing.name)))
         end

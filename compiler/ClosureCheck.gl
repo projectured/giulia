@@ -574,9 +574,13 @@ function describe_called_closure(checker::FunctionChecker, node::Node)
     return get_text(checker.program.names, called.type)
 end
 
-# Whether a name is that of a function of the program, with or without a method.
+# Whether a name is that of a function of the program, with or without a method. Before the macros run, a function without a method that a call of a macro defines is none.
 function is_function_name(program::Program, name::Int)
-    return length(list_methods(program, name)) > 0 || is_thing_number(get_text(program.names, name)) && has_thing(program, name) && !is_constant(program, name)
+    if length(list_methods(program, name)) > 0
+        return true
+    end
+    kind = ask_tree_kind(program, name)
+    return is_thing_number(get_text(program.names, name)) && has_thing(program, name) && kind != NODE_CONSTANT && kind != NODE_MACRO_CALL
 end
 
 # ---------------------------------------------------------------------------------------------------------------------- the type of a value

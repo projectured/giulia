@@ -34,11 +34,11 @@ struct Node
     children::Vector{Node}
 end
 
-const (JULIA_NAMES, NAMES) = let
-    names, lines... = ask_compiler("names")
+const (JULIA_NAMES, JULIA_MACROS, NAMES) = let
+    names, macros, lines... = ask_compiler("names")
     parts = split.(lines, ' '; limit = 2)
     texts = String.(last.(parts))
-    names, NameTable(texts, Dict(text => number for (number, text) in enumerate(texts)), parse.(Int, first.(parts)))
+    names, macros, NameTable(texts, Dict(text => number for (number, text) in enumerate(texts)), parse.(Int, first.(parts)))
 end
 
 const NAME_EXCEPTION, NAME_SYMBOL, NAME_TUPLE, NAME_NAMED_TUPLE = "Exception", "Symbol", "Tuple", "NamedTuple"

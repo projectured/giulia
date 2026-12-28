@@ -7,7 +7,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a call with a list" => LIST_CALL_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM, "a task" => TASK_PROGRAM,
-                                                          "the condition of a struct" => MAINTAINED_PROGRAM, "a command" => COMMAND_PROGRAM)
+                                                          "the condition of a struct" => MAINTAINED_PROGRAM, "a macro" => MACRO_PROGRAM, "a command" => COMMAND_PROGRAM)
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     end
@@ -64,6 +64,11 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     values = ["a...", "a.b...", "a[1]...", "g(a)...", "[a, b]...", "(a, b)...", "a ...", "a\n...", "(a + b)...", "a + b...", "a ? b : x...", "a == b...", "a && b...", "a::Int...", "-a...", "1:2...", "\"a\"...", "1...", "a => b..."]
     @test compare_statements([replace(list, "@" => value) for list in lists for value in values]).different == 0
     @test compare_statements([replace(list, "@" => value) for list in lists[1:7] for value in values[1:12]]).accepted == 70
+    # Julia gives an operator such as `&&` the list before it. The language has no such value.
+    list_values = ["$place$value$sign c" for place in ("", "return ", "x = ", "x = f(a, ", "x = [", "x = (a, ") for value in ("a...", "a + b ...", "a == b...", "a && b...", "a ? b : b...")
+                   for sign in (" &&", "||", " ==", "\n &&", " |>", " =>", " ? a :", " ->", " +", ":", " in", " isa", " .==")]
+    @test compare_statements([contains(text, "f(a, ") || contains(text, "(a, ") ? "$text)" : contains(text, "[") ? "$text]" : text for text in list_values]).different == 0
+    @test compare_statements(["x = a ? b... : a", "f(a == b + 1 ... && f(a))", "return a == b + 1 ...  && f(a)", "x = [a... b...]", "if a...\nend", "while a... && b\nend"]).different == 0
     heads = ["(@)", "(a, @)", "(@, a)", "(a = 1, @)", "(@; a = 1)", "(; @)", "(a; @)", "(@,)", "(a, @, b...)", "(@, a::Int = 1)"]
     names = ["b...", "b::Int...", "::Int...", "b::Vector{Int}...", "b... = 1", "b...::Int", "(b, c)...", "b::T... where T", "1...", "b.c...", "b ...", "b::Vararg{Int}"]
     definitions = ["function f$(replace(head, "@" => name))\n return 1\nend" for head in heads for name in names]
@@ -160,6 +165,10 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
     @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
     @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
+    write_text(value) = "function f(x)\n return \"a$value b\"\nend"
+    @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
+    stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
+    @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
     # A small round. The kind `reader` of `comparison/compare.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0

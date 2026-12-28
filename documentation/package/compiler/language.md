@@ -1467,7 +1467,7 @@ end
 | a method that takes each number of values | `cells::Cell...` or `cells...` as the last argument before the `;`. In the body, `cells` is a tuple. |
 | the same with a type parameter | `items::T...` with `where {T}`: all values have one type |
 | an array with the elements of a list | `[title, row...]` or `Cell[cell, row...]`, with a list at each place |
-| a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;` |
+| a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;`. An operator stands in parentheses: `(+)(pair...)`. |
 
 - **The method and its errors have the slot `count_cells(String, Vararg{Cell})`,** as Julia lowers the text.
 - **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. Julia compares the types from the
@@ -2259,6 +2259,45 @@ end
 - **A method with type parameters has the same check for each type.** When only the run knows the type of the value, its [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method) makes the check. The
   compiler does not show there that the condition only reads, because the methods that the condition calls are not known.
 
+## Macros
+
+A program can hold a macro, its calls and a `quote`. No macro runs yet. [The plan of the macros](../../../plan/pending/the-macros-are-a-program-of-their-own.md) says what comes next.
+
+```julia
+macro wrap_at end
+
+macro wrap_at(limit, target)
+    name = get_name(target)
+    return quote
+        function $name(position::Int)
+            if position == $limit
+                return 1
+            end
+            return position + 1
+        end
+    end
+end
+
+@wrap_at 100 function wrap end
+```
+
+| Form | What it is |
+| --- | --- |
+| `macro wrap_at end` | the line of a macro, as `function wrap end` for a function |
+| `macro wrap_at(limit, target) … end` | a method of a macro. It has the arguments of a function, but no keywords and no result type. |
+| `@wrap_at 100 wrap`, `@wrap_at(100, wrap)` | a call. It stands between the definitions, as a statement, or as a value. The two forms have one tree. The printer writes the first one for a definition and for a statement, and the second one for a value. |
+| `quote … end`, `:( … )` | a piece of code as a value. As in Julia, `:(name)` is the symbol `:name`, `:(1)` is the number itself, and `:(begin … end)` is `quote … end`. |
+| `$name`, `$(f(x))`, `$(list...)` | in a `quote`: the code that a value of the macro holds, or each element of a list. It can stand at each place of a name, as in `function $name(x::$type)`. |
+
+- **The name of a macro starts with `@`,** so a macro and a function can have one word. A macro can not have the name of a macro of Julia, such as `@show`.
+- **The parts of a call and the code of a `quote` are code for a macro.** So they can hold what a function can not: a definition, a value as a statement, a `begin … end` as a value, a constant whose value is an operator, a field with a default value,
+  and a text before a field. The rules for the paths of a function, such as "a variable has a value on each path", do not hold there.
+- **The value of a `$` is code of the function around the `quote`.** The rules of this function hold for it.
+- **A form that a reader can misunderstand is an error,** and the error names the clear form. Examples are `@m a -b`, which has two parts in Julia, and `@m a, b`, which has one part there. A text above a statement is an error too,
+  because Julia reads it as a call of its macro `@doc`.
+- **A `quote` stands in no other `quote`,** and the code in a text of a `quote` holds no `$` with a value of the macro.
+- **A program can read code from a text** with [`parse_code`](../parser/parser.md), which gives the tree of the code as a value.
+
 ## What the compiler says about a text that it rejects
 
 The parser knows the syntax of Julia so far that it finds the end of each construct. So a construct outside the language gives a message at its
@@ -2384,7 +2423,7 @@ end
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |
 | `` `convert` needs a type and a value, …``, ``the first value of `convert` is a type, …`` | another form of the call |
 | ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
-| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)`, `:(a)` or `:1` |
+| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
 | ``` `round` takes only the keyword `digits` with one number, …``` | `round(x; sigdigits = 3)`, `round(Int, x; digits = 1)` |
@@ -2396,7 +2435,22 @@ end
 | ``` `rem` takes no type in the language yet; …``` | `x % UInt8` or `rem(x, UInt8)`, which gives the low bits of `x` in Julia |
 | ``this is the function `div`, and `div` is a variable here; …`` | the sign `÷` or `%` as a value, such as `reduce(÷, items)`, in a function that has a variable with the name `div` or `rem` |
 | ``the characters of a text can not change; make a new text`` | `text[index] = character` |
-| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` `` | another construct at the top level |
+| ``write a macro as `macro name(argument) … end`, without a result type and without keywords, or its line as `macro name end` `` | a macro with a keyword or with a result type, or `macro name … end` without parentheses |
+| ``write the call of a macro as `@name value other` or as `@name(value, other)` `` | a sign or a bracket behind the name of a macro or behind its last part, as in `@name[1]` and `@name - 1` |
+| ``Julia gives a macro the values around this `,` as one tuple; write `@name(value, other)` for two values, or `@name (value, other)` for a tuple`` | a `,` in the line of a call without parentheses, as in `@name value, other` |
+| ``a constant, a `return`, a `break` and a `continue` without parentheses are the last part of the call of a macro, because Julia reads no other part behind them`` | `@name const A = 1 other`, `@name return a b` and `@name continue a` |
+| ``a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one`` | `@name value -other`, which gives the macro two values |
+| ``a `quote` in a `quote` is not in the language; make the inner one in a function of its own`` | `:(f(:(a + 1)))` |
+| ``write a value in a `quote` as `$name`, as `$(value)`, or as `$(list...)` for the elements of a list`` | `$1`, `$"text"` or `$(a, b)` in a `quote` |
+| ``write the `$` in the line of the `.` or of the `::` before it, because Julia reads a `$` in the next line as an operator`` | `:([value.` or `:(@log value::` in one line, and `$name])` or `$name)` in the next one |
+| ``` `:( … )` holds one value; write more than one statement as `quote … end` ``` | `:(a; b = 1)`. As in Julia, `:(; a = 1)` is a tuple with names. |
+| ``the code in a text of a `quote` holds no value of the macro; write `string("a ", $name)`, or make the whole text outside of the `quote` `` | `:("$($name)")`. The text `"$name"` in a `quote` has the variable `name` of the made code. |
+| ``Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment`` | a text above a statement in a `begin … end` of a call or in a `quote` |
+| ``write the whole name as one value of the `quote`, as `function $name(value)`, where `name` has the value `:(Base.length)` `` | `function Base.$name(value) … end` in a `quote` |
+| ``Julia gives this `$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `$` `` | `:$name` in a `quote` |
+| ``a new line is missing before this `$` `` | a `$` behind the head of a construct in the same line, as in `if a $b`. Julia reads it as an operator. |
+| ``a macro can not have the name @show, because Julia uses it`` | `macro show(value) … end` |
+| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
@@ -2589,6 +2643,8 @@ end
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| ``the call of an operator with a list has the operator in parentheses, as in `(+)(pair...)`; for the elements of an array, write `reduce(+, numbers)` `` | `+(pair...)` and `!(values...)` |
+| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `enumerate(values...)` and `zip(values...)` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
@@ -2635,13 +2691,13 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros but `@async` and `@noinline`, no global state but the scoped values, and one thread. Its library has [the dictionaries and the sets](../library/library.md#the-dictionaries), and [the files](../library/library.md#files).
+A program can hold [macros](#macros), but no macro runs yet. Of those of Julia, the language has only `@async`, `@noinline` and `@NamedTuple`. The language has no global state but the scoped values, and one thread. Its library has [the dictionaries and the sets](../library/library.md#the-dictionaries), and [the files](../library/library.md#files).
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
 | `Val{:name}` and `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
-| macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
+| the run of a macro | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | a call that selects by the types in a tuple, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
@@ -2695,8 +2751,8 @@ Each of them has a plan:
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language.
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
-- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
-  value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
+- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator and a number
+  after `:`, such as `:end`, `:+` and `:1`. A value in parentheses after `:` is [code for a macro](#macros).
 - Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.

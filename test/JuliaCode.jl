@@ -1,0 +1,129 @@
+# The code of a text with the parser of Julia, in the forms of `parse_code` of `parser/Code.gl`. A `Code` is an `Expr` here.
+
+"""
+A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, a function with
+a `=`, an `elseif`, `a + b + c`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
+"""
+change_code(value) = value
+change_code(value::QuoteNode) = value.value isa Union{Symbol,Expr} ? Expr(:quote, change_code(value.value)) : value.value
+
+is_line(value) = value isa LineNumberNode
+change_codes(values) = map(change_code, filter(!is_line, values))
+is_signature(value) = Meta.isexpr(value, :call) || Meta.isexpr(value, :(::), 2) && Meta.isexpr(value.args[1], :call)
+
+function change_code(value::Expr)
+    (; head, args) = value
+    if head === :call
+        return change_call(args)
+    elseif head === :do
+        call, closure = args
+        place = Meta.isexpr(get(call.args, 2, nothing), :parameters) ? 3 : 2
+        return change_code(Expr(:call, call.args[1:(place - 1)]..., closure, call.args[place:end]...))
+    elseif head === :-> || head === :function && Meta.isexpr(args[1], :tuple)
+        arguments = Meta.isexpr(args[1], :tuple) ? args[1].args : args[1:1]
+        return Expr(:->, Expr(:tuple, map(change_argument, arguments)...), change_code(args[2]))
+    elseif head in (:function, :macro) && length(args) == 2 || head === :(=) && is_signature(args[1])
+        return Expr(head === :macro ? :macro : :function, change_signature(args[1]), change_code(args[2]))
+    elseif head in (:if, :elseif) && Meta.isexpr(args[2], :block)
+        condition = Meta.isexpr(args[1], :block) ? last(args[1].args) : args[1]
+        others = length(args) == 2 ? Expr(:block) : Meta.isexpr(args[3], :elseif) ? Expr(:block, change_code(args[3])) : change_code(args[3])
+        return Expr(:if, change_code(condition), change_code(args[2]), (isempty(others.args) ? () : (others,))...)
+    elseif head === :string
+        return Expr(:string, filter(!=(""), map(part -> Meta.isexpr(part, :string, 1) && part.args[1] isa String ? part.args[1] : change_code(part), args))...)
+    elseif head === :quote && !(only(args) isa Union{Expr,Symbol,QuoteNode})
+        return only(args)
+    elseif head === :tuple && any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args)
+        parts = Meta.isexpr(args[1], :parameters) ? args[1].args : args
+        return Expr(:tuple, Expr(:parameters, map(change_keyword, parts)...))
+    elseif head === :curly
+        return Expr(:curly, change_codes(args)...)
+    elseif head in (:struct, :abstract)
+        place = head === :struct ? 2 : 1
+        return Expr(head, [index == place ? change_head(part) : change_code(part) for (index, part) in enumerate(args)]...)
+    elseif head === :macrocall && args[1] == GlobalRef(Core, Symbol("@cmd"))
+        return Expr(:macrocall, args[1].name, last(args))
+    elseif head === :macrocall && args[1] === Symbol("@async") && Meta.isexpr(args[end], :block)
+        block = change_code(args[end])
+        return Expr(:macrocall, args[1], length(block.args) == 1 ? only(block.args) : block)
+    end
+    return Expr(head, change_codes(args)...)
+end
+
+function change_call(args)
+    if args[1] in (:+, :*) && length(args) > 3 && !any(part -> Meta.isexpr(part, :...), args)
+        return foldl((left, right) -> Expr(:call, args[1], left, right), change_codes(args[2:end]))
+    elseif args[1] in (:requires, :provides) && length(args) == 3 && args[3] == (args[1] === :requires ? 1 : 2)
+        args = args[1:2]
+    end
+    return Expr(:call, [Meta.isexpr(part, :parameters) ? Expr(:parameters, map(change_keyword, part.args)...) : change_code(part) for part in args]...)
+end
+
+"A keyword behind the `;` of a call or of a tuple. A name or a field alone is the value too."
+function change_keyword(keyword)
+    keyword isa Symbol && return Expr(:kw, keyword, keyword)
+    Meta.isexpr(keyword, :.) && return Expr(:kw, keyword.args[2].value, change_code(keyword))
+    Meta.isexpr(keyword, (:kw, :(=))) && return Expr(:kw, change_codes(keyword.args)...)
+    return change_code(keyword)
+end
+
+change_argument(argument) = Meta.isexpr(argument, :(=)) ? Expr(:kw, change_codes(argument.args)...) : change_code(argument)
+
+"The head of a definition of a function: its name, its arguments, its result type and its type parameters."
+function change_signature(signature)
+    parameters = Any[]
+    while Meta.isexpr(signature, :where)
+        append!(parameters, map(change_parameter, signature.args[2:end]))
+        signature = signature.args[1]
+    end
+    isempty(parameters) || return Expr(:where, change_signature(signature), parameters...)
+    Meta.isexpr(signature, :(::)) && return Expr(:(::), change_signature(signature.args[1]), change_code(signature.args[2]))
+    name = signature.args[1]
+    signs = Dict(:÷ => :div, :% => :rem)
+    name = Meta.isexpr(name, :.) ? Expr(:., name.args[1], QuoteNode(get(signs, name.args[2].value, name.args[2].value))) : name
+    return Expr(:call, change_code(name), change_codes(signature.args[2:end])...)
+end
+
+change_parameter(parameter) = Meta.isexpr(parameter, :(<:), 2) && parameter.args[2] === :Any ? parameter.args[1] : change_code(parameter)
+
+"The name of a type with its parameters and its supertype."
+function change_head(head)
+    Meta.isexpr(head, :(<:)) && return Expr(:(<:), change_head(head.args[1]), change_code(head.args[2]))
+    return Meta.isexpr(head, :curly) ? Expr(:curly, map(change_parameter, head.args)...) : change_code(head)
+end
+
+"Whether two trees are equal, also in the type of each number."
+is_same_code(code, other) = typeof(code) == typeof(other) && isequal(code, other)
+is_same_code(code::Expr, other::Expr) = code.head === other.head && length(code.args) == length(other.args) && all(splat(is_same_code), zip(code.args, other.args))
+
+"The value of `parse_code` as an `Expr`. The program that made it has its own type `Code`."
+make_expression(value) = nameof(typeof(value)) === :Code ? Expr(value.head, map(make_expression, value.args)...) : value
+
+"""
+Compare `parse_code` with the parser of Julia for some texts, and print each difference. A text that Julia can not read must be an error of `parse_code` too. `rejected` counts the texts
+that only Julia reads.
+"""
+function compare_codes(parse_code, texts)
+    same = rejected = wrong = different = 0
+    for text in texts
+        expected = try
+            tree = Meta.parse(text)
+            Meta.isexpr(tree, :incomplete) ? nothing : Some(tree)
+        catch exception
+            exception isa Meta.ParseError ? nothing : rethrow()
+        end
+        code = try
+            Some(make_expression(parse_code(text)))
+        catch exception
+            nameof(typeof(exception)) === :CodeException ? nothing : rethrow()
+        end
+        if code === nothing
+            expected === nothing ? (wrong += 1) : (rejected += 1)
+        elseif expected !== nothing && is_same_code(something(code), change_code(something(expected)))
+            same += 1
+        else
+            different += 1
+            println("The codes differ:\n", text, "\nJulia:  ", expected === nothing ? "an error" : repr(change_code(something(expected))), "\nGiulia: ", repr(something(code)))
+        end
+    end
+    return (; same, rejected, wrong, different)
+end

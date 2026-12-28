@@ -197,8 +197,8 @@ end
   newest program, and fails only on a conflict. Then the copy tells the instance to keep its new variables, or the backup takes the place of the
   instance with the variables from before. The answer has the fields of `evaluate` and the field `edit` with the answer of `set`, or with the
   conflicts.
-- **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with the type `Code` of
-  [the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md).
+- **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with
+  [the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md). They can use the type `Code` of [the parser for a program](../package/parser/parser.md).
 
 ## Where the parts are
 

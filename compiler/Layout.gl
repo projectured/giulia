@@ -96,6 +96,11 @@ function compute_layout(program::Program, name::Int)
         return write_layout(program, layout)
     elseif is_scoped_value(tree)
         return write_layout(program, make_scoped_layout(program, tree))
+    elseif tree.kind == NODE_MACRO_CALL
+        layout = make_layout(false)
+        layout.is_abstract = true
+        add_layout_error!(layout, tree, describe_macro_call(program, tree.name))
+        return write_layout(program, layout)
     elseif !is_type_definition(tree) && (!is_type_name(tree) || find_named_constant(program, name) != 0)
         return ""
     end

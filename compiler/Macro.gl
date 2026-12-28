@@ -1,0 +1,959 @@
+# The forms of a macro: its definition, its call, and a `quote` with the value of each `$`. No part of the compiler runs a macro yet.
+#
+# The parts of a call and the code of a `quote` are code that a macro reads or makes. So they can hold what other code can not: a definition, a value as a statement, a field with
+# a default value, and a text before a field. The rules for the paths of a function do not hold there. They hold for the code that the macro makes.
+
+const MACRO_FORM = "write a macro as `macro name(argument) … end`, without a result type and without keywords, or its line as `macro name end`"
+const MACRO_CALL_FORM = "write the call of a macro as `@name value other` or as `@name(value, other)`"
+const MACRO_COMMA_FORM = "Julia gives a macro the values around this `,` as one tuple; write `@name(value, other)` for two values, or `@name (value, other)` for a tuple"
+const MACRO_LAST_FORM = "a constant, a `return`, a `break` and a `continue` without parentheses are the last part of the call of a macro, because Julia reads no other part behind them"
+const MACRO_SIGN_FORM = "a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one"
+const QUOTE_IN_QUOTE = "a `quote` in a `quote` is not in the language; make the inner one in a function of its own"
+const VALUE_LINE_FORM = "write the `\$` in the line of the `.` or of the `::` before it, because Julia reads a `\$` in the next line as an operator"
+const CODE_VALUE_FORM = "`:( … )` holds one value; write more than one statement as `quote … end`"
+const VALUE_OF_QUOTE_FORM = "write a value in a `quote` as `\$name`, as `\$(value)`, or as `\$(list...)` for the elements of a list"
+const VALUE_IN_TEXT_FORM = "the code in a text of a `quote` holds no value of the macro; write `string(\"a \", \$name)`, or make the whole text outside of the `quote`"
+const TEXT_ABOVE_FORM = "Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment"
+const DEFINITION_IN_CALL_FORM = "a definition in the call of a macro is one of the program, so this call stands between the definitions and not in one of them"
+const LANGUAGE_NAME_OF_VALUE = "write the whole name as one value of the `quote`, as `function \$name(value)`, where `name` has the value `:(Base.length)`"
+const SYMBOL_OF_VALUE_FORM = "Julia gives this `\$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `\$`"
+
+# ---------------------------------------------------------------------------------------------------------------------------- names
+
+# The name of a macro is the one of a function, with a `@` before it. The long number of a thing stands for the whole name.
+function get_macro_name!(names::TextTable, word::Int)
+    text = get_text(names, word)
+    if is_thing_number(text)
+        return word
+    end
+    return get_number!(names, combine_texts(["@", text]))
+end
+
+# The name of a macro as it stands behind `macro` and behind the `@` of a call.
+function get_macro_word(names::TextTable, name::Int)
+    text = get_text(names, name)
+    if is_thing_number(text)
+        return get_printed_name(names, name)
+    end
+    return get_text_part(text, 2, ncodeunits(text))
+end
+
+function is_macro_name(names::TextTable, name::Int)
+    return name != 0 && peek_byte(get_text(names, name), 1) == 64
+end
+
+# Whether a program can have a macro with this name, which is written without its `@`. The short number of a thing can stand behind it.
+function can_name_macro(text::String)
+    last = ncodeunits(text)
+    if find_short_number(text) != 0
+        last = find_short_number(text) - 1
+    end
+    return is_thing_number(text) || last > 0 && is_name_text(text, 1, last) && !is_julia_macro(get_text_part(text, 1, last))
+end
+
+# The name that stands for a value of a `quote` in its code: `$11` for the first value, and `$210` for the tenth one. The count of the digits before the number gives the names the
+# order of the numbers, so the types of a union have this order too.
+function make_value_mark!(names::TextTable, number::Int)
+    digits = make_number_text(number)
+    return get_number!(names, combine_texts(["\$", make_number_text(ncodeunits(digits)), digits]))
+end
+
+# The number of the value for which such a name stands.
+function get_mark_number(text::String)
+    return read_integer(text, 3, ncodeunits(text))
+end
+
+function is_value_mark(text::String)
+    if ncodeunits(text) < 3 || get_byte(text, 1) != 36
+        return false
+    end
+    for index in 2:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a definition is a macro, or the line of one.
+function is_macro(node::Node)
+    if node.kind != NODE_FUNCTION && node.kind != NODE_FUNCTION_NAME || length(node.children) == 0
+        return false
+    end
+    last = node.children[length(node.children)]
+    return last.kind == NODE_MACRO
+end
+
+# Whether a node is a definition of a thing with a name.
+function defines_thing(node::Node)
+    return is_type_definition(node) || node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME || node.kind == NODE_CONSTANT
+end
+
+# Whether a macro call or a `quote` is in a tree.
+function has_macro_form(node::Node)::Bool
+    if node.kind == NODE_MACRO_CALL || node.kind == NODE_QUOTE
+        return true
+    end
+    for child in node.children
+        if has_macro_form(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a part of a macro call has lines of its own: a `begin` block, or a construct with an `end`.
+function has_own_lines(node::Node)
+    return node.kind == NODE_BLOCK || is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
+           node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- parser
+
+# A macro has the tree of a function, and its last child is a `NODE_MACRO`.
+function parse_macro!(parser::Parser)::Node
+    start = take_token!(parser)
+    mark = Node(NODE_MACRO, 0, Node[], start.first, start.last, start.line, 0, 0, 0)
+    place = parser.place
+    skip_new_lines!(parser)
+    word = take_token!(parser)
+    message = MACRO_FORM
+    if word.kind == TOKEN_NAME && can_name_macro(get_text(parser.names, word.name))
+        name = get_macro_name!(parser.names, word.name)
+        if is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+            children = parse_signature_and_block!(parser, start)
+            if length(children) == 3 && children[2].kind == NODE_NONE && !has_kind(children[1].children, NODE_KEYWORD)
+                push!(children, mark)
+                return finish_node(parser, start, NODE_FUNCTION, name, children)
+            end
+        else
+            skip_new_lines!(parser)
+            if is_keyword(get_token(parser), NAME_END)
+                take_token!(parser)
+                return finish_node(parser, start, NODE_FUNCTION_NAME, name, [mark])
+            end
+        end
+    elseif word.kind == TOKEN_NAME && is_julia_macro(get_text(parser.names, word.name))
+        message = combine_texts(["a macro can not have the name @", get_text(parser.names, word.name), ", because Julia uses it"])
+    end
+    if !parser.has_fault
+        parser.place = place - 1
+        skip_block!(parser)
+    end
+    return finish_other(parser, start, message)
+end
+
+# Whether the next tokens are the `@` and the name of a macro that a program can have.
+function is_program_call_start(parser::Parser)
+    start = get_token(parser)
+    word = parser.tokens[parser.place + 1]
+    return is_sign(start, NAME_AT) && word.kind == TOKEN_NAME && word.first == start.last + 1 && can_name_macro(get_text(parser.names, word.name))
+end
+
+# The call of a macro of a program. As in Julia, a `(` directly behind the name starts its parts with a `,` between them. Else the parts go to the end of the line, with a space
+# between them.
+function parse_program_call!(parser::Parser)::Node
+    start = take_token!(parser)
+    word = take_token!(parser)
+    name = get_macro_name!(parser.names, word.name)
+    next = parser.tokens[parser.place]
+    was_in_code = parser.is_in_code
+    parser.is_in_code = true
+    parts = Node[]
+    message = ""
+    has_wrong_part = false
+    if next.first != word.last + 1 || get_bracket_step(next) != 1 && !is_sign(next, NAME_DOT)
+        message = parse_line_parts!(parser, parts)
+        has_wrong_part = length(parts) > 0 && parts[length(parts)].kind == NODE_OTHER
+    elseif is_sign(next, NAME_LEFT_PARENTHESIS)
+        parse_enclosed_parts!(parser, parts)
+    else
+        message = MACRO_CALL_FORM
+    end
+    parser.is_in_code = was_in_code
+    for index in 1:(length(parts) - 1)
+        if parts[index].kind == NODE_CONSTANT
+            message = MACRO_LAST_FORM
+        end
+    end
+    if message != "" || has_wrong_part
+        skip_call!(parser)
+    end
+    if message != ""
+        return finish_other(parser, start, message)
+    end
+    return finish_node(parser, start, NODE_MACRO_CALL, name, parts)
+end
+
+# Go over the rest of a call with an error: up to the end of its line, or up to the `)` around it.
+function skip_call!(parser::Parser)
+    skip_statement!(parser)
+    while parser.parentheses > 0 && parser.tokens[parser.place].kind == TOKEN_NEW_LINE && !parser.has_fault
+        parser.place = parser.place + 1
+        skip_statement!(parser)
+    end
+end
+
+function parse_enclosed_parts!(parser::Parser, parts::Vector{Node})
+    take_token!(parser)
+    was_in_question = parser.is_in_question
+    was_in_brackets = parser.is_in_brackets
+    parser.is_in_question = false
+    parser.is_in_brackets = false
+    parser.parentheses = parser.parentheses + 1
+    while !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !parser.has_fault
+        push!(parts, parse_code_part!(parser))
+        if is_sign(get_token(parser), NAME_COMMA)
+            take_token!(parser)
+        elseif !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+            fail!(parser, "`,` or `)` is missing")
+        end
+    end
+    take_token!(parser)
+    parser.parentheses = parser.parentheses - 1
+    parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
+end
+
+# Read the parts of a call up to the end of the line, also in parentheses. Return what is wrong with them, or "".
+function parse_line_parts!(parser::Parser, parts::Vector{Node})
+    parentheses = parser.parentheses
+    was_in_brackets = parser.is_in_brackets
+    parser.parentheses = 0
+    # A space before a sign such as the one of `a -b` ends a value, as in `[a -b]`.
+    parser.is_in_brackets = true
+    message = ""
+    while message == "" && !parser.has_fault && has_other_value(parser, false)
+        token = parser.tokens[parser.place]
+        if is_keyword(token, NAME_FOR) && (parentheses > 0 || was_in_brackets)
+            message = MACRO_CALL_FORM
+        elseif token.first == parser.tokens[parser.place - 1].last + 1
+            message = MACRO_CALL_FORM
+        elseif length(parts) > 0 && is_bracket_space(parser) && token.name != NAME_NOT && token.name != NAME_COLON
+            message = MACRO_SIGN_FORM
+        else
+            push!(parts, parse_code_part!(parser))
+            if is_keyword(token, NAME_RETURN) && has_other_value(parser, false)
+                message = MACRO_LAST_FORM
+            end
+        end
+    end
+    next = parser.tokens[parser.place]
+    if message == "" && length(parts) > 0 && is_sign(next, NAME_COMMA)
+        message = MACRO_COMMA_FORM
+    elseif message == "" && !is_statement_end(next) && !is_sign(next, NAME_COMMA) && get_bracket_step(next) != -1
+        # Julia reads `@name - 1` as a call with the value `-1`, and finds an error in `@name == 1`. Behind the `end` of a definition, it reads each sign as an operator.
+        message = MACRO_CALL_FORM
+    end
+    parser.parentheses = parentheses
+    parser.is_in_brackets = was_in_brackets
+    return message
+end
+
+# One part of a macro call, or the code in `:( … )`: a definition, a `begin` block, a statement or a value.
+function parse_code_part!(parser::Parser)::Node
+    start = get_token(parser)
+    if is_definition_start(parser)
+        context = enter_construct!(parser)
+        definition = parse_definition!(parser)
+        leave_construct!(parser, context)
+        return definition
+    elseif is_keyword(start, NAME_BEGIN) && !parser.is_in_index
+        context = enter_construct!(parser)
+        block = parse_code_block!(parser)
+        leave_construct!(parser, context)
+        return block
+    end
+    node = finish_part!(parser, start, parse_expression!(parser, false))
+    if node.kind == NODE_ASSIGNMENT
+        return make_local_function(node)
+    elseif is_guard_without_value(node)
+        return make_guard(node)
+    end
+    return node
+end
+
+# Whether a value is the body of a closure, `x -> value`.
+function is_behind_arrow(parser::Parser)
+    place = parser.place - 1
+    while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
+        place = place - 1
+    end
+    return place > 0 && is_sign(parser.tokens[place], NAME_ARROW)
+end
+
+# The block from a `begin` or a `quote` to its `end`.
+function parse_code_block!(parser::Parser)::Node
+    start = take_token!(parser)
+    block = parse_block!(parser, BLOCK_OF_CODE)
+    take_end!(parser, start)
+    return finish_node(parser, start, NODE_BLOCK, 0, block.children)
+end
+
+# Whether the next tokens start a definition. A `function` without a name is a value, but `function (limit::AtLeast)(value::Int)` is a method.
+function is_definition_start(parser::Parser)
+    token = get_token(parser)
+    if is_method_start(parser)
+        place = parser.place + 1
+        while parser.tokens[place].kind == TOKEN_NEW_LINE
+            place = place + 1
+        end
+        if !is_sign(parser.tokens[place], NAME_LEFT_PARENTHESIS)
+            return true
+        end
+        start = parser.place
+        parser.place = place
+        after = find_place_after_bracket(parser)
+        parser.place = start
+        return after > 0 && is_sign(parser.tokens[after], NAME_LEFT_PARENTHESIS) && parser.tokens[after - 1].last + 1 == parser.tokens[after].first
+    end
+    return is_keyword(token, NAME_STRUCT) || is_keyword(token, NAME_CONST) ||
+           token.kind == TOKEN_NAME && token.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT) ||
+           token.kind == TOKEN_NAME && token.name == NAME_ABSTRACT && is_block_start(parser)
+end
+
+# `quote … end`. The first token is the `quote`.
+function parse_quote_block!(parser::Parser)::Node
+    start = get_token(parser)
+    place = parser.place
+    skip_block!(parser)
+    if parser.is_in_quote || parser.has_fault
+        return finish_other(parser, start, QUOTE_IN_QUOTE)
+    end
+    stop = parser.place
+    parser.place = place
+    children = [make_node(NODE_NONE, 0, Node[])]
+    tokens = take_values!(parser, stop, children)
+    was_in_code = parser.is_in_code
+    if !parser.has_fault
+        enter_quote!(parser)
+        children[1] = parse_code_block!(parser)
+        leave_quote!(parser, was_in_code)
+    end
+    restore_tokens!(parser, tokens)
+    return finish_node(parser, start, NODE_QUOTE, 0, children)
+end
+
+# `:( … )`, from its `(` on. As in Julia, `:(name)` is the symbol `:name`, `:(1)` is the number itself, and `:(begin … end)` is `quote … end`.
+function parse_quoted_value!(parser::Parser, start::Token)::Node
+    place = parser.place
+    stop = find_place_after_bracket(parser)
+    if stop == 0
+        # A fault of the text, such as a letter that no name can have, has its own message and its own place.
+        while parser.tokens[parser.place].kind != TOKEN_FAULT && parser.tokens[parser.place].kind != TOKEN_END_OF_TEXT
+            parser.place = parser.place + 1
+        end
+        if parser.tokens[parser.place].kind == TOKEN_END_OF_TEXT
+            parser.place = place
+        end
+        return fail!(parser, "a bracket has no end")
+    elseif parser.is_in_quote
+        parser.place = stop
+        return finish_other(parser, start, QUOTE_IN_QUOTE)
+    end
+    children = [make_node(NODE_NONE, 0, Node[])]
+    tokens = take_values!(parser, stop, children)
+    if parser.has_fault
+        return finish_other(parser, start, VALUE_OF_QUOTE_FORM)
+    end
+    was_in_code = parser.is_in_code
+    context = enter_construct!(parser)
+    enter_quote!(parser)
+    code = parse_quoted_code!(parser)
+    leave_quote!(parser, was_in_code)
+    leave_construct!(parser, context)
+    restore_tokens!(parser, tokens)
+    if code.kind == NODE_NAME && !is_value_mark(get_text(parser.names, code.name)) && !is_method_operator(code.name)
+        return finish_node(parser, start, NODE_SYMBOL, code.name, Node[])
+    elseif is_literal(code) && code.kind != NODE_SYMBOL
+        return code
+    end
+    children[1] = code
+    return finish_node(parser, start, NODE_QUOTE, 0, children)
+end
+
+function enter_quote!(parser::Parser)
+    parser.is_in_code = true
+    parser.is_in_quote = true
+end
+
+function leave_quote!(parser::Parser, was_in_code::Bool)
+    parser.is_in_code = was_in_code
+    parser.is_in_quote = false
+end
+
+# The code in the parentheses of `:( … )`. More than one value is a tuple.
+function parse_quoted_code!(parser::Parser)::Node
+    place = parser.place
+    start = take_token!(parser)
+    parser.parentheses = 1
+    if is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) || is_sign(get_token(parser), NAME_SEMICOLON)
+        parser.parentheses = 0
+        parser.place = place
+        return parse_parentheses!(parser)
+    end
+    code = parse_code_part!(parser)
+    is_alone = is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+    if is_alone
+        take_token!(parser)
+    elseif !parser.has_fault && is_sign(get_token(parser), NAME_SEMICOLON)
+        skip_bracket!(parser)
+        parser.parentheses = 0
+        return finish_other(parser, start, CODE_VALUE_FORM)
+    end
+    parser.parentheses = 0
+    if is_alone || parser.has_fault
+        return code
+    end
+    parser.place = place
+    return parse_parentheses!(parser)
+end
+
+# Read the value of each `$` before the place `stop`, and put a name such as `$11` into its place, so that the code reads as each other code. The parser stands at the start of
+# the code again. Return the tokens of the text. The parser gets them back behind the code, because it can go back and read the `quote` again.
+function take_values!(parser::Parser, stop::Int, values::Vector{Node})
+    tokens = parser.tokens
+    first = parser.place
+    context = enter_construct!(parser)
+    changed = Token[]
+    for index in 1:(first - 1)
+        push!(changed, tokens[index])
+    end
+    while !parser.has_fault && parser.place < stop
+        start = tokens[parser.place]
+        parser.place = parser.place + 1
+        if !has_value_at(tokens, parser.place - 1)
+            push!(changed, start)
+            continue
+        end
+        value = parse_inserted_value!(parser)
+        number = find_equal_node(values, value)
+        if number == 0
+            push!(values, value)
+            number = length(values) - 1
+        end
+        push!(changed, Token(TOKEN_NAME, make_value_mark!(parser.names, number), start.first, tokens[parser.place - 1].last, start.line))
+    end
+    leave_construct!(parser, context)
+    if !parser.has_fault
+        for index in stop:length(tokens)
+            push!(changed, tokens[index])
+        end
+        parser.tokens = changed
+        parser.place = first
+    end
+    return tokens
+end
+
+# Give the parser the tokens of its text again. The rest behind its place stays the same.
+function restore_tokens!(parser::Parser, tokens::Vector{Token})
+    difference = length(tokens) - length(parser.tokens)
+    parser.tokens = tokens
+    parser.place = parser.place + difference
+    parser.fault_place = parser.fault_place + difference
+end
+
+# Whether the token at a place is a `$` with its value directly behind it. Behind a value, a `$` is an operator in Julia.
+function has_value_at(tokens::Vector{Token}, place::Int)
+    token = tokens[place]
+    if !is_sign(token, NAME_DOLLAR)
+        return false
+    end
+    next = tokens[place + 1]
+    previous = tokens[place - 1]
+    is_operator = previous.last + 1 == token.first && (previous.kind == TOKEN_NAME || previous.kind >= TOKEN_INTEGER && previous.kind <= TOKEN_TEXT || get_bracket_step(previous) == -1)
+    return !is_operator && next.first == token.last + 1 && (next.kind == TOKEN_NAME || is_sign(next, NAME_LEFT_PARENTHESIS))
+end
+
+# Whether a block starts with the value of a `$` in the line of its head, as in `if a $b`. Julia reads this `$` as an operator.
+function is_value_behind_head(parser::Parser)
+    place = parser.place
+    token = parser.tokens[place]
+    if token.kind != TOKEN_NAME || !is_value_mark(get_text(parser.names, token.name))
+        return false
+    end
+    previous = parser.tokens[place - 1]
+    # A block such as that of an `else` starts behind its keyword. In `if a.return $b`, the word is the name of a field.
+    is_behind_keyword = previous.kind == TOKEN_KEYWORD && !(place > 2 && is_sign(parser.tokens[place - 2], NAME_DOT))
+    return !is_behind_keyword && previous.kind != TOKEN_NEW_LINE && !is_sign(previous, NAME_SEMICOLON)
+end
+
+# The value behind a `$`.
+function parse_inserted_value!(parser::Parser)::Node
+    start = parser.tokens[parser.place]
+    if start.kind == TOKEN_NAME
+        parser.place = parser.place + 1
+        return finish_node(parser, start, NODE_NAME, start.name, Node[])
+    end
+    values = parse_arguments!(parser)
+    if length(values) != 1 || values[1].kind == NODE_KEYWORD || has_last_comma(parser)
+        return fail!(parser, VALUE_OF_QUOTE_FORM)
+    end
+    return values[1]
+end
+
+# The number of a value that is only a variable and stands in the `quote` already, or 0. The first child of the `quote` is its code.
+function find_equal_node(values::Vector{Node}, value::Node)
+    if value.kind == NODE_NAME
+        for index in 2:length(values)
+            if values[index].kind == NODE_NAME && values[index].name == value.name
+                return index - 1
+            end
+        end
+    end
+    return 0
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- reader
+
+# Check code that stands outside of a function: a macro call between the definitions, or the value of a constant.
+function check_code_alone!(reading::Reading, node::Node)
+    reader = make_path_reader(reading, false)
+    assigned = Bool[]
+    add_block_variables!(reader, assigned, node)
+    check_expression!(reader, node, assigned)
+end
+
+function check_macro_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    was_in_code = reader.reading.is_in_code
+    reader.reading.is_in_code = true
+    for part in node.children
+        check_code_part!(reader, part, assigned)
+    end
+    reader.reading.is_in_code = was_in_code
+end
+
+function check_code_part!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.kind == NODE_SPLAT
+        check_expression!(reader, node.children[1], assigned)
+    elseif node.kind != NODE_BLOCK
+        check_code_statement!(reader, node, assigned)
+    else
+        for index in 1:length(node.children)
+            check_text_above!(reader.reading, node, index)
+            check_code_statement!(reader, node.children[index], assigned)
+        end
+    end
+end
+
+# Refuse a text that stands above another statement of a block in code for a macro.
+function check_text_above!(reading::Reading, block::Node, index::Int)
+    statement = block.children[index]
+    if index < length(block.children) && (statement.kind == NODE_TEXT || statement.kind == NODE_JOINED_TEXT)
+        add_code_error!(reading, statement, TEXT_ABOVE_FORM)
+    end
+end
+
+function check_code_statement!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if defines_thing(node) && !reader.reading.holds_definitions
+        add_code_error!(reader.reading, node, DEFINITION_IN_CALL_FORM)
+    elseif defines_thing(node)
+        check_definition!(reader.reading, node)
+    else
+        check_statement!(reader, node, assigned)
+    end
+end
+
+# The values of a `quote` see the variables around it. Its code sees only its own ones, and no type parameter of the function around it.
+function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    reading = reader.reading
+    held_definitions = reading.holds_definitions
+    reading.holds_definitions = false
+    for index in 2:length(node.children)
+        value = node.children[index]
+        if value.kind == NODE_SPLAT
+            value = value.children[1]
+        end
+        check_expression!(reader, value, assigned)
+    end
+    was_in_code = reading.is_in_code
+    type_parameters = reading.type_parameters
+    value_parameters = reading.value_parameters
+    reading.is_in_code = true
+    reading.holds_definitions = true
+    reading.type_parameters = Int[]
+    reading.value_parameters = Int[]
+    code = node.children[1]
+    code_reader = make_path_reader(reading, false)
+    code_assigned = Bool[]
+    add_block_variables!(code_reader, code_assigned, code)
+    check_code_part!(code_reader, code, code_assigned)
+    reading.is_in_code = was_in_code
+    reading.holds_definitions = held_definitions
+    reading.type_parameters = type_parameters
+    reading.value_parameters = value_parameters
+    order_values!(reading.names, node)
+    if code.kind == NODE_NAME && is_name_text(get_text(reading.names, code.name), 1, ncodeunits(get_text(reading.names, code.name)))
+        # The type `Union{Any,Int}` is `Any`, and `:(Any)` is the symbol `:Any`.
+        node.kind = NODE_SYMBOL
+        node.name = code.name
+        node.children = Node[]
+    end
+end
+
+# Give the values of a `quote` the order in which its tree has them, without those that the tree does not have. The text can have another order: the closure of a `do` block is
+# the first value of its call.
+function order_values!(names::TextTable, node::Node)
+    code = node.children[1]
+    found = Int[]
+    collect_values!(found, names, code)
+    is_in_order = length(found) + 1 == length(node.children)
+    values = [code]
+    for index in 1:length(found)
+        is_in_order = is_in_order && found[index] == index
+        push!(values, node.children[found[index] + 1])
+    end
+    if !is_in_order
+        rename_values!(names, code, found)
+        node.children = values
+    end
+end
+
+# Whether the name of a node is a name or a type, in which the name of a value can stand.
+function has_name_or_type(node::Node)
+    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_COMMAND && node.kind != NODE_OTHER
+end
+
+# Add the number of each value in a tree, in the order of the tree, when it is not there yet.
+function collect_values!(found::Vector{Int}, names::TextTable, node::Node)
+    if has_name_or_type(node)
+        text = get_text(names, node.name)
+        first = find_part(text, "\$", 1)
+        while first > 0
+            last = find_mark_end(text, first)
+            number = get_mark_number(get_text_part(text, first, last))
+            if !has_number(found, number)
+                push!(found, number)
+            end
+            first = find_part(text, "\$", last)
+        end
+    end
+    for child in node.children
+        collect_values!(found, names, child)
+    end
+end
+
+# Give each value the number of its place in `found`.
+function rename_values!(names::TextTable, node::Node, found::Vector{Int})
+    if has_name_or_type(node) && find_part(get_text(names, node.name), "\$", 1) > 0
+        text = get_text(names, node.name)
+        parts = String[]
+        start = 1
+        first = find_part(text, "\$", 1)
+        while first > 0
+            last = find_mark_end(text, first)
+            push!(parts, get_text_part(text, start, first - 1))
+            push!(parts, get_text(names, make_value_mark!(names, find_number_place(found, get_mark_number(get_text_part(text, first, last))))))
+            start = last + 1
+            first = find_part(text, "\$", start)
+        end
+        push!(parts, get_text_part(text, start, ncodeunits(text)))
+        node.name = get_number!(names, combine_texts(parts))
+    end
+    for child in node.children
+        rename_values!(names, child, found)
+    end
+end
+
+# The last digit of the name of a value that starts at a place of a text.
+function find_mark_end(text::String, first::Int)
+    last = first
+    while last < ncodeunits(text) && is_digit(get_byte(text, last + 1))
+        last = last + 1
+    end
+    return last
+end
+
+# Whether a part of a struct in a macro call is the text about the field after it. The macro can read it.
+function is_text_of_field(reading::Reading, node::Node)
+    return reading.is_in_code && (node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT)
+end
+
+# A field in a macro call with its default value as the second child of the typed name.
+function read_field_default!(reading::Reading, node::Node)::Node
+    field = read_argument(node)
+    if node.kind == NODE_ASSIGNMENT && length(node.children) == 3
+        field = Node(NODE_TYPED_NAME, node.children[1].name, [node.children[3], node.children[2]], node.first, node.last, node.line, 0, 0, 0)
+    end
+    if has_default_value(field)
+        check_code_alone!(reading, field.children[2])
+    end
+    return field
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- notes
+
+# Whether a child of a node is a `begin` block in the place of a value. The other blocks belong to a construct.
+function is_block_value(node::Node, child::Node)
+    return child.kind == NODE_BLOCK && node.kind != NODE_CLOSURE && node.kind != NODE_FUNCTION && node.kind != NODE_IF && node.kind != NODE_WHILE && node.kind != NODE_FOR &&
+           node.kind != NODE_TRY && node.kind != NODE_QUOTE && node.kind != NODE_CONSTANT
+end
+
+# Whether a node is `begin … end` or `quote … end`.
+function is_code_construct(node::Node)
+    return node.kind == NODE_BLOCK || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK
+end
+
+function get_code_block(node::Node)
+    if node.kind == NODE_QUOTE
+        return node.children[1]
+    end
+    return node
+end
+
+# Collect the parts of a macro call that have lines of their own. The closures in the other parts are collected as in each other value.
+function collect_long_parts!(reader::NoteReader, parts::Vector{Node}, call::Node)
+    for part in call.children
+        if has_own_lines(part)
+            add_long_part!(parts, part)
+        else
+            collect_long_closures!(reader, parts, part)
+        end
+    end
+end
+
+# Add a part with lines of its own after those that start before it in the text.
+function add_long_part!(parts::Vector{Node}, part::Node)
+    push!(parts, part)
+    place = length(parts)
+    while place > 1 && parts[place - 1].first > part.first
+        parts[place] = parts[place - 1]
+        parts[place - 1] = part
+        place = place - 1
+    end
+end
+
+# Read the comments of a part with lines of its own. Return those before its first line and in the head of a construct: they stand above the whole statement.
+function read_long_part_notes!(reader::NoteReader, part::Node)
+    if part.kind == NODE_CLOSURE
+        above = take_comments!(reader, get_signature_last(part))
+        read_closure_notes!(reader, part)
+        return above
+    end
+    above = take_comments!(reader, part.first)
+    count = length(reader.notes)
+    read_construct_notes!(reader, part, part.last)
+    return join_comments(above, remove_above_note!(reader, part, count))
+end
+
+# Remove the note above a node from the notes after the first `count`, and return its text, or "".
+function remove_above_note!(reader::NoteReader, node::Node, count::Int)
+    kept = Note[]
+    text = ""
+    for index in 1:length(reader.notes)
+        note = reader.notes[index]
+        if index > count && note.node == node.number && note.kind == NOTE_ABOVE
+            text = note.text
+        else
+            push!(kept, note)
+        end
+    end
+    reader.notes = kept
+    return text
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- printer
+
+# Print a macro call as a statement or as a definition: `@name value other`. When it does not fit, its parts stand in parentheses, where a new line can start.
+function print_line_call!(printer::Printer, node::Node, rest::Int)
+    count = length(printer.bytes)
+    line_start = printer.line_start
+    was_flat = printer.is_flat
+    print!(printer, "@")
+    print!(printer, get_macro_word(printer.names, node.name))
+    printer.is_flat = was_flat || !has_long_part(printer, node)
+    is_too_long = false
+    for index in 1:length(node.children)
+        part = node.children[index]
+        print!(printer, " ")
+        part_count = length(printer.bytes)
+        part_line = printer.line_start
+        if index == length(node.children)
+            print_only_part!(printer, part, 0)
+        else
+            print_value!(printer, part, false, 0)
+        end
+        if !can_start_part(printer, part_count + 1) || index < length(node.children) && ends_with_async(printer, part)
+            remove_bytes!(printer, part_count)
+            printer.line_start = part_line
+            print_parts!(printer, part, true, 0)
+        end
+        # Behind the last line of a long part, the next parts can fill this line.
+        is_too_long = is_too_long || is_line_too_long(printer, part_line)
+    end
+    printer.is_flat = was_flat
+    if !was_flat && (get_width(printer) + rest > LINE_LIMIT || is_too_long)
+        remove_bytes!(printer, count)
+        printer.line_start = line_start
+        print_enclosed_call!(printer, node, rest)
+    end
+end
+
+# Print a part that no other part follows.
+function print_only_part!(printer::Printer, part::Node, rest::Int)
+    if ends_with_jump(part)
+        print_simple_statement!(printer, part, rest)
+    else
+        print_value!(printer, part, false, rest)
+    end
+end
+
+# Whether a part ends with a `return`, a `break` or a `continue`, as `is_empty && break`.
+function ends_with_jump(part::Node)
+    node = part
+    while is_guard(node)
+        node = get_guarded_statement(node)
+    end
+    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+end
+
+# Whether a part can stand behind a space without parentheses: its first letter is no operator, which Julia can read as one between two values.
+function can_start_part(printer::Printer, place::Int)
+    byte = Int(printer.bytes[place])
+    next = 0
+    if place < length(printer.bytes)
+        next = Int(printer.bytes[place + 1])
+    end
+    if byte == 58
+        return next != 58
+    elseif byte == 33
+        return next != 61
+    end
+    return byte > 127 || is_digit(byte) || byte >= 64 && byte <= 91 || byte >= 97 && byte <= 122 || byte == 95 || byte == 34 || byte == 36 || byte == 39 || byte == 40
+end
+
+# Print a macro call in a value: `@name(value, other)`.
+function print_enclosed_call!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "@")
+    print!(printer, get_macro_word(printer.names, node.name))
+    print!(printer, "(")
+    print_list!(printer, node.children, 1, rest + 1)
+    print!(printer, ")")
+end
+
+# Whether a node in the place of a value is a part of a macro call or of a `quote` that no value can be.
+function is_code_only(node::Node)
+    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE ||
+           is_guard(node) || node.kind == NODE_CLOSURE && node.name != 0
+end
+
+# Print such a part without the end of its last line.
+function print_code_only!(printer::Printer, node::Node, rest::Int)
+    if node.kind == NODE_BLOCK
+        indent = get_line_indent(printer)
+        print!(printer, "begin")
+        print_code_block!(printer, node, node, indent)
+    elseif node.kind == NODE_ASSIGNMENT
+        # In the parts of a call and in `:( … )`, a `,` stands between two values, so the places of an assignment need parentheses.
+        print_assignment!(printer, node, true, rest)
+    elseif ends_with_jump(node)
+        # Without parentheses, Julia reads `return value, other` as the return of a tuple, and takes no `,` behind a `break`.
+        print!(printer, "(")
+        print_simple_statement!(printer, node, rest + 1)
+        print!(printer, ")")
+    elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+        indent = printer.indent
+        printer.indent = get_line_indent(printer)
+        print_construct!(printer, node)
+        printer.indent = indent
+        # The place before the line end of the `end`, which has the spaces of its line before it.
+        pop!(printer.bytes)
+        printer.line_start = length(printer.bytes)
+        while printer.line_start > 0 && printer.bytes[printer.line_start] != UInt8(10)
+            printer.line_start = printer.line_start - 1
+        end
+    else
+        print_simple_statement!(printer, node, rest)
+    end
+end
+
+# Print the block of a `begin` or of a `quote` behind its first word, and its `end`. An empty line is before and after a definition with an `end`.
+function print_code_block!(printer::Printer, node::Node, block::Node, indent::Int)
+    outer_indent = printer.indent
+    printer.indent = indent
+    end_node_line!(printer, node)
+    printer.indent = indent + 4
+    for index in 1:length(block.children)
+        statement = block.children[index]
+        if index > 1 && (is_long_definition(statement) || is_long_definition(block.children[index - 1]))
+            end_line!(printer)
+        end
+        print_statement!(printer, statement)
+    end
+    print_note_lines!(printer, block, NOTE_LAST)
+    print_spaces!(printer, indent)
+    print!(printer, "end")
+    printer.indent = outer_indent
+end
+
+function is_long_definition(node::Node)
+    return defines_thing(node) && has_own_lines(node)
+end
+
+function print_quote!(printer::Printer, node::Node, rest::Int)
+    outer_values = printer.values
+    outer_texts = printer.value_texts
+    values = Node[]
+    texts = String[]
+    for index in 2:length(node.children)
+        push!(values, node.children[index])
+        push!(texts, make_value_text!(printer, node.children[index]))
+    end
+    printer.values = values
+    printer.value_texts = texts
+    code = node.children[1]
+    if code.kind == NODE_BLOCK
+        indent = get_line_indent(printer)
+        print!(printer, "quote")
+        print_code_block!(printer, node, code, indent)
+    elseif (code.kind == NODE_TUPLE || code.kind == NODE_SPLAT_TUPLE) && code.name == 0
+        # A tuple has its own parentheses.
+        print!(printer, ":")
+        print_value!(printer, code, false, rest)
+    else
+        print!(printer, ":(")
+        print_only_part!(printer, code, rest + 1)
+        print!(printer, ")")
+    end
+    printer.values = outer_values
+    printer.value_texts = outer_texts
+end
+
+# The text of a `$` with its value in one line, for a name or a type that has it.
+function make_value_text!(printer::Printer, value::Node)
+    count = length(printer.bytes)
+    line_start = printer.line_start
+    was_flat = printer.is_flat
+    printer.is_flat = true
+    print_dollar_value!(printer, value, 0)
+    printer.is_flat = was_flat
+    bytes = UInt8[]
+    for index in (count + 1):length(printer.bytes)
+        push!(bytes, printer.bytes[index])
+    end
+    remove_bytes!(printer, count)
+    printer.line_start = line_start
+    return make_text(bytes)
+end
+
+function print_dollar_value!(printer::Printer, value::Node, rest::Int)
+    print!(printer, "\$")
+    if value.kind == NODE_NAME && !is_operator_value(value)
+        print_name!(printer, value.name)
+    else
+        print!(printer, "(")
+        print_value!(printer, value, false, rest + 1)
+        print!(printer, ")")
+    end
+end
+
+# Print the value of a `$` that stands in the place of a value. It is code outside of the `quote`.
+function print_marked_value!(printer::Printer, mark::Int, rest::Int)
+    values = printer.values
+    texts = printer.value_texts
+    printer.values = Node[]
+    printer.value_texts = String[]
+    print_dollar_value!(printer, values[get_mark_number(get_text(printer.names, mark))], rest)
+    printer.values = values
+    printer.value_texts = texts
+end

@@ -286,13 +286,16 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
             end
         end
         members = store_things!(bound, fields)
+    elseif thing.kind == NODE_MACRO_CALL
+        members = store_things!(bound, thing.members)
     elseif thing.kind == NODE_FUNCTION
         owner = store_things!(bound, [thing.owner])[1]
         write_user!(link.store, owner, number)
     elseif thing.kind == KIND_GROUP
         add_to_list!(link.store, LIST_GROUPS, number)
     end
-    if thing.slot != 0
+    if thing.slot != 0 && thing.kind != NODE_MACRO_CALL
+        # The slot of a call is its number, and two calls can have one content.
         slot = store_name!(program, thing.slot)
     end
     open_names = store_names!(program, thing.open_names)

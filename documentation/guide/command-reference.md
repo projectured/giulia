@@ -22,7 +22,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia rename <branch> --from <program> <thing> <name> [--all]` | Rename a definition, a field or a group. |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]` | Move a thing to the end of a group, or behind another thing. |
 | `giulia delete <branch> --from <program> <thing> [--all]` | Delete a thing. A function is deleted with all its methods. |
-| `giulia bind <branch> --from <program> <thing> <thing> [--all]` | Make every use of the first thing mean the second one. |
+| `giulia bind <branch> --from <program> <thing> <thing> [--all]` | Make every use of the first thing mean the second one. A field can replace only a field, and a macro only a macro. |
 | **Test and debug** | |
 | `giulia test <branch> [--safety <level>] [--all]` | Print the result of every test, with what was compiled and run. |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | Run all tests, or the given ones, even if they have a result, and list every outcome that changed ([details](#a-test-runs-again)). |
@@ -58,7 +58,10 @@ For a short description of a single command, run `giulia help <command>`. It wor
 
 The commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and `evaluate` also take [`--message <text>`](#a-git-branch-that-follows).
 
-The server in Julia, which only the tests and comparisons use, gives the same answers but does not support `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
+A merge from the branch `giulia-parser` works in every store. It brings [the parser of Giulia](../package/parser/parser.md) as a function that a program can call:
+`giulia merge giulia-parser main --only parse_code --with-used`.
+
+The server in Julia, which only the tests and comparisons use, gives the same answers but does not support a call of a macro, the branch `giulia-parser`, `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
 `branch-settings`, `test --again`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
 
 ## Names of things

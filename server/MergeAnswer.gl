@@ -461,9 +461,9 @@ function take_used_things!(merge::SmallMerge, bound::BoundProgram)
     end
 end
 
-# Take the version of the source for a definition, which has its place there. A struct comes with its fields.
+# Take the version of the source for a definition, which has its place there. A struct comes with its fields, and the call of a macro with what it defines.
 function take_definition!(merge::SmallMerge, index::Int)
-    taken = list_struct_fields(merge.source_bound, index)
+    taken = list_inner_things(merge.source_bound, index)
     push!(taken, index)
     for thing in taken
         number = get_stored_number!(merge.source_bound, thing)
@@ -568,14 +568,16 @@ function has_same_parts(merge::SmallMerge, bound::BoundProgram, number::Int)
     return true
 end
 
-# The thing that a name after `--only` means in the source. When the source deleted it, the name means the thing of the target, and the merge deletes it there.
+# The thing that a name after `--only` means in the source. When the source deleted it, the name means the thing of the target, and the merge deletes it there. The name of
+# a thing that the call of a macro defines means this call.
 function find_named_thing(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, reference::String)
     index = find_live_definition(source_bound, reference)
     if index != 0
-        return get_stored_number!(source_bound, index)
+        return get_stored_number!(source_bound, get_defining_thing(source_bound, index))
     end
     index = find_live_definition(bound, reference)
     if index != 0
+        index = get_defining_thing(bound, index)
         # A small merge notes the function of a method only when both programs have the same version of it. So it can start from other programs than its methods.
         things = [index]
         if load_thing!(bound, index).kind == NODE_FUNCTION_NAME
@@ -621,7 +623,7 @@ function get_stored_number!(bound::BoundProgram, index::Int)
     return get_stored_thing!(bound, index).number
 end
 
-# Add a thing and what it holds in a program: the methods of a function, the fields and the methods of a struct, and the things of a group.
+# Add a thing and what it holds in a program: the methods of a function, the fields and the methods of a struct, what the call of a macro defines with its methods, and the things of a group.
 function add_held_things!(things::DistinctNumbers, bound::BoundProgram, number::Int)
     index = find_stored_thing!(bound, number)
     add_number!(things, number)
@@ -631,6 +633,9 @@ function add_held_things!(things::DistinctNumbers, bound::BoundProgram, number::
         else
             add_group_member!(things, bound, index, member)
         end
+    end
+    for defined in list_defined_things(bound, index)
+        add_held_things!(things, bound, get_stored_number!(bound, defined))
     end
 end
 
@@ -645,7 +650,8 @@ function add_group_member!(things::DistinctNumbers, bound::BoundProgram, group::
     end
 end
 
-# Each struct comes with the fields that it has in each program. A group that holds the struct in only one of them does not know the fields of the other one.
+# Each struct comes with the fields that it has in each program, and each call of a macro with what it defines there. A group that holds the struct in only one of them does not know
+# the fields of the other one.
 function add_struct_fields!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram)
     for number in copy(things.numbers)
         add_fields!(things, source_bound, find_stored_thing!(source_bound, number))
@@ -654,10 +660,8 @@ function add_struct_fields!(things::DistinctNumbers, bound::BoundProgram, source
 end
 
 function add_fields!(things::DistinctNumbers, bound::BoundProgram, index::Int)
-    if is_struct_thing(load_thing!(bound, index))
-        for field in list_struct_fields(bound, index)
-            add_number!(things, get_stored_number!(bound, field))
-        end
+    for inner in list_inner_things(bound, index)
+        add_number!(things, get_stored_number!(bound, inner))
     end
 end
 
