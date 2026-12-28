@@ -130,6 +130,10 @@ Each step is a commit with its tests, on one branch. The land needs the word of 
 **Before the land:** the near tests, the random comparisons, the exact measures, and a new seed that is equal in two rounds. The computed tables change, so each store computes its answers again at the
 first start.
 
+**Done on 2026-12-28, with `main` 3ee12db40:** 32 near test files pass; 12 kinds of random comparisons have no difference; the seed is equal in two rounds. In the exact measures, one row is worse than on `main`:
+from the edit to its results when no other test reaches `wrap`, with 1.4 % more instructions. Five rows are better, with 0.5 to 9 % less. The row with 1 edit by others has two values, 157 and 163 million
+instructions, and it had two on `main` too, 172 and 178 million; the record is the higher one.
+
 ## 5. Not in this plan
 
 - The two tests in `AssistantWakeTest` that wait 30 s each and then stop, and the word `outside_effect` that the converter writes.
