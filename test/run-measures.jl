@@ -31,6 +31,9 @@ foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH"
 # of the parts that run at the same time stay in the memory of the job.
 ENV["GIULIA_SEARCH_RESERVE"] = "100000000"
 
+# A search takes more threads when processors are free, and the instructions of all threads count. So an exact run searches on one thread.
+get(ARGS, 1, "") == "exact" && (ENV["GIULIA_SEARCH_THREADS"] = "1")
+
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")
 const IS_EXACT = get(ARGS, 1, "") == "exact"
