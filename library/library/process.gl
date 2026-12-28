@@ -203,6 +203,12 @@ function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::PipeEndpoint, cou
     return nothing
 end
 
+function put_back!₈₉₃₂(stream::PipeEndpoint, bytes::Vector{UInt8})::Nothing
+    stream.part = bytes
+    stream.next = 1
+    return nothing
+end
+
 function read_up_to!₇₀₅₀(stream::PipeEndpoint, last::UInt8)::Vector{UInt8}
     bytes = UInt8[]
     while has_byte!(stream)
@@ -303,6 +309,10 @@ end
 function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, pipe::T, count::Int)::Nothing where {T<:AbstractPipe}
     move_bytes!(bytes, get_input(pipe), count)
     return nothing
+end
+
+function put_back!₈₉₃₂(pipe::T, bytes::Vector{UInt8})::Nothing where {T<:AbstractPipe}
+    return put_back!(get_input(pipe), bytes)
 end
 
 function read_up_to!₇₀₅₀(pipe::T, last::UInt8)::Vector{UInt8} where {T<:AbstractPipe}
@@ -780,6 +790,43 @@ function list_search_folders₈₄₆₄(path::String)::Vector{String}
         end
     end
     return folders
+end
+
+# Whether this process can start the file of a path. For a folder, it says whether the process can go into it.
+function isexecutable₈₉₀₈(path::S)::Bool where {S<:AbstractString}
+    name = get_string(path)
+    check_c_text("access", name)
+    return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(1)) == Int32(0)
+end
+
+# The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
+function which₈₉₀₉(name::S)::Union{Nothing,String} where {S<:AbstractString}
+    if ncodeunits(name) == 0
+        return nothing
+    end
+    folders = [dirname(name)]
+    if folders[1] == ""
+        folders = list_search_folders(get(ENV, "PATH", ""))
+    end
+    for folder in folders
+        path = joinpath(abspath(folder), basename(name))
+        if is_program(path)
+            return path
+        end
+    end
+    return nothing
+end
+
+# Whether a path names a file that this process can start. A folder that the process can not read has none.
+function is_program₈₉₁₀(path::String)::Bool
+    try
+        return isfile(path) && isexecutable(path)
+    catch exception
+        if has_error(exception, NO_ACCESS)
+            return false
+        end
+        rethrow()
+    end
 end
 
 # Whether a search goes on in the next folder after an error, as in `execvp`.
@@ -1349,10 +1396,7 @@ function read₆₈₃₈(command::AbstractCmd)::Vector{UInt8}
     return bytes
 end
 
-function read₆₈₃₈(command::AbstractCmd, type::DataType)::String
-    if type !== String
-        throw(ArgumentError("the library reads a command only as a `String` or as its bytes"))
-    end
+function read₆₈₃₈(command::AbstractCmd, ::Type{String})::String
     return String(copy(read(command)))
 end
 

@@ -27,7 +27,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia test <branch> [--safety <level>] [--all]` | Print the result of every test, with what was compiled and run. |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | Run all tests, or the given ones, even if they have a result, and list every outcome that changed ([details](#a-test-runs-again)). |
 | `giulia explain <branch> <test> [--safety <level>]` | Explain why a test does not pass, and show what it printed. |
-| `giulia explain <branch> <method> --facts` | List the facts about a method, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
+| `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
 | `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments ([details](#the-profile-of-a-function)). |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
@@ -93,7 +93,7 @@ long lists of names are replaced by numbers:
 
 | Instead of | The answer has | In |
 | --- | --- | --- |
-| `callers` | `caller_count` | a change to a function whose result type changed |
+| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed |
 | `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
@@ -196,7 +196,10 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 - **Exit status.** It is 0 if the edit was stored, even if a test does not pass. If you interrupt the command while a test is running, the edit stays.
 - **`changes`** is sorted by slot. If two changes have the same slot, such as a method that was deleted and written again, they are sorted by the long numbers of their things, so every server gives the same
   answer.
-- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well.
+- **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
+  one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
+- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
+  no call names, if a call can select the method while the program runs: for example, a method that the program stores as a function in a field of type `Any`.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.
 - **`rename`** runs tests only if [a field is found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), by the old or new name or by a name that is a value. A new name
@@ -278,6 +281,8 @@ All other tests have their results:
 ```
 "tests": {"error": "a fault in the server: the machine code of wrap(Int): …", "passed": 2, "problems": [], "blocked": [{"test": "test_wrap()", "error_in": "wrap(Int)"}], …}
 ```
+
+If `error` starts with `Giulia can not make the machine code of`, the function is correct, but Giulia does not support the machine code that LLVM generates for it. Write the function in another form.
 
 If a call with values of open types can match two methods and neither is more specific, the answer has the field `warnings` after `blocked_count`, in the same form as `errors`. A warning blocks nothing, but the program
 stops if it reaches the call with such values:

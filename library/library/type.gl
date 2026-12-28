@@ -164,6 +164,10 @@ function isvalid₈₈₆₀(::Type{Char}, number::Int)::Bool
     return number >= 0 && number < 55296 || number > 57343 && number < 1114112
 end
 
+function isvalid₈₈₆₀(::Type{Char}, number::N)::Bool where {N<:Union{Int32,UInt32,UInt8}}
+    return isvalid(Char, Int(number))
+end
+
 # The distance from 1.0 to the next larger float.
 function eps₈₈₄₈()::Float64
     return 2.220446049250313e-16

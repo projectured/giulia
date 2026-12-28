@@ -484,6 +484,11 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             fault = "\"error\": \"a fault in the server: the machine code of get_bad(): LlvmException: planted\", \"passed\": 1"
             blocked = "\"blocked\": [{\"test\": \"test_bad()\", \"error_in\": \"get_bad()\"}]"
             @test answer.is_good && contains(answer.text, "\"tests\": {$fault") && contains(answer.text, blocked)
+            # A function that needs a section which Giulia does not take is no fault in the server.
+            work.result = ErrorException("LLVM needs the section .data for it, which Giulia does not take")
+            answer = @test_logs (:error, "the server could not make some machine code") ask_server(server, "test", "main")
+            @test startswith(answer.text, "{\"error\": \"Giulia can not make the machine code of get_bad(): LLVM needs the section .data for it, which Giulia does not take\", \"passed\": 1")
+            work.result = Giulia.LlvmException("planted")
             answer = @test_logs (:error, "the server could not make some machine code") ask_server(server, "test", "main")
             @test !answer.is_good && startswith(answer.text, "{$fault") && contains(answer.text, blocked) && contains(answer.text, "\"compiled\": [], \"ran\": []")
             delete!(server.store.compile_works, work.key)

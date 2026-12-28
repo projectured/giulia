@@ -48,6 +48,8 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 - **The first form of the sizes was ten times too large.** It kept all rows of the table for a function with more than one size, and I expected few such functions. In the compiler, 1,943 of 3,294 functions have more than one row, mostly because LLVM puts a small function for a fault behind them.
   The form that is built now has a number for each size that a call or a full stack can meet. The table below has the numbers.
 - **The push of an argument needs a size too.** Only few functions have more arguments than registers, but they push up to 70 of them for one call. When the stack gets full at such an instruction, a list needs the size there. So each push has its byte.
+- **The fault of a constant makes its list before the fault is written.** A write into the value of a computed constant ends the run in the handler of a signal, where the stack pointer of the last call of the machine is old. So
+  `write_fault` makes no list for this kind, as for an exception. `FaultPlaceTest` has an exception in the computation of a constant, a write by the code and a write by a function of the machine.
 - **The small run process has little room.** The code of the walk is a part of `Executable.c`, because each separate C function costs 50 to 70 bytes in the read-only pages, and a new page costs 4,096 bytes in each file.
 
 ## An open fault of `main`

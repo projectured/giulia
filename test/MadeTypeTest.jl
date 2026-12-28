@@ -875,6 +875,19 @@ const ELEMENT_VALUES = ["Int" => "[1]", "Any" => "Any[1]", "Union{Nothing,Int}" 
     errors = Set(slot for (slot, _, message) in find_errors(ask_about(head * exact)) if contains(message, "in the type of a tuple with names is not in the language yet"))
     @test refused == ["exact_$number()" in errors for number in eachindex(calls)]
     @test 10 < count(refused) < length(calls) - 10
+    # The number of a refused type is free again. So the run ends: no `catch` takes this end, and no later call can meet a new type with this number.
+    program = head * general * """
+        function run_refused(text::String)
+            try
+                make_array_2(hide([1]))
+            catch exception
+                return "caught"
+            end
+            return "made"
+        end
+        """
+    (result,) = run_calls(compile_program(program), ["run_refused" => ""])
+    @test result.outcome == Giulia.stopped && contains(result.text, "in the type of a tuple with names is not in the language yet")
 end
 
 # The name of `Two{T,T}` is two times as long as that of `T`, so a type that holds itself again in each step fills the memory with its name.

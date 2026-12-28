@@ -5,6 +5,8 @@ load_helpers("CallTableUse", "ExecutableComparison", "InstanceUse")
 const FAULT_PLACES = """
     const LIBC = "libc.so.6"
     const ABSENT_LIBRARY = "libabsent-for-a-test.so.0"
+    const LIMITS = [3, 4, 5]
+    const LAST_LIMIT = read_deep(LIMITS, 1)
     struct NoLabel <: Exception
         index::Int
     end
@@ -98,6 +100,10 @@ const FAULT_PLACES = """
     @noinline function call_library(value::Int)::Int
         return Int(ccall((:absent_function, ABSENT_LIBRARY), Int32, (Int32,), Int32(value))) + 1
     end
+    @noinline function write_item(items::Vector{Int}, value::Int)::Int
+        items[2] = value
+        return value + items[1]
+    end
     function run_kind(kind::String)::Int
         items = [1, 2, 3]
         if kind == "deep"
@@ -141,6 +147,12 @@ const FAULT_PLACES = """
             return read_number("3x")
         elseif kind == "library"
             return call_library(3)
+        elseif kind == "constant"
+            return LAST_LIMIT + 1
+        elseif kind == "write"
+            return write_item(LIMITS, length(kind))
+        elseif kind == "grow"
+            note_end(LIMITS)
         elseif kind == "long"
             return read_deep(items, 60)
         elseif kind == "stack"
@@ -155,7 +167,7 @@ const FAULT_PLACES = """
         return value + length(arguments) - 1    # a call at the end would be a jump, so `main` would not wait
     end
     """
-const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition", "parse", "library"]
+const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition", "parse", "library", "constant", "write", "grow"]
 const FAULT_KINDS = [EXACT_KINDS; "rethrow"; "wait"; "long"; "stack"; "wide"]
 
 "The calls of an entry as texts, the innermost one first, without the function that called `run_kind`."

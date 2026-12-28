@@ -574,11 +574,23 @@ function make_blocks(program::Program, works::Vector{CodeWork}, processor::Proce
             others = others + 1
         end
     end
-    texts = ["the machine code of ", name, ": ", reason]
+    start = "the machine code of "
+    if starts_with(reason, SECTION_REASON)
+        start = NO_BLOCK_START
+    end
+    texts = [start, name, ": ", reason]
     if others > 0
         push!(texts, combine_texts(["; the machine code of ", make_number_text(others), " more could not be made"]))
     end
     return MadeBlocks(blocks, combine_texts(texts))
+end
+
+# The text of an answer about the reason of a fault. A function that can have no block is no fault in the server.
+function describe_fault(reason::String)
+    if starts_with(reason, NO_BLOCK_START)
+        return reason
+    end
+    return combine_texts(["a fault in the server: ", reason])
 end
 
 # The first work without a block, or 0.

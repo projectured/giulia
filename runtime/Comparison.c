@@ -178,7 +178,7 @@ static int64_t read_data_type(const char *value) { return find_julia_part(*(cons
 
 // ----------------------------------------------------------------------------------------------------------------------- comparison
 
-static bool is_inside(const Machine *machine, const char *address) { return address >= machine->region && address < machine->end; }
+static bool is_inside(const Machine *machine, const char *address) { return address >= machine->region && address < machine->region + REGION_SIZE; }
 
 static char **get_partner(const Side *side, const char *object) {
     return &side->partners[(object - side->inner_machine.machine.region) / 8];
@@ -791,7 +791,7 @@ static void add_steps(Description *description, const Visit *visits, int64_t vis
 static bool add_path(Description *description, const Side *side, const Call *call, const char *object) {
     const SideInput *input = side->input;
     const Signature *signature = &input->signatures[call->slot];
-    size_t size = MEMORY_LIMIT;
+    size_t size = REGION_SIZE;
     Visit *visits = map_memory(VISIT_LIMIT * sizeof *visits, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     char *known[2];                     // for each 8 bytes of the two regions, whether the search saw the object there
     for (int index = 0; index < 2; index++) known[index] = map_memory(size / 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);

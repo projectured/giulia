@@ -1,0 +1,232 @@
+# A matrix is a type of the library
+
+> **Status (2026-12-27):** a design, and nothing is built. The owner approved the design on 2026-12-27, and not its build. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
+> [section 5](#5-the-recommendation), and "yes to all four, matrices as in Julia" for the types, the forms and the six steps of this text. The answers are in [section 8](#8-the-questions-to-the-owner). This plan is part 4.5 of [the plan of the values](the-language-gets-the-values-of-julia.md), for the matrices alone.
+
+## 1. The problem
+
+Giulia has lists, and it has no matrix. The type `AbstractMatrix{T}` exists, and no type of the language or of the library is below it. A program that makes a matrix is refused:
+
+```julia
+cell_values = zeros(length(categories), length(series))      # the editor, PivotChartView.jl
+cell_values[k, s] = Float64(value)
+ChartBarSeries(label, cell_values[:, s])
+```
+
+ProjecturEd has such code in seven files. The converter from Julia to Giulia has a form of its own for one of them, `CellMatrix`. The goal of this plan is that this code runs in Giulia as it is, with the results of Julia.
+
+**The code of the editor does not change for this plan.** The owner on 2026-12-27: "we don't change the projectured editor just for fun, things are there for a reason, compatibility with Julia is beneficial on the long term for other programs." So the use in the editor decides the order of the steps,
+and Julia decides what each form means.
+
+## 2. What the editor needs
+
+This is each use of a matrix in the source of the editor, on 2026-12-27:
+
+| File | What it does | Forms |
+| --- | --- | --- |
+| `domain/pivot/PivotChartView.jl` | the values of small charts in the cells of a table | `Matrix{Float64}` and `Matrix{Bool}` as types in a dictionary, `zeros(m, n)`, `falses(m, n)`, `values[k, s]`, `values[k, s] = x`, `values[:, s]`, `values[places, s]` |
+| `platform/collection/CellMatrix.jl` | a document with rows and columns of cells | `Matrix{Cell}(undef, m, n)`, `[f(r, c) for r in …, c in …]`, `size`, `copy`, `new[1:r-1, :] = @view old[1:r-1, :]`, `new[r, :] = cells`, `CartesianIndices` |
+| `platform/collection/CellTable.jl` | a table from a matrix | `AbstractMatrix` as an argument, `size`, `items[r, c]` |
+| `domain/chart/ChartDocument.jl` | the rows of a matrix | `values[r, :]`, `axes(values, 1)` |
+| `kernel/tool/MeaningSearch.jl` | the columns of a matrix from a model | `matrix isa AbstractMatrix{<:Real}`, `size(matrix, 2)`, `view(matrix, :, column)` |
+| `adapter/ollama/OllamaLlm.jl` | one matrix from many lists | `Matrix{Float32}(undef, 0, 0)`, `reduce(hcat, columns)` |
+| `backend/sdl/SdlBackend.jl`, 3 functions | the pixels of a mouse cursor | the list from a rule with two `for`, `zeros(UInt8, m, n)`, `padded[a:b, c:d] .= ink`, `falses(size(pixels))`, `CartesianIndices`, `CartesianIndex`, `view` with two of them, `map` over them, `axes` |
+
+Three facts follow from the table:
+
+- **The common forms are few.** A new matrix, one element, one row, one column and the size are nearly all that five of the seven files need. `reduce(hcat, columns)` and one `view` of a column come with them.
+- **The hard forms are in one place.** `CartesianIndices`, `CartesianIndex` and `.=` with a matrix are only in the pixels of the cursor. `CellMatrix` has one `CartesianIndices` too, in its `eachindex`.
+- **`CellMatrix` is a document type of the editor for its users.** No other file of the source calls it. The list of the exported names, the union `CollectionDocument`, and one test name it. So its test shows if it runs.
+
+The text `["name" "age"; "Alice" 30]` makes a matrix too. In the source, only the document of `CellTable` has such a text. A search found it in one example and in three test files.
+
+**The own array types of the editor need nothing from this plan.** The editor has eight, such as `ImmutableList{T}`. All eight are below `AbstractVector`, and the library has the functions for them. No type of the editor is below `AbstractMatrix`.
+
+## 3. What Giulia can do today
+
+A trial on 2026-12-27 shows that way A of section 4 is possible: a matrix as a struct of the library, written with the language of today. The struct had the name `Grid`, two sizes and one list, and 9 functions. It ran on the local
+branch `bundle-repairs`, and stock Julia ran the same calls with its own matrix.
+
+**These nine calls gave the result of stock Julia:**
+
+- an element, its size, and a loop over all elements, also with a type that only the run knows
+- `grid[end, end]`, and the `BoundsError` for a place outside
+- a part with two ranges, `grid[2:3, 1:2]`
+- a new matrix with one row more, with elements of the type `Any`
+- a matrix without rows
+- `===` of two names for one matrix, of two matrices, and of two empty matrices, also as values of the type `Any`
+
+**What does not run, with the reason:**
+
+| Form | Today | What it needs |
+| --- | --- | --- |
+| `grid[:, 1]`, `grid[1:2, :]`, `grid[1, :] = items` | the reader refuses the `:` | the language |
+| `[r * c for r in 1:2, c in 1:3]` | the reader refuses the second `for` | the language |
+| `[2 * x for x in grid]`, one `for` over a matrix, which gives a matrix in Julia | the reader refuses it, as each list from a rule | the language: the work on lists from a rule, and then the size |
+| `Matrix{Int}(undef, 2, 3)` | the reader knows `undef` only for a list | the language |
+| `[1 2; 3 4]` | the reader refuses it | the language |
+| `grid .+ 1`, `grid .= 1` | the reader refuses it | the language: this is the work on operators with a dot |
+| `@view grid[1:2, 1]` | the reader refuses it | the work on ranges and lists |
+| `zeros(2, 3)`, `axes(grid, 1)`, `copy(grid)`, `grid == grid` | no method takes the call | a function of the library |
+| `CartesianIndices(grid)` | no such function | section 5 |
+| `grid isa Matrix` | no such type | the name of the struct |
+| `string(grid)` | gives the text of a struct, which is not that of Julia | a `show` in the library |
+
+The trial measured no time.
+
+## 4. The ways
+
+### Way A: a matrix is a struct of the library
+
+```julia
+struct Array{T,N} <: AbstractArray{T,N}
+    items::Vector{T}          # column after column, as in Julia
+    sizes::NTuple{N,Int}
+end
+const Matrix{T} = Array{T,2}
+function Base.getindex(matrix::Matrix{T}, row::Int, column::Int)::T where {T}
+    checkbounds(matrix, row, column)
+    return matrix.items[(column - 1) * matrix.sizes[1] + row]
+end
+```
+
+- **One struct has all numbers of dimensions,** as in Julia: `Matrix{Float64}` and `Array{Float64,2}` are the same type, and `Array{Float64,3}` needs no other struct. So a struct must take a number as a type parameter. Today a number stands only in `Val{…}`, and in
+  `NTuple{N,Int}` where nothing else uses `N`. This is step 1, and other programs get it too, for example `struct Point{N,T}`.
+- **`Array{T,1}` is another name for `Vector{T}`.** `Vector{T}` stays the type of the language that it is today, because it can grow and the compiler knows it.
+- **The language gets small forms,** and each one calls a function of the library: `Matrix{T}(undef, m, n)`, `:` as an index, the list from a rule with two `for`, the text `[1 2; 3 4]`, and the operators with a dot.
+- **Everything else is library code:** `size`, `axes`, `zeros(m, n)`, `matrix[:, s]`, `==`, `copy`, `hash`, the loop, `print`, `reduce(hcat, columns)`.
+- **The run process learns nothing.** It has no new kind of value, and neither do the store, the image of a program and the reclaim of memory.
+- **A program without a matrix pays nothing,** because an executable has only the functions that it can reach.
+
+**The struct can not change, and that is on purpose.** A program can never change the size of a matrix, only its elements, and these are in `items`. Two such structs are the same value (`===`) only when they hold the same `items`. This is the answer
+of Julia for a matrix, whose `===` asks for the same object. Such a struct also lies directly in the variable, so an element needs one read from memory less than with an object of its own.
+
+### Way B: a matrix is a type of the language
+
+`Matrix{T}` becomes a kind of value beside `Vector{T}`. The compiler has the code for `matrix[r, c]`, and the run process has the print, the comparison, the hash and the copy.
+
+- **Better:** the compiler knows that an index with two parts is inside, so it can take the check out of a loop.
+- **Worse:** each place of the compiler and of the run process that knows an array must know a matrix too: the types, the layout, the machine code, the operations with open types, the print, the reclaim of memory, and the merge of a changed
+  struct. The rule that new functions go into the library speaks against it.
+
+### Way C: the editor uses no matrix
+
+Each of the seven files changes to a list of lists, or to a list with a computed place.
+
+- **Better:** Giulia needs no change.
+- **Worse:** the text of the editor changes for a gap of Giulia. `ChartMatrixSeries` and `CellTable` take a matrix from a user of the editor, so their methods can not go. Other Julia programs have matrices too, and Giulia must take Julia code as it is.
+
+### The comparison
+
+| | Way A, library | Way B, language | Way C, the editor changes |
+| --- | --- | --- | --- |
+| Code of the compiler | a number as a type parameter, and the small forms | the same, and about each file that knows an array | none |
+| Code of the run process | none | print, `==`, hash, copy, reclaim | none |
+| Code of the library | one new file | little | none |
+| Changed files of the editor | none | none | seven |
+| New seed | yes, for the forms | yes, more than one time | no |
+| Speed of an element in a loop | can be equal to way B with the additions of section 5; not measured | a little better in the first version | like a list |
+
+## 5. The recommendation
+
+**Way A,** and the owner chose it on 2026-12-27. The question of the owner was which way is more correct, more future-proof, combines better, and is faster on the long run.
+
+- **Correct:** one text says what a matrix does, and an agent can read and test it. With way B, the rules are in each place of the compiler and of the run process that knows an array.
+- **Future:** an array with three dimensions is the same struct with another number. With way B, it is again work in all these places.
+- **It combines:** the type parameters, the open types, the tests, the merge of a changed struct and the instances take a struct as it is.
+- **Julia does the same since version 1.11:** its language has only a block of memory with a fixed size, `Memory{T}`, and `Array` with its size is a struct over it, written in Julia.
+
+**Two additions make the speed equal to way B on the long run:**
+
+1. **One check for each element.** `matrix[r, c]` checks the row and the column. After that, the place in `items` is always inside, so the read and the write of `items` have no second check. The library needs a read and a write without a check for this, and no program outside of the library can call them. The
+   sizes can not change, so LLVM can take the check of the row out of a loop over all rows. This is a part of step 2.
+2. **A block that can not grow,** like `Memory{T}` of Julia, in place of the `Vector{T}` in `items`. Today a program can call `push!(matrix.items, x)` and break the matrix, and a loop must read the place of the elements again after a write. This is step 6, because no program changes with it.
+
+**The limit:** the sum over all elements of a large matrix is at most 10 % slower than in Julia. Nobody measured it yet. If it is slower, step 2 stops and asks the owner.
+
+**The types are those of Julia,** because a program can see each of them:
+
+- **The hand cursor of the editor runs as it is.** Its file uses `CartesianIndices`, `CartesianIndex` and `.=` with a part of a matrix. `CartesianIndex{2}` has the count of its parts in its type, which step 1 makes possible.
+- **`falses(m, n)` gives a `BitMatrix`,** with the print, the type and the results of Julia, as `falses(n)` gives a `BitVector`. A `Matrix{Bool}` in its place is a wrong result, because `typeof` and `print` show the difference.
+- **`CellMatrix` stays,** and it runs after step 4.
+
+## 6. What a program writes, and what happens
+
+| Text | Meaning |
+| --- | --- |
+| `Matrix{T}(undef, m, n)`, `Array{T,N}(undef, sizes...)` | a function of the library, with `Vector{T}(undef, m * n)`. A number is 0, and another element has no value before the first write. |
+| `[f(r, c) for r in rows, c in columns]` | a matrix with the size of `rows` and `columns`. Both run one time before the first element. `r` moves fastest, as in Julia. The type of the elements follows the rule of the list with one `for`. |
+| `matrix[r, c]`, `matrix[r, c] = x` | an element. A place outside throws a `BoundsError` with `(r, c)`. |
+| `matrix[place]` | the element at the place, column after column |
+| `matrix[r, :]`, `matrix[:, c]`, `matrix[places, c]` | a new `Vector{T}` |
+| `matrix[a:b, :]`, `matrix[a:b, c:d]` | a new `Matrix{T}` |
+| `matrix[r, :] = items`, `matrix[a:b, :] = other` | a write of each element. A wrong size throws a `DimensionMismatch`. |
+| `matrix[end, 1]` | the last row. The language has this form already for own types. |
+| `Matrix`, `Matrix{Float64}`, `Array{Float64,2}`, `Array{Float64,3}` | types. `Matrix{T}` is another name for `Array{T,2}`, and `Vector{T}` for `Array{T,1}`. |
+| `falses(m, n)`, `trues(m, n)` | a `BitMatrix` |
+| `CartesianIndex(r, c)`, `CartesianIndices(matrix)` | a place with a type that has the count of its parts, and all places of a matrix. `+`, `-`, `min`, `max` and a range from one place to another work as in Julia. |
+| `[1 2; 3 4]` | a matrix. A space divides two values of a row, and `;` or a new line divides two rows. |
+| `matrix .+ 1`, `matrix .= x`, `matrix[a:b, c:d] .= x` | the operation for each element. `.=` writes into the matrix that exists. |
+
+**`:` as an index is a value of the type `Colon`,** a struct without fields in the library. So `matrix[r, :]` is a call of `getindex` with this value, and an own type of a program can have such a method too, as a data frame does in Julia.
+
+**A form that a later step brings** is refused with a clear message until that step. Three forms come last: `matrix * matrix`, `matrix'` and `reshape`. The editor does not use them, and other programs do. `permutedims` comes with them.
+
+## 7. The steps
+
+The number of steps is fixed. Each step lands alone, and each start and each land need the word of the owner. All steps except step 3 need a new seed.
+
+- [ ] **Step 1: a struct takes a number as a type parameter.** `struct Point{N,T}` with a field `parts::NTuple{N,T}`, `Point{2,Int}` as a type, and methods with `where {N}` that read `N` as a value. *Done when* 10,000 random structs and calls agree with stock Julia, also with a value whose
+  type only the run knows, and the print of such a type is that of Julia. [What it costs](#what-step-1-costs) stands below.
+- [ ] **Step 2: the matrix.** The library gets `Array{T,N}` with `Matrix`, and `BitMatrix`: `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros`, `fill`, `falses` and `trues` with two sizes, `hcat`, and `reduce(hcat, lists)`. The
+  language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of Julia, and the sum over all elements of a large matrix is at
+  most 10 % slower than in Julia, with one check for each element. *Needs* step 1.
+- [ ] **Step 3: `CartesianIndex` and `CartesianIndices`,** as code of the library. *Done when* random calls with one, two and three dimensions agree with stock Julia. *Needs* step 2.
+- [ ] **Step 4: the list from a rule with two `for`, and the text of a matrix,** `["name" "age"; "Alice" 30]`. The parser, the printer and the notes learn both. *Done when* random rules and texts give the result of stock Julia, also with an empty list and with values of two types, `CellMatrix.jl`
+  runs, and the example and the three test files with a text of a matrix run as they are. *Needs* steps 2 and 3.
+- [ ] **Step 5: the operators with a dot,** `.+`, `.==`, `.=` and a call `f.(items)`, for lists and matrices, in one loop without a list between two operations. *Done when* random texts agree with stock Julia, also for two sizes that do not fit, and the three functions of the hand cursor run as they
+  are. The replacement by hand in the converter then goes away. *Needs* steps 3 and 4.
+- [ ] **Step 6: a block of memory with a fixed size** holds the elements of a matrix, and `matrix * matrix`, `matrix'`, `reshape` and `permutedims` come after it. *Done when* no program can change the length of `items`, the sum of step 2 is not slower than before, a loop that writes elements reads
+  their place in memory one time, and random calls of the four functions agree with stock Julia. *Needs* step 2.
+
+### What step 1 costs
+
+This is from a read of the compiler on 2026-12-27, without a build. The counts of lines are estimates.
+
+- **The size:** about 900 to 1,300 lines with tests, in about 15 files of the compiler and 3 of the run process, with one land and one seed. The first commit of `Val` had 980 lines.
+- **The base is `AbstractArray{T,2}`,** which has a number in its braces today. `Val` is no base, because all its values have one type, and `Point{2,Int}` must be a type of its own with its own layout.
+- **The large part is `NTuple{N,T}`** with a type parameter as its count. A tuple with `N` parts needs a form of its own until `N` is known. The number in the braces is the small part.
+- **`N` as a value costs nothing** when the compiler knows the type, because it becomes a number in the code. When only the run knows the type, the code reads it from the selection of the method, as for `Val{K}`.
+- **The store has no new form.** The name of the type is its text, `Point{2,Int}`. A rename, the uses and the change of old values skip a number today already.
+- **The largest risk** is the order of two methods, such as `f(::NTuple{N,T})` and `f(::Tuple{Int,Int})`. The compiler and the run process each have this rule, and both must agree with Julia. So the random comparison has such pairs from the first day.
+
+**The scope of step 1,** as a proposal of the assistant:
+
+- The braces take whole numbers and `Bool`, and a tuple has at most 100 parts, as a written `NTuple` today.
+- Three forms of Julia come later, each with a clear message until then: a symbol in the braces, as in `Tagged{:meter}`; `Point(values)` with a tuple whose type only the run knows; and a type that no text names, in a program that can change. The last two are limits of each type with parameters today.
+  No step of the matrices needs one of the three.
+
+**The order with other work:** after the short codes of the line numbers and after the type of a function in an argument, because both change the same files. The simple forms of the texts need no order.
+
+**Parts of other work:** `falses(n)`, `BitVector` and `view` belong to the work on ranges and lists. A dictionary with the element type `Matrix{Bool}` that gets a `BitMatrix` converts it, as in Julia. This needs [the own `convert` of a type](the-language-takes-more-code-of-julia-as-it-is.md).
+
+## 8. The questions to the owner
+
+The owner answered all of them on 2026-12-27.
+
+1. **Is way A right,** a matrix as a struct of the library? "yes to all three, matrices in the library", for way A with the read without a second check, the block of a fixed size as a later step, and the limit of 10 % against Julia.
+2. **Does the picture of the hand cursor change in the editor?** No. The first text of this plan proposed two loops in place of `CartesianIndices`, and the owner did not agree, for the reason in [section 1](#1-the-problem). Until step 5, the converter has a replacement by hand
+   for this picture in its file `WindowReplacements.gl`, so the pointer stays the arrow of the system where the editor in Julia shows a hand.
+3. **Does `CellMatrix` go out of the editor?** No, for the same reason.
+4. **What does `falses(m, n)` give?** A `BitMatrix`, as in Julia: "yes to all four, matrices as in Julia".
+5. **Which steps?** The six steps of section 7, in this order, with the same words. Their start is open.
+
+## 9. The risks
+
+| Risk | What shows it | What then |
+| --- | --- | --- |
+| The struct is much slower than a matrix of Julia, also with one check for each element | the sum over all elements, in step 2, with the limit of 10 % | step 2 stops and asks the owner; step 6 can come first |
+| A number as a type parameter touches more files of the compiler than expected | the count of the changed files against [the estimate](#what-step-1-costs) | the step stops and asks the owner |
+| `===` of two matrices differs from Julia for an empty matrix | a test with two empty matrices | each new matrix has its own `items`, also when it is empty |
+| `:` as an index is read as the start of a symbol, as in `matrix[:a]` | the comparison of the reader with Julia | `:` is the value `Colon()` only before `,`, `]` and `)` |
+| The library grows, and so does the load into a new store | the exact measures | the load of today and the new one stand in this plan |

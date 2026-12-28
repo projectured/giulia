@@ -451,6 +451,95 @@ make_open_calls(program::String) = [String(m.captures[1]) => argument for m in e
     end
 end
 
+# A walk over a long tuple continues where the last one stopped. The loops make values, so a search moves the tuple in the middle of a walk, and two walks take turns.
+const LONG_TUPLES = """
+    function make_long(count::Int, first::Int, text::String)
+        parts = ()
+        for index in 1:count
+            kind = (first + index) % 6
+            if kind == 0
+                parts = (parts..., index)
+            elseif kind == 1
+                parts = (parts..., text)
+            elseif kind == 2
+                parts = (parts..., 'c')
+            elseif kind == 3
+                parts = (parts..., (index, text))
+            elseif kind == 4
+                parts = (parts..., :name)
+            else
+                parts = (parts..., UInt8(index))
+            end
+        end
+        return parts
+    end
+    function show_part(part)::String
+        if part isa Tuple
+            return string("(", part[1], ",", part[2], ")")
+        end
+        return string(part)
+    end
+    function run_walk(text::String)
+        shown = ""
+        for count in (0, 1, 4, 5, 6, 7, 30)
+            for part in make_long(count, count, text)
+                shown = string(shown, show_part(part), " ")
+            end
+        end
+        return shown
+    end
+    function run_turns(text::String)
+        shown = ""
+        others = make_long(9, 3, text)
+        for part in make_long(11, 1, text)
+            for other in others
+                if part === other
+                    shown = string(shown, show_part(part), " ")
+                end
+            end
+            shown = string(shown, show_part(others[7]), " ")
+        end
+        return shown
+    end
+    function run_places(text::String)
+        value = make_long(20, 2, text)
+        shown = ""
+        for place in [9, 3, 9, 10, 5, 4, 6, 6, 1, 20, 19, 7, 8, 21, 12]
+            if place <= length(value)
+                shown = string(shown, show_part(value[place]), " ")
+            end
+        end
+        return shown
+    end
+    function run_new_tuples(text::String)
+        shown = ""
+        for step in 1:40
+            shown = string(shown, show_part(make_long(8, step, text)[6]), " ")
+        end
+        return shown
+    end
+    function run_symbols(text::String)
+        shown = ""
+        for step in 1:200
+            symbol = Symbol(string(text, step % 3))
+            if symbol === :abc1
+                shown = string(shown, "one ")
+            elseif symbol === :abc2 || symbol === Symbol("0")
+                shown = string(shown, "two or zero ")
+            end
+        end
+        return shown
+    end
+    """
+
+@testset "a walk over a long tuple continues where the last one stopped" begin
+    for searches in ((), ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1"), ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1", "GIULIA_MOVE_ALL" => "1"))
+        withenv(searches...) do
+            @test find_differences(LONG_TUPLES, make_open_calls(LONG_TUPLES)) == []
+        end
+    end
+end
+
 @testset "a run ends where Julia changes a tuple or takes the elements of another value" begin
     results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "symbol", "nothing")])
     @test [(result.outcome == Giulia.stopped, result.text) for result in results] == [
