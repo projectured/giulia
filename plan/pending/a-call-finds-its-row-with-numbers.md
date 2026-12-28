@@ -33,6 +33,9 @@ description, no name and no block of methods.
 - **The room grows with the table of selections,** from 64 to 1,024 places of 32 bytes, and lies behind it in the same memory. A program with few rows writes into no more pages.
 - **The slow ways are rare functions now,** so the C compiler makes them small, and an executable gets no page more.
 
+- **The time limit can end a run at each instruction,** and the process of a program continues with the next step. So the mark that there are near rows is written before the row, and their place and their size
+  fit together at each moment while they grow.
+
 **Rejected:**
 - *The key in the row of the table of selections.* It saves the read of the second array, but the hash and the descriptions stay.
 - *The last row at the place of the call.* It needs other code for each call, so each executable gets larger.
@@ -49,8 +52,8 @@ each thread its own near rows, or write a row in one step.
 - [x] **3. Test the end of a row:** [NearRowTest.jl](../../test/NearRowTest.jl), 34 checks. A run process that never empties the near rows is the deliberate fault. The test then fails after new methods, a
   merge, another supertype and fields at other places. It passes after a deleted method and an own property, so for these two the test compares only the answers. In
   [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl), two older tests fail with this fault too: a new method that wins, and a value of a struct with another supertype.
-- [ ] **4. Test the seed in git.** The change is only in the C code of the run process, so no rule in [seed.md](../../documentation/package/server/seed.md#when-git-needs-a-new-seed) asks for a new seed.
-  CloneTest and SeedTest must pass with the seed that is there.
+- [x] **4. Test the seed in git.** The change is only in the C code of the run process, so no rule in [seed.md](../../documentation/package/server/seed.md#when-git-needs-a-new-seed) asks for a new seed.
+  CloneTest and SeedTest pass with the seed that is there.
 - [ ] **5. Measure each group exactly.** No row gets more than 2 % worse, and an executable gets less than 4 kB larger.
 - [ ] **6. Report to the owner.** The land needs a word of its own.
 
@@ -66,3 +69,16 @@ The three sets as one executable, with only the run process changed, on 2026-12-
 | the small run process of `main` 6990641d9, in bytes | 346,496 | 347,200 (+704) |
 
 The cycles change much with the other work of the computer. An earlier version, in 4 runs with less other work, needed 12.9 % fewer cycles at the lowest and 13.7 % fewer in the middle.
+
+One call in a loop, as an executable with 12 structs and 4 methods, with the run process of `main` and with the near rows, on 2026-12-28. The numbers are for one call with its part of the loop.
+
+| | Instructions before | now | Cycles before | now |
+| --- | ---: | ---: | ---: | ---: |
+| a call with 3 open values, 27 different calls | 436 | 309 | 78 | 53 |
+| a field of an open value, 12 structs | 183 | 71 | 32 | 15 |
+| a call with 3 open values, 1,728 different calls for 1,024 places | 441 | 373 | 94 | 83 |
+
+## Found, and not repaired here
+
+- `grow_selections` writes the new size of the table of selections before the new table is there. When the time limit ends a step of `giulia run` between these lines, the next step can read behind the end of the old table.
+  I saw this in the text of the code on 2026-12-28, also on `main`. No run showed it. A repair can hold the time limit there with `hold_time_limit`.

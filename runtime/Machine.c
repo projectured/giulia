@@ -2333,10 +2333,12 @@ static inline const NearRow *find_near_row(char **table, NearKey key) {
     return row->key.place == key.place && row->key.others == key.others && table == near_table ? row : NULL;
 }
 
+// The time limit can end the run at each instruction here, and the process of a program continues with the next step. So the mark that there are rows comes first.
 static RARE void write_near_row(char **table, NearKey key, int64_t entry, const int64_t *selected) {
     if (!key.place || table != near_table) return;
-    *get_near_place(key) = (NearRow){key, entry, selected};
     has_near_rows = true;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    *get_near_place(key) = (NearRow){key, entry, selected};
 }
 
 RARE void clear_near_rows(void) {
@@ -2354,12 +2356,14 @@ static RARE void grow_selections(void) {
     Selection *old = selections;
     int64_t old_room = selection_room;
     selection_room = old_room ? 2 * old_room : 1 << FIRST_ROOM_BITS;
-    near_shift = !old_room ? 64 - FIRST_ROOM_BITS : near_shift > 64 - LAST_NEAR_BITS ? near_shift - 1 : near_shift;
-    size_t size = selection_room * sizeof *selections + (sizeof *near_rows << (64 - near_shift));
-    selections = reallocate(NULL, size);
-    memset(selections, 0, size);
+    int shift = __builtin_clzll(selection_room) + 1;
+    if (shift < 64 - LAST_NEAR_BITS) shift = 64 - LAST_NEAR_BITS;
+    selections = allocate(1, selection_room * sizeof *selections + (sizeof *near_rows << (64 - shift)));
+    near_shift = 63;                    // the two first places are there in each room, so the time limit can end the run between these lines
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
     near_rows = (NearRow *)(selections + selection_room);
-    has_near_rows = false;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    near_shift = shift;
     for (int64_t index = 0; index < old_room; index++) {
         if (!old[index].methods) continue;
         *find_empty_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
@@ -3080,7 +3084,6 @@ RARE void clear_selections(void) {
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
     near_rows = no_near_rows;
     near_shift = 63;
-    has_near_rows = false;
 }
 
 // Puts a new row into the table, which grows when it is three quarters full, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
