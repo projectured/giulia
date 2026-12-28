@@ -6549,3 +6549,20 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
+
+## 296. A call that a run repeats finds its row with numbers
+
+**Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the work on a branch on 2026-12-28. The points below are proposals of the assistant. A call with open values, a property and a field by its name ask the table of
+selections each time. The search needed 14.8 % of the cycles of three slow sets of the tests of the editor. 77 % of the searches found their row at the first place, so the walk was short: the cost was to read the
+descriptions of the types, to make the hash of their addresses and to compare the key in a second array. Now a small table with numbers as keys, the near rows, comes first
+([how it works](../package/runtime/runtime.md#the-near-rows)).
+
+- **What it gives:** the three sets need 17.6 % fewer instructions and 13.7 % fewer cycles. The small run process gets 1,472 bytes larger.
+- **All near rows end at each change that can change an answer.** A near row does not know what its answer depends on. Such a change is rare in a run, and the table of selections still has the rows that stay valid.
+- **Rejected: the key in the row of the table of selections.** It saves the read of the second array, but the hash and the descriptions stay.
+- **Rejected: the last row at the place of the call.** It needs other code for each call, so each executable gets larger.
+- **Rejected: one counter for the changes of all types.** No search of an executable checks a type, so nothing can go away there.
+- **Rejected: 2,048 places.** The three sets need 0.4 % fewer instructions, for two times the memory.
+- **A program with more than one thread** must give each thread its own near rows, because a row has more than one word.
+- **Shown by:** "a row that a process used often ends with the program that gave it" in [NearRowTest.jl](../../test/NearRowTest.jl), for a new method, a deleted method, a merge, another supertype, an own property and
+  fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.

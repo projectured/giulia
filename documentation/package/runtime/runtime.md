@@ -144,6 +144,19 @@ For a tuple, a method with type parameters can need the types of the parts, whic
 
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
 
+### The near rows
+
+Before the table of selections, a search looks at one place of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
+words of numbers. The first word has the use (a call, a field, a called field or a property), the slot and the number of the first type. The second word has the numbers of the other types, or the address of the
+name. So a call that finds its row there reads no description, no name and no block of methods.
+
+- **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
+  method, and a call with more numbers than the key can hold always ask the table of selections.
+- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles.
+- **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
+  made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).
+- **They hold only for the program table of the run.** The two tables of a traced run have other code for the same slots, so a traced run asks only the table of selections.
+
 ### A test with a type that leaves a part open
 
 `value isa Vector{<:Item}`, a method for `shapes::Vector{<:Shape}` and a field of the type `Box` accept types that no list names. `is_subtype` in [Machine.c](../../../runtime/Machine.c) says whether the type of a

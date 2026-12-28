@@ -32,16 +32,16 @@ const NEAR_PROGRAM = """
         return string(describe(thing), " ", join_two(thing, 1), " ", join_three(1, "a", thing), " ", thing.size, " ", getproperty(thing, name), " ", getfield(thing, name))
     end
     function ask_often(thing::Any)
-        found = String[]
+        found = ""
         for index in 1:3
-            push!(found, ask_one(thing, :size))
+            found = string(found, ask_one(thing, :size), ", ")
         end
-        return join(found, ", ")
+        return found
     end
     """
 
 "The text that `ask_often` gives when each of its three rounds gives `answer`."
-expect_often(answer) = repr(join(fill(answer, 3), ", "))
+expect_often(answer) = repr("$answer, "^3)
 
 @testset "a row that a process used often ends with the program that gave it" begin
     mktempdir() do folder
@@ -61,12 +61,14 @@ expect_often(answer) = repr(join(fill(answer, 3), ", "))
             methods = "function describe(box::Box)\n    return 3\nend\nfunction join_two(first::Box, second::Int)\n    return 3\nend\nfunction join_three(first::Any, second::Any, third::Box)\n    return 3\nend\n"
             @test change!("set", "main"; input = methods) == 0
             @test ask() == expect_often("3 3 3 5 5 5")
-            @test change!("delete", "main", "describe(Box)", "join_two(Box, Int)", "join_three(Any, Any, Box)") == 0
+            for name in ("describe(Box)", "join_two(Box, Int)", "join_three(Any, Any, Box)")
+                @test change!("delete", "main", name) == 0
+            end
             @test ask() == expect_often("2 2 2 5 5 5")
 
             # A merge brings a method.
             @test first(send("set", "side"; input = "function describe(box::Box)\n    return 4\nend\n")) == 0
-            @test change!("merge", "main", "side") == 0
+            @test change!("merge", "side", "main") == 0
             @test ask() == expect_often("4 2 2 5 5 5")
 
             # The struct has another supertype.
@@ -74,7 +76,7 @@ expect_often(answer) = repr(join(fill(answer, 3), ", "))
             @test ask() == expect_often("4 1 1 5 5 5")
 
             # The struct gets its own method for a property, and loses it.
-            property = "function Base.getproperty(box::Box, name::Symbol)\n    return name === :size ? 50 : getfield(box, name)\nend\n"
+            property = "function Base.getproperty(box::Box, name::Symbol)\n    if name === :size\n        return 50\n    end\n    return getfield(box, name)\nend\n"
             @test change!("set", "main"; input = property) == 0
             @test ask() == expect_often("4 1 1 50 50 5")
             @test change!("delete", "main", "getproperty(Box, Symbol)") == 0
@@ -109,8 +111,14 @@ const MANY_ROWS_PROGRAM = """
     function weigh_all(rounds::Int)
         kinds = Any[$(join(("Kind$index($index)" for index in 1:KIND_COUNT), ", "))]
         sum = 0
-        for round in 1:rounds, first in kinds, second in kinds, third in kinds
-            sum = rem(31 * sum + weigh(first, second, third), 1000003)
+        for round in 1:rounds
+            for first in kinds
+                for second in kinds
+                    for third in kinds
+                        sum = rem(31 * sum + weigh(first, second, third), 1000003)
+                    end
+                end
+            end
         end
         return sum
     end
@@ -133,14 +141,16 @@ const MANY_ROWS_PROGRAM = """
         return "low and dark"
     end
     function name_all(rounds::Int)
-        found = String[]
-        for round in 1:rounds, value in Any[Int, Kind1, String, 1, Val(:dark), Val(:light), Kind1(1), Kind2(2)]
-            push!(found, name_kind(value))
-            for other in Any[Kind1(1), Kind2(2), Int, Kind1]
-                push!(found, name_kind(other, value))
+        found = ""
+        for round in 1:rounds
+            for value in Any[Int, Kind1, String, 1, Val(:dark), Val(:light), Kind1(1), Kind2(2)]
+                found = string(found, name_kind(value), ", ")
+                for other in Any[Kind1(1), Kind2(2), Int, Kind1]
+                    found = string(found, name_kind(other, value), ", ")
+                end
             end
         end
-        return join(found, ", ")
+        return found
     end
     """
 
