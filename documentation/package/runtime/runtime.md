@@ -275,7 +275,7 @@ so `fieldtype` ends the run there. Another mark, without a name, stands for a fi
 
 A closure has the names of the variables that it uses, sorted, because Julia has the fields of a closure in this order. Its description has the variables in the order of their first use. So one more line behind the names has the place of each one in the
 description, such as `+2 1`, and `find_variable_place` reads it. A variable that Julia keeps in a `Core.Box` has the mark of a field that only Julia has: `fieldnames` gives its name, and a read ends the run. A local function that uses its own name is such a
-field of itself, with the place 0. A use with the name in the text, such as `item.size`, never takes a variable of a closure, because its code has the type of the fields of the structs with this name (`refuse_variable`).
+field of itself, with the place 0. The names come from the text of the whole method, so the check of the method writes them into the answer about the closure (`ASK_CLOSURE`), and a request only reads them. A use with the name in the text, such as `item.size`, never takes a variable of a closure, because its code has the type of the fields of the structs with this name (`refuse_variable`).
 
 A struct that leaves a type parameter open, such as `Box`, has the names of the fields of its definition. Its description has no places of fields, because no value has this type. Behind the types in the braces, it has the number of the
 fields and the type number of each one, which the compiler finds with `list_open_field_types`. The number 0 stands for a type that has a `where` in Julia, and `fieldtype` ends the run there. A type of this form that the run made, such as

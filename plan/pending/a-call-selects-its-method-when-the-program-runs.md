@@ -3493,6 +3493,17 @@ by "a closure has the names of its variables of now" in [FieldNameServerTest.jl]
 
 **The cost.** An executable of a program with four closures and without a question about fields has the same code for the program. The C runtime in it has 696 more bytes of code, and the file is one page of 4,096 bytes larger.
 
+**The names are in the answer about the closure.** The first version made the names of each closure again at each run request that asks for fields, and one request can reach thousands of closures. The check of a method knows the variables of its closures, so
+`ASK_CLOSURE` has the names now, and a request only reads them. Measured with 10 tests that reach 6,000 small closures and run again with nothing changed, two requests for each server, processor time of the server under the load of other work:
+
+| The server | One request |
+| --- | --- |
+| before the fields of closures (d5aef2097) | 180 and 190 ms |
+| names made at each request (3c6b0d529) | 650 and 700 ms |
+| names in the answer | 180 and 170 ms |
+
+A store of an older Giulia needs no step: a request checks a program again when its check names another compiler.
+
 ### A fault of Julia: closures in a loop
 
 ```julia

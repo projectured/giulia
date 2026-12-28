@@ -46,7 +46,21 @@ function ask_function_layout(program::Program, type::Int)
     skip_field!(reader)
     skip_field!(reader)
     skip_field!(reader)
+    skip_field!(reader)
     return read_layout_part!(reader, program)
+end
+
+# The names of the fields of a closure for a run process, from the answer about it (`make_closure_fields`), or the empty text for a closure without an answer.
+function ask_closure_fields(program::Program, type::Int)
+    text = ask(program, ASK_CLOSURE, type)
+    if text == ""
+        return ""
+    end
+    reader = TextReader(text, 1)
+    skip_field!(reader)
+    skip_field!(reader)
+    skip_field!(reader)
+    return read_field!(reader)
 end
 
 # The name of the last field of a closure in a general code that names a type parameter: the address of the list of the types that the selection of the method found. The closure
@@ -169,6 +183,7 @@ mutable struct ClosureUse
     owner::Int                               # the number of the closure around it, or 0
     own_variable::Int                        # the variable with the name of a local function, or 0
     uses_itself::Bool                        # a local function uses its own name, which is no variable from outside
+    boxed::Vector{Int}                       # the names of the variables that Julia keeps in a `Core.Box`, with the own name when the function uses it
 end
 
 # A walk through a method in the order in which it runs. A variable belongs to a scope, as Julia finds it: the function, a closure, a loop, and each
@@ -213,6 +228,16 @@ function scan_closures(names::TextTable, tree::Node)
     end
     open_scan_scope!(scan, tree.children[3])
     scan_node!(scan, tree.children[3])
+    for use in scan.uses
+        for index in 1:length(use.names)
+            if is_boxed(scan, use.variables[index])
+                push!(use.boxed, use.names[index])
+            end
+        end
+        if use.uses_itself
+            push!(use.boxed, use.closure.name)
+        end
+    end
     return scan
 end
 
@@ -416,7 +441,7 @@ function scan_closure!(scan::ClosureScan, node::Node)
         note_assignment!(scan, node.name)
         own_variable = find_scan_variable(scan, node.name)
     end
-    push!(scan.uses, ClosureUse(node, Int[], Int[], scan.owner, own_variable, false))
+    push!(scan.uses, ClosureUse(node, Int[], Int[], scan.owner, own_variable, false, Int[]))
     owner = scan.owner
     scope = scan.scope
     count = length(scan.visible)
@@ -502,6 +527,64 @@ function scan_closure_method(program::Program, type::Int)
         return make_closure_scan(program.names)
     end
     return scan_closures(program.names, tree)
+end
+
+# The names of the fields of a closure, each with its mark. They come from the text of the method alone, so the check of this method can ask for them.
+function list_closure_names(program::Program, type::Int)
+    scan = scan_closure_method(program, type)
+    number = get_closure_number(program.names, type)
+    if number > length(scan.uses)
+        return String[]
+    end
+    return mark_closure_names(program, scan.uses[number])
+end
+
+# In Julia, each variable from outside that a closure uses is a field of it, and a local function that uses its own name has itself as a field. The fields stand in the order of their names. A
+# variable in a `Core.Box` has the mark of a field that only Julia has. The type of another one in Julia is that of its value, so it can be another type than that of the variable.
+function mark_closure_names(program::Program, use::ClosureUse)
+    texts = String[]
+    boxed = String[]
+    for name in use.names
+        push!(texts, ask_shown_name(program, name))
+    end
+    for name in use.boxed
+        push!(boxed, ask_shown_name(program, name))
+    end
+    if use.uses_itself
+        push!(texts, ask_shown_name(program, use.closure.name))
+    end
+    sort_texts!(texts)
+    marked = String[]
+    for text in texts
+        mark = OTHER_FIELD_MARK
+        if is_text_in(boxed, text)
+            mark = JULIA_FIELD_MARK
+        end
+        push!(marked, combine_texts([mark, text]))
+    end
+    return marked
+end
+
+# The names of the fields of a closure for a run process, in the form of `make_field_names`. The last line has the place of each one in the description of the closure, such as `+2 1`. The
+# description has the variables in the order of their first use, so a program that asks for no field has the same code as without these names. A local function that uses its own name is no field
+# there, and its place is 0. The answer about the closure has this text, because a request asks for the names of each closure that its run can reach.
+function make_closure_fields(program::Program, use::ClosureUse)
+    texts = mark_closure_names(program, use)
+    if length(texts) == 0
+        return ""
+    end
+    places = String[]
+    for text in texts
+        place = 0
+        for index in 1:length(use.names)
+            if ask_shown_name(program, use.names[index]) == get_text_part(text, 2, ncodeunits(text))
+                place = index
+            end
+        end
+        push!(places, make_number_text(place))
+    end
+    push!(texts, combine_texts([HIDDEN_FIELD_MARK, join_texts(places, " ")]))
+    return join_texts(texts, "\n")
 end
 
 # The tree of the code of a closure in a slot such as `Closure {1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
