@@ -17,11 +17,11 @@ it and gives the sign.
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
 | 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | its exact run and all 54 kinds; the near tests pass |
-| 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | the joined commit of place 2 |
+| 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | its exact run and all 54 kinds; the near tests pass |
 | 4 | `lists-in-brackets` with `names-of-function-types`, `library-log` and `memory-profile` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, and `giulia profile --memory` | the joined commit of place 3 |
-| 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 3 |
+| 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 4 |
 
-`functions-and-keywords` was place 1, and it landed on 2026-12-28. Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. Of the places 4 and 5, the one that is ready first goes first. The owner approved on 2026-12-28 that the two branches of place 5 land as one, when all tests pass and no measure is more than 2 % worse.
+`functions-and-keywords` was place 1, and it landed on 2026-12-28. Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. The owner approved on 2026-12-28 that the two branches of place 5 land as one, when all tests pass and no measure is more than 2 % worse.
 
 **Losses that the owner accepted for these lands,** against the record on `main`. A larger one is a new question.
 
@@ -30,7 +30,8 @@ it and gives the sign.
 | `macro-forms-next` | the compiler as a file compiles its source | about 7 % |
 | `macro-forms-next` | the measures of the compile | 4 % |
 | `macro-forms-next` | the size of the seed | 3 % |
-| `macro-forms-next` | the memory of `CompilerRounds` | 5 % |
+| `macro-forms-next` | the memory of `CompilerRounds` | the new record is 583,956 kB, 12.1 % more. The search for free memory comes at another moment, and the same source needs the same memory as before. |
+| `macro-forms-next` | the largest memory of the compiler as a file | the new record is 562,412 kB, 7.8 % more, for the same reason |
 | `library-log` | the load of the library into a new store, and the first edit there | 4.8 % and 2.4 % |
 
 ## The branches in work
@@ -42,7 +43,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 5 |
 | no branch yet | Giulia memory profiler | two things: the types of a method stay for the next call (`check_tuple_selection!`), which can make the first check of the whole editor up to 16 % faster; and `giulia profile --live`, the values that stay alive and what holds them | started on 2026-12-28 |
 | `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. |
-| `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges `main`, and the question for its land comes after place 5 |
+| `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | a key press needs 8 to 14 % fewer instructions, but 6 of 7 small edits need 3 to 11 % more. It looks for the cause, merges `main`, and measures the rows of the repository. All this starts on 2026-12-29. |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
 | `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
 | `argument-keys` | Giulia cells test | types of an argument that select a method by its key | built; no place yet |
