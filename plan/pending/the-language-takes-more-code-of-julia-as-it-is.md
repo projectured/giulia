@@ -780,7 +780,7 @@ What stays:
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
 
-### Two faults that the converted editor found
+### Three faults that the converted editor found
 
 - **A saved store with a method such as `find(::Val{Symbol("test-book")})` could not load** (fault 268). `read_number_line` in [Load.gl](../../compiler/Load.gl) ended the types of a line of the file `numbers` at the first `)`, and here this is the one of `Symbol(…)`. The line
   of a method ends with its long number, so the types now end at the last `)` before it. The files stay as they were, so a store that `save` wrote before loads too. `LoadTest` and `SavedOriginsTest` have the symbols `test-book`, `git+file`, `==`, `a) b` and `) abcdefghij`, in both servers.
@@ -791,6 +791,9 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
   its old value when an own `iterate` throws at the second element.
   The third child of an assignment has two meanings: in `name::Type = value` it is the type, and in a checked `a, b = value` it is the call of `%list_elements`. Each place that reads the type asks `has_written_type` in [Node.gl](../../compiler/Node.gl), because the count of the children does not tell
   the two apart.
+- **A failed `value::T` or `if value` crashed the run with signal 11, or its reason named "an unknown type", when a `finally` or a `catch` threw the exception again** and nobody else took it (fault 275). The same occurred for the exception of a task. The field `expected` of a `TypeError`
+  has the open type `Type`, so its value lies in a box, and `stop_at_exception` in [Machine.c](../../runtime/Machine.c) read the field without the box. `ExceptionFieldTest` compares the reason of 40 expressions, each one thrown directly, after a `finally`, after a `catch` with `throw`, and after `rethrow()`.
+  No other exception had the difference: the field `type` of a `FieldError` has the type `DataType` and holds the address of the description itself. An `UndefRefError` has no fields, so after a second throw its reason says "an element or a field", and not which of the two.
 
 ## 8. What the converter no longer needs
 

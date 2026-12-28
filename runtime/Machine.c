@@ -1031,6 +1031,9 @@ static void write_exponent_message(char *message, int64_t n) {
 
 static const char *find_typed_part(char **table, const char *tuple, int64_t index, int64_t *type);
 
+// The number of the type that a `TypeError` expects. This field has the open type `Type`, so the address of the description lies in a box.
+static int64_t read_expected_type(const int64_t *fields) { return find_julia_part(*(const TypeDescription *const *)fields[2])->type; }
+
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
 _Noreturn static void stop_at_exception(char **table, char *exception) {
@@ -1102,9 +1105,9 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         end_run(table, FAULT_METHOD, fields[1], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
         if (has_text((const Text *)fields[0], "typeassert") && has_text((const Text *)fields[1], ""))
-            end_run(table, FAULT_TYPE, fields[3], find_julia_part((const TypeDescription *)fields[2])->type);
+            end_run(table, FAULT_TYPE, fields[3], read_expected_type(fields));
         if (has_text((const Text *)fields[0], "if") && has_text((const Text *)fields[1], ""))
-            end_run(table, FAULT_TYPE, fields[3], -find_julia_part((const TypeDescription *)fields[2])->type);
+            end_run(table, FAULT_TYPE, fields[3], -read_expected_type(fields));
     } else if (has_type_name(table, exception, "FieldError")) {
         const int64_t type = find_julia_part((const TypeDescription *)fields[0])->type;
         end_run(table, FAULT_FIELD, type, fields[1]);
