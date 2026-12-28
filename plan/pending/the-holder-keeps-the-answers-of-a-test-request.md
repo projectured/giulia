@@ -1,6 +1,6 @@
 # The holder keeps the answers of a test request
 
-A proposal. Nothing of it is built, and the owner did not decide it yet.
+A proposal. The owner approved step 1, the measure, on 2026-12-28, and it is done. Nothing is built. The limit of the memory and step 2 wait for the word of the owner.
 
 ## The problem
 
@@ -15,7 +15,7 @@ A `test` request runs in a copy of the holder. The copy finds the answers in its
 
 | | Memory | Wait of other requests | A fault, a limit or a stop |
 | --- | --- | --- | --- |
-| **A. The copy becomes the holder,** as after a `set` | the answers stay: at most 1.0 GB more for this test, measured with the garbage of the request | none: the old holder answers until the new one takes its place | the copy does not take the place, and the old holder stays |
+| **A. The copy becomes the holder,** as after a `set` | the answers stay: 0.5 to 0.7 GB more for this test, and 0.9 to 1.0 GB more for all tests, as [step 1](#the-numbers-of-step-1) measured | none: the old holder answers until the new one takes its place | the copy does not take the place, and the old holder stays |
 | **B. The holder makes the plan** before it starts the copy | the same | each read of the branch waits for the plan, 9 s and more at the first time | a fault in the plan is a fault of the holder, which then reads its program again |
 | **C. The copy sends its new answers** to the holder | the same, and the message | each read waits while the holder takes them in; the store already gives the same answers, and to read them is most of the time | an incomplete message must change nothing |
 
@@ -26,13 +26,34 @@ A `test` request runs in a copy of the holder. The copy finds the answers in its
 - The way exists for a `set` (`make_next_holder!` in `server/Holder.gl`). The copy gives itself to the server directly after the plan and before the tests run, so a long test delays nothing.
 - **Two rules are new.** The server takes a holder with the same program as the one it has, and today it takes only a newer one or a new branch. When two requests end at the same time, the last one wins, and
   the answers of the other one are lost. That costs time and no correctness.
-- **The memory needs a limit.** The holder has 740 MB in this store. It must first search for free memory, as after an edit, and it does not take the place when it is then larger than a limit. The limit
-  needs a measure: how much of the 1.0 GB is garbage.
+- **The memory needs a limit.** The holder has 740 MB in this store. The copy must first search for free memory, and it does not take the place when it is then larger than the limit.
+- **The search comes before the copy takes the place.** After an edit, the next holder takes the place first and searches then. Here the search needs 0.5 to 0.7 s, and each read of the branch would wait for it.
+
+## The numbers of step 1
+
+Measured on 2026-12-29 in the large store (branch with 1,448 tests), with 2 cores and 4 GB for the server. The process of the request made the plan, searched, made the same plan again from the answers that it kept, and
+searched again. No test ran. Each row with two numbers has two measures or more. The memory is all that the process has, with the 738 MB of the holder.
+
+| | Holder before | First plan | Memory after it | Search | **Memory that stays** | Second plan |
+| --- | --- | --- | --- | --- | --- | --- |
+| one navigator test, the holder only read the program | 738 MB | 9.1 to 9.4 s | 2,081 MB | 0.5 s | **1,254 MB** | **0.4 s** |
+| all tests, the holder only read the program | 738 MB | 16.5 to 18.5 s | 2,777 MB | 0.7 s | **1,678 MB** | **1.3 to 1.5 s** |
+| one navigator test, after a `set` | 621 MB | 8.7 s | 2,259 MB | 0.5 s | **1,313 MB** | **0.4 s** |
+| all tests, after a `set` | 626 MB | 12.7 s | 2,728 MB | 0.6 s | **1,637 MB** | **1.2 s** |
+
+- **About 60 % of the new memory of a plan is garbage:** 827 of 1,343 MB for one test, and 1,099 of 2,039 MB for all tests.
+- **A `set` does not help enough.** The holder after a `set` has 257,000 answers in place of 35,000, but the plan of the navigator test still needs 8.7 s.
+- The first plan after the start of the server needed 14.5 and 16.1 s for the navigator test. The table does not have these two measures.
+- The time from the request to its answer was 10.4 to 10.8 s for the navigator test, with both plans and both searches.
+
+**The proposed limit: 2 GB for a holder, after the search, as a setting of the server.** All tests of the largest store then stay (1.7 GB), with about 20 % of room. With 1.5 GB, only one test or a few would stay. A
+server has at most 8 holders and ends each one after 600 s without a request. So the holders need at most 16 GB, and that needs 8 branches whose tests all ran in the last 10 minutes. Without the change, 8 holders of
+this store need about 6 GB. Above the limit nothing fails: the old holder stays, and the next request is as slow as now.
 
 **Rejected:** a plan that the store keeps for each test. Each edit changes a part of it, and the store then writes 170,000 names again.
 
 ## The steps
 
-1. Measure how much memory stays after a search, for one test and for all tests, and set the limit with the owner.
+1. ~~Measure how much memory stays after a search, for one test and for all tests~~ (done on 2026-12-29), and set the limit with the owner: 2 GB is the proposal.
 2. Build way A, with a test for a request that a person stops, for two requests at the same time, and for an edit during a test.
 3. *Done when* the second request needs at most 1.5 s in the large store, a read never waits for a plan, and the exact measures have a row for it.
