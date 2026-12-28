@@ -336,6 +336,26 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "methods that take a symbol whose text is no name" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); answer = ask(other, "load", folder, "main"); is_same_program(one, other) || answer)
+            texts = ["test-book", "git+file", "==", "a (b)", "a) b", "(", ") abcdefghij", ""]
+            method(text, value) = "function open_item(::Val{Symbol(\"$text\")}, place::Int)\n return $value\nend\n"
+            ask(one, "set", "main"; input = join(method(text, index) for (index, text) in enumerate(texts)))
+            @test share()
+            # The methods of a function of the language and of a type in braces have other starts of their lines.
+            ask(one, "set", "main"; input = "struct Box{T}\n value::T\nend\nfunction Base.length(::Val{Symbol(\"a) b\")})\n return 1\nend\nfunction Box{Val{Symbol(\"a) b\")}}(value::Int)\n return value\nend")
+            @test share()
+            # An edit of each one finds its line again.
+            for (index, text) in enumerate(texts)
+                ask(one, "set", "main"; input = method(text, 10 * index))
+            end
+            @test share() && contains(ask(other, "show", "main"), "function open_item(::Val{Symbol(\") abcdefghij\")}, place::Int)\n    return 70\nend")
+            ask(one, "delete", "main", "open_item(Val{Symbol(\"a) b\")}, Int)")
+            @test share() && !contains(ask(other, "show", "main"), "return 50")
+        end
+    end
+
     @testset "the condition of a struct" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))

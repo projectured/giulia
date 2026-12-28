@@ -100,6 +100,21 @@ end
         end
     end
 
+    @testset "a method that takes a symbol whose text is no name" begin
+        with_shared_branches(2) do ask, commit, load, read_file, folder
+            method(text, value) = "function open_item(::Val{Symbol(\"$text\")}, place::Int)\n    return $value\nend\n"
+            texts = ["test-book", "a) b"]
+            ask(1, "set", "main"; input = join(method.(texts, 1))), commit(1, "main")
+            @test contains(load(2, "main"), "\"errors\": []")
+            ask(2, "branch", "alice", "main"), ask(2, "set", "alice"; input = join(method.(texts, 2))), commit(2, "alice")
+            @test contains(load(1, "alice"), "\"errors\": []")
+            ask(1, "merge", "alice", "main", "--only", "open_item(Val{Symbol(\"a) b\")}, Int)"), commit(1, "main")
+            # The lines of the function and of the group stand beside that of the method.
+            @test first.(name_lines(read_file, "main")) == ["1", match(r"""^(\d+\(Val\{Symbol\("a\) b"\)\}, Int\)) """m, read_file("main", "numbers"))[1], "2"]
+            @test contains(load(2, "main"), "\"errors\": []") && occursin(chomp(method("a) b", 2)), ask(2, "show", "main")) && occursin(chomp(method("test-book", 1)), ask(2, "show", "main"))
+        end
+    end
+
     @testset "a load brings the program of a line later" begin
         with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
