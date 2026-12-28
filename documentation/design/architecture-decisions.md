@@ -228,7 +228,7 @@ the run process makes. The store keeps a result under the keys of the functions 
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
   record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
-  and passed, and of a test in which a search made a `WeakRef` empty ([decision 49](#49-a-weak-reference-does-not-keep-its-value)).
+  and passed.
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -663,7 +663,7 @@ means a thing is the long number of this thing. The compiler gets this text.
   name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
   function again, unless the function becomes a test, or is a test no longer.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
-  function then run again, and they run each time.
+  function then run again, and their results can be old.
 - **Cost:** a content is longer than the text with names, and each text that an agent sees must be made. One definition needs 0.04 ms.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), which counts what each new name makes the compiler do, also in a program with wrong uses.
 
@@ -747,7 +747,7 @@ meaning of Julia. There are no finalizers: a program closes its files itself.
 
 - **Why:** a cell knows its readers, and it must not keep them alive. With ordinary references, one walk of the caret in projectured left 690 MB that never became free.
 - **Why no finalizers:** they run at a moment that the program does not know. Projectured uses none.
-- **The store keeps no result of a test** in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
+- **A result of a test in which a search made a `WeakRef` empty can be old.** Two machine codes of one method can use different amounts of memory, so
   the search starts at another place. The owner approved this with the design on 2026-12-22.
 - **The search finds the weak references by a sign on their pages, a proposal.** The marks of a page say where its values start, so no list is necessary, and a program without a
   `WeakRef` pays one test for each page. **Rejected:** a list of all weak references. It needs memory in each search, and a program can have a million of them.
@@ -3511,13 +3511,13 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
   throws the `ArgumentError` of Julia.
 - **The null address** is an address as each other one for LLVM, by the attribute `null_pointer_is_valid` of each function that uses the memory of C. Without it, LLVM takes a
   read or a write there for code that never runs: it can remove the test before it, and the run then goes on with a wrong result.
-- **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the server keeps no result of a test
-  that reached it.
+- **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the result of a test
+  that reached it can be old.
 - **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is) says that an
   address comes from C, but `C_NULL + 8` is an address that no C function gave, and a pure C function can give one too. A test could read memory with it, and
   the store would keep its result. The mark is an exact rule for each such case, and the record of a test needs no new part.
 - **Where the mark is:** at the start of the function that uses the memory. A mark at each read is a write in a loop, and LLVM then makes no vector instructions. So a test that
-  reached the function and not the read runs each time too, which costs only time.
+  reached the function and not the read counts too, which costs only a run of the test with `--again-outside`.
 - **The facts:** a read changes nothing and is no effect outside. A write is both an effect outside and a change of the memory of the run, because C can have the address of a value
   of the program. A read can give another value each time, so it is a no of `same_result`, and a write is one too, as each effect outside
   ([decision 140](#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). At the safety level 2, each write
@@ -3530,7 +3530,7 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
   At the safety level 2, a loop that only reads and computes checks `same_result` one time: LLVM knows that a check which fails ends the run, so it takes the check out of the loop.
 - **Shown by:** "a program and C exchange random plain structs" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library, the program and stock Julia
   agree about 1,000 structs of 25 types; "a run that reads or writes the memory of C marks it, and a wrong address ends it" and "a run at level 2 ends when a method that declares reaches a
-  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; "at level 2, a loop that reads the memory of C has vector instructions" there; and "a test that uses the memory of C runs each time" of [ServerTest.jl](../../test/ServerTest.jl) and
+  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; "at level 2, a loop that reads the memory of C has vector instructions" there; and "the result of a test that uses the memory of C can be old" of [ServerTest.jl](../../test/ServerTest.jl) and
   [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 148. The form of the data that somebody made only grows
@@ -4529,14 +4529,16 @@ end
 - **One clock for `time`, `time_ns`, `sleep` and `Timer`.** On a machine, two clocks show these times, and one of them can go back. A test does not see this.
 - **`time`, `time_ns` and `sleep` are no effect outside of the program,** also in a program that has the clock of the machine. They have the facts of `objectid` of a value that can change: a method with one of them
   can keep neither `reads_only` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
-- **A test that declares `outside_effect` has the clocks of the system, and it runs each time.** Its result can depend on what the store does not see, also when it calls no C function. The answer has the number of these
-  tests in `outside_count`, so an agent sees when it grows. The machine code of a test can be equal with and without the declaration, so its text has a line that says it: a kept result of the test without the
+- **A test that declares `outside_effect` has the clocks of the system. Its result stays until a name of its record changes, and it can be old when the run touched the outside.** The run notes each use of a clock, the random
+  numbers, a file or another program of the system. The answer has the number of these kept results in `can_be_old_count`, and `giulia test <branch> --again-outside` runs exactly these tests again. **The owner** approved this on
+  2026-12-28 ([the plan](../../plan/pending/a-set-runs-only-the-tests-that-a-change-reaches.md)). **Rejected: a test that touched the outside runs each time.** Of the 1,395 tests of the platform of the editor, 621
+  touch it, and an edit that no test reaches then waits 46 s for them. **The price:** a test that stopped because the machine was busy keeps this result until its code changes or somebody runs it again. The machine code of a test can be equal with and without the declaration, so its text has a line that says it: a kept result of the test without the
   declaration then does not hold. This line is a proposal of the assistant.
 - **`giulia run`, an instance and an executable** have the clocks of the system. The report and the profile of a test have the clock of the test.
 - **The random numbers follow the same rule.** A test starts as after `Random.seed!(0)`, and each task gets its numbers from its maker, as in Julia. So the numbers do not depend on the order of the tasks. They are those of Julia
   for the same seed, because [Random.c](../../runtime/Random.c) follows its code. **Rejected: numbers of our own.** Then no test can compare a program with stock Julia, and a seed in a ported test gives other values.
 - **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
-  effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
+  effect has the clocks of the system and a result that can be old" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
   For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
 
 ## 181. One function writes the bytes, and its methods are code of the language
@@ -4878,7 +4880,7 @@ end
   `SystemError`, and its helpers belong to the library.
 - **Why the run process does the work, and not a `ccall` of the library:** a `ccall` can do all, so nobody knows what it reads. The run process sees each path that passes [File.c](../../runtime/File.c), so it can later write down the
   inputs of a test ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)) and give the test a temporary folder of its own. The environment and the programs are no such inputs, because a test reaches
-  them only with `declares(outside_effect)`, and then it runs each time. So the library calls C for them ([decision 247](#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)).
+  them only with `declares(outside_effect)`, and then its result can be old. So the library calls C for them ([decision 247](#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)).
 - **Why one function:** each function of the language costs a name, a check, its facts, its code and an entry of the run process. The written symbol tells the compiler which function of Linux it is, and so the types of the other values.
   **Rejected:** a function of the language for each function of Linux.
 - **The rules of Julia stand in the library,** in [file.gl](../../library/library/file.gl) and [path.gl](../../library/library/path.gl): the names, the keywords, the exceptions and their texts. An agent can read them and change them.

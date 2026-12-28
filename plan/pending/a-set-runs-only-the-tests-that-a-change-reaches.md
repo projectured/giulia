@@ -1,6 +1,6 @@
 # A `set` runs only the tests that a change reaches
 
-> **Status (2026-12-28): approved, step 1 is in work.** The owner approved the plan with the change of the two sentences of [section 3](#3-the-rules) on 2026-12-28. The limits and the names of commands
+> **Status (2026-12-28): approved, step 1 is built, step 2 is in work.** The owner approved the plan with the change of the two sentences of [section 3](#3-the-rules) on 2026-12-28. The limits and the names of commands
 > and fields are proposals of the assistant, approved with the plan. The land needs a word of the owner.
 
 ## 1. The goal
@@ -59,8 +59,8 @@ search made a `WeakRef` empty.
   A result with this note, or with an emptied `WeakRef`, **can be old**. The answer has the number of these kept results in `can_be_old_count`. For the platform tests, it is at most 649.
 - `giulia test <branch> --again-outside` runs exactly these tests again.
 - A limit of time or memory, a full stack and a crash never count as a result, as now. The one test with the symbol without a plain name runs each time, as now.
-- The note costs nothing in a program that is no test: the code reaches the clock, the system and the C functions through the table of the machine, and only the run process of a test puts
-  functions with the note there.
+- The note is one flag of the runtime, `note_outside_use` in `runtime/Task.c`. A program that is no test pays one write of a byte beside each call of the system. **Changed while I built it:** the approved plan
+  had functions with the note in the table of the machine, which only the run process of a test gets. The flag needs no second function for each call, and the exact measures show if it costs something.
 - **The price:** a test that stopped because the machine was busy, for example at the end of a `timedwait`, keeps this result until its code changes or somebody runs it again.
 
 **The sentences that change** in [architecture-decisions.md](../../documentation/design/architecture-decisions.md):
@@ -70,17 +70,30 @@ search made a `WeakRef` empty.
 | Decision 180: "**A test that declares `outside_effect` has the clocks of the system, and it runs each time.**" | "**A test that declares `outside_effect` has the clocks of the system. Its result stays until a name of its record changes, and it can be old when the run touched the outside.**" |
 | Decision 49: "**The store keeps no result of a test** in which a search made a `WeakRef` empty." | "**A result of a test in which a search made a `WeakRef` empty can be old.**" |
 
+**Three more texts follow from them.** The owner did not see these in the approved plan, so the report before the land names them:
+
+- **The invariant "The result of a test depends only on the code"** in [architecture-invariants.md](../../documentation/rule/architecture-invariants.md): "A result that the machine can change is not kept." becomes "A
+  result that ended at a limit of the machine is not kept, and an answer counts each kept result that something outside of the program can change."
+- **The invariant `GAR-KEPT-EQUALS-NEW` and the requirement `GR-CORRECT-REUSE`** say that a kept result is equal to a new one. Both get one exception: the result of a test that used something outside of the program.
+
 **Rejected: only the tests that touched nothing outside keep their result.** 674 tests still run, and a `set` needs 46 s.
 
 ## 4. The steps
 
 Each step is a commit with its tests, on one branch. The land needs the word of the owner.
 
-- [ ] **Step 1: the record names a made type.** First the proof: a probe asks `ASK_SELECTION` for each of the 469 made types that selected a method in the measured run.
+- [x] **Step 1: the record names a made type.** First the proof: a probe asks `ASK_SELECTION` for each of the 469 made types that selected a method in the measured run.
   **Stop:** when the server can not answer for a kind of type, the plan stops here, and the owner gets the facts. Then rule 1, with a random comparison: programs whose tests make types, a change, and
   each kept result against a new run.
   *Done when* the answers of the probe are the methods that the run took, 469 of 469; a new method for a made type and a change of its struct each start the test again; and the random comparison has
   no difference in 200 programs.
+  **Done on 2026-12-28.** The facts:
+  - **The proof:** a `set` with all 1,395 tests asked 933 different questions with a made type. For 908, the server gives the method that the run took. The other 25 are instructions of the language, such as
+    `push!`, where the run has no method. No answer differs.
+  - **The record** has a row with the slot 0 for each made type (`record_made_types` in `runtime/MadeType.h`), and both servers make the name from it (`read_made_types!`).
+  - **A fault that the random comparison found:** a call such as `Wrap{T}(value)`, whose `T` only the run knows, stood in the record with the open type. So a new method `Wrap{T}(value::Vector{T})` did not start
+    the test again. The record now has the type in the braces that the run gave (`make_selected_name`).
+  - **The random comparison:** `again` with 10 rounds has 500 edited programs, 14,816 kept results and no difference. 206 of the edits change a program whose tests make types.
 - [ ] **Step 2: each result stays.** Rule 2, with the columns for the note and for the error of a stopped test, `can_be_old_count`, `--again-outside`, the help text and the sentences above. The step also
   measures the search for 1,395 kept results. When it needs more than 0.5 s, a `set` looks only at the tests with a name whose key changed.
   *Done when* a second `set` that no test reaches needs at most 3 s in the store with all platform tests, with 4 processors; `--again-outside` runs exactly the counted tests; and each kind of touch and

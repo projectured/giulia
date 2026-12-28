@@ -210,6 +210,7 @@ end
 # The results of each function without arguments of a program, also of one that is no test now, with the code of the program.
 function add_kept_results!(work::KeptWork, program::Program)
     store = program.store.store
+    known = make_name_keys()
     for number in read_list(store, LIST_TESTS)
         slot = load_name!(program, number)
         if ask(program, ASK_SOURCE, slot) != ""
@@ -222,7 +223,7 @@ function add_kept_results!(work::KeptWork, program::Program)
                 end
                 if is_complete
                     push!(work.runs, run.number)
-                    push!(work.codes, find_run_codes!(program, run))
+                    push!(work.codes, find_run_codes!(program, known, run))
                 end
             end
         end

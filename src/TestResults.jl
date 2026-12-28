@@ -3,16 +3,34 @@
 # in the names of these selections. The store keeps the names of both with each run. A test that asked about files of the machine has these questions there too, such
 # as `input getsize person.json`, and the result holds as long as each question has the same answer.
 
-# Only the code decides whether a test passes or fails. The other outcomes can come from the
-# machine. A test whose stack was full, also when a `catch` took the exception, depends on the size of
-# the frames in its code, and on a function that could not start. No mark tells which one it is. A test
-# in which a search made a `WeakRef` empty depends on when the search started, and so on how much memory
-# its code uses. `depends_on_memory` says both.
-const KEPT_OUTCOMES = (passed, failed)
+"""
+Whether the store keeps the result of a test: the test came to an end of its own, because it passed, it failed, or an error of the program stopped it. The limits of the time
+and of the memory, a crash, and a C function that the system does not have come from the machine. A test whose stack was full depends on the size of the frames in its code, and
+on a function that could not start, which has no mark.
+"""
+is_kept(result::TestResult) = result.validity != result_for_one_run &&
+    (result.outcome in (passed, failed) || result.outcome == stopped && !(result.fault.kind in (Compiler.FAULT_MEMORY, Compiler.FAULT_C_FUNCTION)))
 
-"Whether the result of a test holds again. A test that declares an effect outside of the program runs each time. A C function can read what the store does not see, such as a file."
-is_kept(checked::CheckedProgram, result::TestResult) =
-    result.outcome in KEPT_OUTCOMES && !result.depends_on_memory && !declares_outside_effect(checked, result.test) && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
+"The text that the store keeps of the end of a test that an error stopped: the parts of its fault, the calls that waited, and the tasks, each in a line."
+function write_end_text(result::TestResult)
+    result.outcome == stopped || return ""
+    (; fault, calls, tasks) = result
+    list_parts(calls) = Any[calls.count; length(calls.calls); collect(Iterators.flatten(calls.calls))]
+    parts = Any[fault.kind; fault.slot; fault.place; fault.text; fault.condition; list_parts(calls); tasks.count; length(tasks.calls)]
+    foreach(calls -> append!(parts, list_parts(calls)), tasks.calls)
+    return join((escape_string(string(part)) for part in parts), '\n')
+end
+
+"The fault, the calls and the tasks from the text of `write_end_text`."
+function read_end_text(text::String)
+    isempty(text) && return (NO_FAULT, NO_CALLS, NO_TASKS)
+    parts = Iterators.Stateful(unescape_string.(split(text, '\n')))
+    read_number() = parse(Int, popfirst!(parts))
+    read_calls() = (count = read_number(); WaitingCalls(count, [(popfirst!(parts), read_number()) for _ in 1:read_number()]))
+    fault = RunFault(read_number(), popfirst!(parts), read_number(), popfirst!(parts), popfirst!(parts))
+    calls, task_count = read_calls(), read_number()
+    return (fault, calls, WaitingTasks(task_count, [read_calls() for _ in 1:read_number()]))
+end
 
 function compute_result_key(runtime_version::String, keys::Vector{String})
     text = IOBuffer()
@@ -66,10 +84,11 @@ function find_result(server, checked::CheckedProgram, test::String)
         names = split(text, '\n')
         keys = find_used_keys(runtime_path, checked, names)
         keys === nothing && continue
-        rows = run_query!(store.database, "SELECT outcome FROM results WHERE run = ? AND keys = ?", run, compute_result_key(runtime_version, keys))
-        isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, false, Set{String}(filter(name -> !is_input_name(name) && !is_selected_name(name), names)),
-                                           Set{String}(filter(is_selected_name, names)),
-                                           [name => "" for name in names if is_input_name(name)], NO_FAULT, NO_CALLS, NO_TASKS)
+        rows = run_query!(store.database, "SELECT outcome, can_be_old, ending FROM results WHERE run = ? AND keys = ?", run, compute_result_key(runtime_version, keys))
+        isempty(rows) && continue
+        outcome, validity, ending = only(rows)
+        return TestResult(test, TestOutcome(outcome), 0, Validity(validity), Set{String}(filter(name -> !is_input_name(name) && !is_selected_name(name), names)),
+                          Set{String}(filter(is_selected_name, names)), [name => "" for name in names if is_input_name(name)], read_end_text(ending)...)
     end
     return nothing
 end
@@ -81,7 +100,7 @@ function add_results!(server, checked::CheckedProgram, results)
     (; store, runtime_path, runtime_version) = server
     change_store!(store) do
         for result in results
-            is_kept(checked, result) || continue
+            is_kept(result) || continue
             slots = [collect(result.used_slots); collect(result.selections)]
             # A file that changed during the test is there two times, with two keys. So the result holds for no later request.
             inputs = [INPUT_NAME_START * escape_string(name) => key for (name, key) in result.inputs]
@@ -89,8 +108,8 @@ function add_results!(server, checked::CheckedProgram, results)
             test_key, text = checked.keys[result.test], join(first.(named_keys), '\n')
             run_query!(store.database, "INSERT OR IGNORE INTO test_runs (test, slots) VALUES (?, ?)", test_key, text)
             run = only(only(run_query!(store.database, "SELECT number FROM test_runs WHERE test = ? AND slots = ?", test_key, text)))
-            run_query!(store.database, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)", run,
-                       compute_result_key(runtime_version, String[last.(named_keys);]), Int(result.outcome))
+            run_query!(store.database, "INSERT OR REPLACE INTO results VALUES (?, ?, ?, ?, ?)", run,
+                       compute_result_key(runtime_version, String[last.(named_keys);]), Int(result.outcome), Int(result.validity), write_end_text(result))
         end
     end
 end

@@ -3,12 +3,12 @@
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
 //   size and the bytes of each name), then for each test its slot, and 1 when it declares an effect outside of the program, or 0
-//   answer, one for each test when it ends: slot, outcome, signal, 1 when the test depends on the memory that its code uses, the kind of the
+//   answer, one for each test when it ends: slot, outcome, signal, how long the outcome holds (`RESULT_STAYS` and the others), the kind of the
 //   fault and its two numbers, size of the text of the fault, number of marks, number of the numbers of the selections, size of the inputs, marked
 //   slots, the selections, the inputs, the calls that waited (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and
 //   then the text of the fault. The inputs and this text are bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault
-//   either, but it has the calls. A test depends on the memory when its stack was full, also when a `catch` took the exception, and when a search
-//   made a weak reference empty.
+//   either, but it has the calls. The outcome of a test whose stack was full, also when a `catch` took the exception, holds only for this run, because it depends on the
+//   size of the frames in the code.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
 // places of the call, and the type at each place. A row with the slot 0 says what a type that the test made is (`record_made_types`). An input is a question of the test about a file of the machine (`Input.c`).
@@ -42,8 +42,12 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections, *inputs;
-    struct { int64_t depends_on_memory, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { int64_t validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
+
+// How long the outcome of a test holds: until a name of its record changes, the same for a run that used something outside of the program or whose search for free
+// memory made a `WeakRef` empty, or only for this run.
+enum { RESULT_STAYS, RESULT_CAN_BE_OLD, RESULT_FOR_ONE_RUN };
 
 static RequestHeader header;
 // A test of the request. One that declares an effect outside of the program has the clocks of the system.
@@ -65,7 +69,8 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
     record_made_types();
-    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_unnamed_selection();
+    if (was_stack_full() || has_unnamed_selection()) copy->fault->validity = RESULT_FOR_ONE_RUN;
+    else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
@@ -102,7 +107,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->depends_on_memory;
+    answer[3] = copy->fault->validity;
     answer[4] = copy->fault->kind;
     answer[5] = copy->fault->first;
     answer[6] = copy->fault->second;

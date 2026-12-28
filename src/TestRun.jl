@@ -15,6 +15,12 @@ are those of `Outcome` in `runtime/Runtime.h`.
 @enum TestOutcome passed failed stack_full time_over stopped crashed
 
 """
+How long the outcome of a run holds, as in `runtime/TestRun.c`: until a name of the record of the test changes; the same, but the run used something outside of the
+program, or a search for free memory made a `WeakRef` empty; or only for the run, because the stack was full, or because the record can not name each selection.
+"""
+@enum Validity result_stays result_can_be_old result_for_one_run
+
+"""
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no other
@@ -145,15 +151,14 @@ The result of a test. `signal` is the signal of a crash, or 0. `used_slots` hold
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
 selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
 `inputs` has each question of the test about a file of the machine, such as `getsize person.json`, with the hash of the answer.
-`depends_on_memory` says that the test called too deep, also when a `catch`
-took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
+`validity` says how long the outcome holds. `calls` has the
 calls that waited when a fault or a full stack ended the test, and `tasks` those of each task when each one waits for another one.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
-    depends_on_memory::Bool
+    validity::Validity
     used_slots::Set{String}
     selections::Set{String}
     inputs::Vector{Pair{String,String}}
@@ -191,9 +196,11 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size, input_size = numbers[position:position+10]
+        test, outcome, signal, validity, kind, first_number, _, size, count, selection_size, input_size = numbers[position:position+10]
         marked_slots = Set(slots[number] for number in numbers[position+11:position+10+count])
         used_slots = filter(!is_read_slot, marked_slots)
+        # A C function can read what the store does not see, such as a file, unless the program declares that its result depends only on its arguments.
+        validity == Int(result_stays) && !all(slot -> depends_only_on_arguments(checked, slot), used_slots) && (validity = Int(result_can_be_old))
         position += 11 + count
         selections = union!(filter(is_read_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
         position += selection_size
@@ -202,7 +209,7 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
         calls, position = read_waiting_calls(slots, numbers, position)
         tasks, position = read_waiting_tasks(slots, numbers, position)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections,
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, Validity(validity), used_slots, selections,
                                           [name => key for (name, key) in Iterators.partition(inputs, 2)], fault, calls, tasks)
         position += cld(size, 8)
     end

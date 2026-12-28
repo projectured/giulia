@@ -456,7 +456,7 @@ ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), renderer, 
 - **C can write into a `Ref` and into an array.** So the call changes them, unless the C function has the pure declaration. `declares(writes, Ref{Int32}.x)` names the change of a `Ref`.
 
 An address comes only from C. It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. So a test
-that depends on an address reached a C function, and the server keeps no result of it
+that depends on an address reached a C function, and its result can be old
 ([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
 
 The place of `unsafe_load` and `unsafe_store!` counts the values from 1, as an index does. So `unsafe_load(rows, 2)` reads the struct behind the first one:
@@ -474,7 +474,7 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
 - **No check.** A read of a wrong address ends the run with the outcome `crashed`, as a fault in a C function does. Only `unsafe_string` of the null address is
   an exception, the `ArgumentError` of Julia. The address can be at each byte.
 - **The result is a value of the program.** A text and a struct are copies, and they keep no memory of C alive.
-- **A test that reached one of the three functions runs each time,** as one that reached a C function without the pure declaration
+- **The result of a test that reached one of the three functions can be old,** as that of one that reached a C function without the pure declaration
   ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method
   with it has an effect outside, and it changes the memory of the run. A test with it needs `declares(outside_effect)`. `unsafe_string` makes a new text, so
@@ -1546,7 +1546,7 @@ end
   [An instance](../runtime/instance.md#an-update) and a program that runs compute the value again at its next use.
 - **Another name:** `const TITLES = NAMES` is a second name for the same value.
 - **A constant can name something of the outside,** as `ENV` and `stdin` of [the library](../library/library.md#the-standard-streams) do. It is no state of the program: the process of the system keeps the environment and the open files,
-  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs each time, in a copy of its process, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
+  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs in a copy of its process, its result can be old, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
   because [the server records what the test read](../library/library.md#the-files-of-the-machine-in-a-test), and it does not record the environment.
 
 The reasons are in [decision 266](../../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
