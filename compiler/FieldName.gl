@@ -426,7 +426,7 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
     type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     name = node.children[2]
     name_type = find_field_name_type!(checker, name)
-    found = find_value_type!(checker, node.children[3])
+    found = find_child_type!(checker, node, 3)
     is_good = check_field_owner!(checker, node, type)
     if is_good && (is_named_tuple_type(names, type) || type == NAME_NAMED_TUPLE)
         add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")

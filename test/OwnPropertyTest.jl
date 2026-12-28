@@ -1384,3 +1384,34 @@ end
     @test compare_property_edits(Xoshiro(6), 3, 12) == []
     @test compare_open_property_edits(Xoshiro(7), 4, 10) == []
 end
+
+# The answer for one name reads the answer for all names, which waits for the calls that the lines `precompile` name.
+@testset "a call for one name can reach each method that a call for all names can reach" begin
+    program = ask_about("""
+        abstract type Shape end
+        mutable struct Box <: Shape
+            size::Any
+        end
+        mutable struct Cell{T}
+            size::T
+        end
+        function Base.getproperty(value::T, name::Symbol) where {T<:Shape}
+            return 1
+        end
+        function Base.getproperty(value::Cell{T}, name::Symbol) where {T}
+            return 1
+        end
+        function read_shape(value::Shape)
+            return value.size
+        end
+        function read_any(value::Any)
+            return value.size
+        end
+        """)
+    methods = Dict("Shape" => ["getproperty(Shape, Symbol) where {*}", "getproperty(Shape, Symbol)"])
+    methods["Any"] = [methods["Shape"]; "getproperty(Cell, Symbol) where {*}"; "getproperty(Cell, Symbol)"]
+    for (type, expected) in methods, name in (" where {.size}", "")
+        found = split(get_answer(program, Compiler.ASK_POSSIBLE_SLOTS, "getproperty($type, Symbol)$name"), '\n')
+        @test (type, name, setdiff(expected, found)) == (type, name, [])
+    end
+end

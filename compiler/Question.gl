@@ -39,7 +39,7 @@ const ASK_GROUP_CALLS = 31                   # the calls of each method of a gro
 const ASK_ENDS = 32                          # the fact that each call of the method in a slot ends
 const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
 const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
-const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, whether its calls never come back, the names of its fields in Julia, and its layout, or "" for a closure in code that never runs
+const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, whether its calls never come back, how many values and which keywords a call must give, the names of its fields in Julia, and its layout, or "" for a closure in code that never runs
 const ASK_CALL_NODES = 36                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
 const ASK_EXACT_TYPES = 37                   # the fact that the method in a slot has no step whose cost depends on a type that only the run knows
 const ASK_FIELD = 38                         # what a use of a field by its name finds in a value of a type, such as `size(Item)`
@@ -65,7 +65,8 @@ const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values
 const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the functions for properties whose first type has a name, such as `Box` for `getproperty(Box{#1}, Symbol)`,
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
 const ASK_POSSIBLE_METHODS = 54              # the methods of a function that can fit a call with values of open types, one in each line
-const KIND_COUNT = 54
+const ASK_LINE_CALLS = 55                    # the calls that the lines `precompile` of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line
+const KIND_COUNT = 55
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -162,7 +163,7 @@ end
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
            kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS ||
-           kind == ASK_PROPERTY_BODY
+           kind == ASK_PROPERTY_BODY || kind == ASK_LINE_CALLS || kind == ASK_POSSIBLE_SLOTS
 end
 
 function is_input(kind::Int)
@@ -1244,6 +1245,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_possible_slots(program, name)
     elseif kind == ASK_POSSIBLE_METHODS
         return compute_possible_methods(program, name)
+    elseif kind == ASK_LINE_CALLS
+        return compute_line_calls(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)
@@ -1269,7 +1272,7 @@ function compute_tree(program::Program, slot::Int)
             append_tree!(bytes, program.names, tree)
         end
         return make_text(bytes)
-    elseif has_keyword_part(program.names, slot)
+    elseif has_keyword_part(program.names, slot) && !is_closure_slot(program.names, slot)
         tree = make_keyword_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
