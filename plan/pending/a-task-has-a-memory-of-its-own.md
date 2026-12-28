@@ -535,7 +535,7 @@ So the first three stay below the limit of 2 %, and a loop that only moves refer
 
 ## 11. The search on many threads
 
-> **The design is approved, and steps 1 and 2 are built, but not measured on the whole editor.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)). [Section 11.13](#1113-what-the-build-found) has the facts that the build found.
+> **The design is approved, and the code of steps 1, 2 and 4 is written, but not completely tested and not measured on the whole editor.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)). [Section 11.13](#1113-the-next-step) has the next step, and [section 11.14](#1114-what-the-build-found) the facts that the build found.
 
 A search stops the program. Today one thread does all its work. With this change, helper threads share the two long steps, and the program waits a shorter time. The program itself keeps its one thread and sees no difference.
 
@@ -654,7 +654,17 @@ The names and the places are a proposal of the assistant. The number is the larg
 
 Without any of them, the rules of section 11.5 choose. A value that is no number from 1 to 64 is an error at the start, and not a silent 1.
 
-### 11.13 What the build found
+### 11.13 The next step
+
+The work stopped here on 2026-12-28. The code of steps 1, 2 and 4 is committed on the branch `search-on-many-threads`, with its documents. No step is done, because these checks are open:
+
+1. **The near test files.** `SearchThreadsTest`, `InstanceCommandTest`, `BuildTest`, `NewServerTest`, `ProgramRunTest` and `ExecutableSlotsTest` have new or changed tests that did not run yet. Then `MemorySearchTest`, `LanguageTest`, `InstanceTest`, `TaskTest`, `ClosureTest`, `OpenTupleTest`, `OldValueTest`,
+   `ProfileTest`, `ProcessTest`, `HolderTest` and `DocumentationTest`. By hand, `SearchThreads.c` gave the same places with 1, 2 and 8 threads, and the check for data races found nothing after its repair.
+2. **The whole editor** with 1 and with 8 threads: the time of each step, the longest search, and the same states of the store (the conditions of steps 1 and 2). Then step 3 with four checks at the same time.
+3. **The exact measures** with `GIULIA_SEARCH_THREADS=1`, and the size of `giulia`, which can grow by about 2 %.
+4. **A decision** with the measured numbers in the list of the decisions, the merge with `main`, and a new seed, because the option changes the server. Then the owner decides about the land.
+
+### 11.14 What the build found
 
 - **The start of the helpers** costs about as much as the marks of 4 MB on one thread. So one thread marks 4 MB first (`ALONE_SIZE`). This replaces the limit of live bytes at the last search.
 - **The mark of a value needs its own fetch.** The word of a mark is often in the cache of another processor. So a thread with helpers keeps 32 values that wait for their mark, and the processor fetches the word of each one for a write meanwhile.
