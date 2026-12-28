@@ -360,7 +360,23 @@ report of the tests of Julia belong to each step.
   - [x] the build of the package with `ReaderTest`, `PrinterTest`, `SimpleFormTest` and `ShortFormServerTest`; 300 random programs of only the short forms, and 30 of the comparison `language`: 0 differences
   - [x] the merge with `main` 41dedcc6d of 2026-12-28, which has the own methods of `convert` and the constants with a computed value
   - [x] the near test files after this merge: 44 files pass
-  - [ ] the seed, `run-measures.jl exact`, and the complete tests on GitHub
+  - [x] `run-measures.jl exact` at 05c509093, with the seed of `main`, and `SelfCompileTest` and `QuestionTest`, which pass. The programs of the measures keep their records. The table below has each row that is worse
+    by more than 2 %. These rows need the word of the owner before a land.
+  - [ ] the seed, and the complete tests on GitHub
+
+    | Row of the exact measures | more than the record |
+    | --- | --- |
+    | `set --whole` after a change of one function, 10,000 functions | 3.5 % |
+    | the compiler as a file compiles its source | 3.2 % |
+    | functions that the first build of the compiler compiles: 3,456 for 3,358 | 2.9 % |
+    | the first build of the compiler, `set` and `build` | 2.8 % |
+    | a build without an edit | 2.7 % |
+    | a build after an edit of one function, and the `set` of this edit | 2.5 % |
+    | `CompilerRounds`: a round in Giulia | 2.3 % |
+    | the machine code of the compiler as a file: 3,214,481 bytes for 3,148,689 | 2.1 % |
+
+    All of them but the first one measure the compiler with its own source, which has 98 more functions now. With a source that stays the same (2bb1785), the compiler needs 1.5 % more. `set --whole` had 6.5 % more
+    at first: the notes compared three words at each node of the tree. They read one byte first now. The cause of the 3.5 % that stay is not measured.
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
 - [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
