@@ -64,7 +64,9 @@ const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values
                                              # ask it, so the store does not keep it
 const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the functions for properties whose first type has a name, such as `Box` for `getproperty(Box{#1}, Symbol)`,
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
-const KIND_COUNT = 53
+const ASK_ARENA_USES = 54                    # an input: under `NAME_MODULE` the slots whose definition has the word `run_in_arena`, one in each line, and under
+                                             # `NAME_RUN_IN_ARENA` whether there is one: "1", or "" for no
+const KIND_COUNT = 54
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -166,7 +168,7 @@ end
 
 function is_input(kind::Int)
     return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES || kind == ASK_SCOPED_VALUES ||
-           kind == ASK_SHARED_FIELDS || kind == ASK_SUBTYPES || kind == ASK_PROPERTY_METHODS
+           kind == ASK_SHARED_FIELDS || kind == ASK_SUBTYPES || kind == ASK_PROPERTY_METHODS || kind == ASK_ARENA_USES
 end
 
 function get_question_state(program::Program, number::Int)
@@ -707,6 +709,15 @@ function set_definition!(program::Program, slot::Int, text::String)
     end
     if is_property_function(name)
         set_listed_slot!(program, ASK_PROPERTY_METHODS, find_property_list(program.names, slot), slot, text != "")
+    end
+    uses_arena = has_arena_word(text)
+    if uses_arena || has_arena_word(old_text)
+        set_listed_slot!(program, ASK_ARENA_USES, NAME_MODULE, slot, uses_arena)
+        uses = "1"
+        if get_input_text!(program, ASK_ARENA_USES, NAME_MODULE) == ""
+            uses = ""
+        end
+        set_input!(program, ASK_ARENA_USES, NAME_RUN_IN_ARENA, uses)
     end
     name = get_list_name(program.names, name)
     if name != 0 && had_definition != (text != "")

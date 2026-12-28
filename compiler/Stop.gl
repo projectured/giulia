@@ -514,7 +514,7 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     if target == 0
         return stop
     elseif call.kind == NODE_CALL && calls_first_value(call.name) && target < STOP_CONVERSION
-        # The function of a `with` runs after all the values of the pairs, and it gets no value.
+        # The function runs after all other values, and it gets no value.
         called = parts
         parts = Node[]
         call = get_first_call(call)
@@ -694,7 +694,7 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_CALL && calls_first_value(node.name)
         for index in 2:length(node.children)
             pair = node.children[index]
-            if has_no_conversion(program, pair.children[2].type, pair.type)
+            if is_pair(pair) && has_no_conversion(program, pair.children[2].type, pair.type)
                 return STOP_CONVERSION + index - 1
             end
         end
@@ -779,7 +779,7 @@ function find_refused_type(checker::FunctionChecker, node::Node, target::Int)
     return make_union_type(names, members)
 end
 
-# The call of the function of a `with` or of a `disable_sigint`: a call by its name, or the call of a value.
+# The call of the function of a node for which `calls_first_value` is true: a call by its name, or the call of a value.
 function get_first_call(node::Node)
     call = node.children[1]
     if call.name != 0

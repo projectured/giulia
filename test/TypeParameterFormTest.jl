@@ -1054,6 +1054,10 @@ const STOP_BODIES = [
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
     "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
+    # The function of a block runs after the other values of the call.
+    "count = run_in_arena(() -> V)", "count = run_in_arena(values[1])", "count = run_in_arena(() -> N; search_after = V)", "count = run_in_arena(() -> V; search_after = N)", "count = run_in_arena(values[1]; search_after = N)",
+    "count = make_beside(() -> V, values)", "count = make_beside(() -> N, V)", "count = make_beside(() -> V, N)", "count = make_beside(values[1], N)", "count = place_beside(N, V)", "count = place_beside(V, N)",
+    "search_arena()\n count = V", "set_search_limit!(V)",
     # The name of a field in the text is no value.
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",

@@ -2823,6 +2823,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_STORE, array, 0, node)
         end
         return 0
+    elseif is_arena_name(name)
+        return add_arena_steps!(facts, checker, node)
     elseif calls_first_value(name)
         # The call runs after the values of the pairs of a `with`. Each method that reads such a value says so in its own facts.
         given_values = Int[]

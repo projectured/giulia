@@ -5582,12 +5582,18 @@ static void search_memory(char **table, int64_t most_live) { search_from(table, 
 //
 //   searches 14 longest_ns 1873201 threads 8
 //
+// A program that ran a block of `run_in_arena` also has the number of these blocks, how many of their arenas joined, and the bytes of these arenas:
+//
+//   searches 0 longest_ns 0 threads 0 blocks 1000 joins 2 joined_bytes 131072
+//
 // It is a function for `atexit`, so it changes no exit code. A program that starts another executable gives it the setting, and each one adds its
 // own line.
 void report_searches(void) {
     if (!memory.report_path) return;
     FILE *file = fopen(memory.report_path, "a");
-    if (file) fprintf(file, "searches %" PRId64 " longest_ns %" PRId64 " threads %" PRId64 "\n", memory.search_count, memory.longest_search, memory.most_threads);
+    if (file) fprintf(file, "searches %" PRId64 " longest_ns %" PRId64 " threads %" PRId64, memory.search_count, memory.longest_search, memory.most_threads);
+    if (file && memory.block_count > 0) fprintf(file, " blocks %" PRId64 " joins %" PRId64 " joined_bytes %" PRId64, memory.block_count, memory.join_count, memory.joined_size);
+    if (file) fputc('\n', file);
     if (!file || fclose(file) != 0) fprintf(stderr, "cannot write the report about the searches to %s\n", memory.report_path);
 }
 

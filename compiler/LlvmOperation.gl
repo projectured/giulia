@@ -769,6 +769,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_with!(writer, node)
     elseif node.name == NAME_DISABLE_SIGINT
         return write_disable_sigint!(writer, node)
+    elseif is_arena_name(node.name)
+        return write_arena_call!(writer, node)
     elseif is_task_name(node.name) || is_wait_name(node.name)
         return write_task_call!(writer, node)
     elseif is_random_name(node.name)
@@ -1209,7 +1211,7 @@ function write_push!(writer::LlvmWriter, node::Node)
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ADD_ELEMENT), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
     elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    add_line!(writer, ["store ", type, " ", value, ", ptr ", address, ELEMENT_KIND])
+    add_line!(writer, ["store ", type, " ", write_kept!(writer, array, value, element_type), ", ptr ", address, ELEMENT_KIND])
     if writer.is_traced
         note_write!(writer, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
     end
