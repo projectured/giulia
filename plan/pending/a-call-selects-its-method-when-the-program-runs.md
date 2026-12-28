@@ -3477,6 +3477,20 @@ fieldnames(typeof(closure))          # Julia: (:size, :title); Giulia before: th
 
 **Checked against Julia 1.14.0-beta2.37:** the calls of [ClosureFieldTest.jl](../../test/ClosureFieldTest.jl) with three settings, and by hand 59 written functions and 960 random ones in an executable. All are equal but one written function and two random ones. These three have the cause that the next section names.
 
+**A test kept an old result.** A test that found a variable of a closure by a name that is a value did not run again when the variable got another name. `giulia test` said that it passed, and only `--again` showed the difference:
+
+```julia
+function read_field(value, name::Symbol)
+    return getfield(value, name)
+end
+function test_size()
+    return read_field(make_step(3, "a"), :size) === 3     # after `make_step(width, title)`: still "passed"
+end
+```
+
+The key of such a use in the record of a test is the answer of `ASK_FIELD`, and this answer was the same for each name in a closure. It has now the mark and the place of the variable (`find_closure_field`). A test that read all names, with `fieldnames`, had the right key before. Held
+by "a closure has the names of its variables of now" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), with both servers.
+
 **The cost.** An executable of a program with four closures and without a question about fields has the same code for the program. The C runtime in it has 696 more bytes of code, and the file is one page of 4,096 bytes larger.
 
 ### A fault of Julia: closures in a loop

@@ -968,6 +968,100 @@ end
     end
 end
 
+# The names of the fields of a closure come from its variables, so each change of them must repeat the tests that found a field.
+const CLOSURE_NAME_PROGRAM = """
+    function make_step(size::Int, title::String)
+        return step -> string(title, size, step)
+    end
+    function make_sum(first::Int)
+        return other -> first + other
+    end
+    function list_fields(value)
+        text = ""
+        for name in fieldnames(typeof(value))
+            text = string(text, name, " ")
+        end
+        return text
+    end
+    function read_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function test_step()
+        return list_fields(make_step(3, "a")) == "size title "
+    end
+    function test_size()
+        return read_field(make_step(3, "a"), :size) === 3
+    end
+    function test_sum()
+        return list_fields(make_sum(3)) == "first "
+    end
+    function make_difference(left::Int, right::Int)
+        return () -> left - right
+    end
+    function test_left()
+        return read_field(make_difference(5, 3), :left) === 5
+    end
+    """
+
+make_step_text(arguments, body) = "function make_step($arguments)\n$body\nend"
+make_step_test(names) = "function test_step()\n    return list_fields(make_step(3, \"a\")) == \"$names\"\nend"
+
+@testset "a closure has the names of its variables of now" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = CLOSURE_NAME_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
+        # The tests that do not pass with the old names, and then with the new names in `test_step`.
+        function change(arguments, body, names)
+            ask("set"; input = make_step_text(arguments, body))
+            before = find_broken_tests(ask("test"))
+            ask("set"; input = make_step_test(names))
+            return before, find_broken_tests(ask("test"))
+        end
+        # A new name, a variable less, one more, and one in a `Core.Box` of Julia, whose value ends the run.
+        @test change("width::Int, title::String", "return step -> string(title, width, step)", "title width ") == (["test_size", "test_step"], ["test_size"])
+        @test change("size::Int, title::String", "return step -> string(size, step)", "size ") == (["test_step"], [])
+        @test change("size::Int, title::String", "depth = 1\nreturn step -> string(title, size, step, depth)", "depth size title ") == (["test_step"], [])
+        @test change("size::Int, title::String", "size = size + 0\nsize = size + 0\nreturn step -> string(title, size, step)", "size title ") == (["test_size", "test_step"], ["test_size"])
+        # Another closure before it takes its number.
+        @test change("size::Int, title::String", "other = () -> title\nother()\nreturn step -> string(title, size, step)", "size title ") == ([], [])
+        # A local function that uses its own name has a field with it.
+        count = "function count(n::Int)::Int\nif n == 0\nreturn size\nend\nreturn count(n - 1)\nend\nreturn count"
+        @test change("size::Int, title::String", count, "count size ") == (["test_step"], [])
+        @test change("size::Int, title::String", "return step -> string(title, size, step)", "size title ") == (["test_step"], [])
+        # Two variables take the names of each other, which changes no code.
+        answer = ask("set"; input = "function make_difference(right::Int, left::Int)\n    return () -> right - left\nend")
+        @test contains(answer, "\"compiled_count\": 0, \"ran_count\": 1}") && find_broken_tests(answer) == ["test_left"]
+    end
+end
+
+@testset "a merge, a second start and another compiler give the names of a closure" begin
+    mktempdir() do folder
+        function find_all_broken(send, branch)
+            answer = last(send("test", branch, "--again"))
+            @test contains(answer, "\"passed\": ")
+            return find_broken_tests(answer)
+        end
+        with_new_server(folder; seed = 7) do send
+            @test first(send("set", "main"; input = CLOSURE_NAME_PROGRAM)) == 0
+            foreach(branch -> send("branch", branch, "main"), ("alice", "bob"))
+            # Each branch has a test with the names that the other one makes.
+            send("set", "alice"; input = "$(make_step_test("depth size title "))\nfunction make_sum(start::Int)\n    return other -> start + other\nend")
+            send("set", "bob"; input = make_step_text("size::Int, title::String", "depth = 1\nreturn step -> string(title, size, step, depth)") *
+                                       "\nfunction test_sum()\n    return list_fields(make_sum(3)) == \"start \"\nend")
+            @test find_all_broken(send, "alice") == find_all_broken(send, "bob") == ["test_step", "test_sum"]
+            @test first(send("merge", "alice", "bob")) == 0 && find_all_broken(send, "bob") == []
+        end
+        for settings in ("", "copy limit=0")
+            with_new_server(folder; seed = 8, settings) do send
+                @test (find_all_broken(send, "main"), find_all_broken(send, "alice"), find_all_broken(send, "bob")) == ([], ["test_step", "test_sum"], [])
+                send("set", "main"; input = make_step_text("width::Int, title::String", "return step -> string(title, width, step)"))
+                @test find_all_broken(send, "main") == ["test_size", "test_step"]
+                send("set", "main"; input = make_step_text("size::Int, title::String", "return step -> string(title, size, step)"))
+                @test find_all_broken(send, "main") == []
+            end
+        end
+    end
+end
+
 @testset "an instance and an executable find the fields" begin
     mktempdir() do folder
         with_new_server(folder) do send
