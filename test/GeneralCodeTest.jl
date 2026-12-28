@@ -920,6 +920,13 @@ end
     @test first.(find_errors(program)) == ["broken(Cell)"]
     @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacle] == "broken(Cell)"
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "broken(Cell)") == ""
+    # With a written result type, the caller of a function with an error is not blocked, and neither is the line. The function has the error, and the line has no warning about it.
+    program = ask_about(LINE_PROGRAM * "function broken(value::Int)\n    return missing_function(value)\nend\nfunction describe(cell::Cell{T})::String where {T}\n    return broken(cell.value)\nend\n" *
+                        "precompile(describe, (Cell{Int},))\n")
+    @test first.(find_errors(program)) == ["broken(Int)"]
+    line = read_function(program, "precompile(describe, Cell{Int})")
+    @test line.result_type != 0 && isempty(line.warning_messages)
+    @test get_answer(program, Compiler.ASK_LINE_CALLS, "describe(Cell)") == ""
 end
 
 @testset "at most $(Compiler.LINE_CODE_LIMIT) lines give a method an exact code" begin

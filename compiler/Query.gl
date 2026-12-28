@@ -311,6 +311,9 @@ end
 
 function find_code_calls(program::Program, slot::Int)
     tree = ask_tree(program, slot)
+    if is_precompile_line(tree)
+        return find_line_calls(program, slot, tree)
+    end
     # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
     lists = [make_zeros(count_nodes(tree))]
     checker = check_definition(program, slot, tree)
@@ -996,8 +999,9 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     for use in collect_uses(names, tree)
         is_found = use.role != USE_OWNER && use.role != USE_MEMBER && get_used_name(names, use) == searched.name
         is_found = is_found && (use.role == USE_FIELD) == searched.is_field
-        # A method of a struct is used only by a call. The name of the struct as a type uses the struct.
-        if is_found && (searched.slot == 0 || is_called_use(names, use) && can_call_method(bound.program, calls, use.node.number, searched.slot))
+        # A method of a struct is used only by a call, or by a line `precompile`. The name of the struct as a type uses the struct.
+        is_call = is_called_use(names, use) || is_precompile_line(tree) && use.node.number == get_line_function(tree).number
+        if is_found && (searched.slot == 0 || is_call && can_call_method(bound.program, calls, use.node.number, searched.slot))
             push!(nodes, use.node.number)
         end
     end
