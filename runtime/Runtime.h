@@ -1144,7 +1144,10 @@ enum WayStart {
     START_C,                            // C keeps the address
     START_WORD,                         // a word of a variable that can be an address; `number` as for a variable
     START_TASK,                         // a task that waits or can run; `number` is the type of its function, or 0
-    START_STACK                         // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+    START_STACK,                        // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+    // Only for the list of the values that stay alive (`LiveValue.h`):
+    START_CALL,                         // a call that waits; `number` is the slot of its method
+    START_CONSTANT                      // a computed constant, with its slot
 };
 typedef struct {
     int64_t type, index;                // the type of what has the part, and the number of the part from 1 on
@@ -1173,6 +1176,28 @@ void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t b
 void start_value_samples(char **table);
 void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
+
+// What `LiveValue.h` gives about the runs of a function: the most bytes that lived after a search, and the bytes that the run took until then. Then the list of the second run: the calls that waited at
+// this moment, and the words that `write_live_groups` writes, or none.
+enum { LIVE_WORD_ROOM = 1 << 26 };
+typedef struct {
+    int64_t living_bytes, moment_bytes;
+    WaitingCalls calls;
+    int64_t word_count;
+    int64_t words[LIVE_WORD_ROOM];
+} LiveReport;
+void start_live_watch(char **table, LiveReport *report, bool makes_list);
+int64_t end_live_watch(char **table);
+
+// The frame of a function of the program on a stack. The words of the frame lie between the stack pointer and the return address.
+enum { SAVED_REGISTER_COUNT = 6 };      // `rbx`, `rbp` and `r12` to `r15`, which each function gives back as it got them
+typedef struct {
+    int64_t slot;                       // of the method, or 0 for made code, which belongs to its caller
+    int64_t distance;                   // the words of the frame
+    bool is_start;                      // it is the frame of the code that started the run
+    int64_t saved_depths[SAVED_REGISTER_COUNT];         // how many words before the return address the function saved each register, or 0
+} StackFrame;
+bool read_stack_frame(const char *instruction, StackFrame *frame);
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
 enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };

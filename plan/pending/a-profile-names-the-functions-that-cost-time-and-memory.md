@@ -303,7 +303,7 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 
 ## 13. A proposal: the values that stay alive
 
-> Written on 2026-12-28 as a design without code. The owner asked for the design. Nothing of it is approved, and nobody builds it before the owner decides.
+> Written on 2026-12-28 as a design without code. The owner approved it on the same day: way 2 with the moment of 13.4, as `giulia profile <branch> <function> --live`, on the local branch `live-values`, which starts from `memory-profile`, and without a land. The list of an instance and of a server, and way 4, come later.
 
 **The problem.** `--memory` says who makes the values. A program that needs 3 GB can have two causes, and this profile does not tell them apart:
 
@@ -372,6 +372,18 @@ value, and only an instance has the names of its variables.
 
 **The checks, when it is built.** A program with a known tree of values, for which the test counts the bytes of each type itself; two runs give the same answer; the sum of `types` is the number of living bytes of the search; and ten programs that each keep one kind of value too
 long, for which the first three rows of `holders` must name the cause in at least nine.
+
+### 13.6 What is built
+
+The command works for a function of a branch (`runtime/LiveValue.h`, `server/LiveProfile.gl`). Ten programs that each keep one kind of value too long have the cause in the first three rows, and the sum of `types` is the number of living bytes.
+
+- **A walk needs 16 bytes for each value and not 32,** because the way belongs to the group of the value.
+- **A list or a tree has one group.** A value whose type is already on its way belongs to the group of the first value of this type there, with a way such as `Link.next….text`. Without this, a list with 4,000 members has 4,000 ways.
+- **A start names the call that holds the value, and not the call whose frame has the word.** A function saves the registers of its callers in its own frame. The run process reads from the code which register a frame saved, and gives its value to the call that uses the register.
+- **Changed: when a search of the first run comes.** A search after each 1/32 of the taken bytes made a run of 0.4 s need 8.6 s. Now the next search comes when 1/8 more than the most living bytes can live. So the moment of the answer has at least 8/9 of the most bytes, or at most 1/256 of the
+  taken bytes less.
+
+Open: the time of a run with many living values (a run of 0.4 s with 4 million values still needs 5.7 s), the list of an instance, the tests of `ProfileTest`, the help text, `profile.md` and the decision.
 
 ## 14. The results of step 4, the part for the server
 

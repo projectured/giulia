@@ -73,6 +73,8 @@ static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
 // In a profile of the memory, `sample_value`; else NULL. It comes after each place where `end` of the machine becomes the end of the room, and after bytes that count without a call of the machine.
 static void (*follow_taken_bytes)(char **table);
+// In a run for the list of the values that stay alive, `look_at_live_values`; else NULL. It comes after each search that did not give up, whose marks are still there.
+static void (*follow_search)(char **table);
 static int64_t count_memory(char **table);
 
 // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
@@ -5275,6 +5277,7 @@ static __attribute__((noinline)) void search_memory(char **table, int64_t most_l
     int64_t start = memory.report_path ? read_steady_time() : 0;
     clear_stack();
     bool is_done = search_pages(table, most_live);
+    if (is_done && follow_search) follow_search(table);
     if (memory.report_path) {
         int64_t time = read_steady_time() - start;
         memory.search_count += is_done;
@@ -5669,6 +5672,7 @@ void hold_words(const char *words, int64_t size) {
 }
 
 #include "OldValue.h"
+#include "LiveValue.h"
 
 // The bytes of the pages that hold values, or of the region that the runs use without pages.
 size_t get_used_memory(void) {

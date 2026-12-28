@@ -1,0 +1,258 @@
+# The part of a profile that says which values stay alive, and what holds them: `giulia profile --live`. The run process finds them at the moment with the most living bytes, and gives a group for all
+# values with the same way from the same start (`runtime/LiveValue.h`). This file reads the groups and writes them with the names of the program.
+
+const START_CALL = 6                         # `enum WayStart` of `runtime/Runtime.h`, beside those of `InstanceUpdate.gl`
+const START_CONSTANT = 7
+
+# The values with the same way from the same start, or a start. `before` is the place of the group whose values hold these, or 0 for a start, whose kind is in `count` and whose number is in `type_place`.
+# The other places are those of a type and of steps in the words of the answer. `last_group` is 0, or the last group on the first way back to this one, for a value that holds values of its own type.
+struct LiveGroup
+    before::Int
+    type_place::Int
+    count::Int
+    bytes::Int
+    steps::Int
+    last_group::Int
+    back_steps::Int
+end
+
+# What the run process gives about the values that stay alive: the most living bytes, the bytes that the run took until then, the calls that waited then, and the groups. There is no group when the second
+# run did not come to this moment. `slots` has the name of each number of the program table.
+struct LiveValues
+    living_bytes::Int
+    moment_bytes::Int
+    calls::WaitingCalls
+    output::String
+    words::Vector{Int}
+    slots::NumberMap
+    groups::Vector{LiveGroup}
+end
+
+function make_no_live_values()
+    return LiveValues(0, 0, make_waiting_calls(0), "", Int[], make_number_map(), LiveGroup[])
+end
+
+# Read the values from a place in the words of the answer on.
+function read_live_values(slots::NumberMap, output::String, words::Vector{Int}, first::Int)
+    calls = read_waiting_calls(slots, words, first + 3)
+    live = LiveValues(words[first], words[first + 1], calls, output, words, slots, LiveGroup[])
+    if words[first + 2] == 0
+        return live
+    end
+    place = first + 3 + count_call_numbers(calls)
+    count = words[place]
+    place = place + 1
+    for index in 1:count
+        before = words[place]
+        type_place = place + 1
+        if before == 0
+            push!(live.groups, LiveGroup(0, place + 2, words[place + 1], 0, 0, 0, 0))
+            place = place + 3
+            if words[type_place] == START_TASK
+                place = skip_live_text(words, place)
+            end
+        else
+            place = skip_live_text(words, type_place + 1)
+            steps = place + 2
+            last_place = skip_live_steps(words, steps)
+            push!(live.groups, LiveGroup(before, type_place, words[place], words[place + 1], steps, words[last_place], last_place + 1))
+            place = last_place + 1
+            if words[last_place] != 0
+                place = skip_live_steps(words, place)
+            end
+        end
+    end
+    return live
+end
+
+# The place behind a text, which starts with its size.
+function skip_live_text(words::Vector{Int}, place::Int)
+    return place + 1 + div(words[place] + 7, 8)
+end
+
+# The place behind some steps, which start with their count. Each one has the type of the value that it leads out of, with its name when the run made it, the number of the part, and the names of the parts.
+function skip_live_steps(words::Vector{Int}, first::Int)
+    place = first + 1
+    for index in 1:words[first]
+        place = skip_live_text(words, skip_live_text(words, place + 1) + 1)
+    end
+    return place
+end
+
+function read_live_text(live::LiveValues, place::Int)
+    return read_memory(get_text_address(live.output) + 8 * place, live.words[place])
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the names
+
+# The type at a place in the words, or 0 for a type that the run made.
+function find_live_type(program::Program, live::LiveValues, place::Int)
+    slot = find_value(live.slots, live.words[place])
+    if slot == 0
+        return 0
+    end
+    return get_slot_type(program.names, slot)
+end
+
+function show_live_type(program::Program, live::LiveValues, place::Int)
+    type = find_live_type(program, live, place)
+    if type == 0
+        return read_live_text(live, place + 1)
+    end
+    return get_text(program.names, type)
+end
+
+# The steps as a text such as `.rows[…]`. All elements of an array have one step. A part of a struct that the run made has its number, because the program has no names for its fields.
+function show_live_steps(program::Program, live::LiveValues, first::Int)
+    texts = String[]
+    place = first + 1
+    for index in 1:live.words[first]
+        type = find_live_type(program, live, place)
+        place = skip_live_text(live.words, place + 1)
+        part = live.words[place]
+        if part == 0
+            push!(texts, "[…]")
+        elseif type == 0
+            push!(texts, combine_texts(["[", make_number_text(part), "]"]))
+        elseif type == NAME_TASK
+            push!(texts, "")
+        else
+            push!(texts, show_way_part(program, type, part, read_live_text(live, place + 1)))
+        end
+        place = skip_live_text(live.words, place + 1)
+    end
+    return combine_texts(texts)
+end
+
+# The way to the values of a group, such as `Table.rows[…].text`. It starts with the type of the value that the start has. A group whose values hold others of the same type has the steps back to it and a
+# `…`, as `List.first.next…`: each value behind any number of these steps is one of the group.
+function show_live_way(program::Program, live::LiveValues, index::Int)::String
+    group = live.groups[index]
+    text = ""
+    if live.groups[group.before].before == 0
+        text = show_live_type(program, live, group.type_place)
+    else
+        text = combine_texts([show_live_way(program, live, group.before), show_live_steps(program, live, group.steps)])
+    end
+    if group.last_group == 0
+        return text
+    end
+    back = combine_texts([show_live_steps(program, live, group.back_steps), "…"])
+    last = group.last_group
+    while last != index
+        back = combine_texts([show_live_steps(program, live, live.groups[last].steps), back])
+        last = live.groups[last].before
+    end
+    return combine_texts([text, back])
+end
+
+# What holds the first value of the way of a group.
+function show_live_start(bound::BoundProgram, live::LiveValues, index::Int)
+    program = bound.program
+    first = index
+    while live.groups[first].before != 0
+        first = live.groups[first].before
+    end
+    kind = live.groups[first].count
+    place = live.groups[first].type_place
+    slot = find_value(live.slots, live.words[place])
+    if kind == START_CALL
+        return combine_texts(["a value of ", show_name(bound, slot)])
+    elseif kind == START_CONSTANT
+        name = get_text(program.names, slot)
+        return show_names(bound, combine_texts(["the constant ", get_text_part(name, ncodeunits(CONSTANT_SLOT_START) + 1, ncodeunits(name) - 2)]))
+    elseif kind == START_SCOPED_VALUE
+        return show_names(bound, combine_texts(["the scoped value ", get_text(program.names, slot)]))
+    elseif kind == START_C
+        return "an address that C keeps"
+    elseif kind == START_TASK && live.words[place] != 0
+        return show_names(bound, combine_texts(["the task of ", show_live_type(program, live, place)]))
+    elseif kind == START_TASK
+        return "a task"
+    end
+    return "the stack of the run"
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- the answer
+
+# Write the values that lived at the moment with the most living bytes: what they are, and what holds them.
+function write_live_values!(writer::JsonWriter, bound::BoundProgram, live::LiveValues, has_all::Bool)
+    amounts = Int[]
+    total = 0
+    for group in live.groups
+        push!(amounts, group.bytes)
+        total = total + group.bytes
+    end
+    write_number_field!(writer, "living_bytes", live.living_bytes)
+    write_key!(writer, "moment")
+    open_object!(writer)
+    write_number_field!(writer, "taken_bytes", live.moment_bytes)
+    write_waiting_calls!(writer, bound, live.calls)
+    close_object!(writer)
+    if length(live.groups) == 0 && live.living_bytes > 0
+        write_text_field!(writer, "reason", "the second run of the function did not come to this moment, so there is no list of the values")
+        return
+    end
+    write_live_types!(writer, bound, live, total, has_all)
+    limit = SHOWN_METHOD_COUNT
+    if has_all
+        limit = length(amounts)
+    end
+    write_key!(writer, "holders")
+    open_list!(writer)
+    for index in find_largest_amounts(amounts, limit)
+        share = compute_share(amounts[index], total)
+        if share > 0 || has_all
+            start_value!(writer)
+            open_object!(writer)
+            write_number_field!(writer, "share", share)
+            write_number_field!(writer, "count", live.groups[index].count)
+            write_text_field!(writer, "type", show_names(bound, show_live_type(bound.program, live, live.groups[index].type_place)))
+            write_text_field!(writer, "way", show_names(bound, show_live_way(bound.program, live, index)))
+            write_text_field!(writer, "start", show_live_start(bound, live, index))
+            close_object!(writer)
+        end
+    end
+    close_list!(writer)
+end
+
+# Write the types of the values that lived, in the order of their bytes.
+function write_live_types!(writer::JsonWriter, bound::BoundProgram, live::LiveValues, total::Int, has_all::Bool)
+    places = make_number_map()                   # of each number of a type in the next lists
+    type_places = Int[]
+    counts = Int[]
+    amounts = Int[]
+    for group in live.groups
+        if group.before != 0
+            number = live.words[group.type_place]
+            if find_value(places, number) == 0
+                push!(type_places, group.type_place)
+                push!(counts, 0)
+                push!(amounts, 0)
+                set_value!(places, number, length(amounts))
+            end
+            place = find_value(places, number)
+            counts[place] = counts[place] + group.count
+            amounts[place] = amounts[place] + group.bytes
+        end
+    end
+    limit = SHOWN_METHOD_COUNT
+    if has_all
+        limit = length(amounts)
+    end
+    write_key!(writer, "types")
+    open_list!(writer)
+    for index in find_largest_amounts(amounts, limit)
+        share = compute_share(amounts[index], total)
+        if share > 0 || has_all
+            start_value!(writer)
+            open_object!(writer)
+            write_text_field!(writer, "type", show_names(bound, show_live_type(bound.program, live, type_places[index])))
+            write_number_field!(writer, "count", counts[index])
+            write_number_field!(writer, "bytes", amounts[index])
+            write_number_field!(writer, "share", share)
+            close_object!(writer)
+        end
+    end
+    close_list!(writer)
+end

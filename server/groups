@@ -120,6 +120,7 @@ server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
 server/Profile.gl
+server/LiveProfile.gl
 server/FactsAnswer.gl
 server/SavedOrigins.gl
 server/SaveAnswer.gl
