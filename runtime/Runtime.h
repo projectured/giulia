@@ -442,16 +442,25 @@ typedef struct Task {
     RandomState random;                 // of each task but the first one of a run
 } Task;
 
-// A block of `run_in_arena` or of `make_beside` that runs. It lies in the frame of its call, and `Machine` has the innermost one of the task that runs. `Arena.h` describes the memories.
+// A block of `run_in_arena` or of `make_beside` that runs. `Machine` has the innermost one of the task that runs. `Arena.h` describes the memories.
 typedef struct Block {
-    struct Block *before;
+    struct Block *before;               // the block around it. For a record without a block, the next one of these
+    const char *frame;                  // an address behind the frame of the function that started the block, and before the frames of its later calls
+    int64_t taken;                      // the bytes that the run took at its start
     int64_t limit;                      // the number of `search_after`, or 0
     int64_t opens_at;                   // after its arena joined: how many bytes the run took when the block gets a new one
     int64_t first_touch;                // the number of the newest touched value at its start
+    int64_t first_used;                 // of `make_beside`: its new values start behind so many bytes of the page `first_page`,
+    int32_t first_page, last_page;      // which can be `NO_PAGE`, and go on in the pages of its memory behind `last_page` in the chain
     uint16_t memory;                    // the number of the memory that takes the new values while this block is the innermost one
     uint16_t arena;                     // that of its open arena, or 0
     bool wants_arena;                   // of `run_in_arena`
+    bool is_beside;                     // of `make_beside`
+    bool starts_chain;                  // of `make_beside`: the common memory has a chain of its new pages until the end of the block
 } Block;
+
+// The kinds of a result for `end_block` of `Machine`: the address of a value, and a value without a reference.
+enum { END_ADDRESS = -1, END_PLAIN = 0 };
 
 // The words of the machine that belong to the task that runs. `Machine` describes them.
 typedef struct {
@@ -657,8 +666,10 @@ typedef struct {
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // The test of a value of an open type for a type such as `Box{<:Item}` uses this one. It says whether the first type is below the second one.
     bool (*is_subtype)(char **table, int64_t type, int64_t other);
-    // The entry 142 is empty.
-    void *first_empty_entry;
+    // The check of a write, in a program that uses `run_in_arena`. While a block is open, this is the address of the numbers of the memories of all pages, and else NULL. The code
+    // looks there for the memories of the value and of its new owner. When they are different and the value has not the common one, it calls `keep_reference`. The entry `region` has the
+    // address of the first page.
+    const uint16_t *page_memories;
     // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
@@ -666,12 +677,20 @@ typedef struct {
     void (*seed_numbers)(char **table, int64_t seed);
     // `call_system` uses the next one. `call` is the number of a function of Linux for files. The result is its number, or that of its error below 0.
     int64_t (*call_system)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
-    // The entries 147 to 152 are empty.
-    void *other_empty_entries[6];
+    // Before a write of `value` into the value `owner`, `keep_reference` gives what the write puts there: the value or its copy. `run_in_arena`, `make_beside`, `place_beside`,
+    // `search_arena` and `set_search_limit!` use the next five.
+    // `end_block` gets the address of the result, and the number of its type when it is a struct or a tuple with references, `END_ADDRESS` for one address, and `END_PLAIN` for a
+    // value without a reference.
+    char *(*keep_reference)(char **table, const char *owner, char *value);
+    void (*start_arena_block)(char **table, int64_t limit);
+    void (*start_beside_block)(char **table, const char *owner);
+    void (*end_block)(char **table, char *result, int64_t type);
+    void (*search_arena)(char **table);
+    void (*set_search_limit)(char **table, int64_t size);
     // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
     void (*append_text)(char **table, Array *array, const Text *text);
-    // The entry 154 is empty.
-    void *empty_entry;
+    // The size of `region` in a run with pages. The check of a write reads it with `region`.
+    int64_t region_size;
     // The print of a value of an open type uses the next three. `runtime/ShownValue.h` describes them.
     char *(*read_part)(char **table, char *value, int64_t index);
     int64_t (*describe_value)(char **table, int64_t question, const char *value, int64_t index);
@@ -953,7 +972,10 @@ void switch_task(char **table, TaskRecord *next);
 void save_task_words(const Machine *machine, TaskWords *words);
 void load_task_words(Machine *machine, const TaskWords *words);
 void switch_blocks(Machine *run, Block *blocks);
-void leave_lost_blocks(const Block *blocks);
+void leave_lost_blocks(Block *blocks);
+char *keep_reference(char **table, const char *owner, char *value);
+uint16_t enter_common_memory(char **table);
+void leave_common_memory(char **table, uint16_t before);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
 void find_task_values(char **table);

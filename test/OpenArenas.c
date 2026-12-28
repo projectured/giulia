@@ -70,6 +70,7 @@ enum { FRAME_CALL, FRAME_ARENA, FRAME_BESIDE };
 static Frame *frames;
 static bool only_right_writes;
 static uint64_t search_share;           // of 4: how many of the steps that can search do so in this program
+static bool has_large_values;            // many texts and arrays of this program have pages of their own
 static int64_t steps, arenas, results, throws;
 static int64_t fixed_number = NONE;     // the value whose address is fixed
 
@@ -186,7 +187,7 @@ static int64_t pick_of_type(char *volatile *place, int32_t type) {
 
 static bool can_refer(const char *owner, const char *value) { return get_depth(find_memory(value)) <= get_depth(find_memory(owner)); }
 
-// The value that a new value or an older one gets. In a block of `make_beside`, also the first values of a new value have the check.
+// The value that an older value gets. The first values of a new value have no check, also in a block of `make_beside`.
 static char *check_write(const char *owner, char *value) { return value ? keep_reference(table, owner, value) : NULL; }
 
 static int64_t make_value(char *volatile *place) {
@@ -195,7 +196,7 @@ static int64_t make_value(char *volatile *place) {
     const int kind = draw(10);
     if (kind < 3) {
         static const int64_t SIZES[] = {8, 24, 100, 1000, 20000, 200000};
-        const int64_t size = SIZES[draw(draw(8) ? 4 : 6)], number = add_known((Known){.type = TEXT, .size = size, .more_count = NONE});
+        const int64_t size = SIZES[draw(draw(has_large_values ? 2 : 8) ? 4 : 6)], number = add_known((Known){.type = TEXT, .size = size, .more_count = NONE});
         Text *text = (Text *)make_object(table, TEXT, sizeof(Text) + size + 1);
         text->count = size;
         memcpy(text->bytes, &number, 8);
@@ -210,7 +211,7 @@ static int64_t make_value(char *volatile *place) {
         if (numbers[0] < 0 || known[numbers[0]].type == WEAK) return *place = NULL, NONE;
         char **weak = (char **)make_object(table, WEAK, 8);
         *place = (char *)weak;
-        *weak = check_write((char *)weak, parts[0]);
+        *weak = parts[0];
         return add_known((Known){.type = WEAK, .parts = {numbers[0], NONE}, .more_count = NONE});
     }
     if (kind < 6) {
@@ -218,16 +219,23 @@ static int64_t make_value(char *volatile *place) {
         Pair *pair = (Pair *)make_object(table, PAIR, sizeof *pair);
         *place = (char *)pair;
         pair->number = number;
-        pair->first = check_write((char *)pair, parts[0]);
-        pair->second = check_write((char *)pair, parts[1]);
+        pair->first = parts[0];
+        pair->second = parts[1];
         return number;
     }
+    // Some nodes get a copy of the array of the left value. No check looks at the elements of the copy.
+    const Known *left = numbers[0] < 0 ? NULL : &known[numbers[0]];
+    const bool has_copy = kind == 9 && left && left->type == NODE && left->more_count >= 0;
+    char *volatile more = has_copy ? (char *)copy_array(table, ((Node *)parts[0])->more, 8) : NULL;
     const int64_t number = add_known((Known){.type = NODE, .parts = {numbers[0], numbers[1]}, .more_count = NONE});
     Node *node = (Node *)make_object(table, NODE, sizeof *node);
     *place = (char *)node;
-    node->number = number;
-    node->left = check_write((char *)node, parts[0]);
-    node->right = check_write((char *)node, parts[1]);
+    *node = (Node){parts[0], parts[1], (Array *)more, number};
+    if (has_copy) {
+        Known *list = &known[number], *copied = &known[numbers[0]];
+        list->more_count = list->more_room = copied->more_count;
+        if (list->more_count > 0) memcpy(list->more = malloc(list->more_count * sizeof *list->more), copied->more, list->more_count * sizeof *list->more);
+    }
     return number;
 }
 
@@ -255,11 +263,14 @@ static void write_into_node(void) {
         node->more = array;
         list->more_count = 0;
     }
-    char *volatile kept = check_write((char *)node->more, value);
-    if (node->more->count == node->more->room) grow_array(table, node->more, 8);
-    ((char **)node->more->elements)[node->more->count++] = kept;
-    if (list->more_count == list->more_room) list->more = realloc(list->more, (list->more_room = 2 * list->more_room + 8) * sizeof *list->more);
-    list->more[list->more_count++] = new_number;
+    // A long array has pages of its own.
+    for (int64_t count = draw(has_large_values ? 20 : 500) || list->more_count > 1000 ? 1 : 2500; count > 0; count--) {
+        char *volatile kept = check_write((char *)node->more, value);
+        if (node->more->count == node->more->room) grow_array(table, node->more, 8);
+        ((char **)node->more->elements)[node->more->count++] = kept;
+        if (list->more_count == list->more_room) list->more = realloc(list->more, (list->more_room = 2 * list->more_room + 8) * sizeof *list->more);
+        list->more[list->more_count++] = new_number;
+    }
 }
 
 static void drop_elements(void) {
@@ -337,6 +348,7 @@ static __attribute__((noinline)) void run_block(int64_t kind, int64_t length, ch
 
 #ifdef CHECK_EACH_STEP
 static int last_step;
+static int64_t stop_at;            // the debugger stops after this step
 #endif
 // Each step does one operation in the innermost block.
 static void run_steps(Frame *frame, int64_t length) {
@@ -393,37 +405,100 @@ static void run_steps(Frame *frame, int64_t length) {
                 throw_value();
             }
         }
-        check_values();
+        // The walk through long arrays takes most of the time of a program that has them.
+        if (!has_large_values || steps % 16 == 0) check_values();
 #ifdef CHECK_EACH_STEP
         last_step = step;
         check_memory(table);
+        if (stop_at && steps >= stop_at) {
+            stop_at = 0;
+            __asm__("int3");
+        }
 #endif
     }
 }
 
 static __attribute__((noinline)) void run_frame(int64_t kind, int64_t length, char *volatile *result, int64_t *result_number, const char *owner) {
     Frame frame = {.before = frames, .kind = kind, .numbers = {NONE, NONE, NONE, NONE, NONE, NONE}};
-    Block block;
-    if (kind == FRAME_ARENA) start_arena_block(table, &block, draw(8) ? 0 : 1 << draw(20)), arenas++;
-    if (kind == FRAME_BESIDE) start_beside_block(table, &block, owner);
+    if (kind == FRAME_ARENA) start_arena_block(table, draw(8) ? 0 : 1 << draw(20)), arenas++;
+    if (kind == FRAME_BESIDE) start_beside_block(table, owner);
     frames = &frame;
     run_steps(&frame, length);
     const int index = draw(WORD_COUNT);
     char *data = frame.words[index];
     const int64_t number = frame.numbers[index];
     frames = frame.before;
-    static const int64_t place = 0;
-    if (kind != FRAME_CALL) end_block(table, (char *)&data, &place, 1);
+    if (kind != FRAME_CALL) end_block(table, (char *)&data, END_ADDRESS);
     *result = data;
     *result_number = number;
     results += data != NULL;
 }
 
+static char *make_node(char *left, char *right) {
+    char *volatile parts[2] = {left, right};
+    Node *node = (Node *)make_object(table, NODE, sizeof *node);
+    *node = (Node){parts[0], parts[1], NULL, 0};
+    return (char *)node;
+}
+
+static void end_checked_block(void) {
+    end_block(table, NULL, END_PLAIN);
+    check_memory(table);
+}
+
+// Elements with pages of their own that a `make_beside` makes, and that refer to a younger arena.
+static __attribute__((noinline)) void try_large_elements(void) {
+    enum { ELEMENT_COUNT = 10000 };
+    char *volatile owner = make_node(NULL, NULL);
+    start_arena_block(table, 0);
+    Array *volatile young = make_undefined_array(table, NODES, ELEMENT_COUNT, 8, NULL);
+    for (int64_t index = 0; index < ELEMENT_COUNT; index++) {
+        char *const node = make_node(NULL, NULL);
+        ((char **)young->elements)[index] = node;
+    }
+    start_beside_block(table, owner);
+    Array *const copy = copy_array(table, young, 8);
+    ((Node *)owner)->more = copy;
+    end_checked_block();
+    end_checked_block();
+    *(Node *)owner = (Node){0};         // an old word of the stack can keep the owner
+}
+
+// A text whose pages end the chain of an arena goes to the common memory while a `make_beside` adds pages with loose values behind them.
+static __attribute__((noinline)) void try_used_chain(void) {
+    enum { TEXT_SIZE = 200000, NODE_COUNT = 3000 };
+    char *volatile owner = make_node(NULL, NULL);
+    start_arena_block(table, 0);
+    char *volatile middle = make_node(NULL, NULL);
+    char *volatile text = make_object(table, TEXT, sizeof(Text) + TEXT_SIZE + 1);
+    ((Text *)text)->count = TEXT_SIZE;
+    start_arena_block(table, 0);
+    char *volatile young = make_node(NULL, NULL);
+    start_beside_block(table, middle);
+    ((Node *)owner)->left = check_write(owner, text);
+    char *volatile made = NULL;
+    for (int64_t index = 0; index < 2 * NODE_COUNT; index++) made = make_node(index < NODE_COUNT ? NULL : young, made);
+    ((Node *)middle)->right = made;
+    end_checked_block();
+    end_checked_block();
+    ((Node *)middle)->right = NULL;
+    end_checked_block();
+    *(Node *)owner = (Node){0};
+}
+
 static void run_random(uint64_t seed, int64_t count) {
+    // Two cases that a random program almost never has.
+    try_large_elements();
+    try_used_chain();
+    search_memory(table, INT64_MAX);
     only_right_writes = seed % 2;
+#ifdef CHECK_EACH_STEP
+    if (getenv("STOP_AT")) stop_at = atoll(getenv("STOP_AT"));
+#endif
     for (int64_t round = 0; round < count; round++) {
         random_state = (seed * 1000003 + round) * 2654435761 + 1;
         search_share = draw(5);
+        has_large_values = draw(8) == 0;
         char *volatile result = NULL;
         int64_t number = NONE;
         run_block(FRAME_CALL, 20 + draw(300), &result, &number, NULL);
@@ -439,22 +514,20 @@ static void run_random(uint64_t seed, int64_t count) {
 // ------------------------------------------------------------------------------------------------------------------------------ the times
 
 static __attribute__((noinline)) void run_empty_block(bool has_value) {
-    Block block;
-    start_arena_block(table, &block, 0);
+    start_arena_block(table, 0);
     if (has_value) make_object(table, NODE, sizeof(Node));
-    end_block(table, NULL, NULL, 0);
+    end_block(table, NULL, END_PLAIN);
 }
 
 // The time of the end of a block after the run wrote 1 GB: of the block with this 1 GB, or of one with a value inside it.
 static __attribute__((noinline)) double time_large_block(bool has_inner) {
-    Block block, inner;
-    start_arena_block(table, &block, INT64_MAX);
+    start_arena_block(table, INT64_MAX);
     for (int64_t size = 0; size < (int64_t)1 << 30; size += 1 << 14) make_object(table, NODE, (1 << 14) - 8);
-    if (has_inner) start_arena_block(table, &inner, 0), make_object(table, NODE, sizeof(Node));
+    if (has_inner) start_arena_block(table, 0), make_object(table, NODE, sizeof(Node));
     const int64_t start = read_steady_time();
-    end_block(table, NULL, NULL, 0);
+    end_block(table, NULL, END_PLAIN);
     const double time = (read_steady_time() - start) / 1e3;
-    if (has_inner) end_block(table, NULL, NULL, 0);
+    if (has_inner) end_block(table, NULL, END_PLAIN);
     return time;
 }
 
@@ -467,9 +540,11 @@ static void show_times(int64_t count) {
             times[kind] = (double)(read_steady_time() - start) / count;
         }
         char *volatile owner = make_object(table, NODE, sizeof(Node)), *volatile value = make_object(table, NODE, sizeof(Node));
+        start_arena_block(table, 0);
         int64_t start = read_steady_time();
         for (int64_t index = 0; index < count; index++) ((Node *)owner)->left = keep_reference(table, owner, value);
         times[2] = (double)(read_steady_time() - start) / count;
+        end_block(table, NULL, END_PLAIN);
         times[3] = time_large_block(false);
         times[4] = time_large_block(true);
         printf("an empty block %.1f ns, a block with a value %.1f ns, the check of a write in C %.1f ns, the end of 1 GB %.2f us, of a value after 1 GB %.2f us\n",
