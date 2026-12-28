@@ -685,6 +685,8 @@ end
   - It also ran in 36 cases with closures and in 104 other cases, and missed nothing. `TypeParameterServerTest` has the forms of the closures too.
   - The first land was red: `forms` gave "the store has no text 0" in 2 of 8 rounds. After a start with tables of another version, no program has a check. The walk then also visited questions that only
     a record of a newer program names, and it read their answers, which are not there. Now it follows only valid answers, and it starts again until no answer changes. `StoreFormTest` has the case.
+    The walk of such a start needs 2 rounds for programs of 100, 1,000 and 10,000 functions, with functions that call each other and with a chain of open calls, so the number of rounds does not
+    grow with the program.
   - The four programs of fault 249 give their normal errors, and no fault of the server, when this walk and the repair of fault 249 are together in one tree.
   - The row "answers that the first edit writes, a program where the run selects much" of the exact measures guards the count. The program has 2,031 answers with the walk of `main`, 2,667 with the first
     repair, and 2,452 now.
@@ -761,6 +763,7 @@ What stays:
 - **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.1 % more
   instructions than `main`.
 - **An edit beside an error that stops 2,000 functions** needs 0.4 % fewer instructions than `main`. The search for the callers makes the text of the slot `language %placed(Type, Any)` only for a slot of the language.
+- **The memory of the work of a small program has steps of 256 kB:** for the same code, `Bodies` needs 21,760 or 22,016 kB, and its record is 21,452 kB. `Fannkuch` needs 2,816 or 3,072 kB, and its record is 3,072 kB. Both records stay.
 - **The row "from the edit to its results … all others reach `wrap`" jumps** by about 6 million instructions from edit to edit, on `main` too. The middle of five edits was 10 % more in some runs and equal in others. 60 edits on each side gave a mean of 58.7 million here and 60.1 million
   on `main`. So the row keeps the record of `main`. The cause of the jump is not examined.
 
