@@ -124,7 +124,7 @@ end
 # the uses of its fields, and then whether one of its fields can be without a value. When an exact type does not have the field with a number, the name of now of this
 # field follows, which the `FieldError` of the use holds. For an exact type, the answer is the key of the row that a use adds to the record of a test. So it has the
 # place: when two fields of one type change their places, no code changes, and a use by a name reads another part of the value. It ends with the own methods of the struct
-# for its properties, because such a use ends the run. The name `(Item)` asks for all names
+# for its properties, because such a use ends the run. For a closure, the answer has no `FoundField` with a type, and what `find_closure_field` gives follows. The name `(Item)` asks for all names
 # of the fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
@@ -155,7 +155,9 @@ function compute_field(program::Program, name::Int)
     append_name_field!(bytes, program, found.type)
     append_name_field!(bytes, program, found.field)
     append_number_field!(bytes, found.place)
-    if is_open_type(program, type)
+    if is_closure_type(names, type)
+        append_field!(bytes, find_closure_field(program, type, ask_shown_name(program, field)))
+    elseif is_open_type(program, type)
         conditions = list_condition_structs(program, field, type)
         append_number_field!(bytes, length(conditions))
         for struct_type in conditions
@@ -171,6 +173,28 @@ function compute_field(program::Program, name::Int)
         end
     end
     return make_text(bytes)
+end
+
+# What a run finds for a name in a closure: the mark of the field and its place in the description of the closure, or "" when no variable has the name. When two variables take the names of each
+# other, no code changes, but the name finds another value.
+function find_closure_field(program::Program, type::Int, name::String)
+    lines = split_lines(make_field_names(program, type))
+    first = 2
+    for line in lines
+        places = lines[length(lines)]
+        if first > ncodeunits(places)
+            return ""
+        end
+        last = first
+        while last < ncodeunits(places) && get_byte(places, last + 1) != 32
+            last = last + 1
+        end
+        if get_text_part(line, 2, ncodeunits(line)) == name
+            return combine_texts([get_text_part(line, 1, 1), get_text_part(places, first, last)])
+        end
+        first = last + 2
+    end
+    return ""
 end
 
 # The structs that have a field with this name, or the one with this number, when a value of an open type can be no other struct. `Box` stands for each type of a struct with type parameters.
