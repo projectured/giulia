@@ -11,7 +11,6 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <pthread.h>
-#include <sched.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -22,6 +21,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -4805,7 +4805,7 @@ static bool find_shared_work(SearchThread *thread) {
             if (take_shared_work(thread, owner)) return true;
             atomic_fetch_add(&together.idle_count, 1);
         }
-        if (turn % 64 == 0) sched_yield();
+        if (turn % 64 == 0) syscall(SYS_sched_yield);
         else __builtin_ia32_pause();
     }
 }
@@ -4850,15 +4850,15 @@ static void *run_helper(void *thread) {
 }
 
 // Runs a step of a search on this thread and on helpers, which live only during the step. So a copy of the process never misses a thread, and a program that runs or
-// waits has none. A helper starts with all signals blocked, so the signals of the process stay with the thread of the run. When the system gives no thread, the
-// step has fewer.
+// waits has none. A helper starts with all signals blocked, so the signals of the process stay with the thread of the run: `sigprocmask` of Linux changes only the
+// thread that calls it. When the system gives no thread, the step has fewer.
 static void run_together(char **table, int64_t count, void (*step)(SearchThread *thread)) {
     static const size_t HELPER_STACK_SIZE = 256 << 10;
     int64_t started = 1;
     sigset_t all, before;
     pthread_attr_t attributes;
-    sigfillset(&all);
-    pthread_sigmask(SIG_SETMASK, &all, &before);
+    memset(&all, 0xff, sizeof all);
+    sigprocmask(SIG_SETMASK, &all, &before);
     pthread_attr_init(&attributes);
     pthread_attr_setstacksize(&attributes, HELPER_STACK_SIZE);
     together.step = step;
@@ -4873,7 +4873,7 @@ static void run_together(char **table, int64_t count, void (*step)(SearchThread 
     step(&search_threads[0]);
     for (int64_t number = 1; number < started; number++) pthread_join(search_threads[number].thread, NULL);
     pthread_attr_destroy(&attributes);
-    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    sigprocmask(SIG_SETMASK, &before, NULL);
 }
 
 // Follows the values in the work of the first thread with helpers. Without memory for their lists, it does nothing.
@@ -4903,13 +4903,16 @@ static void follow_with_helpers(char **table, int64_t count) {
 static void read_system_file(const char *path, char *text, size_t room);
 
 // The threads of a long search: the number of the setting, or else at most 8, at most as many as the process has processors, and only as many helpers as
-// processors have no work now.
+// processors have no work now. It asks the system without the functions of the C library for it, because the start of each executable would look for each of them.
 static int64_t find_thread_count(void) {
     if (memory.thread_count > 0) return memory.thread_count;
     enum { USUAL_THREADS = 8 };
-    cpu_set_t processors;
-    int64_t count = sched_getaffinity(0, sizeof processors, &processors) == 0 ? CPU_COUNT(&processors) : 1;
-    if (count == 1) return 1;
+    uint64_t processors[128];           // one bit for each of 8,192 processors
+    const long size = syscall(SYS_sched_getaffinity, 0, sizeof processors, processors);
+    int64_t count = 0;
+    for (long index = 0; index < size / 8; index++)
+        for (uint64_t rest = processors[index]; rest != 0; rest &= rest - 1) count++;
+    if (count <= 1) return 1;
     // `0.52 1.07 1.20 3/1911 40123`: 3 threads of the system run now, and this one is among them.
     char text[100];
     read_system_file("/proc/loadavg", text, sizeof text);
@@ -5317,7 +5320,7 @@ static void check_marks(char **table) {
     if (!memory.is_checked || memory.thread_count < 2) return;
     const size_t mark_size = memory.page_count * (PAGE_SIZE / 64), page_size = memory.page_count * sizeof *memory.pages;
     const int64_t live_values = memory.live_values, alone_size = memory.alone_size, search_threads = together.search_threads;
-    char *kept = malloc(mark_size + page_size + 1);
+    char *kept = calloc(1, mark_size + page_size + 1);
     if (!kept) fail("cannot get memory");
     memcpy(kept, memory.marks, mark_size);
     memcpy(kept + mark_size, memory.pages, page_size);
@@ -5638,7 +5641,9 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
     const char *checked = getenv("GIULIA_CHECK_MEMORY"), *each = getenv("GIULIA_SEARCH_EACH"), *threads = getenv("GIULIA_SEARCH_THREADS");
     const int64_t thread_count = read_count(threads);
-    if (threads && *threads && (thread_count < 1 || thread_count > MOST_THREADS || threads[strspn(threads, "0123456789")]))
+    const char *rest = threads;
+    while (rest && *rest >= '0' && *rest <= '9') rest++;
+    if (threads && *threads && (thread_count < 1 || thread_count > MOST_THREADS || *rest))
         fail("GIULIA_SEARCH_THREADS is not a number from 1 to 64");
     memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
                       .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),

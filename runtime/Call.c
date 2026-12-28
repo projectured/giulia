@@ -38,25 +38,26 @@ void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow
 // The timer of the time limit. It counts the processor time of the thread that runs the program, and not that of the helpers of a search. A copy of a process
 // has no timer of the process, so each process makes its own at its first run with a limit.
 static timer_t limit_timer;
-static pid_t limit_process;
+static long limit_thread;
 
 static void set_timer(int64_t microseconds) {
-    if (limit_process != getpid()) {
+    const long thread = syscall(SYS_gettid);
+    if (limit_thread != thread) {
         if (microseconds <= 0) return;
         struct sigevent event = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGPROF};
-        event.sigev_notify_thread_id = (int)syscall(SYS_gettid);
+        event.sigev_notify_thread_id = (int)thread;
         if (timer_create(CLOCK_THREAD_CPUTIME_ID, &event, &limit_timer) < 0) fail("cannot make the timer of the time limit");
-        limit_process = getpid();
+        limit_thread = thread;
     }
     struct itimerspec limit = {.it_value = {microseconds / 1000000, microseconds % 1000000 * 1000}};
     if (timer_settime(limit_timer, 0, &limit, NULL) < 0) fail("cannot set the time limit");
 }
 
-// The microseconds that are left of the time limit, or 0 without a limit.
-static int64_t read_time_left(void) {
-    struct itimerspec limit = {0};
-    if (limit_process == getpid()) timer_gettime(limit_timer, &limit);
-    return (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_nsec / 1000;
+// Takes the time limit away. The result is the microseconds that were left of it, at least 1, or 0 without a limit.
+static int64_t take_time_limit(void) {
+    struct itimerspec none = {0}, limit = {0};
+    if (limit_thread == syscall(SYS_gettid)) timer_settime(limit_timer, 0, &none, &limit);
+    return (int64_t)limit.it_value.tv_sec * 1000000 + (limit.it_value.tv_nsec + 999) / 1000;
 }
 
 // Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
@@ -99,7 +100,7 @@ bool hold_time_limit(void) {
     sigset_t limit, before;
     sigemptyset(&limit);
     sigaddset(&limit, SIGPROF);
-    pthread_sigmask(SIG_BLOCK, &limit, &before);
+    sigprocmask(SIG_BLOCK, &limit, &before);
     return sigismember(&before, SIGPROF) == 1;
 }
 
@@ -109,7 +110,7 @@ void release_time_limit(bool was_held) {
     sigset_t limit;
     sigemptyset(&limit);
     sigaddset(&limit, SIGPROF);
-    pthread_sigmask(SIG_UNBLOCK, &limit, NULL);
+    sigprocmask(SIG_UNBLOCK, &limit, NULL);
 }
 
 // Handles a place without access. When it is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
@@ -221,7 +222,7 @@ int64_t read_steady_time(void) {
 // the run gets shorter by its time.
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     finish_output(false);
-    int64_t rest = read_time_left(), start = read_steady_time();
+    int64_t rest = take_time_limit(), start = read_steady_time();
     bool is_limited = rest > 0;
     if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
     int64_t pause = end > start ? end - start : 0;
