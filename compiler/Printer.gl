@@ -81,7 +81,7 @@ function print!(printer::Printer, text::String)
 end
 
 function print_name!(printer::Printer, name::Int)
-    append_text!(printer.bytes, get_name_text(printer, name))
+    append_text!(printer.bytes, get_printed_name(printer.names, name, printer.value_texts))
 end
 
 function get_name_text(printer::Printer, name::Int)

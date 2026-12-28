@@ -98,12 +98,12 @@ end
 
 # The uses of a definition, in the order of the text. A variable is no use. The call of a macro has no name of its own, and it starts with the use of the macro.
 function collect_uses(names::TextTable, tree::Node)
-    uses = Use[]
     if tree.kind == NODE_MACRO_CALL
+        uses = Use[]
         collect_block_uses!(uses, names, tree, collect_definition_variables(names, tree))
         return uses
     end
-    push!(uses, make_use(tree, USE_OWNER))
+    uses = [make_use(tree, USE_OWNER)]
     add_definition_uses!(uses, names, tree, Int[])
     return uses
 end

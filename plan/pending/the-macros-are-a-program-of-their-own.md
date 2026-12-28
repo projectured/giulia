@@ -765,6 +765,8 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
   end, finds nothing more.
 - **A program without a macro does not pay for the macros.** The first exact run had 2.5 to 3.8 % more instructions for `list`, `show`, `load` and `set --whole` of 10,000 functions. The causes: a search through all names of Julia for each
   definition, which is a binary search now, and walks through each definition for what only a call of a macro has. After the repair, the compiler needs 0.8 % fewer instructions for the same source than the compiler without the macros.
+  With the other branches of the land, `set --whole` still needed 2.1 % more. Three more questions ran for each node or each definition: whether a node defines a thing, which compared more than one time, whether a block
+  starts with a `$`, and whether the call of a macro has the group of a thing. The first two compare one number now, and the third one asks only for a thing without a group. `set --whole` needs 1.0 % more than before the land.
 - **The compiler with its own source needs 7.1 % more,** because the source is 3 % longer and starts an 11th search for free memory, where the shorter source has 10. Without any search it needs 2.4 % more. The search needs the rest.
 - **The seed has 5,678,542 bytes,** 2.5 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,341 definitions, and an executable that calls it gets 620,288 bytes larger.
 

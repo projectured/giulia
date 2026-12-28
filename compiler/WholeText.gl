@@ -283,7 +283,10 @@ end
 
 # Whether the text is about the group of a thing, or about that of the call of a macro that defines it.
 function is_covered(whole::WholeEdit, index::Int)
-    group = load_thing!(whole.bound, get_defining_thing(whole.bound, index)).group
+    group = load_thing!(whole.bound, index).group
+    if group == 0
+        group = load_thing!(whole.bound, get_defining_thing(whole.bound, index)).group
+    end
     return group != 0 && get_entry(whole.covered, group) == 1
 end
 
@@ -414,14 +417,22 @@ function check_shared_names!(whole::WholeEdit)
     bound = whole.bound
     for edit in whole.edits
         for definition in edit.reading.definitions
-            for node in list_named_nodes(edit.reading.names, definition.tree)
-                if !is_name_with_number(bound, node.name)
-                    entry = get_named_things!(bound, node.name)
-                    if length(entry.things) > 1
-                        refuse_shared_name!(bound, node.name, entry.things)
-                    end
+            if definition.tree.kind == NODE_MACRO_CALL
+                for node in list_defined_nodes(edit.reading.names, definition.tree)
+                    check_shared_name!(bound, node.name)
                 end
+            else
+                check_shared_name!(bound, definition.tree.name)
             end
+        end
+    end
+end
+
+function check_shared_name!(bound::BoundProgram, name::Int)
+    if !is_name_with_number(bound, name)
+        entry = get_named_things!(bound, name)
+        if length(entry.things) > 1
+            refuse_shared_name!(bound, name, entry.things)
         end
     end
 end

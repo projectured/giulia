@@ -87,7 +87,9 @@ end
 
 # Whether a node is a definition of a thing with a name.
 function defines_thing(node::Node)
-    return is_type_definition(node) || node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME || node.kind == NODE_CONSTANT
+    # The walks over a program ask this for each node, so it compares only one number.
+    kind = node.kind
+    return kind == NODE_FUNCTION || kind == NODE_CONSTANT || kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE || kind == NODE_FUNCTION_NAME
 end
 
 # Whether a closure, a macro call or a `quote` is in a tree, so that a part of it can have lines of its own.
@@ -469,14 +471,20 @@ end
 # Whether a block starts with the value of a `$` in the line of its head, as in `if a $b`. Julia reads this `$` as an operator.
 function is_value_behind_head(parser::Parser)
     place = parser.place
+    if place == 1
+        return false                         # the code of a text starts here
+    end
+    previous = parser.tokens[place - 1]
+    if previous.kind == TOKEN_NEW_LINE || is_sign(previous, NAME_SEMICOLON)
+        return false
+    end
     token = parser.tokens[place]
     if token.kind != TOKEN_NAME || !is_value_mark(get_text(parser.names, token.name))
         return false
     end
-    previous = parser.tokens[place - 1]
     # A block such as that of an `else` starts behind its keyword. In `if a.return $b`, the word is the name of a field.
     is_behind_keyword = previous.kind == TOKEN_KEYWORD && !(place > 2 && is_sign(parser.tokens[place - 2], NAME_DOT))
-    return !is_behind_keyword && previous.kind != TOKEN_NEW_LINE && !is_sign(previous, NAME_SEMICOLON)
+    return !is_behind_keyword
 end
 
 # The value behind a `$`.

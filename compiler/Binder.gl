@@ -149,6 +149,9 @@ function find_defined_types(edits::Vector{TextEdit}, has_number::Bool)
     types = DefinedTypes(Int[], Int[])
     for edit in edits
         for definition in edit.reading.definitions
+            if definition.tree.kind == NODE_FUNCTION
+                continue                     # most definitions are methods
+            end
             for node in list_named_nodes(edit.reading.names, definition.tree)
                 if is_type_definition(node)
                     name = node.name
@@ -651,7 +654,7 @@ function find_calls!(edits::Vector{TextEdit}, covered::Vector{Int})
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             tree = edit.reading.definitions[index].tree
-            if edit.bound.fault == "" && tree.kind == NODE_MACRO_CALL
+            if tree.kind == NODE_MACRO_CALL && edit.bound.fault == ""
                 edit.things[index] = find_numbered_call!(edit.bound, tree)
                 if edit.things[index] != 0 && has_number(taken, edit.things[index])
                     refuse!(edit.bound, combine_texts(["the text has the call ", get_exact_name(edit.bound, edit.things[index]), " two times"]))
@@ -663,7 +666,7 @@ function find_calls!(edits::Vector{TextEdit}, covered::Vector{Int})
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             defined_things = edit.defined_things[index]
-            if edit.bound.fault == "" && edit.things[index] == 0 && length(defined_things) > 0
+            if length(defined_things) > 0 && edit.things[index] == 0 && edit.bound.fault == ""
                 edit.place = 2 * index
                 edit.things[index] = find_defining_call!(edit, edit.reading.definitions[index].tree.name, defined_things, taken)
                 push!(taken, edit.things[index])
