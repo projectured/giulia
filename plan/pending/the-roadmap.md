@@ -578,6 +578,7 @@ The numbers are rough. Each one is one run or a few of 2026-11 or 2026-12, and t
 | 2 | **The first check of a program:** the memory, as above, and then [all processors](the-check-of-a-program-uses-all-processors.md). | now |
 | 3 | **A key press and a draw:** the [exact codes](a-call-selects-its-method-when-the-program-runs.md), and then a profile of the whole ProjecturEd against Julia, the largest cost first. | after the second pair of rule 4 |
 | 4 | **One table for the whole ProjecturEd in both languages,** with a real change of an agent, the start, the memory, a key and a draw. An exact comparison needs a word of the owner. | when the program opens each kind of file |
+| 5 | **The speedup for real commits:** 30 past commits of ProjecturEd, chosen by a fixed rule, and the time after each one until its errors, its tests and a new executable are there, in both languages. The owner named the idea on 2026-12-28, *"Not right now"*. [Its plan](https://github.com/projectured/projectured-julia/blob/main/plan/pending/real-commits-are-measured-in-giulia-and-in-julia.md) is in the repository of ProjecturEd. | after row 4, with a word of the owner |
 
 **What changes in the order of the lands:** work on the numbers lands before new work on the language. These wait, if ProjecturEd does not need them: the third step of the macros and those after it, the matrices, the ranges, and the simple forms of Julia.
 
