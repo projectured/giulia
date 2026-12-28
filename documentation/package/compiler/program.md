@@ -131,6 +131,16 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | a use got its thing by itself, because now one thing has the name | no change | no change |
 | both did this for one use, and each side has another thing with the name | refused | refused |
 
+**A merge refuses a decision that it does not use** ([decision 248](../../design/architecture-decisions.md#248-a-merge-without-a-conflict-refuses-a-decision)). Another agent can decide a conflict of `alice` and `main`
+in the branch `alice`, before the first agent sends its text. Then `alice` has all edits of `main`, and there is no conflict left. A text, or a thing that goes away, gives this answer, and nothing changes:
+
+```
+{"error": "alice has all edits of main already, so there is no conflict to decide; send the merge without a text and without things that go away"}
+```
+
+The same holds when `main` has all edits of `alice`, or in a [merge of single definitions](#a-merge-of-single-definitions) all edits of these definitions. When both branches have edits of their own, the merge uses the
+whole text, also for a definition without a conflict.
+
 A field belongs to one struct ([decision 200](../../design/architecture-decisions.md#200-a-field-belongs-to-one-struct)). One branch can delete `Box` and give its field `size` to a new struct `Bag`, while
 the other one keeps `Box`. The merge then asks:
 

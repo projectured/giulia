@@ -254,7 +254,7 @@ end
 
 """
 Compare the calls with stock Julia. `first_text` is the place of the first text in a call, and each text has `answers_of_text` answers. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
-a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two, and of the differences. The first differences are in the output. A pattern with two faults is refused with
+a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two and of the calls that end at the limit of the time and are slow in Julia too, and of the differences. The first differences are in the output. A pattern with two faults is refused with
 different texts, because the library can name the other one.
 """
 function compare_pattern_calls(program, program_module, calls; first_text = 3, answers_of_text = 2)
@@ -264,13 +264,16 @@ function compare_pattern_calls(program, program_module, calls; first_text = 3, a
         different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", replace(stock, '\3' => " | "), "\n  Giulia:      ", replace(own, '\3' => " | "))
     end
     for (call, result) in zip(calls, run_calls(program, ["run_pattern" => call for call in calls]; time_limit = 60.0))
-        outcome, stock_text, exception = run_in_julia(program_module, "run_pattern", call)
+        julia_time = @elapsed (outcome, stock_text, exception) = run_in_julia(program_module, "run_pattern", call)
         patterns += 1
         if startswith(result.text, MISSING_FORM)
             missing += 1
+        elseif result.outcome == Giulia.time_over && julia_time > 1
+            # Repeats in repeats, such as `(((?:\w){2,}){2,})\1`, need very many steps in each engine, and PCRE2 ends many of these searches at its limit of the steps.
+            limited += 1
         elseif outcome != Giulia.passed || result.outcome != Giulia.passed
             is_wrong_in_both = outcome == result.outcome && all(startswith("PCRE compilation error: "), (stock_text, result.text))
-            is_wrong_in_both ? (wrong += 1; other_texts += stock_text != result.text) : report(call, stock_text, result.text)
+            is_wrong_in_both ? (wrong += 1; other_texts += stock_text != result.text) : report(call, "$outcome $stock_text", "$(result.outcome) $(result.text)")
         else
             parts = split(call, '\1')
             for (place, (stock, own)) in enumerate(zip(split(stock_text, '\2'), split(result.text, '\2')))

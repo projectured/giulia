@@ -17,7 +17,7 @@
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
 #              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
-#   keyword-lists 600 calls of 60 functions with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
+#   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
 #   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
 #              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
@@ -53,7 +53,7 @@
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one,
 #              also after small merges in the server in the language alone
-#   orders     30 commands: a server that mixes the order in which it finds its answers has the same store and the same machine code as one that does not
+#   work-orders 30 commands, also builds of executables: a server that mixes the order in which it finds its answers has the same store and the same machine code as one that does not
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
 #              slow reading of all programs
 #   field-renames a new name for each field of a program, by `rename` or by a new text of the struct, and the old name again after it, in both servers: each test that a new name
@@ -63,6 +63,9 @@
 #              outcomes of a new branch with the same text, each blocked test has an error that says why, and each other test passes when it passes in stock Julia
 #   obstacles  40 edits in the server in the language of functions that call each other, with values of open types and as values: the branch gives the errors, the blocked functions with the
 #              error that stops each one, and the outcomes of a new branch with the same text, also a second branch from the same holder, after a merge and after a new start of the server
+#   orders     4 programs, each one in four branches of the server in the language: all definitions in one step in two orders, one step for each definition, and groups with wrong texts
+#              and deleted definitions. The branches have the same errors, facts, answers of the compiler and outcomes of tests, stock Julia gives these outcomes, and one more edit
+#              compiles and runs only what depends on it
 #   own-errors 80 errors, one after the other, in the functions of the library, of a random program of the whole language and of methods whose statements have an error for a value of a wrong type:
 #              no other function gets an error or a warning of its own, and an own error of a function that the first error blocks stays
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
@@ -135,10 +138,11 @@ const COMPARISONS = Dict(
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
-    "orders" => (; helper = "OrderComparison", short = 8, night = 300, compare = random -> compare_orders(random, 30)),
+    "work-orders" => (; helper = "WorkOrderComparison", short = 8, night = 300, least = "built" => 1, compare = random -> compare_work_orders(random, 30)),
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
+    "orders" => (; helper = "OrderComparison", short = 8, night = 600, least = "ran" => 1, compare = random -> compare_orders(random, 4)),
     "obstacles" => (; helper = "ObstacleComparison", short = 8, night = 600, least = "moved" => 1, compare = random -> compare_obstacles(random, 40)),
     "own-errors" => (; helper = "ErrorComparison", short = 16, night = 1500, least = "blocked" => 50, compare = random -> compare_errors(random, 12, 40)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),

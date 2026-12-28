@@ -86,12 +86,15 @@ END
   `store/giulia set agent-a --from 6 --whole < all.txt`. With `--whole`, definitions that are not in the text are deleted.
 - If both branches changed the same definition, a merge changes nothing, and the answer shows both versions under `conflicts`. Repeat the merge with the definitions that should win:
   `store/giulia merge agent-a main - <<'END'`. To delete a definition instead, add it to the command as a `<thing>`.
+  If the answer says that there is no conflict to decide, another agent decided it first. Read the definition again before you change it.
 
 ## Test and try
 
 - A test is a function without arguments whose name starts with `test_`. It passes if it returns `true`.
 - `store/giulia test agent-a` prints the results of all tests. `store/giulia explain agent-a test_get_total` explains why a test does not pass: it shows the first call that returns something
   different than in the last program in which the test passed.
+- If an executable of `build` stops with an error, the last line on its standard error ends with numbers, such as `calls 512:1a 77:3f`. Save its standard error to a file, and
+  `store/giulia explain-fault shop < error.txt` names the calls that were active.
 - `store/giulia start agent-a work` starts an instance called `work`, which keeps variables like a REPL. `store/giulia evaluate work 'items = make_sample_cart()'` runs code in it and
   prints the value. For several lines of code, use `store/giulia evaluate work - <<'END'`. The code is stopped after 10 seconds, or after 60 seconds if you add `--time 60` at the end of
   the command. What the code prints is in the field `output`.
@@ -113,12 +116,12 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Give every argument a type, even in closures: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then still works as in
   Julia, but the compiler cannot check it, so a wrong type is only found when a test runs.
 - A function that calls itself needs an explicit result type: `function count(x::Int)::Int`.
-- The top level can only contain structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol, a text, or an immutable struct
-  whose fields are all such values, as in `const RED = Color(255, 0, 0)`. It cannot be a computed value.
+- The top level can only contain structs, abstract types, functions and constants. A constant may have a computed value, as in `const WHITE = make_color(255, 255, 255)`. The program computes it on first use. The value can never change, so `push!(NAMES, "a")` is an error if `NAMES` is a constant. Use `copy(NAMES)` to get an array you can change.
 - The following work as in Julia: tuples and `a, b = pair`, named tuples, keyword arguments and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
 - `draw(text; options...)` takes the keyword arguments from a named tuple. In a method, `options...` as the last keyword collects all other keyword arguments, and the body can only pass them on, as in the same call.
 - `Val(:dark)` selects a method with the argument `::Val{:dark}`. The value can be a symbol, an integer or a `Bool`.
+- The function `double` as a value selects a method with the argument `::typeof(double)`. A command names this method as `change(typeof(double), Int)`.
 - Types are values, including `Box` without its braces and `Union{Nothing,Int}`. A field or argument that can hold any of them has the type `Type`.
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
 - Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,
@@ -154,7 +157,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - A struct can have a condition that all its values keep: `maintains(List, list -> list.count <= length(list.items))`, a definition of its own next to the struct. A method may break it temporarily. The run
   stops if the condition is false when the method ends, or when the method passes the value to another method. After a `catch` has caught this error, the value is not checked again until a method
   changes it.
-- `precompile(peek, (Cell{Any},))`, a definition of its own, names the types for which a method gets code of its own. It never changes a result, and no program needs it.
+- `precompile(peek, (Cell{Any},))`, a definition of its own, names the types for which a method gets code of its own. Calls whose types are only known when the program runs are then faster. It never changes a result, and no program needs it.
 - `keeps(reads_only, ends)` at the start of a method forbids any code for which the compiler cannot prove these facts. `keeps(area, reads_only)` outside a function does the same for every method of
   `area`, including later ones. If your edit breaks such a rule, you get an error: change your code, not the rule. `keeps(condition)` means that conditions may call the method.
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and

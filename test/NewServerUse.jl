@@ -79,22 +79,25 @@ const KIND_ROOM = 64
 The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
 answer is the newest row of the question in the line of the check.
 """
-function read_check_answers(folder, program)
+read_check_answers(folder, program) = Dict(key => last(value) for (key, value) in read_numbered_answers(folder, program))
+
+"The same, each answer with its number in the store before its text."
+function read_numbered_answers(folder, program)
     check = only(only(run_store_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
     line = Int[]
     while check != 0
         push!(line, check)
         check = only(only(run_store_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
     end
-    newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
-    for (question, check, name, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
+    newest = Dict{Tuple{String,Int},Tuple{Int,Int,String}}()
+    for (question, check, name, number, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, states.answer, answers.text FROM states
             JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
             WHERE states.check_number IN ($(join(line, ", ")))""")
         key = (name, question % KIND_ROOM)
         haskey(newest, key) && first(newest[key]) > check && continue
-        newest[key] = (check, something(answer, ""))
+        newest[key] = (check, number, something(answer, ""))
     end
-    return Dict(key => last(value) for (key, value) in newest)
+    return Dict(key => (number, answer) for (key, (_, number, answer)) in newest)
 end
 
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
@@ -183,3 +186,6 @@ function with_both_servers(action)
         end
     end
 end
+
+"The error output of an executable without the numbers of the calls at its end. They are places in the machine code, so they change with it."
+remove_fault_calls(errors) = replace(errors, r"(: made from program \d+ of \S+); calls.*" => s"\1")

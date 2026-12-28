@@ -155,10 +155,10 @@ function find_kept_work(store::Store, instances::InstanceWork)
         made_slots = make_number_map()
         waiting = Int[]
         for index in 1:count
-            thing = load_thing!(bound, index)
-            if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
-                keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
-                add_made_slots!(program, made_slots, waiting, ASK_CODE, thing.slot)
+            if is_live(load_thing!(bound, index)) && find_thing_code(bound, index) != 0
+                slot = find_thing_code(bound, index)
+                keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
+                add_made_slots!(program, made_slots, waiting, ASK_CODE, slot)
             end
         end
         # The code of a slot without a definition can need more of them, such as the block and the entries behind a call with values of open types.

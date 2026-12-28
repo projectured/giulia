@@ -48,8 +48,11 @@ const LOOP_BODIES = [
     "entries = Dict{String,Vector{Int}}()\npush!(get!(Vector{Int}, entries, \"a\"), 1)\npush!(get!(Vector{Int}, entries, \"a\"), 2)\nreturn string(entries[\"a\"], length(entries))",
     "return string(length(partition([1, 2, 3], 2)))"]
 
+# Two programs, because one program with all bodies needs almost the largest memory of a test file.
 @testset "loops over the items of another collection" begin
-    bodies = [["return describe_loop($call)" for call in LOOP_CALLS]; COUNT_BODIES; ["return describe_visits($items)" for items in VISIT_ITEMS];
-              ["return describe_pairs($items, $others)" for (items, others) in zip(VISIT_ITEMS, circshift(VISIT_ITEMS, 1))]; LOOP_BODIES]
-    @test compare_bodies(LOOP_LIBRARY, LOOP_FUNCTIONS, bodies; julia_head = "using Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
+    loops = [["return describe_loop($call)" for call in LOOP_CALLS]; COUNT_BODIES; LOOP_BODIES]
+    visits = [["return describe_visits($items)" for items in VISIT_ITEMS]; ["return describe_pairs($items, $others)" for (items, others) in zip(VISIT_ITEMS, circshift(VISIT_ITEMS, 1))]]
+    for bodies in (loops, visits)
+        @test compare_bodies(LOOP_LIBRARY, LOOP_FUNCTIONS, bodies; julia_head = "using Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
+    end
 end

@@ -27,7 +27,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia test <branch> [--safety <level>] [--all]` | Print the result of every test, with what was compiled and run. |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | Run all tests, or the given ones, even if they have a result, and list every outcome that changed ([details](#a-test-runs-again)). |
 | `giulia explain <branch> <test> [--safety <level>]` | Explain why a test does not pass, and show what it printed. |
-| `giulia explain <branch> <method> --facts` | List the facts about a method, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
+| `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
 | `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments ([details](#the-profile-of-a-function)). |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
@@ -52,12 +52,13 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia load <folder> <branch> [<commit>]` | Give a branch the program of a commit (default `HEAD`). |
 | **Build and maintain** | |
 | `giulia build <branch> <function> <file> [--processor native\|x86-64] [--small] [--safety <level>]` | Write an executable that runs a function with the arguments of its command line. It is built for the processor of this machine, or with `--processor x86-64` for every x86-64 processor. With `--small`, it is smaller but has no names for a debugger. |
+| `giulia explain-fault <file> < <output>` | Name the calls that were active when an executable stopped with an error ([details](#where-an-executable-stopped)). |
 | `giulia collect` | Delete everything that no branch, no commit in git and no process needs. |
 | `giulia write-seed <branch> <folder>` | Write the seed of a branch into a folder. |
 
 The commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and `evaluate` also take [`--message <text>`](#a-git-branch-that-follows).
 
-The server in Julia, which only the tests and comparisons use, gives the same answers but does not support `explain --facts`, `profile`, `write-seed`, `build`, `branches`,
+The server in Julia, which only the tests and comparisons use, gives the same answers but does not support `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
 `branch-settings`, `test --again`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
 
 ## Names of things
@@ -92,7 +93,7 @@ long lists of names are replaced by numbers:
 
 | Instead of | The answer has | In |
 | --- | --- | --- |
-| `callers` | `caller_count` | a change to a function whose result type changed |
+| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed |
 | `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
@@ -195,7 +196,10 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 - **Exit status.** It is 0 if the edit was stored, even if a test does not pass. If you interrupt the command while a test is running, the edit stays.
 - **`changes`** is sorted by slot. If two changes have the same slot, such as a method that was deleted and written again, they are sorted by the long numbers of their things, so every server gives the same
   answer.
-- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well.
+- **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
+  one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
+- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
+  no call names, if a call can select the method while the program runs: for example, a method that the program stores as a function in a field of type `Any`.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.
 - **`rename`** runs tests only if [a field is found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), by the old or new name or by a name that is a value. A new name
@@ -430,6 +434,38 @@ $ giulia build main 'count_words(Vector{String})' count-words --small
 
 Both files run the same code and print the same error messages. The option can be anywhere after the command. Do not use the command `strip` instead: it removes your program from the file.
 
+### Where an executable stopped
+
+If an executable stops with an error, the last line on its standard error lists the active calls as numbers. `explain-fault` reads that output from its standard input and names them, the innermost call first:
+
+```
+$ ./count-words notes.txt 2> error.txt
+$ cat error.txt
+count-words: the index 5 is outside, the number of elements is 4
+count-words: made from program 12 of main; calls 512:1a 77:3f 3:120
+$ giulia explain-fault count-words < error.txt
+{"program": 12, "calls": [{"method": "read_word(Vector{String}, Int)", "expression": "words[place]"}, …]}
+```
+
+The names come from the store, so use the store that built the file. If its program was deleted by `giulia collect`, or if another version of Giulia built the file, the command is refused: build the program again. Keep the
+file that you give to others, because the command needs it.
+
+If the program caught the error and threw it again, the calls between the first one and the `catch` are unknown; `unknown_calls_after` is the number of calls before that gap.
+
+A function whose last action is a call may be missing, because it is no longer active during that call. In this program, `run_editor` is not listed when `open_window` stops:
+
+```
+function run_editor(arguments::Vector{String})::Int
+    return open_window(arguments)
+end
+```
+
+If every task waits for another one, the answer has `tasks` instead of `calls`, with the calls of each task. A task whose last action is to wait has no calls, so its entry is empty:
+
+```
+{"program": 12, "tasks": [{"calls": [{"method": "wait_for_window(Base.Condition)", "expression": "fetch(task)"}, …]}, {}]}
+```
+
 ## More about each command
 
 | Command | Document |
@@ -446,6 +482,7 @@ Both files run the same code and print the same error messages. The option can b
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |
 | `build` | [executable.md](../package/runtime/executable.md) |
+| `explain-fault` | [executable.md](../package/runtime/executable.md#the-calls-that-waited-at-a-fault) |
 
 [agent-tools.md](../design/agent-tools.md) describes how the queries, edits, test results and instances fit together in the work of an agent.
 

@@ -127,6 +127,13 @@ end
             ask("rename", "main", "compute_price", "find_price")
             @test contains(ask("uses", "main", "find_price(Int)"), "return invoke(find_price, Tuple{Int}, 3)")
             ask("rename", "main", "find_price", "compute_price")
+            # A line `precompile` calls the method for its types, as `show` says. This holds for a function of the language too.
+            ask("set", "main"; input = "precompile(compute_price, (Int,))\nfunction Base.length(order::Order)\n return order.count\nend\nprecompile(length, (Order,))")
+            @test find_users("compute_price(Int)") == ["guess()", "precompile(compute_price, Int)", "compute_price(Order)", "test_income()"]
+            @test find_users("compute_price(Order)") == ["compute_income(Shop)"]
+            @test contains(ask("show", "main", "compute_price(Int)"), "\"precompile(compute_price, Int)\"")
+            @test ask("uses", "main", "length(Order)") == """{"uses": [{"thing": "length(Order)", "definitions": [{"slot": "precompile(length, Order)", "lines": ["precompile(length, (Order,))"]}]}]}"""
+            foreach(slot -> ask("delete", "main", slot), ("precompile(compute_price, Int)", "precompile(length, Order)", "length(Order)"))
             # A deleted thing has uses, and more than one thing can have a name.
             number = match(r"PRICE[₀-₉]+", ask("delete", "main", "PRICE")).match
             @test hide_numbers(ask("uses", "main", number)) == """{"uses": [{"thing": "PRICEₙ", "definitions": [{"slot": "compute_price(Int)", "lines": ["return count * PRICEₙ"]}]}]}"""

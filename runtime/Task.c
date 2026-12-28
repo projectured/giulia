@@ -104,6 +104,7 @@ void save_task_words(const Machine *machine, TaskWords *words) {
     words->active_declaration = machine->active_declaration;
     words->active_writes_declaration = machine->active_writes_declaration;
     words->active_throws = machine->active_throws;
+    words->active_constants = machine->active_constants;
     words->stop_delays = machine->stop_delays;
     memcpy(words->active_measures, machine->active_measures, sizeof words->active_measures);
 }
@@ -113,6 +114,7 @@ void load_task_words(Machine *machine, const TaskWords *words) {
     machine->active_declaration = words->active_declaration;
     machine->active_writes_declaration = words->active_writes_declaration;
     machine->active_throws = words->active_throws;
+    machine->active_constants = words->active_constants;
     machine->stop_delays = words->stop_delays;
     memcpy(machine->active_measures, words->active_measures, sizeof words->active_measures);
 }
@@ -178,7 +180,7 @@ static const char **get_base(TaskRecord *record) { return (const char **)record 
 static void prepare_start(TaskRecord *record) {
     const char **frame = get_base(record);
     *frame = NULL;
-    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}};
+    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}, .before = 1};
     record->words.handler = &record->base;
     record->entry_stack = frame;
     *--frame = begin_task;

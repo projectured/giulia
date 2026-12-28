@@ -225,9 +225,9 @@ function run_executable(name, time_limit)
     is_over && return Giulia.time_over, ""
     process.termsignal == 0 || return Giulia.crashed, "signal $(process.termsignal)"
     process.exitcode == 0 && return Giulia.passed, ""
-    # The file names itself before the reason, and in the last line it names its program.
+    # The file names itself before the reason, and in the last line it names its program and the places of the calls that waited.
     fault = String(take!(errors))
-    found = match(r"^program: (.*)\nprogram: made from program \d+ of program\n$"s, fault)
+    found = match(r"^program: (.*)\nprogram: made from program \d+ of program(?:; calls [^\n]*)?\n$"s, fault)
     process.exitcode == 1 && found !== nothing || return Giulia.crashed, "exit code $(process.exitcode): $fault"
     return found[1] == "the stack is full" ? Giulia.stack_full : Giulia.stopped, String(found[1])
 end

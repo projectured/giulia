@@ -729,25 +729,69 @@ end
 function write_language_types!(writer::LlvmWriter)
     if !writer.has_language_types
         writer.has_language_types = true
-        types = Int[]
-        for type in FIRST_TYPE:NAME_BOOL
-            push!(types, type)
-        end
-        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
-            push!(types, type)
-        end
-        if makes_steps(writer.checker)
-            push!(types, NAME_NOTHING_TYPE)
-            push!(types, NAME_TUPLE)
-        end
-        numbers = String[]
-        for type in types
-            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
-        end
-        append_text!(writer.constants, combine_texts(["@o\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "),
-            "], align 8\n"]))
+        write_type_list!(writer, "@o\$0", "0", String[])
     end
     return "@o\$0"
+end
+
+# The same constant for a call of the run process whose code changes a value by a method of `convert` (`write_change_end!`).
+function write_change_types!(writer::LlvmWriter)
+    if !writer.has_change_types
+        writer.has_change_types = true
+        write_type_list!(writer, "@o\$0_change", "1", String[])
+    end
+    return "@o\$0_change"
+end
+
+# The same constant for an array without a written type, whose type the run process finds. Behind the other types it has those of `runtime/JoinedType.h` in their order. When the code calls a method
+# of `convert`, the array can have two pairs, and then it has also the name `Pair` with the slot of its forms, or two zeros in a program without pairs.
+function write_array_types!(writer::LlvmWriter, takes_change::Bool)
+    checker = writer.checker
+    kind = 1
+    takes_needed = "0"
+    pair = 0
+    if takes_change
+        kind = 2
+        takes_needed = "1"
+        pair = find_library_pair(checker.program)
+    end
+    name = combine_texts(["@o\$0_array", make_number_text(kind)])
+    if !has_number(writer.array_lists, kind)
+        push!(writer.array_lists, kind)
+        numbers = String[]
+        for type in [NAME_ANY, NAME_NOTHING_TYPE, NAME_NAMED_TUPLE, NAME_VECTOR, NAME_ABSTRACT_VECTOR]
+            push!(numbers, get_type_number!(writer, type))
+        end
+        if pair == 0
+            push!(numbers, "0")
+            push!(numbers, "0")
+        else
+            push!(numbers, get_type_number!(writer, pair))
+            push!(numbers, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(checker.program.names, FORMS_SLOT_START, pair)))]))
+        end
+        write_type_list!(writer, name, takes_needed, numbers)
+    end
+    return name
+end
+
+# A list with the types of the language, with the word that says whether the code calls a method of `convert`, and with some more numbers.
+function write_type_list!(writer::LlvmWriter, name::String, takes_needed::String, more::Vector{String})
+    numbers = String[]
+    for type in FIRST_TYPE:NAME_BOOL
+        push!(numbers, get_type_number!(writer, type))
+    end
+    for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
+        push!(numbers, get_type_number!(writer, type))
+    end
+    push!(numbers, takes_needed)
+    if makes_steps(writer.checker)
+        push!(numbers, get_type_number!(writer, NAME_NOTHING_TYPE))
+        push!(numbers, get_type_number!(writer, NAME_TUPLE))
+    end
+    for number in more
+        push!(numbers, number)
+    end
+    append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant ", write_words(numbers), ", align 8\n"]))
 end
 
 # Whether the code of a function is that of a call of `iterate` with a value of an open type.
@@ -1013,8 +1057,21 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if ended != 0
             add_slot!(writer.checker, ended)
         end
+        change = find_open_change(writer.checker.program, call)
+        round = ""
+        list = ""
+        if change != 0
+            round = write_change_start!(writer, "%a2")
+            second = combine_texts(["%given", round])
+            list = write_change_types!(writer)
+        else
+            list = write_language_types!(writer)
+        end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
-            ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
+            ", ptr ", third, ", ptr ", list, ")"])
+        if change != 0
+            write_change_end!(writer, change, round, value)
+        end
         if rem(operation, OPERATION_WITHOUT_METHOD) == OPERATION_OTHER_COUNT
             # The run process gives a function that takes the values and throws the `MethodError`.
             value = add_value!(writer, ["call ptr ", value, write_pointer_arguments(count)])

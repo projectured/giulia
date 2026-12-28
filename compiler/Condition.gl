@@ -281,9 +281,10 @@ end
 # Whether the first number of a fault names a method: the slot of the method, and a place times `CONDITION_PLACE_UNIT`. The place of a broken
 # condition is that of the condition in its part. The place of a broken condition of a struct is the slot of this condition, and a request that broke
 # it has the slot 0. The place of a broken declaration is the number of the fact, and for a run that changed an
-# argument, `DECLARATION_ARGUMENT_UNIT` times the place of this argument.
+# argument, `DECLARATION_ARGUMENT_UNIT` times the place of this argument. The fault of a computed constant has the slot of the method that gives its value,
+# and what the run can not do is the place.
 function has_fault_method(kind::Int)
-    return is_condition_fault(kind) || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES
+    return is_condition_fault(kind) || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES || kind == FAULT_CONSTANT
 end
 
 # Whether the first number of a fault names a slot: that of a method, or that of the type of an exception.
@@ -292,7 +293,7 @@ function has_fault_slot(kind::Int)
 end
 
 # The type of the exception of a kind of fault, or 0 for a fault that is no exception: a limit of the language, and a broken declaration, which is
-# a wrong fact and no end that a program can expect. `is_exception` of `runtime/Machine.c` has the same kinds. An exception of the kind `FAULT_THROWN` has its type in its slot.
+# a wrong fact and no end that a program can expect. Neither is that of a computed constant. `is_exception` of `runtime/Machine.c` has the same kinds. An exception of the kind `FAULT_THROWN` has its type in its slot.
 function get_exception_type(kind::Int)
     if kind == FAULT_ERROR || kind == FAULT_C_FUNCTION
         return NAME_ERROR_EXCEPTION
@@ -358,7 +359,9 @@ end
 # method, or that of the condition of a struct, and `method` the name of the method as the reason shows it.
 function describe_method_fault(program::Program, definition::String, method::String, kind::Int, place::Int, text::String)
     requires(has_fault_method(kind))
-    if kind == FAULT_DECLARES
+    if kind == FAULT_CONSTANT
+        return describe_constant_fault(method, place)
+    elseif kind == FAULT_DECLARES
         return describe_broken_declaration(program, definition, method, place, text)
     elseif kind == FAULT_MAINTAINS
         return describe_broken_struct(program, definition, method, text)

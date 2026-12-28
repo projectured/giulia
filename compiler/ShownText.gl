@@ -84,7 +84,7 @@ end
 # defines has its number.
 function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Bool)::Definition
     unfit = Int[]
-    if load_thing!(bound, index).kind == NODE_FUNCTION
+    if find_thing_code(bound, index) != 0
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end
@@ -253,7 +253,11 @@ function get_called_name(program::Program, slot::Int)
 end
 
 # A call as an agent reads it. `arguments` are the printed values in their parentheses: `wrap(5)`, and `AtLeast(3)(5)` for the call of a value, which is the first one.
+# The computation of a constant has the name of the constant.
 function show_call(program::Program, slot::Int, arguments::String)
+    if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+        return ask_shown_name(program, get_constant_name(program, slot))
+    end
     name = get_called_name(program, slot)
     property = find_called_property(program.names, slot)
     if property != 0

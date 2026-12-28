@@ -118,7 +118,7 @@ or removes one.
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
-| `records` | all known answers: what a question read, with the answers, and what it gives |
+| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
@@ -153,7 +153,10 @@ which the answers came ([StateOrder.gl](../../../server/StateOrder.gl), [decisio
 state in the store before the edit. They come in the order of the numbers of their names, each one with all that it reads. An answer that nobody asked and that no record names gets no state. The memory
 of a holder keeps this answer, and the question keeps its mark (`Program.order_marks`): a record of a later write can name it, and the store must have a state for each question that a record reads.
 
-**The proof of the store.** The random comparison `orders` sends the same commands to two servers. One of them mixes the order in which it finds its answers, and both stores must have the same rows. The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
+Each connection of the server waits up to 10 minutes for a lock that another program holds. So a person can read the store with `sqlite3` at each time, also while a server starts.
+[StoreFormTest.jl](../../../test/StoreFormTest.jl) has a first start beside a program that reads the new file.
+
+**The proof of the store.** The random comparison `work-orders` sends the same commands to two servers. One of them mixes the order in which it finds its answers, and both stores must have the same rows. The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and
 compares the new ones with those before ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 

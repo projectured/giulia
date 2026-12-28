@@ -1,5 +1,7 @@
 # The sum of a list, with the results of Julia.
 
+function sum₈₂₆₅ end
+
 # The sum of the items. A sum of small whole numbers is an `Int` or a `UInt64`, as in Julia. The type of `init` can decide the type of the result, so the result is open.
 function sum₈₂₆₅(items::A; init::Union{Nothing,Number} = nothing)::Any where {A<:AbstractVector}
     if init !== nothing

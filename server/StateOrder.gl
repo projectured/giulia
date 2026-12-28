@@ -1,6 +1,7 @@
 # The order in which a write of a check stores the states of its questions. The numbers of the new names, texts and records come from this order. So it depends only on the program and on which questions the
 # request asked itself, and not on the order in which it asked them or in which the answers came: a check that finds its answers in another order writes the same rows.
 mutable struct StateOrder
+    has_states::Bool                         # the write stores states, and not only the records of a build
     has_parent::Bool                         # the store has the states from before an edit
     marks::Vector{UInt8}                     # `order_marks` of the program
     answered_count::Int                      # `place_new_answers!` looked at so many questions of `program.answered`
@@ -13,8 +14,15 @@ const NEW_NAME = 36028797018963968           # 2^55, more than each number of a 
 # Give each question that got another record or another input a place, and answer the functions of the slots with a tree that the compiler makes. A computation that stops can ask a question that its
 # last run does not ask. When no record names such a question, it gets no place, and it keeps its mark: the memory of a holder keeps the answer, and a record of a later write can name the question.
 function order_states!(program::Program, has_parent::Bool)::Vector{Int}
-    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[])
-    has_own_property = length(ask_methods(program, NAME_GETPROPERTY)) + length(ask_methods(program, NAME_SETPROPERTY)) > 0
+    mix_new_answers!(program)
+    order = StateOrder(true, has_parent, program.order_marks, 0, 0, Int[])
+    for family in list_called_families(program)
+        answer_made_slot!(program, make_selection_slot(program.names, FORMS_SLOT_START, family))
+    end
+    has_own_property = false
+    for name in [NAME_GETPROPERTY, NAME_SETPROPERTY, NAME_PROPERTYNAMES]
+        has_own_property = has_own_property || length(ask_methods(program, name)) > 0
+    end
     place_new_answers!(order, program)
     index = 1
     while index <= length(order.numbers)
@@ -33,6 +41,23 @@ function order_states!(program::Program, has_parent::Bool)::Vector{Int}
         end
     end
     return order.numbers
+end
+
+# Give the questions that a build asked, and all that they read, the same order for their records. The next build passes them, but a check that needs one of them later still writes its state.
+function order_records!(program::Program)::Vector{Int}
+    mix_new_answers!(program)
+    order = StateOrder(false, false, program.order_marks, 0, 0, Int[])
+    place_new_answers!(order, program)
+    for number in order.numbers
+        order.marks[number] = UInt8(MARK_RECORDED)
+    end
+    return order.numbers
+end
+
+# For a test, mix the lists of the new answers and of what the request asked: the order must not come from them.
+function mix_new_answers!(program::Program)
+    mix_order!(program, program.answered)
+    mix_order!(program, program.asked)
 end
 
 # Give a place to the questions that got an answer since the last call. First come those that the store must have, each one with all that it reads: a question that the request asked, an input with a
@@ -65,8 +90,14 @@ function place_new_answers!(order::StateOrder, program::Program)
     end
 end
 
+# Whether the write needs a question that has no place yet.
+function needs_place(order::StateOrder, number::Int)
+    mark = order.marks[number]
+    return mark == MARK_ANSWERED || mark == MARK_RECORDED && order.has_states
+end
+
 function add_needed_question!(needed::Vector{ReaderPair}, order::StateOrder, program::Program, number::Int)
-    if order.marks[number] == MARK_ANSWERED
+    if needs_place(order, number)
         question = program.questions[number]
         place = find_name_number!(program, question.name)
         if place == 0
@@ -76,19 +107,19 @@ function add_needed_question!(needed::Vector{ReaderPair}, order::StateOrder, pro
     end
 end
 
-# Give a place to a question and to all that it reads, in the order in which it read them. Only a question with a new answer gets a place.
+# Give a place to a question and to all that it reads, in the order in which it read them. Only a question that needs a place gets one.
 function place_question!(order::StateOrder, program::Program, first::Int)
     open = [first]
     while length(open) > 0
         number = pop!(open)
-        if order.marks[number] == MARK_ANSWERED
+        if needs_place(order, number)
             order.marks[number] = UInt8(MARK_PLACED)
             push!(order.numbers, number)
             load_reads!(program, number)
             reads = program.questions[number].reads
             index = length(reads) - 1
             while index > 0
-                if order.marks[reads[index]] == MARK_ANSWERED
+                if needs_place(order, reads[index])
                     push!(open, reads[index])
                 end
                 index = index - 2

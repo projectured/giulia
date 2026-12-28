@@ -12,12 +12,14 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
         known = get_branch_program(store, target)
         if is_ancestor(store, source_number, known)
             # The target has each edit of the source.
+            check_decisions(store, text, removed, target, source, EDIT_REMEDY)
             return answer_no_merge(store, open_held_program(holder, store, known), known, room)
         end
         bases = find_merge_bases(store, source_number, known)
         bound = open_held_program(holder, store, known)
         if length(bases.lists[1]) == 1 && bases.lists[1][1] == known
             # The source was made from the target, so the target takes its program.
+            check_decisions(store, text, removed, source, target, MERGE_REMEDY)
             new_bound = open_program(store, source_number)
             changed = list_compared_things(bound, new_bound)
             changes = start_change_answer(new_bound, changed, BoundProgram[], room)
@@ -45,6 +47,18 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
     end
 end
 
+# What an agent can do with a decision that a merge refuses.
+const EDIT_REMEDY = "`giulia set` and `giulia delete` change a definition"
+const MERGE_REMEDY = "send the merge without a text and without things that go away"
+
+# End the request when an agent sent decisions, and the merge has no conflict because one side has all edits of the other one. Another agent can have decided the
+# conflict meanwhile. So no decision gets lost without a word, and none replaces what the other agent decided.
+function check_decisions(store::Store, text::String, removed::Vector{String}, newer::String, older::String, remedy::String)
+    if text != "" || length(removed) > 0
+        refuse_request(store, combine_texts([newer, " has all edits of ", older, " already, so there is no conflict to decide; ", remedy]))
+    end
+end
+
 # What the command says about a merge of single definitions.
 struct MergeOptions
     only::Vector{String}                     # the names of the definitions, or none for the definitions that both programs have
@@ -65,6 +79,7 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         merge = start_small_merge(store, bound, source, target, options, doubles)
         if !has_news(merge)
             # The target has each edit of these definitions.
+            check_decisions(store, text, removed, target, "these definitions", EDIT_REMEDY)
             changes = start_reported_answer(bound, make_merge_report(merge, bound, String[], room), list_edited_things(bound, PartChange[], String[]), BoundProgram[], room)
             finish_move!(store, known, bound)
             return end_change_answer(changes, bound, known, true, room)

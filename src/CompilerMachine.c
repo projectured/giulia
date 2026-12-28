@@ -42,6 +42,8 @@ void *map_memory(size_t size, int protection, int flags) {
 // The table gets the machine one time.
 void prepare_table(char **table) {
     prepare_memory(0x1000, leave_call);
+    map_constants(&machine, SLOT_LIMIT);
+    prepare_constants(MEMORY_LIMIT, map_memory(MEMORY_LIMIT / 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE));
     table[0] = (char *)&machine;
 }
 
@@ -51,6 +53,8 @@ bool call_compiler(char **table, SignatureCode *code, const char *function, void
     machine.next = *next;
     machine.end = end;
     machine.region = (char *)arguments;
+    machine.active_constants = NULL;
+    close_constants(machine.constant_values);
     if (_setjmp(start)) return false;
     code(table, function, result, arguments);
     *next = machine.next;

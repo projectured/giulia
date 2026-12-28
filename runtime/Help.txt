@@ -50,6 +50,7 @@ Work with branches and git:
 
 Build and maintain:
   build               write an executable file
+  explain-fault       show where an executable stopped with an error
   collect             delete data that is no longer needed
   write-seed          write the machine code of a server (for developers)
 
@@ -518,8 +519,30 @@ returns nothing, or an Int, which becomes the exit status.
                       2); below 2, the tests run first, but the file is written
                       even if one fails. See 'giulia help test'.
 
+If the program stops with an error, the last line on standard error lists the
+calls that were active, as numbers. See 'giulia help explain-fault'.
+
 Example:
   giulia build main 'main(Vector{String})' shop --processor x86-64
+
+== explain-fault
+usage: giulia explain-fault <file> < <output>
+
+Show where an executable stopped with an error. <file> is the executable, and
+standard input is what it wrote to standard error. An executable names no
+functions; the last line of its error message lists the active calls as numbers:
+
+  shop: the index 5 is outside, the number of elements is 4
+  shop: made from program 12 of main; calls 512:1a 77:3f
+
+The answer has the method and the expression of each call, the innermost one
+first. The store must be the one that built the file. If the program caught the
+error and threw it again, the calls between the first one and the 'catch' are
+unknown, and 'unknown_calls_after' says how many calls come before the gap.
+
+Example:
+  ./shop 2> error.txt
+  giulia explain-fault shop < error.txt
 
 == collect
 usage: giulia collect

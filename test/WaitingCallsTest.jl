@@ -1,26 +1,6 @@
 # The list of the calls that waited when a run ended. The table of a block names the expression of each call in it, also in the copies of small functions.
 
-load_helpers("LanguageRun", "LanguageText", "NewServerUse", "ServerUse")
-
-"The table of a block: the place of each row with one more than the words between the stack pointer and the return address, and the place of each call with its chain."
-function read_call_table(block)
-    size = only(reinterpret(Int, block[1:8]))
-    table = IOBuffer(block[9+size:end])
-    function read_packed_number()
-        number, shift = 0, 0
-        while true
-            byte = read(table, UInt8)
-            number |= Int(byte & 0x7f) << shift
-            byte < 0x80 && return number
-            shift += 7
-        end
-    end
-    read_rows(read_value) = (place = 0; [(place += read_packed_number(), read_value()) for _ in 1:read_packed_number()])
-    read_chain() = (copies = [(read_packed_number(), read_packed_number()) for _ in 1:read_packed_number()]; (read_packed_number(), copies))
-    frames, calls = read_rows(read_packed_number), read_rows(read_chain)
-    @test eof(table)
-    return (; size, frames, calls)
-end
+load_helpers("CallTableUse", "LanguageRun", "LanguageText", "NewServerUse", "ServerUse")
 
 "The table of the code of a function, with the slots of its numbers."
 function read_function_table(program, slot; kind = Compiler.ASK_CODE)

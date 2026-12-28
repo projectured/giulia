@@ -1,7 +1,6 @@
 # A blocked method gets no false error
 
-> **Status (2026-12-27):** the user approved the repair of fault 187 on a branch on the same day ("yes to all questions, including the lands and the push", question 11). The land needs a word of its own.
-> The repair lands with seven others on the branch `bundle-repairs`: the faults 193, 194, 199, 204, 205, 206 and 209. The user approved this land, and three records that get more than 2 % worse, on 2026-12-27.
+> **Done (2026-12-27).** The repair landed on `main` with seven others in the bundle e3861942d: the faults 193, 194, 199, 204, 205, 206 and 209. The user approved the land, and three records that get more than 2 % worse.
 
 ## 1. The fault
 
@@ -82,7 +81,8 @@ in each pass, and an edit that puts an error into `broken` never got its answer.
 - [x] The search over the compiler, the library, the language program and the whole editor gives no false message. The first three ran on the merge with `commands` and `server-memory`: 26,500 hidden calls.
 - [x] A random comparison, `own-errors`, puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
 - [x] The documents of the compiler have the rule, and decision 271 has its reason.
-- [ ] The converter session checks the 25 methods on the program with 0 errors.
+- [x] The 25 methods on the whole editor. "Giulia projectured" gave the answers for its program of the same day: 23 of them are accepted with their own text, and the other two belong to a projection that is not in it. With the
+  own texts of all 25 in the older program with 0 errors, the checker accepts each one, and 779 hidden calls in their 41 bodies give no false message.
 - [x] The measures of the bundle of eight repairs. The compiler needs 3.3 % more memory for CompilerRounds, and 3.0 % more as a file that compiles its source. The memory grows in steps of about 7 %, and the source, which is
   0.5 % longer, passes such a step: the compiler before the repairs needs 509,888 kB for the new source too. The instructions of an edit of an older program with one edit by others are 2.6 % over their record, and `main` has the same
   value. The user accepted these three records. No other row gets more than 1.2 % worse than its record.

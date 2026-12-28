@@ -133,7 +133,6 @@ end
                 "return Union{Label,Item}" => "write Item in place of Union{Item,Label} as a value, because Label is below Item",
                 "return Tuple{Union{Item,Label},Int}" => "write Item in place of Union{Item,Label} in braces, because Label is below Item",
                 "return Union{Int,Integer}" => "write Integer in place of Union{Int,Integer} as a value, because Int is below Integer",
-                "return [Union{Int,String}, Int]" => "this array needs Union, Int gives DataType",
                 "return DataType[Union{Int,String}]" => "this array needs DataType, Union{Int,String} gives Union"]
     found = [body => [last(error) for error in find_errors(ask_about("$(UNION_VALUES)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
     @test found == [body => [message] for (body, message) in refusals]

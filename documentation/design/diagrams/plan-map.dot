@@ -7,10 +7,10 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  MO [label="A task has a memory\nof its own\n1 of 7 steps\n(step 2 is in work)"];
   SF [label="The simple forms of Julia\n0 of 4 steps\n(step 1 is in work)"];
   M [label="Macros\n1 of 6 steps\n(in work)"];
-  CP [label="The check on all processors\n1 of 5 steps\n(step 4 is almost done)"];
-  MJ [label="More code of Julia as it is\n0 of 9 steps\n(in work)"];
+  MJ [label="More code of Julia as it is\n3 of 9 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
   TL [label="The limits of the tests\n1 of 5 steps\n(in work)"];
@@ -33,13 +33,15 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps\n(step 3 can start now)"];
   SX [label="Smaller executables\n2 of 3 steps\n(step 3 can start now)"];
+  NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(step 1 starts on 2026-12-29)"];
+  MX [label="Matrices\n0 of 6 steps\n(step 1 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  CP [label="The check on all processors\n3 of 5 steps"];
   LO [label="A loop over an array\n1 of 4 steps"];
   SA [label="The processors share the\nanswers of a check\n2 of 5 steps"];
-  MO [label="A task has a memory\nof its own\n1 of 7 steps"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
@@ -71,6 +73,9 @@ digraph plan_map {
   P -> M [style=dashed];
   M -> S6 [style=invis];
   E -> X;
+  X -> NC [style=invis];
+  M -> NC [label="step 2"];
+  NC -> P [label="step 6", style=dashed, constraint=false];
   S1 -> S2;
   E -> S4;
   S4 -> S5 [label="steps 5, 6"];
@@ -98,5 +103,6 @@ digraph plan_map {
   GA -> HO [style=invis];
   LO -> MJ [style=invis];
   SA -> MO [style=invis];
+  MO -> MX [style=invis];
   JT -> SA [style=invis];
 }
