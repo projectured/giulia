@@ -164,6 +164,21 @@ const SOURCES = [
             return Small(number)
         end
         """, "makers = Any[make_small]\n    println(name_kind(makers[1](1)))", "small\n"),
+    ("the result of a function that is a value, in a call with a keyword", """
+        function make_small(number::Int; size::Int = 1)
+            return Small(number * size)
+        end
+        """, "makers = Any[make_small]\n    println(name_kind(makers[1](1; size = 2)))", "small\n"),
+    ("the result of a function that is a value, in a call with a list of keywords", """
+        function make_small(number::Int; size::Int = 1)
+            return Small(number * size)
+        end
+
+        function call_maker(maker, options::NamedTuple)
+            return maker(1; options...)
+        end
+        """, "makers = Any[make_small]\n    println(name_kind(call_maker(makers[1], (size = 2,))))", "small\n"),
+    ("the result of a closure with a keyword", "", "makers = Any[(number::Int; size::Int = 1) -> Small(number * size)]\n    println(name_kind(makers[1](1; size = 2)))", "small\n"),
     ("the result of a struct that is a function", """
         struct Adder
             step::Int
@@ -567,6 +582,47 @@ const SOURCES = [
             return [first, second]
         end
         """, "items = Item[Label(1), Sheet(2)]\n    println(name_kind(wrap(items[1], items[1])))\n    println(name_kind(wrap(items[2], items[2])))", "labels 2\nsheets 2\n"),
+    ("a list from a rule whose elements only the run knows", """
+        abstract type Item
+        end
+
+        struct Label <: Item
+            number::Int
+        end
+
+        struct Sheet <: Item
+            number::Int
+        end
+
+        @noinline function name_kind(value::Vector{Label})::String
+            return string("labels ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Item})::String
+            return string("items ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Union{Nothing,Int}})::String
+            return string("numbers or nothing ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Real})::String
+            return string("real numbers ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Tuple{Int,Item}})::String
+            return string("pairs ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector)::String
+            return string("others ", length(value))
+        end
+
+        @noinline function keep_values(values::Vector{Any})
+            return [value for value in values if value !== 'a']
+        end
+        """, "for values in [Any[Label(1), 'a'], Any[Label(1), Sheet(2)], Any[1, nothing, 'a'], Any[1, 2.5], Any[(1, Label(1)), (2, Sheet(1))], Any['b'], Any[1, \"a\"]]\n        println(name_kind(keep_values(values)))\n    end",
+     "labels 1\nitems 2\nnumbers or nothing 2\nreal numbers 2\npairs 2\nothers 1\nothers 2\n"),
     ("the exception of a name and of a type that only the run knows", """
         @noinline function name_kind(value::TypeError)::String
             return string("type error of ", value.func)
@@ -886,6 +942,28 @@ const ENDS = """
         end
     end
 
+    @testset "an executable has the code for calls with keywords of a function that is a value only when its program has such a call" begin
+        definitions = """
+            function draw(number::Int; size::Int = 3)::Int
+                return number + size
+            end
+            """
+        body = "draws = Any[draw, (number::Int; size::Int = 3) -> number + size]\n    println(draws[1](1), draws[2](1))"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                without_names, path = build_main(send, folder, "without-names", make_program(definitions, body))
+                @test run_file(path) == (0, "44\n", "")
+                with_names, other_path = build_main(send, folder, "with-names", make_program(definitions, replace(body, "draws[2](1)" => "draws[2](1; size = 1)")))
+                @test run_file(other_path) == (0, "42\n", "")
+                @test read_number_field(with_names, "functions") >= read_number_field(without_names, "functions") + 10
+                # A tuple with names and a call by the name with keywords need no such code.
+                by_name, by_name_path = build_main(send, folder, "by-name", make_program(definitions, body * "\n    println((size = 1,), draw(1; size = 2))"))
+                @test run_file(by_name_path) == (0, "44\n(size = 1,)3\n", "")
+                @test read_number_field(by_name, "functions") < read_number_field(with_names, "functions")
+            end
+        end
+    end
+
     @testset "an executable has no own method of a property for a struct that its program does not make" begin
         never(method) = """
             struct Never
@@ -912,6 +990,43 @@ const ENDS = """
                 @test run_file(path) == (0, "another\nanother\nsmall\n", "")
                 counts = [read_number_field(answer, "functions") for answer in (without, beside, made)]
                 @test counts[2] <= counts[1] + 2 && counts[3] >= counts[2] + 2
+            end
+        end
+    end
+
+    @testset "an executable has the exact codes that the lines `precompile` give, without those of a type that its program does not make" begin
+        program = """
+            struct Cell{T}
+                value::T
+            end
+
+            struct Never
+                size::Int
+            end
+
+            function write_value(cell::Cell{T}) where {T}
+                return string("<", cell.value, ">")
+            end
+
+            function main(arguments::Vector{String})
+                cells = Any[Cell{Int}(1), Cell{Any}(2), Cell{String}("three")]
+                for cell in cells
+                    print(write_value(cell))
+                end
+                return 0
+            end
+            """
+        lines = "precompile(write_value, (Cell{Int},))\nprecompile(write_value, (Cell{Any},))\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                counts = map(("no-lines" => "", "two-lines" => lines, "unused-line" => lines * "precompile(write_value, (Cell{Never},))\n")) do (name, text)
+                    answer, path = build_main(send, folder, name, program * text)
+                    @test run_file(path) == (0, "<1><2><three>", "")
+                    return read_number_field(answer, "functions")
+                end
+                @test counts[2] >= counts[1] + 2
+                # The list of the call names the type `Never`, so its description is in the file, and the exact code for it is not.
+                @test counts[3] == counts[2] + 1
             end
         end
     end

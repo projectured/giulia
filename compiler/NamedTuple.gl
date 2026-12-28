@@ -308,16 +308,16 @@ function read_part_names!(reading::Reading, node::Node)
 end
 
 # The type of a named tuple as the text has it. Only a message shows a limit, as `a::<:Any`.
-function get_printed_named_tuple_type(names::TextTable, type::Int)::String
+function get_printed_named_tuple_type(names::TextTable, type::Int, values::Vector{String})::String
     part_names = get_part_names(names, type)
     types = get_part_types(names, type)
     texts = String[]
     for index in 1:length(types)
-        name = get_text(names, part_names[index])
+        name = get_printed_name(names, part_names[index], values)
         if types[index] == NAME_ANY && !has_parts_limit(names, type)
             push!(texts, name)
         else
-            push!(texts, combine_texts([name, "::", get_printed_name(names, types[index])]))
+            push!(texts, combine_texts([name, "::", get_printed_name(names, types[index], values)]))
         end
     end
     return combine_texts(["@NamedTuple{", join_texts(texts, ","), "}"])

@@ -780,7 +780,7 @@ What stays:
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
 
-### Four faults that the converted editor found
+### Five faults that the converted editor found
 
 - **A saved store with a method such as `find(::Val{Symbol("test-book")})` could not load** (fault 268). `read_number_line` in [Load.gl](../../compiler/Load.gl) ended the types of a line of the file `numbers` at the first `)`, and here this is the one of `Symbol(…)`. The line
   of a method ends with its long number, so the types now end at the last `)` before it. The files stay as they were, so a store that `save` wrote before loads too. `LoadTest` and `SavedOriginsTest` have the symbols `test-book`, `git+file`, `==`, `a) b` and `) abcdefghij`, in both servers.
@@ -797,6 +797,10 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
 - **`set` refused a correct definition with "the content of a thing is not one definition", and a new store refused a program that `save` wrote** (fault 278). When a line was almost full, the printer started a new line before the first argument of a `do` block. There it is the first statement of
   the block, and not an argument. Now the first argument always stays in the line of the `do` (`print_do_arguments!` in [Printer.gl](../../compiler/Printer.gl)), and a call that does not fit with it starts a new line as a whole. The store prints a definition with its long names, so `set` and `save`
   met the fault at different lengths of a text. `PrinterTest` prints four forms of such a call with five lists of arguments at each length of the line, and `LoadTest` takes 90 lengths through `set`, `save`, `load` and `show`.
+- **`push!(items, 3)` put a wrong number into the array, without an error, when a method of `convert` changes the value and a closure also gives the variable `items` a value of an open type** (fault 281). A
+  tuple in place of the number stopped the edit with an error of the server. The same occurred for `item.size = 3` and `setproperty!(item, :size, 3)` in a program with an own `setproperty!`. The check runs more than one time over a method. The first one knew the type of `items` and put the call
+  `%placed` around the value. A later one knew only `Any`, chose the call whose method the run selects, and left `%placed` in the tree. Now each owner of a place asks for the type of its value with `find_child_type!` in [PlacedValue.gl](../../compiler/PlacedValue.gl), which first takes the
+  call of an earlier check away. `ConvertPlaceTest` compares ten forms with stock Julia, with a number and with a tuple, and with and without own methods of `push!`, `setindex!` and `setproperty!`.
 
 ## 8. What the converter no longer needs
 
@@ -963,6 +967,60 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [ ] The message about the results of a method names the form `::Any` behind the arguments.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
+- [ ] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
+  - *Why:* 25 methods of the editor have such a call, and 18 of them stop only for it. An example is `apply(; text = …, regex = …)` in the widget of the filter bar. No limit of the machine forbids it: [decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)
+    left it out. The other way was a form of the converter for each such function, which changes the text of the program.
+  - [x] *Part 1, the call.* When the compiler knows the function, `f(x; size = 1)` is the call by the name, with the same code and the same time. When only the run knows it, the call makes one tuple with names of its keywords. The description of the type has one more entry for a function with a keyword,
+    `called f(Vararg{Any}; ...::NamedTuple)`, with the mark -2 in the place of the count. The entry makes a tuple of the values and calls `spread f(Tuple; ...::NamedTuple)`, the code of `f(values...; options...)`. So the choice of the method, the default values and the errors are those that exist.
+    A function without a keyword has no such entry, and the run throws the `MethodError` of Julia. A call without keywords does not change.
+  - [x] *Part 2, the closure.* A closure and a local function take keywords. The call of a known closure goes to a code with the keywords that it gives, `Closure {1, f(Int)}(Any; size::Int)`, which gives each other keyword its default value, as the shorter codes of a closure do for the values before the `;`. The entry for the run
+    is `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`.
+  - *What the work found:*
+    - A call of a known function in a variable with `options...` first got the rules of an open call, so a needed keyword was no error of the check. The compiler now asks the question with the name of the function (`get_named_call`).
+    - A call of an open function with a list and without a keyword, `draw(items...)`, where each method needs a keyword, stopped with a `MethodError`. Julia throws an `UndefKeywordError`, and Giulia now does too.
+    - The `MethodError` for an unknown keyword now has the names and the types of the keywords of the call, as in Julia. This is also better for a call by the name with a list of keywords.
+    - A struct that is a function takes keywords in the same way, and its methods with keywords have the same entry.
+  - *Tests:* [KeywordValueTest.jl](../../test/KeywordValueTest.jl) runs each form in both languages, with a known function and with one that only the run knows. The random comparison `keyword-lists` now also calls values, structs and local functions with keywords: 5,985 calls in 16 rounds, with no difference.
+  - *Times of a call,* where only the run knows the function (in both languages the function comes from a `Vector{Any}`; the machine had other work, so the numbers are not exact):
+
+    | The call | Giulia | Julia |
+    |---|---:|---:|
+    | without keywords, to a function without keywords | 69 ns | 14 ns |
+    | without keywords, to a function with keywords | 72 ns | 14 ns |
+    | with one keyword | 612 ns | 18 ns |
+    | with two keywords | 662 ns | 18 ns |
+    | with one keyword, to a closure | 473 ns | 17 ns |
+    | with a list of one keyword | 643 ns | 18 ns |
+    | *for comparison:* a call by the name with a list of one keyword, which exists on `main` | 407 ns | 1 ns |
+    | *for comparison:* a known function with one keyword | 1.6 ns | 0.5 ns |
+
+    Only a call with keywords whose function the run alone knows needs this time. When the compiler knows the function, the call has the time of a call by the name. Most of the time is that of the code for a list of keywords, which looks for each name in the tuple. A faster way for this code helps both calls. No step does it yet.
+  - *Instructions of a call,* where only the run knows the function, on `main` e62da4df0 and on the branch in turns, two rounds with the same counts:
+
+    | The call | `main` | The branch |
+    |---|---:|---:|
+    | a function without keywords | 65 | 65 |
+    | a function with keywords, without a keyword in the call | 86 | 86 |
+    | a closure | 93 | 93 |
+    | a function with two values | 74 | 74 |
+    | `length` | 296 | 296 |
+    | a function with `values...` | 2,946 | 2,959 |
+    | a function with one keyword, and with two | refused | 3,683 and 3,990 |
+    | a closure with one keyword | refused | 2,979 |
+
+  - *The size of an executable:* on `main` 41dedcc6d, a file that only gives a number has 344,155 bytes in place of 340,059 (1.2 % more). The new code of the run process has 1.3 kB, and the file grows by one page. The compiler as a file is 1.3 % larger.
+    When the code of the file has a call with keywords of a function that only the run knows, each function with keywords that is a value adds more: 47 kB for the first one, and 2.6 kB for each other one. Without such a call, the build leaves these entries out: a program with ten such functions has 348,257 bytes, and
+    415,457 with one call with a keyword. In the converted text of the editor of 2026-12-28, 2 functions with keywords are values, `isempty` and `make_shell_top_placement`, and no function that only the run knows gets a keyword yet. The source has about 12 local functions with keywords, which come when the converter
+    leaves them as they are. So the binary of the editor gets about 0.1 MB larger at most.
+  - *The exact measures,* on `main` 41dedcc6d: no row of the branch is more than 2 % worse because of this work. The largest ones are the memory of `CompilerRounds` (1.9 % more, 565 to 576 MB), a round of `DictionaryCopies` (1.6 % more instructions) and the first build of the compiler
+    (1.3 % more, because the compiler has more code). The row of the memory that one of 16 programs has alone is above its record of 160 kB, but it changes from run to run: 160, 164, 184 and 196 kB on `main`, and 164, 168, 172 and 184 kB on the branch.
+  - *Why a round of `DictionaryCopies` has another number:* it depends on the programs that the same server built before it, and not on the code of the branch. The compiler of the branch gives 555,944 instructions for a round when it builds this program first. After the 12 programs of
+    the measure it gives 565,944, and 556,944 or 561,944 when one of the 12 is left out. The record of `main` is 556,944. The file has other numbers for its types then. Which search in the run costs more with them is not measured. So a step of 0.5 % is too small for this row.
+  - *Two texts of an exception that differ from stock Julia, also on `main`:* the tests of this work found them, and this work does not repair them. A `TypeError` names a function value by its name: `hide(half)::Int`, where `hide` gives an `Any`, says "got a value of type half", and Julia says
+    "got a value of type typeof(half)". The second one is the `MethodError` for an unknown keyword of a method that the run selects, whose untyped argument has the type `Any` in the text: `pair(hide(1), 2; other = 5)` with `pair(x::Int, y; size = 1)` and `pair(x::String, y; options...)` says `pair(::Int64, ::Any; other::Int64)`,
+    and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
+  - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
+  - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
 
 ## 10. The tests
 
@@ -1037,3 +1095,194 @@ The session "Giulia converter" asked them one at a time, in this order.
 - **An open call to a method with an error blocks its caller.** P9 makes a few more calls open, so one error can block more functions.
 - **A computation that is only "unknown" can break its promise in an executable** at the levels 0 and 1. These are 42 of 70 constants. Then two runs can have two values. The tests run at the level 2 and find it there, if they reach the constant.
 - **The numbers get old fast.** Between the two texts, 45 definitions of the simple forms became 19, because the converter and Giulia got new forms. Step 1 counts all of them again.
+
+## 14. A method that selects by a function
+
+> **Status (2026-12-27):** the owner approved way A on 2026-12-27, with its build on a local branch and without a land, and the rule that a delete of the function leaves the method with an error (P15). The land needs a question of its own.
+> P13 to P17 came with this way as proposals of the assistant. The branch is `function-types`. [Decision 269](../../documentation/design/architecture-decisions.md#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type) has the result.
+
+### The problem
+
+The editor gives a function to `make_change`, and this function selects the method:
+
+```julia
+make_change(::typeof(insert_elements!), collection, index::Integer, values) = ...
+make_change(::typeof(delete_elements!), collection, index::Integer; count = 1) = ...
+
+change = make_change(insert_elements!, items, 1, [item])          # the first method
+```
+
+Giulia refuses the two definitions, because a program can not write the type of a function. So each caller of `make_change` stops too.
+
+| In the editor (projectured-julia 5de039f99) | Count |
+|---|---:|
+| methods with `::typeof(f)` in the head | 57: 56 of `make_change` for 44 functions, and `is_pred_constructible(::typeof(is_task_search_field))` |
+| calls of `make_change` | 28, for 21 of the 44 functions. Each one writes the name of the function. |
+| functions of `make_change` without a call | 23. Only a program that a person or the assistant writes at the prompt calls them. |
+| calls with a function that only the run knows | the save of a document calls `is_pred_constructible(value)` |
+| methods of the binary that stop only for this cause | 75: 56 with the form, and 19 that call `make_change` |
+
+Four more methods stand in the same group of the list of causes. They use `time` as a value, as in `now::Function = time`. This is another form, and this design does not free them.
+
+### The ways
+
+| | Way | For | Against |
+|---|---|---|---|
+| A | **Giulia takes `::typeof(f)`,** as Julia does | The text of Julia stays. A rename and a delete of the function reach the method. A call with a variable works. | A change of the compiler. |
+| B | The converter writes `make_change(::Val{:insert_elements!}, …)` and `make_change(Val(:insert_elements!), …)` | It works today. | A symbol is no use of the function. After a rename, the call still says the old name. After a delete, the method stays without an error. Two functions with one name in two modules are one symbol. A person at the prompt must know another form than the documents of the editor say. |
+| C | The converter gives each function of `make_change` its own function, such as `make_change_insert_elements!(…)` | It works today, and each call is direct. | It works only because each call writes the name. `is_pred_constructible(value)` needs another way. A person at the prompt must know the new names. |
+| D | One method with a test for each function: `if verb === insert_elements!` | It works today. | Methods from 14 files become one text, with one result type and all keywords. A new function changes the code of all others. |
+| E | The editor changes in Julia, with names as in C | No difference between the two texts. | 56 methods, 28 calls, the documents and the programs of the assistant change, and a value that only the run knows still has no way. |
+
+**I recommend A.** C is the reserve, if the binary needs these methods before A is on `main`.
+
+### What Giulia has already
+
+- **Each function has a type of its own as a value,** below `Function`. The compiler writes it as `Typeof {double}`, and a person sees `typeof(double)`.
+- **The rule of the subtypes, the layout and the description know this type.** A type parameter can be this type today: in `f(value::T) where {T}`, the call `f(double)` has an exact code for it, and
+  `T[value]` and `Box{T}(value)` work there ([TypeParameterFormTest.jl](../../test/TypeParameterFormTest.jl)).
+- **The run finds this type in a value of an open type,** as that of each struct.
+
+Only the text is missing: the reader refuses `typeof(f)` at each place of a type, also in the `Tuple{…}` of `hasmethod` and `invoke`. So this design adds no rule for the selection.
+
+**The branch `line-codes` (3a74078c0) builds the form at one place,** the list of a `precompile`, as in `precompile(apply, (typeof(increase), Cell{Int}))`. The owner agreed to it on 2026-12-27. The branch is not on `main` yet. It has four parts that
+this design needs too: the slot with `Typeof {n}`, the name `typeof(increase)` in a command, the use of the function, and the check that the name is a function that is a value. There, `typeof(increase)` stays a call in the tree of
+the line. In the braces of a type, as in `Vector{typeof(double)}`, the name must stand in the text of the type. So step 10 brings both to one form, and the sentence "the form stands only in the list of a `precompile`" goes away.
+
+### The proposals
+
+**P13. `typeof(f)` is a type at each place where a type can stand.** `f` is the name of a function of the program, of the library, or of the language when it is a value there, such as `+` and `length`.
+This is the rule of `line-codes` for the list of a `precompile`.
+A function without a method, `function f end`, has a type too, as in Julia.
+
+```julia
+function pick(::typeof(double)) … end             # an argument
+function use(verb::Union{typeof(double),typeof(half)}) … end
+struct Held
+    verb::typeof(double)                          # a field
+end
+verbs = Vector{typeof(double)}(undef, 1)          # in braces
+value isa typeof(double)                          # behind `isa` and `::`
+precompile(change, (typeof(double), Int))         # the branch `line-codes` has this place already
+hasmethod(change, Tuple{typeof(double),Int})      # refused today, because `double` is no variable
+```
+
+- *Rejected:* only in the head of a method, as `Type{Label}`. A type parameter puts the type of a function at each of these places already. So the limit saves no code, and needs a message for each place.
+- *What stays refused,* with a message that names the form to write:
+
+  | Text | Stock Julia | The message of Giulia says |
+  |---|---|---|
+  | `::typeof(Point)`, a struct | the type `DataType` | write `::DataType`, or `::Type{Point}` for this struct |
+  | `::typeof(LIMIT)`, a constant | the type of its value | write this type, such as `Int` |
+  | `f(a, b::typeof(a))` | `a` is no argument there, so an `UndefVarError` | `f(a::T, b::T) where {T}` takes two values of one type |
+  | `Vector{typeof(x)}` with a variable `x` | the type of its value | as today: only `new`, `hasmethod` and `invoke` take it |
+  | `function (::typeof(f))(x)` | a method of `f` | write `function f(x)`. The converter does this already. |
+
+- A closure and a local function get no type in the text. An argument with the name of the function does not hide it in the head: `named(double, ::typeof(double))` means the function, as in Julia.
+
+**P14. The slot of the method has the function in the place of the type.**
+
+| Where | The name |
+|---|---|
+| in the store | `make_change(Typeof {n}, Any, Integer, Any)`, where `n` is the long number of `insert_elements!` |
+| what a person sees and writes in a command | `make_change(typeof(insert_elements!), Any, Integer, Any)` |
+
+- The space before the brace stays the mark of a type that has another text ([decision 150](../../documentation/design/architecture-decisions.md#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name)).
+- *Rejected:* `make_change(insert_elements!, Any, Integer, Any)`. It reads as a type with this name.
+
+**P15. The name in `typeof(f)` is a use of the function,** as `Point` in `f(point::Point)` is a use of the struct. This holds for a function of the program or of the library. A function of the language, such as `+`, has no rename
+and no delete, so its name is no use. The rules for edits exist already:
+
+| Edit | What occurs |
+|---|---|
+| a rename of `f` | The text of each `typeof(f)` shows the new name. Nothing compiles. A test runs again only when it asked for the name. |
+| a delete of `f` | The methods with `typeof(f)` stay, with the error "`f` was deleted". `giulia bind` gives them another function. |
+| a delete of all methods of `f` | Nothing: `f` is still a function. |
+| a new method of `f` | No method with `typeof(f)` is checked again. |
+| a new `f` after a delete | It is another thing, so the error stays until `bind`, as for a struct. |
+| one branch deletes `f`, and another one adds a method with `typeof(f)` | The merge takes both, and the method has the error. |
+
+- *Rejected:* a delete of `f` also deletes the methods that select by it. A delete then takes away code that nobody named.
+
+**P16. A call selects by this type as by each other exact type.**
+
+- **The call writes the function:** the compiler selects the method. `make_change(insert_elements!, items, 1, values)` looks only at the methods for `insert_elements!`, `Function` and `Any`.
+- **Only the run knows the function:** the run selects, by the type in the value. In `for verb in Any[double, half]`, the call `pick(verb)` can find another method for each value.
+- **The order** is that of Julia: `typeof(double)` wins against a union with it, `Function` and `Any`. Stock Julia gives for `pick`, with methods for `Any`, `Function`, `typeof(double)`, `Union{typeof(half),Int}` and `typeof(+)`:
+
+  | The call | The method |
+  |---|---|
+  | `pick(double)` | `typeof(double)` |
+  | `pick(half)` | the union |
+  | `pick(+)` | `typeof(+)` |
+  | `pick(-)`, `pick(x -> x)` | `Function` |
+  | `pick("a")` | `Any` |
+
+  *Found in the build:* Giulia finds no winner for `pick(half)` with these methods, because `Union{typeof(half),Int}` is not below `Function`. This is a limit of today for each such pair, as for `Union{Int,Nothing}` beside `Integer`. A known call
+  is an error, and an open one stops the run. A union of types of functions only is below `Function` and wins. No method of the editor has such a pair.
+
+- **Two methods without a winner,** such as `two(::typeof(double), ::Any)` and `two(::Function, ::Int)` for `two(double, 1)`, get the error or the warning of today.
+
+**P17. In an own method of an operation, `typeof(f)` counts as `Function` does.** So `Base.:∘(::typeof(double), ::Int)` is right. The second argument of `Base.show` stays without it, as without `Function`. The editor has neither form.
+
+### What gets simpler in other places
+
+- **[The operations](an-operation-is-a-call-of-a-function.md), sections 8 and 9:** the function `f` of `typeof(f)` needs no variable in `hasmethod` and `invoke`. It is a written type there.
+- **The files that can name a function:** the editor finds them in the methods of `is_pred_constructible`. `list_argument_types(is_pred_constructible, 1)` then gives `typeof(is_task_search_field)` among
+  the types. The way from this type to its function is still missing. In Julia it is `T.instance`. This design does not add it, because one function of the editor needs it, and this function also asks for modules.
+- **The library** can have a special method for a known function, such as `reduce(::typeof(+), items)`, with no rule in the compiler. No program needs one today.
+- **A line `precompile`** ([decision 263](../../documentation/design/architecture-decisions.md#263-a-line-of-the-text-names-the-types-for-which-a-method-has-a-code-of-its-own)) can name the types of a call that selects by a function, as in
+  `precompile(change, (typeof(double), Cell{Int}))` for `change(::typeof(double), cell::Cell{T}) where {T}`. Such a line gives an exact code only to a method with type parameters. The methods of `make_change` have none: each one is written for one
+  function and has one code already, so a line for them is right and changes nothing.
+  - *A line belongs to the method that wins for its types.* With `apply(::typeof(increase), …)` beside `apply(::Function, …)`, the line `precompile(apply, (typeof(increase), Cell{Int}))` is one for the first method. So the
+    advice for `Function` in a list, and the same sentence in [language.md](../../documentation/package/compiler/language.md#the-line-precompile), must say that they hold for a method that declares `::Function`.
+- **The converter** writes the text `::typeof(f)` already, and marks it as refused. Only the mark goes away.
+
+### What it costs
+
+- **The compiler:** the reader, the printer, the uses, the check of a type, the names in a command, and the messages. I estimate 100 to 200 lines from `main`, and fewer
+  after `line-codes`, which has four of these parts. The run process needs no change, as far as I read. The build proves or changes both.
+- **A program without the form** keeps its machine code, because the reader refuses each such text today.
+- **A function as a value reaches all its methods.** So each function that a call gives to `make_change` gets a small entry for each count of its values, also when nobody calls it as a value. In the editor these are 21
+  functions, and most of them call `make_change` themselves. The build measures the size. An error in such a function also reaches the caller, as for each function as a value.
+
+### The step
+
+- [ ] **Step 10: `typeof(f)` as a type** (P13 to P17). It needs no other step of this plan. Its branch `function-types` stands on `line-codes`, uses its four parts, and lands after it. *In work since 2026-12-27.*
+  - [x] Part 1: the form at each place, its messages, the slot, and the names: `show`, `uses`, `rename`, `delete`, `bind` and a merge. *Done on 2026-12-27, on the branch.* What the build decided:
+    - The type is one name `Typeof {f}` at each place, also in the list of a `precompile`. So the special path of `line-codes` for this list went away, and its messages are those of each other place.
+    - Behind `isa` and `<:` in a body, `typeof(f)` stays the call of `typeof`, as before. It gives the same result and also narrows the variable.
+    - `new{typeof(other)}(value)` without a variable `other` names a function now. So a wrong name there has the message "there is no function other" of the checker, and not the one of the reader about the form.
+    - When an argument has the name of the function, the text of the head shows the function with its number, as `typeof(double₁₂)`. This is the rule for each name that a variable also has.
+    - Two limits stay: `typeof(double)[]` reads as an index, so an array of such values is `Vector{typeof(double)}(undef, 0)`, and an argument `::Tuple{typeof(double),Int}` takes no tuple that only the run knows, as each type of a tuple.
+    - `compare_function_selections` is the random comparison with stock Julia, a part of the comparison `type-parameters`. With four seeds, 1,584 calls had no difference.
+  - Part 2: the converter takes its mark away, when the fixed commit of Giulia has this step.
+    - [x] The count of the methods that are free. *Done on 2026-12-27:* the converter put the whole program of its last count and its support functions into a store of this branch (a07767e79), and then gave 77 methods their own text: the
+      57 with the form in the head, and 20 that call them. The binary has 75 of them.
+
+      | Text of the 77 methods | No error and not blocked | Own error | Blocked by another method |
+      |---|---:|---:|---:|
+      | as it is | 65 | 9 | 3 |
+      | with two forms that the converter writes after an answer of Giulia | 77 | 0 | 0 |
+
+      `typeof(f)` caused none of the 9 errors. Seven methods of `make_change` call `make_change` with a value of the type `Any`, so they need a written result type: those of `close_pane!`, `duplicate_pane!`, `focus_pane!`, `move_pane!`,
+      `open_pane!`, `replace_referenced_value!` and `show_pane!`. Those of `insert_elements!` and `delete_elements!` have a keyword of the type `Editor`, whose default value has the type `Any`, so it needs a test of the type. The count shows
+      that Giulia accepts the methods. It ran none of them. The program was the editor without its reader for predicates.
+    - The converter takes its mark `:function_type` away.
+  - *Done when* the tests below pass, no method of the editor stops because of `typeof(f)` in a head, and the measures of section 11 are in their limits.
+
+**The tests:**
+
+- *With stock Julia:* the random comparison of selections gets the types of functions among its types: known functions, functions that only the run knows, unions, and pairs without a winner. Each place of P13 has a program, with the same result in both languages.
+- *With both kinds of edits:* each row of the table of P15 has a test in the store, with the count of the functions that compile and of the tests that run.
+- *The text:* what the printer writes, the reader reads as the same definition. Each refused text has its message.
+- *Operators in the text of a type:* `typeof(<)`, `typeof(<=)`, `typeof(>)`, `typeof(-)`, `typeof(!)` and `typeof(==)`, alone, in braces as in `Vector{typeof(<)}`, in a union, and behind a `<:`. The sign `<` also starts a limit, so a
+  function that looks for a limit in a text must not stop at such a name.
+- *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in GeneralCodeTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
+
+### What the owner decided
+
+- **Giulia takes `::typeof(f)`** (way A), on 2026-12-27. The type stands at each place of a type (P13), as the design proposed it.
+- **A delete of the function leaves the method with an error** (P15), as for a struct.
+- **The build starts now, on a local branch.** It starts from `line-codes`, which has parts of this step, and from `call-without-a-meaning`. It lands after `call-without-a-meaning`, the branch of the commands, `computed-constants` and `line-codes`, with a
+  question of its own.

@@ -345,14 +345,15 @@ function count_new_values(names::TextTable, node::Node, count::Int)::Int
 end
 
 # The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
-# kept program can still ask about the slot after an edit took the struct away, and the slot then has no tree.
+# kept program can still ask about the slot after an edit took the struct away, or gave a type parameter a limit that the type in the braces does not fit. The slot
+# then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
     if is_general_code(names, slot) || is_braces_constructor(names, slot)
         return make_general_constructor_tree(program, name)
-    elseif !has_layout(program, name)
+    elseif !has_layout(program, name) || describe_parts_fault(program, name) != ""
         return make_node(NODE_NONE, 0, Node[])
     end
     layout = ask_stored_layout(program, name)
@@ -811,13 +812,18 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
         return make_found_name(names, call, types[1])
     end
     start = find_slot_byte(call, 40)
-    texts = [SELECTED_NAME_START, get_text_part(call, 1, start)]
+    head = get_text_part(call, 1, start)
     call_types = get_selecting_types(names, get_inner_slot(names, select))
     count = length(types)
     if start > 1 && get_byte(call, start - 1) == 125
-        # The type in braces that a call names can stand behind the types of the values (`list_key_types`).
+        # The type in braces that a call names can stand behind the types of the values, as the element of an array (`list_key_types`). The call can leave its type parameters open, and
+        # the run knows them: `Dict{Symbol,Int}(` for `Dict{K,V}(`.
         count = length(call_types)
+        if length(types) > count
+            head = combine_texts([get_text(names, get_element_type(names, get_slot_type(names, types[count + 1]))), "("])
+        end
     end
+    texts = [SELECTED_NAME_START, head]
     for index in 1:count
         if index > 1
             push!(texts, ", ")
@@ -1019,7 +1025,9 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
         end
     end
     for method in find_possible_methods(program, call)
-        add_number!(slots, find_call_code(program, method, call))
+        code = find_call_code(program, method, call)
+        add_number!(slots, code)
+        add_numbers!(slots, list_line_codes(program, code, call))
         if !is_method_code(names, method) && !is_same_type_convert(names, method)
             add_number!(slots, method)
         end

@@ -606,9 +606,9 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
                     if rand(random) < 0.15 && !isempty(definitions)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
-                        # No function calls the condition of a struct.
+                        # No function calls the condition of a struct or a line `precompile`.
                         known = filter(((slot, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition,Giulia.FunctionName} ||
-                                                                  startswith(slot, "maintains(")), definitions)
+                                                                  startswith(slot, r"(maintains|precompile)\(")), definitions)
                         definition = only(read_definitions(make_random_definition(random, Giulia.Program(known); operation_chance = 0.2)))
                         definitions[get_slot(definition)] = definition
                     end

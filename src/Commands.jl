@@ -53,6 +53,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     end
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
+    command == "test" && "--again-outside" in parameters &&
+        throw(RequestException("only the server in the language takes --again-outside"))
     command in ("set", "rename", "delete", "move", "bind", "merge", "load") && "--message" in parameters &&
         throw(RequestException("only the server in the language takes --message"))
     if command == "branch" && length(parameters) == 2
@@ -237,7 +239,7 @@ function describe_edit_tests!(server::Server, state::BranchState, lost_uses::Vec
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        tests = (; describe_code_fault(report)..., passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        tests = (; describe_code_fault(report)..., passed = count_passed(report), describe_old_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
         return tests, count_use_tests(report, lost_uses)
     catch exception
         exception isa InterruptException && rethrow()
@@ -261,9 +263,10 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
     while true
         source_state, known = get_branch_state!(server, source), get_branch_state!(server, target)
         bases, base_programs = @lock server.store.lock begin
-            bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
+            bases = find_merge_bases(server.store, source_state.number, known.number, true)
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
+        check_decisions(bases, known.number, source, target, resolutions)
         if bases === nothing
             edited = EditedProgram(known.checked.program, [], Set())
             return answer_tested_edit!(server, known, describe_edit(known.checked, known.checked, edited, room), room)
@@ -525,7 +528,7 @@ function answer_tests!(server::Server, branch::String, limit::Int)
     compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
     ran, _ = describe_names_or_count(:ran, show(report.ran), room)
     is_good = isempty(report.obstacles) && passed_count == length(report.results)
-    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
+    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_old_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
 
 "Why the server could not make some machine code. An answer has this field only then."
@@ -533,10 +536,13 @@ describe_code_fault(report::TestReport) = isempty(report.faults) ? (;) : (; erro
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
 
-"How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran. An answer has the number when it is not 0."
-function describe_outside_tests(report::TestReport)
-    outside_count = count(test -> declares_outside_effect(report.checked, test), report.ran)
-    return outside_count == 0 ? (;) : (; outside_count)
+"Whether a result of a report comes from an earlier run and can be old."
+is_old(report::TestReport, result::TestResult) = result.validity == result_can_be_old && !(result.test in report.ran)
+
+"How many results of a report can be old. An answer has the number when it is not 0."
+function describe_old_tests(report::TestReport)
+    can_be_old_count = count(result -> is_old(report, result), report.results)
+    return can_be_old_count == 0 ? (;) : (; can_be_old_count)
 end
 
 "The tests that did not pass, and the tests that can not run, in the order of the names."
@@ -544,18 +550,19 @@ function list_test_faults(report::TestReport)
     (; checked) = report
     show(values) = show_names(checked, values)
     results = filter(result -> result.outcome != passed, report.results)
-    problems = show([describe_problem(checked, result) for result in results])
+    problems = show([describe_problem(checked, result, is_old(report, result)) for result in results])
     order = sortperm(problems; by = problem -> problem.test)
     short_problems = map(shorten_problem, problems)
     blocked = sort!(show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
     return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
 end
 
-function describe_problem(checked::CheckedProgram, result::TestResult)
+function describe_problem(checked::CheckedProgram, result::TestResult, is_old::Bool)
     outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))
     calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
-    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
-    return (; result.test, outcome, result.signal, calls..., used)
+    age = is_old ? (; can_be_old = true) : (;)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., age..., calls..., tasks..., used)
+    return (; result.test, outcome, result.signal, age..., calls..., used)
 end
 
 "The short form of a problem. It has the numbers of the functions that the test used, of the calls that waited and of the tasks, and not their names."
