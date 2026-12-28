@@ -414,3 +414,34 @@ Measured on 2026-12-28 with the server of this branch, 4 processors and a new st
 - **The profile does not say what fills the 3.3 GB.** The memory of the process grew from 1.4 GB after 13 s to 3.3 GB at the end. The searches for free memory gave back almost all of the 203.5 GB. The rest is values that live, and
   up to 1 GB of values that no search looked at yet, because a request of the server searches late. Section 13 is about the values that live.
 - **The 8.9 GB of another job are not in this run.** That job had a store with the editor from an older compiler, and its first edit also ran 1,421 tests. This run has no tests.
+
+### The time of the same load
+
+Measured on 2026-12-28 with `GIULIA_PROFILE`, the same text, a new store and 4 processors: 134 s, of which one process used 131.5 s of processor time. There are 132,296 samples, and none is without a list. 54 % of the time is in the code of the server, **28 % in the search for free memory**, 12 % in the machine and 6 % in C functions.
+
+| The method | own | with its calls | own share of the bytes |
+|---|---|---|---|
+| `get_text_part(String, Int, Int)` | 16.2 % | 21.8 % | 32 % |
+| `find_place(TextTable, String)` | 11.9 % | 18.1 % | below 1 % |
+| `make_text(Vector{UInt8})` | 8.6 % | 8.6 % | 15 % |
+| `compute_text_hash(String)` | 7.6 % | 7.6 % | below 1 % |
+| `next_row!(Int)` | 5.2 % | 5.2 % | below 1 % |
+| `get_slot_types(TextTable, Int)` | 2.8 % | 7.6 % | 2 % |
+| `append_number!(Vector{UInt8}, Int)` | 2.4 % | 2.4 % | 4 % |
+| `append_text!(Vector{UInt8}, String)` | 2.2 % | 2.2 % | 6 % |
+| `split_type_list(TextTable, String, Int)` | 1.6 % | 5.7 % | 3 % |
+| `copy_marks(Program)` | 1.6 % | 1.6 % | 4 % |
+
+The own time of a method has the searches that start at its values. So a method with many bytes has a part of the 28 % in its row, and the profile does not say how large this part is.
+
+- **One check takes 20.9 % of the time with its calls: `check_tuple_selection!`.** For a call with a tuple whose types only the run knows, it reads the list of all methods that can fit, and for each method its types again. Almost all of its time comes from the uses of a property (`select_property!`). It
+  is no method of the table, because it does its work in others: `get_method_types` needs 16.2 % with its calls, 12.3 % of it for this check, and `find_possible_methods` 11.1 %, 6.1 % of it for this check.
+- **`get_text_part`: fewer calls help more.** 21.8 % with its calls. No caller is large: the largest one is `ask_type_names` with 3.3 %. Many of them read an answer again that they read before. Fewer bytes for each call would help only through the search. When its cost follows the bytes, the 42 % of the bytes stand for about 12 % of
+  the time, and half of these bytes for about 6 %. This is an estimate and no measure. The probe that gave the texts their size first
+  ([section 22.8](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md)) found no gain, but in a compile that needed only 392 MB. The search has a much larger part in the load of the editor.
+- **`ask_type_names`: fewer calls, and not fewer bytes.** 5.3 % with its calls, and 0.3 % of it is the question itself. The rest cuts the same answer into the same lines and looks up the same names, while the answer does not change. 4.7 % comes from `get_method_types`, for the types of a method inside of `check_tuple_selection!`.
+- **So the best place is above both.** `get_method_types` reads three things for a method each time: its types from its name (7.2 %), the names of all types (5.3 %), and the meaning of each type (3.3 %). When the types of a method, or the answer of the check for a method, stay for the next call, all of this goes away for the second
+  call. The upper limit of the gain is 16 % for the types of the methods and 21 % for the check, and the searches for their values are in these numbers. How often the same method comes again is not measured.
+- **`find_place` and `compute_text_hash`** need 18.1 % together. They look up the number of a text, and 5.2 % of it comes from the lines of an answer that is a list of names. An answer with numbers in place of names would not need this.
+
+Nothing of this is repaired.
