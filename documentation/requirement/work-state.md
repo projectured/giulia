@@ -18,7 +18,7 @@ it and gives the sign.
 | --- | --- | --- | --- | --- |
 | 1 | `functions-and-keywords` | Giulia operation functions | `typeof(f)` at each place of a type, keywords in a call of a function that is a value, and the repair of fault 281 | its last checks |
 | 2 | `macro-forms-next` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, and the repair of fault 277 | place 1 |
-| 3 | `lists-in-brackets` | Giulia ranges and lists | `[f(x) for x in items if …]` | place 2 |
+| 3 | `lists-in-brackets` with `names-of-function-types` | Giulia ranges and lists | `[f(x) for x in items if …]` and `nameof(typeof(f))` | place 2 |
 | 4 | `store-without-order` | Giulia compiler parallelism | a store that does not depend on the order of the work | place 3 |
 | 5 | `time-limit-sets-a-mark` | Giulia memory management | the search for free memory on many threads, and the repair of fault 262 | place 3; it has conflicts with `main` |
 
@@ -42,7 +42,6 @@ The owner approved the work on these branches. Each land still needs its own wor
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
 | `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
-| `names-of-function-types` | Giulia executable | `nameof(typeof(f))` | built, and the navigator tests of the editor pass with it. It waits for the word for its land; the proposal is one land together with `lists-in-brackets`. |
 | `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | in work; it stops when it saves less than 5 % in four test sets of the editor |
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
