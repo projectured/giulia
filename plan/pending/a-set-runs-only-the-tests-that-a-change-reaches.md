@@ -114,6 +114,10 @@ Each step is a commit with its tests, on one branch. The land needs the word of 
     that passed.
   - **The record names each symbol that a type can hold.** One test of the platform ran at each `set`, because its type has a symbol with a `-`. The run process and the server now write it as
     `Val{Symbol("a-b")}`, as the compiler does.
+  - **A missing type is no name.** On `main`, `fieldtype` stops for a type that the run made, "because no text of the program names this type". A new text can change this, and the record can not name it. So such a
+    result holds only for its run (`has_unnamed_need` in `runtime/Machine.c`).
+  - **The name of a field in a kept reason** is in the record too, as in "the program reads the field `value` of Cell before its first write". The random edits in `LanguageServerTest` found that the server
+    could not read this row.
   - **The count of the tests of a lost field name** took only the tests that ran in the request. After a new name of a field, a test that stops at the old name can now have a kept result from another branch,
     and the answer then said that no test reaches the use. Both servers now count each test from its record, also one with a kept result, and decision 184 says so.
   - **The random comparison:** `again` with 10 rounds has 500 edited programs, 15,224 kept results and no difference. It compares the reasons too, and the count of `--again-outside`.

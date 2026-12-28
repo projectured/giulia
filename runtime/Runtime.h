@@ -951,7 +951,7 @@ void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
 void record_made_types(void);
-bool has_unnamed_selection(void);
+bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

@@ -2713,8 +2713,9 @@ static bool can_be_in_braces(const Text *symbol) {
 
 static bool has_unnamed;
 
-// Whether a test selected a method by a symbol that its record can not name. The test then runs at each request.
-bool has_unnamed_selection(void) { return has_unnamed; }
+// Whether the result of a test depends on something that its record can not name: a symbol by which it selected a method, or that no text of the program names a type. The test then
+// runs at each request.
+bool has_unnamed_need(void) { return has_unnamed; }
 
 // Writes the words of a type in the record of a test. A type has one word, and a type that the run made has the number that its own row gives (`record_made_types`). A `Val` with
 // a symbol has more: the word has the count of the bytes in the place of the address, and the bytes follow. Returns the count of the words, or 0 for a symbol that the record can not name. `words` can be NULL.
@@ -3746,9 +3747,11 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK || find_julia_part((const TypeDescription *)table[type])->kind == VALUE_FUNCTION)
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
     const char *asked = table[type];
-    if (entry == (int64_t)asked)
+    if (entry == (int64_t)asked) {
+        has_unnamed = true;
         stop_field(table, "the language does not find the type of the field %s of %s, which leaves a type parameter open, because no text of the program names this type", name->bytes,
                    name_type(table, type));
+    }
     int64_t field_type = ((const int64_t *)entry)[1];
     if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
     const TypeDescription *description = (const TypeDescription *)table[field_type];

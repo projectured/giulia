@@ -38,7 +38,7 @@ enum { INPUT_SIZE = 1 << 24 };          // the bytes of the inputs of one test; 
 // memory of the marks, of the selections, of the inputs and of the fault. The first number of `selections` is the number of the numbers after it, and that of
 // `inputs` the number of the bytes after it. The selections can name types that the test made, and the rows that say what these are come only at the end of the run. So a
 // copy without `has_record` gives no selections, and its outcome holds only for this run: one that crashed, one that a C function ended, or one whose record can not name
-// a symbol or has no room.
+// something or has no room.
 typedef struct {
     pid_t process;
     int64_t slot;
@@ -83,7 +83,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
         copy->fault->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
-    copy->fault->has_record = !has_unnamed_selection();
+    copy->fault->has_record = !has_unnamed_need();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 

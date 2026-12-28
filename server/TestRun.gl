@@ -462,7 +462,7 @@ function add_name!(set::NameSet, name::Int)
 end
 
 # The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types. The slot
-# of a type, of a method and of a block `methods f(T)` stands for its name in a text of the run.
+# of a type, of a method and of a block `methods f(T)` stands for its name in a text of the run. So does the slot `field X` in a row without a type.
 function read_selections(rows::RowNames, program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     set = NameSet(Int[], make_number_map())
     read_made_types!(set, rows, program, slots, words, first, after)
@@ -475,7 +475,7 @@ function read_selections(rows::RowNames, program::Program, slots::NumberMap, wor
         slot = find_value(slots, words[place])
         if get_text(program.names, slot) == VALUE_FIELD_SLOT
             add_name!(set, read_field_row!(rows, program.names, slots, words, place))
-        elseif is_shown_slot(program.names, slot)
+        elseif is_shown_slot(program.names, slot) || (words[place + 1] == 0 && has_slot_start(program.names, slot, FIELD_SLOT_START))
             for name in find_shown_names!(rows, program, slot)
                 add_name!(set, name)
             end

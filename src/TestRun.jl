@@ -239,7 +239,7 @@ end
 
 """
 The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types. The slot of a type, of a method and of a
-block `methods f(T)` stands for its name in a text of the run.
+block `methods f(T)` stands for its name in a text of the run. So does the slot `field X` in a row without a type.
 """
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     selections = read_made_types!(slots, numbers)
@@ -252,7 +252,7 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
             # The name that the run looked for stands behind the type: the count of its bytes, and the bytes.
             name = count == 1 ? "" : String(reinterpret(UInt8, numbers[place+4:place+1+count])[1:numbers[place+3]])
             push!(selections, make_found_name(name, slots[numbers[place+2]]))
-        elseif is_shown_slot(slots[select])
+        elseif is_shown_slot(slots[select]) || (count == 0 && startswith(slots[select], Compiler.FIELD_SLOT_START))
             union!(selections, list_shown_names(slots[select]))
         else
             push!(selections, make_selected_name(slots[select], read_type_slots(slots, numbers[place+2:place+1+count])))

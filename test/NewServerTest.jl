@@ -319,7 +319,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a test that ended at a limit, in a crash or at a missing C function, or whose record can not name a symbol, runs each time" begin
+    @testset "a test that ended at a limit, in a crash or at a missing C function, or whose record can not name a symbol or a missing type, runs each time" begin
         program = """
             const LIBC = "libc.so.6"
             const LIBC_no_such_function_is_pure = true
@@ -362,13 +362,29 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 count_parts(hide((hide(1), hide("one"), hide(1.5))))
                 return read_kind(hide(Val(Symbol(string("a", ",b"))))) == 2
             end
+            struct Label
+                size::Int
+            end
+            struct Couple{S,T}
+                first::S
+                second::T
+            end
+            function make_open_couples(::T) where {T}
+                return Couple{T}[]
+            end
+            function get_part(::Vector{T}) where {T}
+                return T
+            end
+            function test_open_field()
+                return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+            end
             function test_memory()
                 return length(Vector{Int}(undef, 1000000000000)) == 1
             end
             """
-        tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_symbol()\", \"test_time_over()\"]"
+        tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]"
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
-        check_answers(answers) = contains(answers[1], "\"ran_count\": 7") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        check_answers(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
         @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
         mktempdir() do folder
             with_new_server(folder) do send
@@ -2507,25 +2523,35 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             function test_condition()
                 return find_key(["a"], "bad") == 1
             end
+            mutable struct Cell
+                value::String
+                function Cell()
+                    return new()
+                end
+            end
+            function test_field()
+                return Cell().value == "a"
+            end
             """
         list_ends(answer) = Dict(found[1] => (something(found[2], ""), found[3]) for found in
                                  eachmatch(r"\"test\": \"test_(\w+)\(\)\", \"outcome\": \"stopped\", (?:\"exception\": \"([^\"]*)\", )?\"reason\": \"((?:[^\"\\]|\\.)*)\"", answer))
-        list_expected(type, name) = Dict(
+        list_expected(type, name, field) = Dict(
             "thrown" => (type, "$type(\\\"b\\\")"), "number" => ("Int", "7"), "domain" => ("DomainError", "DomainError(3, \\\"the domain\\\")"),
             "index" => ("BoundsError", "the index 2 is outside, the number of elements is 1"),
             "limit" => ("", "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have"),
-            "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"))
+            "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"),
+            "field" => ("UndefRefError", "the program reads the field `$field` of Cell before its first write"))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_thrown()"),
-                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"), ask("test", "main"),
-                               ask("explain", "main", "test_thrown()")])
+                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"),
+                               ask("rename", "main", "Cell.value", "content"), ask("test", "main"), ask("explain", "main", "test_thrown()")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key")
-        @test list_ends(julia_answers[6]) == list_expected("Missing", "search_key")
-        @test contains(julia_answers[7], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
+        @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key", "value")
+        @test list_ends(julia_answers[7]) == list_expected("Missing", "search_key", "content")
+        @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[2:3] == julia_answers[2:3] && answers[6:7] == julia_answers[6:7]
+                @test answers[2:3] == julia_answers[2:3] && answers[7:8] == julia_answers[7:8]
             end
         end
     end

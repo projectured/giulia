@@ -656,13 +656,15 @@ function make_call_text(program::Program, slot::Int)
 end
 
 
-# The rows `name X` for the name of the type of a slot, which is in a text of the run of a test: one for each thing in the name.
+# The rows `name X` for the name of the type or of the field of a slot, which is in a text of the run of a test: one for each thing in the name.
 function list_shown_names(program::Program, slot::Int)
     rows = Int[]
     names = program.names
     name = ""
     if is_type_slot(names, slot)
         name = get_julia_type_name(program, get_slot_type(names, slot))
+    elseif has_slot_start(names, slot, FIELD_SLOT_START)
+        name = get_text(names, get_inner_slot(names, slot))
     else
         name = get_call_name(program, slot)
     end
