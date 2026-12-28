@@ -439,6 +439,8 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     bound = edit.bound
     names = bound.program.names
     tree = definition.tree
+    fields = Node[]
+    has_open_field = false
     for use in collect_uses(names, tree)
         if use.role == USE_OWNER
             thing = load_thing!(bound, owner)
@@ -447,6 +449,8 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
             use.node.name = find_defined_field!(bound, owner, use.node)
         elseif use.role == USE_FIELD
             bind_field_number!(bound, use.node)
+            push!(fields, use.node)
+            has_open_field = has_open_field || !is_thing_number(get_text(names, use.node.name))
         else
             index = find_used_thing!(bound, get_used_name(names, use))
             if index != 0
@@ -471,21 +475,25 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
         return 0
     end
     push!(bound.given_things, index)
-    if !edit.is_whole || !keep_fields!(bound, index, definition)
+    if !edit.is_whole || !has_open_field || !keep_fields!(bound, index, definition, fields)
         set_definition_tree!(bound, index, tree, definition.notes)
     end
     return index
 end
 
 # Compare a definition of a whole text with the content of its thing. They are the same when they differ only in uses of fields that have a number in the content and
-# the name of this field in the text. Then the thing keeps its content, so the edit does not check it. Return whether it does.
-function keep_fields!(bound::BoundProgram, index::Int, definition::Definition)
+# the name of this field in the text. Then the thing keeps its content, so the edit does not check it. Return whether it does. `uses` has the uses of fields in the definition.
+function keep_fields!(bound::BoundProgram, index::Int, definition::Definition, uses::Vector{Node})
     names = bound.program.names
-    uses = collect_field_uses(names, definition.tree)
-    if load_thing!(bound, index).content == "" || !has_open_field(names, uses)
+    if load_thing!(bound, index).content == ""
         return false
     end
-    old_uses = collect_field_uses(names, read_content(bound, index).tree)
+    old_uses = Node[]
+    for use in collect_uses(names, read_content(bound, index).tree)
+        if use.role == USE_FIELD
+            push!(old_uses, use.node)
+        end
+    end
     if length(old_uses) != length(uses)
         return false
     end
@@ -515,27 +523,6 @@ function keep_fields!(bound::BoundProgram, index::Int, definition::Definition)
         push!(bound.kept_fields, field)
     end
     return true
-end
-
-# The nodes of a definition that use a field, in the order of the text.
-function collect_field_uses(names::TextTable, tree::Node)
-    nodes = Node[]
-    for use in collect_uses(names, tree)
-        if use.role == USE_FIELD
-            push!(nodes, use.node)
-        end
-    end
-    return nodes
-end
-
-# Whether one of some uses of fields has no number.
-function has_open_field(names::TextTable, uses::Vector{Node})
-    for node in uses
-        if !is_thing_number(get_text(names, node.name))
-            return true
-        end
-    end
-    return false
 end
 
 # The method of a function with the slot of a tree. A new one goes into the group that the request names, or beside its function, and a method of the call of

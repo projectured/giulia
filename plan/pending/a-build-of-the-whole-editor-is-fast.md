@@ -120,6 +120,8 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
   contents. The read of the whole text stays.
 - **Why this rule is enough:** a use keeps its number only when the program shows it without a number, and then the name finds the same field. A test compares 15 edits, such as another struct, a union of two structs, `Any`, a new field with
   the old name and an own `getproperty`, with the same text in an empty program: the contents, the types and the errors are the same. The random comparison of whole texts compares the errors with those of an empty program too.
+- **The cost for a program without such fields is none:** the first form of the repair walked through each definition one more time for its fields, and `set --whole` after a change of one of 10,000 functions needed 2.5 % more instructions. Now the
+  binder keeps the fields from its own walk, and the row is at its record: 1,005.3 M in place of 1,030.8 M.
 - **State:** built on the branch `whole-text-keeps-fields`, which the owner approved on 2026-12-28 without a land.
 - **Proof:** WholeTextTest, BinderTest, StoreTest and DocumentationTest passed. The random comparisons had no difference: 60 rounds of whole texts with 2,696 changed texts, 2 rounds of servers and 6 rounds of new names for fields.
 - **What it gives,** for the newest text of the editor, one processor, 4.9 GHz, a job of 5 GB, one run each on 2026-12-28:
