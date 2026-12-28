@@ -145,8 +145,11 @@ scoped value, `LOG_PLACE`, and the start of a program gives it an object that `g
   place of 418,331: the name and the type of the own `show` of a `LogLevel`, as for each own `show` of the library. `string(level)` needs this `show`.
 - **A program with a line** has 728,859 bytes in place of 354,971, because the print of any value, a dictionary with keys of any type and the streams come into it. Each further line adds about 1.5 kB and 11 ms to a build.
 - **A line that nobody reads** takes 51 to 65 ns, and in stock Julia 70 to 79 ns, on the same machine at the same time.
-- **The load of the whole library** into a new store needs 13,080 million instructions, where the commit before needs 12,584 million: 3.9 % more. The first edit of a program needs 763 million in place of 747 million, and a later edit 25.1 million in place of
-  24.9 million.
+- **The load of the whole library** into a new store needs 13,189 million instructions, where the commit before needs 12,584 million: 4.8 % more. The first edit of a program needs 771 million in place of 753 million, 2.4 % more, and a later edit 25.1 million in
+  place of 24.9 million.
+
+**The trial with the editor** (the session "Giulia converter 2", 2026-12-28): the 16 sets of the platform tests that the log held back pass, and no set of the platform stops at the log. Of 28 sets that use the log, 26 pass. The two others belong to the kernel and stop at
+`Base.loaded_modules` and at `eval`. The text of `log.gl` was a part of the program there, and not a part of the library.
 
 - **What differs in the text:** a list, a dictionary, a set, a `Char` and a function have the print of `show`. Julia writes them as its REPL does, and this print depends on the free lines of the terminal: `a = 2-element Vector{Int64}: [1, 2]`. It needs `show(io, MIME("text/plain"), value)`, which is not in the language.
 - **Not built, because ProjecturEd does not need it in the program:** `disable_logging`, the keyword `meta_formatter` and the variable `JULIA_DEBUG`.
