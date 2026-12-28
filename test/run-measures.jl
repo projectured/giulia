@@ -994,7 +994,7 @@ function measure_longest_search(command::Cmd)
     times = map(1:3) do _
         path = tempname()
         run(pipeline(addenv(command, "GIULIA_SEARCH_REPORT" => path); stdout = devnull))
-        report = match(r"^searches (\d+) longest_ns (\d+)\n$", read(path, String))
+        report = match(r"^searches (\d+) longest_ns (\d+) threads \d+\n$", read(path, String))
         rm(path)
         return parse(Int, report[2]) / 1e6
     end

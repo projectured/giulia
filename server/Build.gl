@@ -6,7 +6,7 @@
 #   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, the size of the conditions, the numbers of the types of the
-#                     arguments, the number of the functions for the texts of values, and the instruction sets of the processor that the code is for; then a slot
+#                     arguments, the number of the functions for the texts of values, the instruction sets of the processor that the code is for, and the number of `--search-threads`; then a slot
 #                     and a place for each block
 #   the texts         for each function that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and
 #                     the slot of the function
@@ -54,6 +54,7 @@ struct BuildOptions
     level::Int                               # the safety level, or `PROCESS_LEVEL`
     is_small::Bool                           # the file has no names for a debugger
     is_general::Bool                         # the code is for each x86-64 processor
+    search_threads::Int                      # the largest number of the threads of a search for free memory, or 0
 end
 
 # `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
@@ -162,9 +163,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 13 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions))
+    code_place = round_to_page(list_place + 14 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions), text_type, array_type, length(ended), instruction_sets]
+                 length(conditions), text_type, array_type, length(ended), instruction_sets, options.search_threads]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)

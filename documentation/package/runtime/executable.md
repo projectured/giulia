@@ -26,7 +26,7 @@ The file is the small run process with a program behind its end:
 | Part | What it holds |
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run. A build with `--small` leaves out the names of its functions. |
-| the list | thirteen 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, the count of the texts at the end, and the instruction sets that the code can use. Then a slot and a place for each block. |
+| the list | fourteen 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, the count of the texts at the end, the instruction sets that the code can use, and the number of the option `--search-threads`, or 0. Then a slot and a place for each block. |
 | the texts at the end | for each type whose value can end the run: the number of the type, or 0 for each type, and the slot of the function that gives the text of such a value ([below](#the-text-of-a-value-that-ends-the-run)) |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, the line `safety` with the safety level, and the line `processor` with the name of the processor in LLVM |
@@ -52,6 +52,9 @@ the file also when a test does not pass, as an edit is stored then. The tests th
 `remove_debugger_names` ends the copy of the run process with its last loaded section, and leaves out the names of the C functions behind it. It keeps the headers of the
 loaded sections, because `gdb` can not open a file without them. The loaded bytes stay the same, also the machine code of the program. On 2026-12-23, the file of a function that only gives a number had 135,259 bytes with the option, and
 151,643 without it. The code starts at a full page, so the size changes in steps of 4,096 bytes.
+
+`--search-threads <number>` puts the largest number of the threads of a search for free memory into the list ([memory.md](memory.md#the-threads-of-a-search)). The variable `GIULIA_SEARCH_THREADS` is stronger, so the person who runs the file
+can change it. The file has no option for it, because the function of the program gets each argument of the command line.
 
 The calls go through the program table, as in a test
 ([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). One kind of code differs from that of a test: a call with a

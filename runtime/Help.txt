@@ -62,6 +62,7 @@ running.
 == start
 usage: giulia start <store>
        giulia start <branch> <name> [--no-backup] [--safety <level>]
+                    [--search-threads <number>]
 
 With one argument, start the server of a store and keep it running in the
 foreground. <store> is a folder, which is created if it does not exist; its
@@ -79,6 +80,10 @@ letters, digits, '-' and '_'.
                     that fails can then leave some of its changes behind
   --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
                     'giulia help test'
+  --search-threads <number>
+                    let a search for free memory use at most this many threads,
+                    from 1 to 64; by default, a long search uses up to 8 if the
+                    machine has free processors
 
 Example:
   giulia start store &                # then wait until the server is ready
@@ -297,6 +302,7 @@ Example:
 
 == run
 usage: giulia run <branch> [<milliseconds>] [--safety <level>]
+                  [--search-threads <number>]
 
 Run the program of a branch until you press Ctrl-C. make_state() returns the
 first state, and advance(state) returns the next one. Every state and everything
@@ -306,6 +312,9 @@ of the branch while it runs.
   <milliseconds>    the pause between two steps, from 0 to 3600000 (default 100)
   --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
                     'giulia help test'
+  --search-threads <number>
+                    let a search for free memory use at most this many threads;
+                    see 'giulia help start'
 
 Example:
   giulia run main 500
@@ -501,7 +510,7 @@ Example:
 
 == build
 usage: giulia build <branch> <function> <file> [--processor native|x86-64]
-                    [--small] [--safety <level>]
+                    [--small] [--safety <level>] [--search-threads <number>]
 
 Write an executable file that runs a function. The file needs neither Giulia
 nor a server. The function takes either no arguments or a Vector{String}, which
@@ -517,6 +526,11 @@ returns nothing, or an Int, which becomes the exit status.
   --safety <level>    build with the checks of safety level 0, 1 or 2 (default
                       2); below 2, the tests run first, but the file is written
                       even if one fails. See 'giulia help test'.
+  --search-threads <number>
+                      let a search for free memory use at most this many
+                      threads; see 'giulia help start'. The environment
+                      variable GIULIA_SEARCH_THREADS replaces the number when
+                      the file runs.
 
 Example:
   giulia build main 'main(Vector{String})' shop --processor x86-64

@@ -32,6 +32,7 @@ typedef struct {
     int64_t advance_slot, advance_caller;
     int64_t pause;                      // in milliseconds, from the start of one call to the start of the next
     int64_t time_limit;                 // in microseconds of processor time, for each call
+    int64_t search_threads;             // the option `--search-threads`, or 0
     int64_t state_size, value_count, text_size;
     int64_t name_size;                  // of the code file in the folder of the store
 } RunHeader;
@@ -261,6 +262,7 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
+    if (header.search_threads) set_search_threads(header.search_threads);
     set_output(print_output, print_error_output, NULL);
     take_interrupts();
 

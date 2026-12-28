@@ -1154,6 +1154,40 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "`giulia run` has the number of the threads of a search that its option gives" begin
+        program = """
+            struct State
+                count::Int
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                texts = String[]
+                for index in 1:20000
+                    push!(texts, string(index))
+                end
+                return State(length(texts))
+            end
+            """
+        # Whether the process of the run has more than one thread at one time in the next seconds. A helper lives only during a search.
+        has_helper(process, seconds) = timedwait(() -> isdir("/proc/$(getpid(process))/task") && length(readdir("/proc/$(getpid(process))/task")) > 1, seconds; pollint = 0.001) == :ok
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                for (options, is_expected, seconds) in ((["--search-threads", "3"], true, 20), (String[], false, 1))
+                    process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 0 $options`); stderr = devnull))
+                    @test startswith(readline(process), """{"program": 2""")
+                    reader = @async foreach(identity, eachline(process))
+                    @test has_helper(process, seconds) == is_expected
+                    kill(process)
+                    wait(process)
+                    wait(reader)
+                end
+            end
+        end
+    end
+
     @testset "a symbol and an address of C in the state are texts of JSON with their repr" begin
         mktempdir() do folder
             with_new_server(folder) do send

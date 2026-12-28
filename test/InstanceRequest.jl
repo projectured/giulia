@@ -49,8 +49,8 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     process = run(command, input, output, stderr, RawFD(listener), (control === nothing ? () : (RawFD(control),))...; wait = false)
     foreach(close, (input.out, output.in))
     close_descriptor(listener)
-    # The program 1 of the code file 1, and the safety level 2, which only the server reads.
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 4, 3, 1, 1, 2]
+    # The program 1 of the code file 1, and the safety level 2, which only the server reads, and no number of threads for a search.
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 4, 3, 1, 1, 2, 0]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
@@ -264,10 +264,10 @@ end
 function get_state(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[3])))
     io === nothing && return nothing
-    process, memory, program, code_file, age, backup, safety_level = (read(io, Int64) for _ in 1:7)
+    process, memory, program, code_file, age, backup, safety_level, search_threads = (read(io, Int64) for _ in 1:8)
     name, branch, origin = read_instance_text(io), read_instance_text(io), read_instance_text(io)
     variables = [read_instance_text(io) => read_instance_text(io) for _ in 1:read(io, Int64)]
-    return (; process, memory, program, code_file, age, has_backup = backup == 1, safety_level, name, branch, origin, variables)
+    return (; process, memory, program, code_file, age, has_backup = backup == 1, safety_level, search_threads, name, branch, origin, variables)
 end
 
 """

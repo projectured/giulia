@@ -1555,8 +1555,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(addenv(`$path`, no_other_search..., "GIULIA_SEARCH_REPORT" => report)) ==
                       (1, "", "give_large_number: the exit code 256 is not from 0 to 255\n" * origin)
                 lines = readlines(report)
-                @test length(lines) == 2 && lines[2] == "searches 0 longest_ns 0"
-                searches = match(r"^searches 3 longest_ns (\d+)$", lines[1])
+                @test length(lines) == 2 && lines[2] == "searches 0 longest_ns 0 threads 0"
+                searches = match(r"^searches 3 longest_ns (\d+) threads 1$", lines[1])
                 @test !isnothing(searches) && parse(Int, searches[1]) > 0
                 path, _ = build("say_hello()")
                 missing_path = joinpath(folder, "no-folder", "searches")
@@ -1709,6 +1709,42 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path`) == (1, "", "ends: TypeError: in invoke: argument type error, expected Label, got a value of type Nothing\nends: made from program 2 of main\n")
                 build("print_label()")
                 @test run_file(`$path`) == (0, "label 5 of label 6\n", "")
+            end
+        end
+    end
+
+    @testset "an executable has the number of the threads of a search from its build, and the variable is stronger" begin
+        program = """
+            struct Entry
+                next::Union{Nothing,Entry}
+            end
+            function keep_entries()::Int
+                entries = Entry[]
+                for index in 1:1000
+                    push!(entries, Entry(nothing))
+                end
+                GC.gc()
+                return div(length(entries), 100)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                report = joinpath(folder, "searches")
+                # Only the search of `GC.gc()`. With a setting of the tests, a search starts its helpers at once.
+                settings = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_SEARCH_REPORT" => report)
+                function count_threads(path, variable)
+                    rm(report; force = true)
+                    @test run_file(addenv(`$path`, settings..., "GIULIA_SEARCH_THREADS" => variable)) == (10, "", "")
+                    return match(r"^searches 1 longest_ns \d+ threads (\d+)\n$", read(report, String))[1]
+                end
+                path = joinpath(folder, "entries")
+                @test first(send("build", "main", "keep_entries()", path)) == 0
+                @test [count_threads(path, variable) for variable in (nothing, "1", "4")] == ["1", "1", "4"]
+                @test first(send("build", "--search-threads", "3", "main", "keep_entries()", path)) == 0
+                @test [count_threads(path, variable) for variable in (nothing, "1", "4")] == ["3", "1", "4"]
+                code, output, errors = run_file(addenv(`$path`, "GIULIA_SEARCH_THREADS" => "65"))
+                @test code != 0 && contains(errors, "GIULIA_SEARCH_THREADS is not a number from 1 to 64")
             end
         end
     end

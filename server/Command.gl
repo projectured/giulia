@@ -8,6 +8,8 @@ const USED_OPTION = "--with-used"            # a small merge also brings what it
 const REPLACE_OPTION = "--replace"           # a small merge takes the version of the source in each case
 const SMALL_OPTION = "--small"               # `build` leaves out the names for a debugger
 const PROCESSOR_OPTION = "--processor"       # `build` makes code for the processor of this machine, or for each x86-64 processor
+const SEARCH_THREADS_OPTION = "--search-threads"      # the largest number of the threads of a search for free memory comes after it
+const MOST_SEARCH_THREADS = 64               # `MOST_THREADS` of `runtime/Machine.c`
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
@@ -50,6 +52,15 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         store.move.message = get_parameter(taken.values, 1, "")
         parameters = taken.parameters
     end
+    search_threads = 0
+    if command == "run" || command == "start" || command == "build"
+        taken = take_option(parameters, SEARCH_THREADS_OPTION)
+        search_threads = read_search_threads(taken)
+        if search_threads < 0
+            refuse_request(store, "the option --search-threads takes a number from 1 to 64")
+        end
+        parameters = taken.parameters
+    end
     count = length(parameters)
     if command == "branch" && count == 2
         return answer_branch(store, holder, parameters[1], parameters[2])
@@ -81,9 +92,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             return answer_compare(store, holder, parameters[1], query.references[1], query)
         end
     elseif command == "run" && (count == 1 || count == 2)
-        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"), level)
+        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"), level, search_threads)
     elseif command == "start" && (count == 2 || count == 3 && parameters[3] == "--no-backup")
-        return answer_start(store, holder, parameters[1], parameters[2], count == 2, level)
+        return answer_start(store, holder, parameters[1], parameters[2], count == 2, level, search_threads)
     elseif command == "evaluate" && (count == 2 || count == 4 && parameters[3] == "--time" && read_time_limit(parameters[4]) > 0)
         code = parameters[2]
         if code == "-"
@@ -128,7 +139,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             refuse_request(store, "the option --processor takes native or x86-64")
         end
         words = remove_text(taken.parameters, SMALL_OPTION)
-        return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION), processor == GENERAL_PROCESSOR))
+        return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION), processor == GENERAL_PROCESSOR, search_threads))
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)
@@ -227,6 +238,28 @@ function read_safety_option(parameters::Vector{String})
         end
     end
     return SafetyOption(level, option.parameters)
+end
+
+# The number that the option `--search-threads` gives, 0 without the option, or -1 for a wrong one.
+function read_search_threads(option::TakenOption)
+    if option.is_whole && length(option.values) == 0
+        return 0
+    end
+    if !option.is_whole || length(option.values) > 1 || option.values[1] == "" || ncodeunits(option.values[1]) > 2
+        return -1
+    end
+    text = option.values[1]
+    number = 0
+    for index in 1:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return -1
+        end
+        number = 10 * number + get_byte(text, index) - 48
+    end
+    if number < 1 || number > MOST_SEARCH_THREADS
+        return -1
+    end
+    return number
 end
 
 # The texts of a list that are not equal to `removed`.

@@ -42,7 +42,7 @@ function start_run!(store::Store, branch::String, number::Int, checked::CheckedP
     write(start, 'r')                          # the answer to the command
     @lock store.lock write(start, get_slot_number!(store, first_slot), code.callers[2], get_slot_number!(store, advance_slot), code.callers[1])
     name = basename(store.code_path)
-    write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, ncodeunits(name), places,
+    write(start, pause, round(Int, time_limit * 1_000_000), 0, compute_layout(structs, state_type).size, length(places), text.size, ncodeunits(name), places,
           take!(text), name)
     names = show_slot_names(store, checked, code.offsets)
     write_message(start, store, code.offsets, names, (; program = number, changed = list_changed(checked, code.offsets)))

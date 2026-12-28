@@ -28,8 +28,9 @@ struct RunEntries
     state_type::String
 end
 
-# Run the program of a branch in the process of the client at a safety level. `pause` is the time between two calls of `advance`, in milliseconds.
-function answer_run(store::Store, branch::String, pause_text::String, level::Int)
+# Run the program of a branch in the process of the client at a safety level. `pause` is the time between two calls of `advance`, in milliseconds, and
+# `search_threads` is the largest number of the threads of a search for free memory, or 0.
+function answer_run(store::Store, branch::String, pause_text::String, level::Int, search_threads::Int)
     pause = read_pause(pause_text)
     if pause < 0
         refuse_request(store, combine_texts(["the pause is a number of milliseconds from 0 to ", make_number_text(MAXIMUM_PAUSE)]))
@@ -60,7 +61,7 @@ function answer_run(store::Store, branch::String, pause_text::String, level::Int
     bytes = UInt8[]
     append_byte!(bytes, 114)                 # `r`: the client runs the program
     for word in [find_slot_number(use.numbers, reached, entries.first_slot), use.callers[2], find_slot_number(use.numbers, reached, entries.advance_slot), use.callers[1], pause,
-                 TEST_TIME_LIMIT, compute_state_layout(program, state_type).size, length(places), length(text), ncodeunits(name)]
+                 TEST_TIME_LIMIT, search_threads, compute_state_layout(program, state_type).size, length(places), length(text), ncodeunits(name)]
         append_word!(bytes, word)
     end
     for place in places

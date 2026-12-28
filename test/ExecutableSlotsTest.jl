@@ -896,7 +896,7 @@ const ENDS = """
                 # The list has the number of the blocks and the place and the size of the code, and then a slot and a place for each block.
                 list = only(read_words(length(bytes) - 16, 1))
                 _, block_count, _, _, _, code_place, code_size = read_words(list, 7)
-                entries = list + 13 * 8
+                entries = list + 14 * 8
                 places = read_words(entries, 2 * block_count)[2:2:end]
                 has_mark(index) = contains(String(bytes[code_place+places[index]+1:code_place+(index == block_count ? code_size : places[index+1])]), "the text of the marked method")
                 index = only(filter(has_mark, 1:block_count))

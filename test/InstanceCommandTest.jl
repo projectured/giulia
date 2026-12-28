@@ -559,6 +559,25 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an instance has the number of the threads of a search that its start gives" begin
+        with_instance_server() do send, server, folder
+            @test ask_json(send, "start", "main", "a", "--search-threads", "3")["search_threads"] == 3
+            @test !haskey(ask_json(send, "start", "main", "b"), "search_threads")
+            # The process of the instance gives this number.
+            @test [get(entry, "search_threads", nothing) for entry in ask_json(send, "instances")["instances"]] == [3, nothing]
+            ask_json(send, "copy-instance", "a", "c")
+            @test ask_json(send, "instances")["instances"][3]["search_threads"] == 3
+            @test ask_json(send, "evaluate", "a", "count = 3\ncount")["value"] == "3"
+            for wrong in ("0", "65", "-1", "x", "100", "")
+                for command in (("run", "main"), ("start", "main", "d"), ("build", "main", "make_table(Int)", joinpath(folder, "file")))
+                    answer = ask_json(send, command..., "--search-threads", wrong)
+                    @test (answer["code"], answer["error"]) == (1, "the option --search-threads takes a number from 1 to 64")
+                end
+            end
+            @test contains(last(send("start", "main", "d", "--search-threads")), "the option --search-threads takes a number from 1 to 64")
+        end
+    end
+
     @testset "forget, stop and instances" begin
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")

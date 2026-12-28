@@ -4297,7 +4297,7 @@ typedef struct {
     bool was_limit_held;                // in a search: the signal of the time limit waited already before it
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
-    int64_t thread_count;               // the setting `GIULIA_SEARCH_THREADS`: the threads of a long search, or 0 without it
+    int64_t thread_count;               // the largest number of the threads of a search (`set_search_threads`), or 0
     int64_t alone_size;                 // a search starts its helpers when one thread found more live bytes than this
     char **held;                        // the values that the words of the stacks point into
     int64_t held_count, held_room;
@@ -4307,6 +4307,7 @@ typedef struct {
     const char *report_path;            // the setting `GIULIA_SEARCH_REPORT`: the file of the report about the searches, or NULL
     int64_t search_count;               // with a report: the searches since the start of the process that did not give up
     int64_t longest_search;             // and the time of the longest one in ns
+    int64_t most_threads;               // and the largest number of the threads of one of them
     const char *const *held_words;      // words outside of the stack that count as those of the stack: the variables of an instance
     int64_t held_word_count;
 } Memory;
@@ -4694,7 +4695,7 @@ static struct {
     _Atomic int64_t thread_count;       // of the step that runs, or INT64_MAX until all helpers started
     _Atomic int64_t idle_count;         // the threads without work
     _Atomic int64_t next_page;          // the first page that no thread has corrected or corrects now
-    int64_t search_count;               // the threads of this search, or 1 when it needs no helper
+    int64_t search_threads;             // of this search, or 1 when it needs no helper
     void (*step)(SearchThread *thread);
 } together;
 
@@ -4925,10 +4926,10 @@ static int64_t find_thread_count(void) {
 static void follow_values(char **table, int64_t most_live) {
     int error = errno;                  // a search can come between a call of C and the read of its error number
     int64_t live = follow_alone(table, 0, most_live < memory.alone_size ? most_live : memory.alone_size);
-    together.search_count = 1;
+    together.search_threads = 1;
     if (search_threads[0].work_end == 0 || live > most_live) return;
-    together.search_count = find_thread_count();
-    if (together.search_count > 1) follow_with_helpers(table, together.search_count);
+    together.search_threads = find_thread_count();
+    if (together.search_threads > 1) follow_with_helpers(table, together.search_threads);
     follow_alone(table, live, most_live);
     errno = error;
 }
@@ -5158,9 +5159,9 @@ static void correct_together(SearchThread *thread) {
 
 // Corrects the pointers to the values that moved, with helpers when the marks had some.
 static void correct_pointers(char **table) {
-    if (together.search_count < 2) return correct_pages(table, 0, memory.page_count);
+    if (together.search_threads < 2) return correct_pages(table, 0, memory.page_count);
     atomic_store(&together.next_page, 0);
-    run_together(table, together.search_count, correct_together);
+    run_together(table, together.search_threads, correct_together);
 }
 
 // The bytes after which the next search starts outside of the tests, when the values that live after a search have `live` bytes. A search costs time for the
@@ -5392,20 +5393,21 @@ static __attribute__((noinline)) void search_memory(char **table, int64_t most_l
         int64_t time = read_steady_time() - start;
         memory.search_count += is_done;
         if (time > memory.longest_search) memory.longest_search = time;
+        if (is_done && together.search_threads > memory.most_threads) memory.most_threads = together.search_threads;
     }
     release_time_limit(memory.was_limit_held);
 }
 
 // With the setting `GIULIA_SEARCH_REPORT`, adds a line about the searches of this process to the file that the setting names:
 //
-//   searches 14 longest_ns 1873201
+//   searches 14 longest_ns 1873201 threads 8
 //
 // It is a function for `atexit`, so it changes no exit code. A program that starts another executable gives it the setting, and each one adds its
 // own line.
 void report_searches(void) {
     if (!memory.report_path) return;
     FILE *file = fopen(memory.report_path, "a");
-    if (file) fprintf(file, "searches %" PRId64 " longest_ns %" PRId64 "\n", memory.search_count, memory.longest_search);
+    if (file) fprintf(file, "searches %" PRId64 " longest_ns %" PRId64 " threads %" PRId64 "\n", memory.search_count, memory.longest_search, memory.most_threads);
     if (!file || fclose(file) != 0) fprintf(stderr, "cannot write the report about the searches to %s\n", memory.report_path);
 }
 
@@ -5620,6 +5622,16 @@ void finish_output(bool is_signal) {
     if (finish_kept_output) finish_kept_output(is_signal);
 }
 
+// The largest number of the threads of a search from now on, with that of the run. With 0, each long search chooses its number.
+void set_search_threads(int64_t count) {
+    // A search of the tests has few values, so it starts its helpers at once, and only with a number.
+    bool is_tested = memory.values_between_searches || memory.checks_between_searches;
+    memory.thread_count = count;
+    memory.alone_size = count == 1 || (is_tested && !count) ? INT64_MAX : is_tested ? 0 : ALONE_SIZE;
+}
+
+int64_t get_search_threads(void) { return memory.thread_count; }
+
 // Does the same for the runs of `call_function`, which keep their values in pages.
 void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
@@ -5628,15 +5640,13 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     if (threads && *threads && (thread_count < 1 || thread_count > MOST_THREADS || threads[strspn(threads, "0123456789")]))
         fail("GIULIA_SEARCH_THREADS is not a number from 1 to 64");
     memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
-                      .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")), .thread_count = thread_count,
+                      .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                       .report_path = getenv("GIULIA_SEARCH_REPORT"),
                               .size = size, .page_room = size / PAGE_SIZE, .watched_page = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    // A search of the tests has few values, so it starts its helpers at once, and only with the setting.
-    bool is_tested = memory.values_between_searches || memory.checks_between_searches;
-    memory.alone_size = thread_count == 1 || (is_tested && !thread_count) ? INT64_MAX : is_tested ? 0 : ALONE_SIZE;
+    set_search_threads(thread_count);
     search_threads[0].work = map_memory(size / 2 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);               // a value has 16 bytes or more
     memory.held_room = HELD_ROOM;
     memory.held = map_memory(HELD_ROOM * sizeof *memory.held, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);

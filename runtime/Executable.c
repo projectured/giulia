@@ -32,6 +32,7 @@ typedef struct {
     int64_t text_type, array_type;      // the numbers of the types of the arguments, or 0 when the function takes none
     int64_t end_text_count;             // the functions for the texts of values
     int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
+    int64_t search_threads;             // the option `--search-threads` of the build, or 0
 } ExecutableHeader;
 
 // The function of the program that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and the slot.
@@ -356,6 +357,7 @@ void run_executable(int argument_count, char **arguments) {
     check_processor(header.instruction_sets);
     allow_made_types();                 // the program of an executable never changes
     prepare_calls(find_region_size());
+    if (!get_search_threads()) set_search_threads(header.search_threads);     // the variable of the person who runs the file is stronger
     prepare_output();
     set_value_print(write_end_text);
     take_interrupts();
