@@ -6552,8 +6552,8 @@ writes each new answer into the table `records`, with what it read. The next bui
 
 ## 295. The log has one scoped value, which the start of a program gives
 
-**Built on a branch** ([log.gl](../../library/library/log.gl)). **The owner** agreed on 2026-12-28 to build the log of Julia in the library, with one global value for the logger of now. **The owner has not decided yet** about the line at the start of a program, which is a
-proposal of the assistant.
+**Built on a branch** ([log.gl](../../library/library/log.gl)). **The owner** agreed on 2026-12-28 to build the log of Julia in the library, with one global value for the logger of now, and then to the line at the start
+of a program, a proposal of the assistant.
 
 Julia keeps the global logger in a variable of the process. Giulia has no such variable ([decision 11](#11-no-global-state-and-no-macros-for-now)). So `LOG_PLACE` is a scoped value, and the start of a program gives it an object that `global_logger` changes:
 `with(LOG_PLACE => make_log_place()) do … end`.

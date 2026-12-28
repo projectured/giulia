@@ -126,11 +126,11 @@ Built on the local branch `library-log` above `own-append-and-float-ranges`: the
 
 **The global value.** Julia keeps the global logger in a variable of the process. Giulia has no such variable, and [decision 48](../../documentation/design/architecture-decisions.md#48-scoped-values-and-no-other-global-state) allows only scoped values. So the library has one
 scoped value, `LOG_PLACE`, and the start of a program gives it an object that `global_logger` changes: `with(LOG_PLACE => make_log_place()) do … end`. `with_logger` uses the same scoped value, so a second one is not necessary
-([decision 295](../../documentation/design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). The user has not decided yet about this line.
+([decision 295](../../documentation/design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). The user agreed to this line on 2026-12-28.
 
 - **What follows:** a test starts with its own place, so it can not change the logger of another test. In Julia, a second test sees what the first one left.
 - **What differs from Julia:** this one line at the start. Without it, a program writes its lines as in Julia, but `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write.
-- **Not built, and a question for a later time:** a scoped value whose first value each run computes for itself, as `const LOG_PLACE = ScopedValue(make_log_place())` in Julia. A program would then need no line at its start. It is a change of the language, because
+- **Not chosen:** a scoped value whose first value each run computes for itself, as `const LOG_PLACE = ScopedValue(make_log_place())` in Julia. A program would then need no line at its start. It is a change of the language, because
   each program could keep state in this way.
 
 **The call of a line.** `log_message(level, module, group, name, file, line) do … end` takes the message and the values from its block. The function asks the logger first, so a line that nobody reads computes nothing. An exception in the block becomes a line of the log.
