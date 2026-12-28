@@ -945,7 +945,7 @@ end
   so such a line computes nothing. In Julia, `@warn "the settings file is missing" path` makes all this from its place in the text.
 - **`with_logger(work, logger)`** gives the lines of `work` to `logger`, also those of a task that starts in it.
 - **`global_logger()`** is the logger of the lines outside of each `with_logger`, and `global_logger(logger)` changes it and gives the one from before. **The start of the program gives it its place,** with `with(LOG_PLACE => make_log_place()) do`, because
-  Giulia has no variable of the whole program ([decision 48](../../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state)). `LOG_PLACE` is the only value of the library that needs this, and Julia has neither the line nor the name.
+  Giulia has no variable of the whole program ([decision 295](../../design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). `LOG_PLACE` is the only value of the library that needs this, and Julia has neither the line nor the name.
   So a test starts with its own place, and it can not change the logger of another test.
 - **Without the place,** each line goes to a `ConsoleLogger` on `stderr` from `Info` on, as in Julia. `global_logger(logger)` and a line with `maxlog` then throw an error that names the line to write, because there is nothing that could keep the change.
 - **`ConsoleLogger(stream, level)`** writes the text of Julia, with the keywords `right_justify` and `show_limited`. A value `maxlog = 3` of a line says how often this line comes. An exception has the text of its `showerror`, and `exception = (exception, catch_backtrace())` adds the calls.

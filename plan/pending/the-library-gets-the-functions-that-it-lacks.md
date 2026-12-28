@@ -125,7 +125,8 @@ Built on the local branch `library-log` above `own-append-and-float-ranges`: the
 - [ ] The macros `@debug`, `@info`, `@warn` and `@error`, after the macros run (below).
 
 **The global value.** Julia keeps the global logger in a variable of the process. Giulia has no such variable, and [decision 48](../../documentation/design/architecture-decisions.md#48-scoped-values-and-no-other-global-state) allows only scoped values. So the library has one
-scoped value, `LOG_PLACE`, and the start of a program gives it an object that `global_logger` changes: `with(LOG_PLACE => make_log_place()) do … end`. `with_logger` uses the same scoped value, so a second one is not necessary.
+scoped value, `LOG_PLACE`, and the start of a program gives it an object that `global_logger` changes: `with(LOG_PLACE => make_log_place()) do … end`. `with_logger` uses the same scoped value, so a second one is not necessary
+([decision 295](../../documentation/design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). The user has not decided yet about this line.
 
 - **What follows:** a test starts with its own place, so it can not change the logger of another test. In Julia, a second test sees what the first one left.
 - **What differs from Julia:** this one line at the start. Without it, a program writes its lines as in Julia, but `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write.
