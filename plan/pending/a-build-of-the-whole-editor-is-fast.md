@@ -129,7 +129,7 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
   | `set --whole` of the same text | 35.2 s, 304 G instructions | 7.5 s, 75 G |
   | `set --whole` with another body of one function | not measured | 7.8 s, 76 G |
 
-  The first load of the text in this run needed 1,855 G instructions, and 1,706 G in the night. The night had a limit of 14 GB, another commit and no other difference that is known. The cause is not measured.
+  The first load of the text in this run needed 1,855 G instructions, and 1,706 G in the night. The limit of 5 GB is the cause: with 14 GB, the commit db94c1b9c below this branch needed 1,695 G. So a comparison needs the same limit on both sides.
 
 ## 7. The whole editor with 8 processors, with the list and without it
 
