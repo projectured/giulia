@@ -164,7 +164,7 @@ digraph plan_map_progress {
   MO2 [label="2 · open arena,\none thread\n(in work)", group=MO];
   MJ7 [label="7 · places with\ntwo types\n(1 message open)", group=MJ];
   P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
-  B5 [label="5 · exact codes\n1 of 4 parts done\n(in work)", group=B];
+  B5 [label="5 · exact codes\n2 of 4 parts done\n(in work)", group=B];
   MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
