@@ -361,7 +361,7 @@ const SMALLEST_SORTED_LIST = 50000           # the sort of fewer pairs costs mor
 # The rows of `readers` are most of the rows of a large check, and their table is sorted. In the order of the check, SQLite would write the same pages many times. So the write keeps the pairs, and
 # writes many pairs in the order of the table.
 mutable struct StateWrite
-    check::Int
+    check::Int                               # or 0 for records without states
     line::Int                                # of the check
     has_parent::Bool
     answer_numbers::NumberMap                # the numbers in the store of the answers above `NEW_ANSWER`
@@ -402,6 +402,23 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         push!(link.unnumbered, number)
     end
     write_pairs!(write, link.store)
+    program.answered = Int[]
+end
+
+# Write a record for each new answer, without a state, so that no check has these answers and no edit looks at them. Another request that asks the same question finds the record
+# and takes its answer when all reads are equal.
+function write_records!(program::Program)
+    link = program.store
+    write = StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
+    written = make_number_map()
+    for number in program.answered
+        question = program.questions[number]
+        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && !is_input(question.kind) && !question.is_in_circle && find_value(written, number) == 0
+            set_value!(written, number, 1)
+            store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
+        end
+        push!(link.unnumbered, number)
+    end
     program.answered = Int[]
 end
 
@@ -602,7 +619,8 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         end
         push!(reads, read_number)
         push!(reads, read_answer)
-        if has_stored_readers(read.kind)
+        # The readers lead an edit to the answers that it can change. An answer without a state is in no check, so no edit needs the way to it.
+        if write.check != 0 && has_stored_readers(read.kind)
             add_pair!(write, link.store, ReaderPair(read_number, number))
         end
         index = index + 2
