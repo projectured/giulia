@@ -12,6 +12,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | --- | --- | --- |
 | [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text) |
 | | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
+| | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
 | | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
 | | `repeat` | a text, a part of a text or a `Char` with an `Int` |
@@ -20,7 +21,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `lpad`, `rpad` | [a value that `print` writes](#texts-from-other-values) and the number of columns, with no pad, with a text or with a `Char` |
 | | `isvalid(text)`, `isvalid(text, place)`, `sizeof(text)` | a text or a part of a text: whether its bytes are UTF-8, whether a character starts at a place, and the count of its bytes |
 | [library/substring.gl](../../../library/library/substring.gl) | `split` | a text or a part of a text, alone or with a `Char` or a function for a character, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
-| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `codeunit`, `part[place]`, `==`, `isequal`, `isless`, `hash`, the loop, `print`, `show`, `write` and `Symbol(part)` | [a part of a text](#a-part-of-a-text) |
+| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `codeunit`, `part[place]`, `==`, `isequal`, `isless`, `hash`, `*` with a text, a part or a `Char`, the loop, `print`, `show`, `write` and `Symbol(part)` | [a part of a text](#a-part-of-a-text) |
 | [library/trim.gl](../../../library/library/trim.gl) | `strip`, `lstrip`, `rstrip` | [a text or a part of a text](#the-ends-of-a-text-the-search-and-replace), alone, with a `Char`, with an array, a tuple or a set of characters, or with a function before it |
 | | `chop`, `chopprefix`, `chopsuffix` | a text or a part of a text; `chop` has the keywords `head` and `tail` |
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
