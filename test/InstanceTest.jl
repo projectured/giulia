@@ -558,6 +558,43 @@ const INSTANCE_TASKS = """
         end
     end
 
+    @testset "a time limit in the middle of a search leaves the variables of an instance without a backup whole" begin
+        # Each search follows 4,095 nodes and moves many of them, so nearly each stop comes in the middle of one.
+        nodes = compile_program("""
+            mutable struct Node
+                number::Int
+                left::Union{Nothing,Node}
+                right::Union{Nothing,Node}
+            end
+            function make_nodes(depth::Int, number::Int)::Union{Nothing,Node}
+                depth == 0 && return nothing
+                return Node(number, make_nodes(depth - 1, 2 * number), make_nodes(depth - 1, 2 * number + 1))
+            end
+            function add_nodes(node::Union{Nothing,Node})::Int
+                node === nothing && return 0
+                return node.number + add_nodes(node.left) + add_nodes(node.right)
+            end
+            function make_garbage(count::Int)::Int
+                total = 0
+                for index in 1:count
+                    total = total + Node(index, nothing, Node(index, nothing, nothing)).number
+                end
+                return total
+            end
+        """)
+        instance = start_instance(nodes; has_backup = false)
+        first_process = evaluate!(instance, "nodes = make_nodes(12, 1)").process
+        for round in 1:20
+            answer = evaluate!(instance, "make_garbage(1000000000)"; time_limit = 0.004 + 0.0007 * round)
+            @test answer !== nothing && answer.outcome == Giulia.time_over
+            answer === nothing && break
+            answer = evaluate!(instance, "make_garbage(5000)\nadd_nodes(nodes)")
+            @test answer !== nothing && (answer.text, answer.process) == (string(sum(1:4095)), first_process)
+            answer === nothing && break
+        end
+        process_running(instance.process) && stop_instance(instance)
+    end
+
     @testset "an instance gives its state, and forgets only the variables that it has" begin
         instance = start_instance(compiled; name = "first", branch = "work")
         evaluate!(instance, "table = make_table(2)\ncount = 3")
