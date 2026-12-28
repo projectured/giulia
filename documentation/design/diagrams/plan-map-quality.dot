@@ -39,10 +39,12 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  PF3 [label="Profile 3 · the memory\n(done on a branch)", group=PF];
   S1 [label="Same answers 1 · the probe\n(done on a branch)", group=S];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  PF4 [label="Profile 4 · an\nexecutable, the server\n(in work)", group=PF];
   SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(in work)", group=SF];
   F12 [label="Facts 12 · proof\n(the last measures are open)", group=F];
   TL3 [label="Limits of the tests 3 · the\nprobe of equal functions\n(in work)", group=TL];
@@ -54,7 +56,6 @@ digraph plan_map_quality {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   SX3 [label="Smaller executables 3 ·\nthe guard (can start now)", group=SX];
   JT3 [label="Tests of Julia 3 · the\nrun of each night\n(can start now)", group=JT];
-  PF3 [label="Profile 3 · the memory\n(can start now)", group=PF];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -86,7 +87,6 @@ digraph plan_map_quality {
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
   JT4 [label="Tests of Julia 4 · the\nnumber of Base", group=JT];
-  PF4 [label="Profile 4 · an\nexecutable, the server", group=PF];
   PF5 [label="Profile 5 · the\nexpression of a sample", group=PF];
   PF6 [label="Profile 6 · the proof", group=PF];
 
