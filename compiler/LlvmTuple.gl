@@ -177,8 +177,11 @@ function write_list_array!(writer::LlvmWriter, node::Node)::String
         end
     end
     types = ""
-    if node.name != 0 && find_change_slot(writer.checker.program, NAME_ANY) != 0
-        types = write_change_types!(writer)              # a part that needs a method of `convert` ends the run with this reason (`convert_part`)
+    has_change = find_change_slot(writer.checker.program, NAME_ANY) != 0       # a part that needs a method of `convert` ends the run with this reason (`convert_part`)
+    if number == "0"
+        types = write_array_types!(writer, has_change)
+    elseif has_change
+        types = write_change_types!(writer)
     else
         types = write_language_types!(writer)
     end
@@ -785,7 +788,7 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
         push!(parts, part)
         if places[index].kind == NODE_NAME
             if places[index].target != 0
-                write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
+                write_variable_value!(writer, node, places[index].target, part, make_part_source(get_read_type(writer.checker, source.type, index)))
             end
         elseif has_values
             write_place!(writer, places[index], "", part, make_part_source(get_read_type(writer.checker, source.type, index)))

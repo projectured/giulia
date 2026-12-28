@@ -417,7 +417,9 @@ function make_local_function(node::Node)::Node
     end
     target = node.children[1]
     result_type = make_node(NODE_NONE, 0, Node[])
-    if target.kind == NODE_TYPED_VALUE
+    if target.kind == NODE_TYPED_NAME && target.name != 0
+        return make_typed_assignment(node)
+    elseif target.kind == NODE_TYPED_VALUE
         result_type = target.children[2]
         target = target.children[1]
     end
@@ -427,6 +429,14 @@ function make_local_function(node::Node)::Node
     arguments = Node(NODE_LIST, 0, target.children, target.first, target.last, target.line, 0, 0, 0)
     children = [arguments, result_type, make_value_block(node.children[2])]
     return Node(NODE_CLOSURE, target.name, children, node.first, node.last, node.line, 0, 0, 0)
+end
+
+# The assignment `name::Type = value`. The name is its target, as in each other assignment, and the type stands after the value.
+function make_typed_assignment(node::Node)
+    typed = node.children[1]
+    type = typed.children[1]
+    target = Node(NODE_NAME, typed.name, Node[], typed.first, type.first - 3, typed.line, 0, 0, 0)
+    return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], type], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns.

@@ -223,6 +223,10 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         collect_block_uses!(uses, names, node.children[3], collect_closure_variables(names, node, variables))
         return
+    elseif node.kind == NODE_ASSIGNMENT && length(node.children) == 3
+        collect_block_uses!(uses, names, node.children[2], variables)
+        add_type_uses!(uses, names, node.children[3], variables)
+        return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         collect_block_uses!(uses, names, node.children[1], variables)
         if node.children[2].kind == NODE_NAME

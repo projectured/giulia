@@ -123,7 +123,7 @@ const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", 
     append!(calls, ["compare($name, $other)" for name in OPEN_STRUCT_NAMES for other in OPEN_STRUCT_NAMES])
     append!(calls, ["get_kind(Cell{Label})", "get_kind(Cell)", "get_kind(hide(Cell))", "get_kind(typeof(Box(1)))", "get_kind(hide(Box{String}))", "get_kind(Box)", "get_kind(Int)",
                     "get_kind(Cell{Label}) === Cell", "count_types([Box, Cell])", "count_types(UnionAll[Box, hide(Box), Vector])", "typeof([Box])", "typeof(Type[Box, Int])",
-                    "Kinds(Box, Cell)", "Kinds(hide(Cell), hide(Int)).type === Cell", "catch_call(() -> Kinds(hide(Int), Int))", "catch_call(() -> DataType[hide(Box)])",
+                    "typeof([Box, Int])", "Kinds(Box, Cell)", "Kinds(hide(Cell), hide(Int)).type === Cell", "catch_call(() -> Kinds(hide(Int), Int))", "catch_call(() -> DataType[hide(Box)])",
                     "hasfield(AbstractBox, :value)", "hasfield(hide(AbstractBox)::Type, :value)", "catch_call(() -> fieldcount(hide(AbstractBox)::Type))",
                     "supertype(Cell)", "supertype(Fixed)", "supertype(AbstractBox)",
                     "supertype(hide(Cell)::Type)", "supertype(hide(Fixed)::Type)", "supertype(hide(AbstractPair)::Type)",
@@ -228,7 +228,6 @@ end
                 "return get_type_without_braces(Ptr{Int})" => "`get_type_without_braces` takes no Ptr{Int} yet",
                 "return get_type_without_braces(Union{Int,String})" => "`get_type_without_braces` takes no union, as in Julia",
                 "return get_type_without_braces(1)" => "`get_type_without_braces` needs a type, the value gives Int",
-                "return [Box, Int]" => "this array needs UnionAll, Int gives DataType",
                 "return DataType[Box]" => "this array needs DataType, Box gives UnionAll"]
     found = [body => [last(error) for error in find_errors(ask_about("$(OPEN_STRUCTS)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
     @test found == [body => [message] for (body, message) in refusals]
