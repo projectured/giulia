@@ -92,7 +92,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | --- | --- | --- |
 | 113, 192, 281 | `functions-and-keywords` | place 1 |
 | 238, 248, 274, 277 | `macro-forms-next` | place 2 |
-| 282 | `selection-rows` (in work) | place 2 |
+| 282 | `selection-rows` | place 2 |
 | 262 | `time-limit-sets-a-mark` | place 5 |
 | 225, 226, 228, 229 | `simple-spellings` | its land |
 | 91, 98, 101, 102, 107, 114, 117, and a clearer message for 106 | `third-shared-entry` | its land. Fault 270 is the same as 117. |
