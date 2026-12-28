@@ -129,8 +129,8 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
   | `set --whole` of the same text | 35.2 s, 304 G instructions | 7.5 s, 75 G |
   | `set --whole` with another body of one function | not measured | 7.8 s, 76 G |
 
-  The first load of the text in this run needed 1,855 G instructions, and 1,706 G in the night. With 14 GB, the commit db94c1b9c below this branch needed 1,695 G, so no commit of the group is the cause. The limit of 5 GB is the likely cause, because `load` does not use `keep_fields!`. The first load of this branch with 14 GB is
-  not measured yet, and it must be before a land.
+  The first load of the text needs the same with and without the repair: 1,855.4 G instructions and 1,855.3 G, both with a limit of 5 GB. The commit without the repair needs 1,694.9 G with 14 GB, so a limit of 5 GB costs 9.5 %. A
+  comparison needs the same limit on both sides.
 
 ## 7. The whole editor with 8 processors, with the list and without it
 
