@@ -717,20 +717,36 @@ end
 
 const WAY_LIMIT = 4                          # the most methods that an error names one after the other on the way to the cause
 
-# The way to a cause without the calls around a value, because the next part of the way is the `convert` in it.
-function drop_placed_parts(names::TextTable, parts::Vector{CausePart})
+# The way to a cause without the calls that nobody writes: the one around the value of a place, whose next part is the `convert` in it, and the one of `a, b = items`, whose next part is `iterate`.
+function drop_hidden_parts(names::TextTable, parts::Vector{CausePart})
     kept = CausePart[]
     for index in 1:length(parts)
-        if index == 1 || index == length(parts) || !is_placed_slot(names, parts[index].method)
+        if index == 1 || index == length(parts) || !is_placed_slot(names, parts[index].method) && !is_elements_slot(names, parts[index].method)
             push!(kept, parts[index])
         end
     end
     return kept
 end
 
+# The end of a sentence about a call that takes the elements of a value for `a, b = items` or `f(items...)`, when this call or the selection of its `iterate` is the cause. It is "" for a cause in a method of `iterate`.
+function describe_elements_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
+    if length(parts) == 2 && fact == FACT_MAKES_NOTHING
+        return ": it makes an array for the elements"
+    elseif length(parts) == 2 || length(parts) == 3 && has_slot_start(names, parts[3].method, SELECT_SLOT_START)
+        return ": it takes the elements with `iterate`, which selects its method when the program runs"
+    end
+    return ""
+end
+
 # The way from the method that a call calls to the cause, as the end of a sentence about the call.
 function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
-    parts = drop_placed_parts(names, parts)
+    if length(parts) > 1 && is_elements_slot(names, parts[2].method)
+        way = describe_elements_way(names, parts, fact)
+        if way != ""
+            return way
+        end
+    end
+    parts = drop_hidden_parts(names, parts)
     count = length(parts)
     if count == 1 && is_open_call(names, parts[1].step)
         return ": it is the call of a value, whose code the run finds"

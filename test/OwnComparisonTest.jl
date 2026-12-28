@@ -211,10 +211,40 @@ const LOOP_TYPES = """
     function call_one(action, value)
         return action(value)
     end
+
+    function add_all(values...)
+        total = 0
+        for value in values
+            total = 3 * total + value::Int
+        end
+        return total
+    end
+
+    function add_taken(items)
+        first, second = items
+        return add_all(first, second)
+    end
+
+    function add_taken_items(items)
+        total = 0
+        for (first, second) in Any[items, (2, 1), items]
+            total = 3 * total + add_all(first, second)
+        end
+        return total
+    end
+
+    function add_passed(items)
+        return add_all(items..., 1, items...)
+    end
+
+    function add_listed(items)
+        return add_all(length(Any[items...]), length((items..., 1)))
+    end
     """
 const LOOP_FORMS = ["open" => "add_open(value)", "pairs" => "add_pairs(value)", "items" => "add_items(Any[value, 1, value])", "first" => "find_first(value)", "value" => "call_one(add_open, value)::Int",
                     "closure" => "(walk -> add_open(walk))(value)::Int", "call" => "(iterate(value)::Tuple{Int,Int})[1]", "next" => "(iterate(value, 1)::Tuple{Int,Int})[1]",
-                    "known" => "add_steps(Steps(3))", "known_call" => "(iterate(Steps(3))::Tuple{Int,Int})[1]", "turns" => "add_turns(Turns(3))", "number" => "1 + 1"]
+                    "known" => "add_steps(Steps(3))", "known_call" => "(iterate(Steps(3))::Tuple{Int,Int})[1]", "turns" => "add_turns(Turns(3))",
+                    "taken" => "add_taken(value)", "taken_items" => "add_taken_items(value)", "passed" => "add_passed(value)", "listed" => "add_listed(value)", "number" => "1 + 1"]
 const LOOP_TABLE = FormTable(LOOP_FORMS, "value::Walk", "Steps(3)")
 
 "The first method of `iterate` for a type, whose first element is `first`, and the second one, which gives each next number times `factor`."
@@ -240,13 +270,13 @@ const BAG_METHODS = """
     base = LOOP_TYPES * make_start("Turns", 1) * make_step("Turns", 1)
     own = make_start("Steps", 1) * make_step("Steps", 1)
     first_values = run_forms_in_julia(LOOP_TABLE, base * own)
-    open_forms = ["open", "pairs", "items", "first", "value", "closure"]
+    open_forms = ["open", "pairs", "items", "first", "value", "closure", "taken", "taken_items", "passed", "listed"]
     with_new_server(mktempdir()) do send
         check_program(program) = check_forms(send, LOOP_TABLE, program, first_values)
         first_outcomes, errors = check_program(base * own)
         @test isempty(errors) && all(==("passed"), values(first_outcomes))
         outcomes, errors = check_program(base * make_start("Steps", 5) * make_step("Steps", 2))
-        @test isempty(errors) && issetequal([test for (test, outcome) in outcomes if outcome == "passed"], ["test_turns()", "test_number()"])
+        @test isempty(errors) && issetequal([test for (test, outcome) in outcomes if outcome == "passed"], ["test_turns()", "test_listed()", "test_number()"])
         # An error in one of the two methods blocks each loop that can reach it.
         for result in ("", "::Union{Nothing,Tuple{Int,Int}}")
             @test first(check_program(base * make_start("Steps", 1, "size", result) * make_step("Steps", 1, "size", result))) == first_outcomes
@@ -262,5 +292,58 @@ const BAG_METHODS = """
         outcomes, errors = check_program(base * own * BAG_METHODS)
         @test isempty(errors) && outcomes == first_outcomes
         @test first(check_program(base * own)) == first_outcomes
+    end
+end
+
+# The program has no `iterate` at first. An edit gives the first one, and another edit deletes it again.
+@testset "an edit of the first own `iterate` changes `a, b = items` and `f(items...)`" begin
+    forms = """
+        struct Shelf
+            size::Int
+        end
+
+        function hide(value)
+            return Any[value][1]
+        end
+
+        function name_all(values...)
+            return string(values)
+        end
+
+        function take_two(items)
+            first, second = items
+            return name_all(first, second)
+        end
+
+        function pass_all(items)
+            return name_all(items...)
+        end
+
+        function test_take()
+            return take_two(hide(Shelf(2))) == "(1, 2)"
+        end
+
+        function test_pass()
+            return pass_all(hide(Shelf(2))) == "(1, 2)"
+        end
+
+        function test_array()
+            return take_two(hide([3, 4])) == "(3, 4)" && pass_all(hide((5, 6))) == "(5, 6)"
+        end
+        """
+    make_iterate(first) = "function Base.iterate(shelf::Shelf, state::Int = 0)\n    if state == shelf.size\n        return nothing\n    end\n    return (state + $first, state + 1)\nend\n"
+    with_both_servers() do ask
+        find_problems() = [problem["test"] => problem["outcome"] for problem in first(read_json_value(ask("test", "--all")))["problems"]]
+        ask("set", "--whole", "--all"; input = "# group main.gl\n" * forms)
+        without = sort(find_problems())
+        @test without == ["test_pass()" => "stopped", "test_take()" => "stopped"]
+        ask("set", "--all"; input = make_iterate(1))
+        @test find_problems() == []
+        ask("set", "--all"; input = make_iterate(2))
+        @test sort(find_problems()) == ["test_pass()" => "failed", "test_take()" => "failed"]
+        ask("set", "--all"; input = make_iterate(1))
+        @test find_problems() == []
+        ask("delete", "iterate(Shelf, Int)", "--all")
+        @test sort(find_problems()) == without
     end
 end

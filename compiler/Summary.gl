@@ -1360,6 +1360,7 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     # The steps have no order, so the values in the text go to their places one after the other, also in `a, b = b, a`.
     values = Int[]
     value = 0
+    elements = 0
     if source.kind == NODE_TUPLE
         for part in source.children
             push!(values, add_value_steps!(facts, checker, part))
@@ -1367,6 +1368,7 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     else
         value = add_value_steps!(facts, checker, source)
         add_part_throws!(facts, checker, source.type, length(target.children), node)
+        elements = add_elements_step!(facts, checker, node, value, source.type)
     end
     for index in 1:length(target.children)
         place = target.children[index]
@@ -1377,9 +1379,8 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
         part = 0
         if source.kind == NODE_TUPLE
             part = values[index]
-        elseif value != 0 && can_hold_object(checker.program, type)
-            part = make_value!(facts)
-            add_step!(facts, STEP_LOAD, part, value, node)
+        elseif can_hold_object(checker.program, type)
+            part = load_element!(facts, value, elements, node)
         end
         add_given_value_steps!(facts, checker, node, place, place.target, part, type)
     end
@@ -1941,9 +1942,13 @@ function add_loop_part_steps!(facts::LocalFacts, checker::FunctionChecker, node:
     if can_hold_object(checker.program, type)
         pass = node.target
     end
+    elements = add_elements_step!(facts, checker, node, pass, type)
     for index in 1:length(places)
         if places[index].target != 0 && type != 0
             add_pass_steps!(facts, checker, pass, get_read_type(checker, type, index), places[index].target, node)
+            if elements != 0
+                add_pass_steps!(facts, checker, elements, get_read_type(checker, type, index), places[index].target, node)
+            end
         end
     end
 end
@@ -2455,6 +2460,20 @@ function add_list_throws!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     end
 end
 
+# An element of the list `list`, or of the array `elements` that an own `iterate` filled. Each one is 0 when it holds no object, and so is the element of two such lists.
+function load_element!(facts::LocalFacts, list::Int, elements::Int, node::Node)
+    if list == 0 && elements == 0
+        return 0
+    end
+    element = make_value!(facts)
+    for source in [list, elements]
+        if source != 0
+            add_step!(facts, STEP_LOAD, element, source, node)
+        end
+    end
+    return element
+end
+
 # The objects that the parts of a tuple or of an array with lists can hold, with 0 for a part without one. `is_open` says that the run process reads the lists.
 function add_list_values!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node}, is_open::Bool)
     values = Int[]
@@ -2462,10 +2481,8 @@ function add_list_values!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = add_value_steps!(facts, checker, get_argument(part))
         if gives_elements(part) && get_argument(part).type == NAME_STRING
             value = 0                        # a character holds nothing of its text
-        elseif gives_elements(part) && value != 0
-            list = value
-            value = make_value!(facts)
-            add_step!(facts, STEP_LOAD, value, list, node)
+        elseif gives_elements(part)
+            value = load_element!(facts, value, add_elements_step!(facts, checker, part, value, get_argument(part).type), node)
         elseif !gives_elements(part) && is_open
             value = place_value!(facts, checker, value, get_argument(part).type, NAME_ANY, get_argument(part))
         end
@@ -4881,7 +4898,7 @@ function check_declared_end!(checker::FunctionChecker)
     if place != 0
         word = get_text(names, find_declaration(names, body, FACT_ENDS).children[1].name)
         add_declaration_warning!(checker, body, FACT_ENDS, combine_texts(["the ", word, " does not show that the method ends: ",
-            get_text(names, get_shown_convert(names, members[place])), " is in a cycle of calls without a measure or a depth"]))
+            get_text(names, get_written_call(names, members[place])), " is in a cycle of calls without a measure or a depth"]))
     end
 end
 
@@ -4907,7 +4924,7 @@ function check_number_calls!(checker::FunctionChecker, statement::Node, expressi
     for step in 1:length(steps.kinds)
         if steps.kinds[step] == STEP_CALL && has_number(members, steps.slots[step])
             insert_check_error!(checker, find_node(statement, steps.nodes[step]), combine_texts([user, " can not call ",
-                get_text(names, get_shown_convert(names, steps.slots[step])), ", which is in the cycle of calls of the method"]))
+                get_text(names, get_written_call(names, steps.slots[step])), ", which is in the cycle of calls of the method"]))
         end
     end
 end
@@ -5079,7 +5096,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         end
     elseif kind == STEP_CALL && summaries[facts.places[step]].is_known
         summary = summaries[facts.places[step]]
-        method = get_text(names, get_shown_convert(names, facts.slots[step]))
+        method = get_text(names, get_written_call(names, facts.slots[step]))
         outside = compute_changed_objects(solution, facts, step, summary.array_changed) & kept
         if !is_each_field_in(summary.fields, facts.declared_fields)
             outside = outside | (compute_changed_objects(solution, facts, step, summary.changed) & kept)
@@ -5110,7 +5127,7 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     if step >= 1 && step <= length(facts.kinds)
         node = find_node(tree, facts.nodes[step])
         if has_method_step(facts.kinds[step])
-            cause = combine_texts([get_text(names, get_shown_convert(names, get_shown_slot(names, facts.slots[step]))), describe_no(fact, true)])
+            cause = combine_texts([get_text(names, get_written_call(names, get_shown_slot(names, facts.slots[step]))), describe_no(fact, true)])
         elseif is_make_step(facts.kinds[step])
             name = get_number!(names, facts.fields[step])
             cause = describe_make(names, facts.kinds[step], name)

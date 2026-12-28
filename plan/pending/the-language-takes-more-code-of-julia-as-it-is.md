@@ -784,6 +784,10 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
 - **A saved store with a method such as `find(::Val{Symbol("test-book")})` could not load** (fault 268). `read_number_line` in [Load.gl](../../compiler/Load.gl) ended the types of a line of the file `numbers` at the first `)`, and here this is the one of `Symbol(…)`. The line
   of a method ends with its long number, so the types now end at the last `)` before it. The files stay as they were, so a store that `save` wrote before loads too. `LoadTest` and `SavedOriginsTest` have the symbols `test-book`, `git+file`, `==`, `a) b` and `) abcdefghij`, in both servers.
   In the text of an edit, `Val{:(==)}` is still no form of the language. `Val{Symbol("==")}` is.
+- **`kept, moved = tabs`, `for (a, b) in values` and `f(steps...)` stopped for a list of the program with its own `iterate`,** when only the run knew its type (fault 267). A `for` over the same value worked. Now these forms call `iterate` too, with the function `%list_elements` of the
+  language ([decision 205](../../documentation/design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). `IterateTest` compares 11 forms with 37 values with stock Julia, each form also in a method with a type parameter.
+  Three forms stay as they were: `a, b = shelf` with `shelf::Shelf` is an error of the edit, so is an abstract type of the program, and `NamedTuple{names}(items)` takes no own list, because Julia also needs `length` there. Julia gives `a` its value before it asks for `b`. Here, `a` keeps
+  its old value when an own `iterate` throws at the second element.
 
 ## 8. What the converter no longer needs
 

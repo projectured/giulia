@@ -151,6 +151,26 @@ function is_same_type_convert(names::TextTable, method::Int)
     return get_text(names, method) == SAME_TYPE_CONVERT
 end
 
+# The first `count` elements that the own `iterate` of a value gives, or all of them when `count` is 0, for `a, b = items`, `for (a, b) in values` and `f(items...)` with a value whose type only the run
+# knows (`compiler/Iteration.gl`). As in Julia, nothing asks for the state behind the last element that an assignment takes.
+const ELEMENT_FUNCTIONS = """
+    function list_elements(items::Any, count::Int)::Any
+        elements = Any[]
+        next = iterate(items)::Union{Nothing,Tuple,NamedTuple}
+        while next !== nothing
+            push!(elements, next[1])
+            if length(elements) == count
+                return elements
+            end
+            next = iterate(items, next[2])::Union{Nothing,Tuple,NamedTuple}
+        end
+        if count != 0
+            throw(BoundsError(items, length(elements) + 1))
+        end
+        return elements
+    end
+    """
+
 # The functions behind the calls `string(x; base = 16, pad = 2)` and `round(x; digits = 2)`, which `find_digits_type!` and `find_rounded_type!` write into the tree. They
 # compute what `base/intfuncs.jl` and `base/floatfuncs.jl` of Julia compute. A base below 0 gives each number its digits without a sign.
 #
@@ -376,6 +396,8 @@ function get_language_text(names::TextTable, name::Int)
         return PLACED_METHODS
     elseif is_print_helper(names, name) && find_helper_definition(names, NUMBER_FUNCTIONS, name) != 0
         return NUMBER_FUNCTIONS
+    elseif get_text(names, name) == LIST_ELEMENTS
+        return ELEMENT_FUNCTIONS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS
     end

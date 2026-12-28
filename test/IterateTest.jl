@@ -590,8 +590,8 @@ const OPEN_VALUES = ["Stack([1, 2, 3])", "Stack(Int[])", "Pairs(3)", "Head(1, He
 const OPEN_STATES = ["1", "2", "3", "0", "-1", "9223372036854775807", "nothing", "true", "false", "\"a\"", "Int32(1)", "End()"]
 
 @testset "a loop and a call of `iterate` with a value whose type only the run knows" begin
-    # `first, second = node` does not call `iterate` yet, and two nodes are never the same in two runs.
-    calls = ["$name(hide($value))" for name in ("walk", "walk_parts", "walk_twice", "step") for value in OPEN_VALUES if !(contains(name, r"parts|twice") && startswith(value, "Node"))]
+    # Two nodes are never the same in two runs.
+    calls = ["$name(hide($value))" for name in ("walk", "walk_parts", "walk_twice", "step") for value in OPEN_VALUES if !(name == "walk_twice" && startswith(value, "Node"))]
     append!(calls, ["string(walk_vector($value))" for value in ("Stack([1, 2])", "[4, 5]", "nothing", "Stack(Int[])")])
     append!(calls, ["walk_names(hide($value))" for value in ("Head(1, End())", "Money(3)", "Plain(1)", "End()")])
     @test find_call_differences(OPEN_ITERATES, calls) == []
@@ -602,4 +602,113 @@ const OPEN_STATES = ["1", "2", "3", "0", "-1", "9223372036854775807", "nothing",
     # A state of another type than the language gives ends the run, and no `catch` takes this end.
     differences = filter(((call, text),) -> !contains(text, r"^Giulia has no `iterate` of `.*` and `.*` yet, and Julia has one$"), find_call_differences(OPEN_ITERATES, calls))
     @test differences == []
+end
+
+# `a, b = items`, `for (a, b) in values` and `f(items...)` take the elements of a value whose type only the run knows, also from an own `iterate`.
+const TAKE_FORMS = OPEN_ITERATES * """
+    mutable struct Pen
+        first::Any
+        second::Any
+    end
+    function name_all(values...)
+        text = string(length(values))
+        for value in values
+            text = string(text, ";", name_item(value))
+        end
+        return text
+    end
+    function take_two(items)
+        first, second = items
+        return name_all(first, second)
+    end
+    function take_three(items)
+        first, _, third = items
+        return name_all(first, third)
+    end
+    function take_places(items)
+        pen = Pen(0, 0)
+        list = Any[0, 0]
+        pen.first, pen.second = items
+        list[2], list[1] = items
+        return name_all(pen.first, pen.second, list[1], list[2])
+    end
+    function take_typed(items)
+        first, second = items
+        return string(first + second)
+    end
+    function take_again(items)
+        first, second = 0, 0
+        for round in 1:3
+            first, second = items
+        end
+        return name_all(first, second)
+    end
+    function take_in_loop(items)
+        text = ""
+        for (first, second) in Any[items, (1, 2), items]
+            text = string(text, name_all(first, second))
+        end
+        return text
+    end
+    function take_known(items::Union{Stack,Vector{Int},Nothing})
+        first, second = items
+        return first + second
+    end
+    function take_in_closure(items)
+        action = ((first, second),) -> name_all(first, second)
+        return action(items)
+    end
+    function pass_all(items)
+        return name_all(items...)
+    end
+    function pass_more(items)
+        return name_all(0, items..., "a", items...)
+    end
+    function make_list(items)
+        return name_all((items..., 1), Any[items...], Any[1, items..., 2])
+    end
+    function catch_missing(items)
+        try
+            first, second, third, fourth, fifth = items
+        catch exception
+            return string(exception isa BoundsError, " ", typeof(exception))
+        end
+        return "all"
+    end
+    """
+const TAKE_NAMES = ["take_two", "take_three", "take_places", "take_typed", "take_again", "take_in_loop", "take_in_closure", "catch_missing", "pass_all", "pass_more", "make_list"]
+
+@testset "the facts of `a, b = items` and `f(items...)` with an own `iterate`" begin
+    types = "struct Taken\n    values::Vector{Int}\nend\n"
+    pop_first = "function Base.iterate(items::Taken, state::Int = 1)\n    if length(items.values) == 0\n        return nothing\n    end\n    return (pop!(items.values), 1)\nend\n"
+    for body in ("first, second = items\n    return 1", "for (first, second) in Any[items]\n    end\n    return 0", "return length((items..., 1))"), type in ("Any", "Union{Taken,Vector{Any}}")
+        keep(words, methods) = find_errors(ask_about(types * methods * "function check(items::$type)\n    keeps($words)\n    $body\nend\n"))
+        @test keep("ends, reads_only", "") == []
+        # The own `iterate` changes its value, and no rule says that it gives `nothing` at the end. The message names no function that the program does not have.
+        for (word, reason) in ("ends" => "the compiler can not say that this call ends", "reads_only" => "the compiler can not say what this call changes")
+            # The own `iterate` can also change the array of the loop.
+            word == "ends" && startswith(body, "for") && (@test contains(last(only(keep(word, pop_first))), "can change the array of the loop"); continue)
+            @test keep(word, pop_first) == [("check($type)", 3, "`check($type)` keeps `$word`, and $reason: it takes the elements with `iterate`, which selects its method when the program runs; test each value of an open type with `isa` first")]
+        end
+    end
+    keep(word) = last(only(find_errors(ask_about(types * pop_first * "function check(items)\n    keeps($word)\n    return length((items..., 1))\nend\n"))))
+    @test keep("makes_nothing") == "`check(Any)` keeps `makes_nothing`, and this call can make a value: it makes an array for the elements"
+    @test find_missing_facts(TAKE_FORMS, ["$name(hide(1))" for name in TAKE_NAMES]) == []
+end
+
+@testset "a value whose type only the run knows gives its elements to `a, b = items` and to `f(items...)`" begin
+    # Each function stands there a second time as a general code.
+    general = join("function general_$(match[1])(items::T) where {T}\n$(match[2])\nend\n" for match in eachmatch(r"^function (\w+)\(items\)\n(.*?)\nend$"ms, TAKE_FORMS) if match[1] in TAKE_NAMES)
+    # A list from `Endless` has no end, and stock Julia itself stops with a wrong instruction at `f(items...)` when `iterate` gives a tuple with names.
+    is_whole(name) = startswith(name, r"pass|make")
+    calls = ["$start$name(hide($value))" for start in ("", "general_") for name in TAKE_NAMES for value in OPEN_VALUES if !(is_whole(name) && value in ("Endless()", "Named()"))]
+    append!(calls, ["string(take_known($value))" for value in ("Stack([1, 2, 3])", "[4, 5]", "Stack([1])", "nothing")])
+    @test count("function general_", general) == length(TAKE_NAMES)
+    @test find_call_differences(TAKE_FORMS * general, calls) == []
+    # The run searches the memory at each new value, and the elements that wait for their place stay there.
+    @test withenv(() -> find_call_differences(TAKE_FORMS * general, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1") == []    # An exception that nothing catches has the text of Julia.
+    values = ["Stack([1])", "Stack(Int[])", "Head(1, End())", "Failing(0)", "Failing(1)", "Mixed()", "Lost()", "Rows(Tuple[(1,)])", "Plain(1)", "[1]", "nothing", "name_step"]
+    bodies = ["$name(hide($value))" for name in ("take_two", "take_three", "take_in_loop", "general_take_two", "pass_all") for value in values]
+    runs = join("function run_$place(text::String)\n    return $body\nend\n" for (place, body) in enumerate(bodies))
+    @test [(bodies[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in find_differences(TAKE_FORMS * general * runs, ["run_$place" => "a" for place in eachindex(bodies)])] == []
 end

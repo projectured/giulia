@@ -949,7 +949,7 @@ end
 function join_slots(names::TextTable, slots::Vector{Int})
     texts = String[]
     for slot in slots
-        push!(texts, get_text(names, get_shown_convert(names, slot)))
+        push!(texts, get_text(names, get_written_call(names, slot)))
     end
     return join_texts(texts, ", ")
 end

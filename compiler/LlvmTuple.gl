@@ -87,6 +87,9 @@ function write_sources!(writer::LlvmWriter, parts::Vector{Node}, values::Vector{
     for index in 1:length(values)
         part = parts[index]
         value = write_part_address!(writer, values[index], get_argument(part).type)
+        if part.kind == NODE_SPLAT
+            value = write_walked_value!(writer, part, value)
+        end
         address = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store ptr ", value, ", ptr ", address])
         mark = "0"
@@ -707,9 +710,10 @@ end
 function write_loop_parts!(writer::LlvmWriter, node::Node, value::String, type::Int)
     checker = writer.checker
     places = list_given_places(node)
+    walked = write_walked_value!(writer, node, value)
     walk = start_walk!(writer, type)
     for index in 1:length(places)
-        part = write_read_part!(writer, node, value, type, index, walk)
+        part = write_read_part!(writer, node, walked, type, index, walk)
         variable = places[index].target
         if variable != 0
             write_store_variable!(writer, variable, write_converted!(writer, part, get_read_type(checker, type, index), checker.variable_types[variable]))
@@ -779,9 +783,10 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
     value = write_value!(writer, source)
     has_values = source.kind == NODE_TUPLE
     parts = String[]
+    walked = write_walked_value!(writer, node, value)
     walk = start_walk!(writer, source.type)
     for index in 1:length(places)
-        part = write_read_part!(writer, node, value, source.type, index, walk)
+        part = write_read_part!(writer, node, walked, source.type, index, walk)
         push!(parts, part)
         if places[index].kind == NODE_NAME
             if places[index].target != 0
