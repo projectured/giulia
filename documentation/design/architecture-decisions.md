@@ -6748,6 +6748,21 @@ writes each new answer into the table `records`, with what it read. The next bui
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
 
+## 295. The log has one scoped value, which the start of a program gives
+
+**Built** ([log.gl](../../library/library/log.gl)). **The owner** agreed on 2026-12-28 to build the log of Julia in the library, with one global value for the logger of now, and then to the line at the start
+of a program, a proposal of the assistant.
+
+Julia keeps the global logger in a variable of the process. Giulia has no such variable ([decision 11](#11-no-global-state-and-no-macros-for-now)). So `LOG_PLACE` is a scoped value, and the start of a program gives it an object that `global_logger` changes:
+`with(LOG_PLACE => make_log_place()) do … end`.
+
+- **Why one value is enough:** `with_logger` gives the same scoped value another object, which holds the logger of the call and the place of the global logger. A task that starts in it gets this object too.
+- **A test starts with its own place,** so it can not change the logger of another test. In Julia, a test sees the logger that the test before it left.
+- **Without the place,** a line goes to `stderr` as in Julia. `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write, because nothing could keep the change. A silent loss of the change was no choice.
+- **Not chosen: a scoped value whose first value each run computes for itself.** A program would then need no line at its start, as in Julia. But it changes [decision 48](#48-scoped-values-and-no-other-global-state): each program could keep a state that no argument shows.
+- **Rejected: the logger in the environment of the process,** as `ENV` is outside of the program. The environment holds only texts, and a test that logs would need `declares(outside_effect)`.
+- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts and the loggers beside stock Julia.
+
 ## 296. A call that a run repeats finds its row with numbers
 
 **Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the work on a branch on 2026-12-28. The points below are proposals of the assistant. A call with open values, a property and a field by its name ask the table of
