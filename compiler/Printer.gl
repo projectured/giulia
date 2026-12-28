@@ -372,7 +372,7 @@ function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool, rest
     value = node.children[2]
     if is_enclosed || places.kind != NODE_TUPLE || !print_open_tuple!(printer, places, "", 2)
         print_value!(printer, places, false, 2)
-        if length(node.children) == 3
+        if has_written_type(node)
             print!(printer, "::")
             print_name!(printer, node.children[3].name)
         end
@@ -1097,11 +1097,30 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print!(printer, "(")
     print_list!(printer, values, first + 1, size)
     print!(printer, ") do")
-    if length(arguments) > 0
-        print!(printer, " ")
-        print_list!(printer, arguments, 1, 0)
-    end
+    print_do_arguments!(printer, arguments)
     print_closure_block!(printer, closure, indent)
+end
+
+# Print the arguments of a closure behind its `do`. The first one stays in this line, also when the line gets too long: behind a new line, it would be the first statement of
+# the block.
+function print_do_arguments!(printer::Printer, arguments::Vector{Node})
+    if length(arguments) == 0
+        return
+    end
+    print!(printer, " ")
+    column = get_next_column(printer)
+    for index in 1:length(arguments)
+        rest = 1
+        if index == length(arguments)
+            rest = 0
+        end
+        if index == 1
+            print_value!(printer, arguments[index], false, rest)
+        else
+            print!(printer, ",")
+            print_next_value!(printer, arguments[index], false, rest, " ", column)
+        end
+    end
 end
 
 # Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value.

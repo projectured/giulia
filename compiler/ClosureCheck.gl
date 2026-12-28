@@ -77,6 +77,7 @@ function list_closure_answers(checker::FunctionChecker)
             end
             append_number_field!(bytes, closure.required_count)
             append_field!(bytes, write_required_keywords(program.names, closure))
+            append_field!(bytes, make_closure_fields(program, checker.closure_uses[number]))
             append_text!(bytes, write_layout(program, closure.layout))
         end
         push!(answers, make_text(bytes))

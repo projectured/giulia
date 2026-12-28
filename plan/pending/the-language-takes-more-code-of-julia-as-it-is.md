@@ -780,6 +780,24 @@ What stays:
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
 
+### Four faults that the converted editor found
+
+- **A saved store with a method such as `find(::Val{Symbol("test-book")})` could not load** (fault 268). `read_number_line` in [Load.gl](../../compiler/Load.gl) ended the types of a line of the file `numbers` at the first `)`, and here this is the one of `Symbol(…)`. The line
+  of a method ends with its long number, so the types now end at the last `)` before it. The files stay as they were, so a store that `save` wrote before loads too. `LoadTest` and `SavedOriginsTest` have the symbols `test-book`, `git+file`, `==`, `a) b` and `) abcdefghij`, in both servers.
+  In the text of an edit, `Val{:(==)}` is still no form of the language. `Val{Symbol("==")}` is.
+- **`kept, moved = tabs`, `for (a, b) in values` and `f(steps...)` stopped for a list of the program with its own `iterate`,** when only the run knew its type (fault 267). A `for` over the same value worked. Now these forms call `iterate` too, with the function `%list_elements` of the
+  language ([decision 205](../../documentation/design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). `IterateTest` compares 11 forms with 37 values with stock Julia, each form also in a method with a type parameter.
+  Three forms stay as they were: `a, b = shelf` with `shelf::Shelf` is an error of the edit, so is an abstract type of the program, and `NamedTuple{names}(items)` takes no own list, because Julia also needs `length` there. Julia gives `a` its value before it asks for `b`. Here, `a` keeps
+  its old value when an own `iterate` throws at the second element.
+  The third child of an assignment has two meanings: in `name::Type = value` it is the type, and in a checked `a, b = value` it is the call of `%list_elements`. Each place that reads the type asks `has_written_type` in [Node.gl](../../compiler/Node.gl), because the count of the children does not tell
+  the two apart.
+- **A failed `value::T` or `if value` crashed the run with signal 11, or its reason named "an unknown type", when a `finally` or a `catch` threw the exception again** and nobody else took it (fault 275). The same occurred for the exception of a task. The field `expected` of a `TypeError`
+  has the open type `Type`, so its value lies in a box, and `stop_at_exception` in [Machine.c](../../runtime/Machine.c) read the field without the box. `ExceptionFieldTest` compares the reason of 40 expressions, each one thrown directly, after a `finally`, after a `catch` with `throw`, and after `rethrow()`.
+  No other exception had the difference: the field `type` of a `FieldError` has the type `DataType` and holds the address of the description itself. An `UndefRefError` has no fields, so after a second throw its reason says "an element or a field", and not which of the two.
+- **`set` refused a correct definition with "the content of a thing is not one definition", and a new store refused a program that `save` wrote** (fault 278). When a line was almost full, the printer started a new line before the first argument of a `do` block. There it is the first statement of
+  the block, and not an argument. Now the first argument always stays in the line of the `do` (`print_do_arguments!` in [Printer.gl](../../compiler/Printer.gl)), and a call that does not fit with it starts a new line as a whole. The store prints a definition with its long names, so `set` and `save`
+  met the fault at different lengths of a text. `PrinterTest` prints four forms of such a call with five lists of arguments at each length of the line, and `LoadTest` takes 90 lengths through `set`, `save`, `load` and `show`.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.

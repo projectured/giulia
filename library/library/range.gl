@@ -99,51 +99,6 @@ function Base.:(:)(start::Char, step::Int, stop::Char)::StepRange{Char,Int}
     return StepRange{Char,Int}(start, step, stop)
 end
 
-# The range of `range`, from three of the four values or fewer. With a first value, a last value and a count, Julia divides the way between the two, so its items are
-# numbers of the type `Float64`. The library has no such range, and throws.
-function range₈₉₅₉(start::Int, stop::Int;
-                   step::Union{Nothing,Int} = nothing)::Union{StepRange{Int,Int},UnitRange{Int}}
-    if step === nothing
-        return start:stop
-    end
-    return start:step:stop
-end
-
-function range₈₉₅₉(start::Int; stop::Union{Nothing,Int} = nothing,
-                   step::Union{Nothing,Int} = nothing,
-                   length::Union{Nothing,Int} = nothing)::Union{StepRange{Int,Int},UnitRange{Int}}
-    if stop !== nothing && length !== nothing
-        throw(ArgumentError("a range with a start, a stop and a length has items of the type Float64, and the library has no such range yet"))
-    elseif stop !== nothing
-        return range(start, stop; step)
-    elseif length === nothing
-        throw(ArgumentError("range needs a stop or a length"))
-    elseif step === nothing
-        return UnitRange(start, start + length - 1)
-    end
-    return StepRange(start, step, start + step * (length - 1))
-end
-
-function range₈₉₅₉(; start::Union{Nothing,Int} = nothing, stop::Union{Nothing,Int} = nothing,
-                   step::Union{Nothing,Int} = nothing,
-                   length::Union{Nothing,Int} = nothing)::Union{OneTo{Int},StepRange{Int,Int},UnitRange{Int}}
-    if start !== nothing
-        return range(start; stop, step, length)
-    elseif stop !== nothing && length !== nothing
-        if step === nothing
-            return UnitRange(stop - length + 1, stop)
-        end
-        return StepRange(stop - step * (length - 1), step, stop)
-    elseif step !== nothing
-        throw(ArgumentError("range needs a start, or a stop and a length, beside its step"))
-    elseif stop !== nothing
-        return OneTo(stop)
-    elseif length !== nothing
-        return OneTo(length)
-    end
-    throw(ArgumentError("range needs a start, a stop or a length"))
-end
-
 # The last item of a range with a step. The rests by the step give the distance to `stop`, because the difference of two numbers can be larger than the largest `Int`. The end of an empty
 # range is the number before its start, against the direction of the step.
 function find_last_item₇₂₁₃(start::Int, step::Int, stop::Int)::Int
@@ -185,6 +140,8 @@ end
 function last₇₁₇₆(range::R)::T where {T, R<:AbstractRange{T}}
     return range.stop
 end
+
+function step₇₂₁₅ end
 
 function step₇₂₁₅(range::StepRange{T,S})::S where {T, S}
     return range.step
@@ -303,7 +260,7 @@ function Base.copy(range::R)::R where {R<:AbstractRange}
 end
 
 function reverse₇₁₇₇(range::R)::StepRange{T,Int} where {T, R<:OrdinalRange{T,Int}}
-    return last(range):(-step(range)):first(range)
+    return StepRange{T,Int}(last(range), -step(range), first(range))
 end
 
 function Base.show(io::IO, range::UnitRange{T}) where {T}
@@ -445,9 +402,9 @@ end
 # The range with a start, a step and a count of items.
 function find_part₇₂₁₉(start::T, step::Int, count::Int)::StepRange{T,Int} where {T}
     if count == 0
-        return start:step:(start - sign(step))
+        return StepRange{T,Int}(start, step, start - sign(step))
     end
-    return start:step:(start + (count - 1) * step)
+    return StepRange{T,Int}(start, step, start + (count - 1) * step)
 end
 
 # The characters of a text from the one that starts at the first place to the one that starts at the last place. A part of a text gives a part.

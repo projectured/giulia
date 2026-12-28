@@ -12,7 +12,8 @@
 # The upper half of the word with the place of the list of calls is the place in bytes of the types in the braces, or 0. A type of the program with type
 # parameters has them, each type of an array that leaves its elements open, such as `Vector{<:Item}`, and each abstract type of the arrays, such as `AbstractVector{Item}`: the type
 # number of the name, or 0 for `Vector` and 1 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. A number of
-# dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one.
+# dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one. A struct that leaves a type parameter open has the
+# number of its fields behind them, and the type of each one, for `fieldtype(Box, name)`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # Each tuple in the place of an open type has the type number of the slot `type Tuple`, and its own types lie in the value (`LlvmTuple.gl`). So the description of
@@ -218,6 +219,9 @@ function compute_description(program::Program, slot::Int)
         braces_place = 8 * (start + length(julia))
         add_braces!(program, type, slots, julia)
     end
+    if is_open_struct(program, type)
+        add_open_field_types!(program, type, slots, julia)
+    end
     if program.needed != 0
         return ""
     end
@@ -255,6 +259,22 @@ function list_described_supertypes(program::Program, type::Int)
         end
     end
     return found
+end
+
+# Add the number of the fields of a struct that leaves a type parameter open, and the type number of each one, or 0 for a type that is no value of the language.
+function add_open_field_types!(program::Program, type::Int, slots::Vector{Int}, words::Vector{String})
+    field_types = Int[]
+    if is_layout_valid(ask_stored_layout(program, get_type_name(program.names, type)))
+        field_types = list_open_field_types(program, type)
+    end
+    push!(words, make_number_text(length(field_types)))
+    for field_type in field_types
+        if field_type == 0
+            push!(words, "0")
+        else
+            push!(words, add_type_slot!(program.names, slots, field_type))
+        end
+    end
 end
 
 # Whether the description of a type has the types in its braces: a type of the program with type parameters, a type of an array that leaves its elements open, or an abstract

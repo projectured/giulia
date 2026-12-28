@@ -182,7 +182,9 @@ end
 # `find_made_method`. An obstacle and a walk to an error name this definition.
 function find_made_definition(program::Program, slot::Int)
     names = program.names
-    if has_slot_start(names, slot, NEW_SLOT_START)
+    if is_braces_constructor(names, slot)
+        return get_type_family(names, find_function_name(program, get_inner_slot(names, slot)))
+    elseif has_slot_start(names, slot, NEW_SLOT_START)
         return find_function_name(program, get_inner_slot(names, slot))
     elseif has_slot_start(names, slot, FIRST_SLOT_START)
         return get_scoped_name(program, slot)

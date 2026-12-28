@@ -1025,9 +1025,21 @@ static TupleNames *find_tuple_names(const char *names, int64_t count, int64_t sy
     return added;
 }
 
-// The names of the fields of a new type. An array and a tuple without names have none.
+// The fields that Julia gives to an array, as `list_julia_fields` of `compiler/OpenField.gl` has them.
+static Text *get_array_fields(void) {
+    static const char NAMES[] = {JULIA_FIELD_MARK, 'r', 'e', 'f', '\n', JULIA_FIELD_MARK, 's', 'i', 'z', 'e', 0};
+    static Text *fields;
+    if (fields) return fields;
+    fields = allocate(1, sizeof *fields + sizeof NAMES);
+    fields->count = sizeof NAMES - 1;
+    memcpy(fields->bytes, NAMES, sizeof NAMES);
+    return fields;
+}
+
+// The names of the fields of a new type. A tuple without names has none.
 static Text *find_made_fields(char **table, const MadeType *type) {
     if (type->forms_slot) return get_machine(table)->field_names[type->forms_slot];
+    if (type->kind == VALUE_ARRAY || type->open_struct) return get_array_fields();
     if (type->kind != VALUE_NAMED_TUPLE) return find_tuple_names("", 0, 0)->fields;
     const Text *names = get_part_names(type->names);
     return find_tuple_names(names->bytes, names->count, type->names->fields[2 * type->names->count])->fields;
