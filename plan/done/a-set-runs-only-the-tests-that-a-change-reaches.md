@@ -1,7 +1,7 @@
 # A `set` runs only the tests that a change reaches
 
 > **Status (2026-12-28): complete, all three steps are built.** The owner approved the plan with the change of the two sentences of [section 3](#3-the-rules) on 2026-12-28. The limits and the names of commands
-> and fields are proposals of the assistant, approved with the plan. The land needs a word of the owner.
+> and fields are proposals of the assistant, approved with the plan. The owner approved the land on 2026-12-28.
 
 ## 1. The goal
 
@@ -70,7 +70,7 @@ search made a `WeakRef` empty.
 | Decision 180: "**A test that declares `outside_effect` has the clocks of the system, and it runs each time.**" | "**A test that declares `outside_effect` has the clocks of the system. Its result stays until a name of its record changes, and it can be old when the run touched the outside.**" |
 | Decision 49: "**The store keeps no result of a test** in which a search made a `WeakRef` empty." | "**A result of a test in which a search made a `WeakRef` empty can be old.**" |
 
-**Three more texts follow from them.** The owner did not see these in the approved plan, so the report before the land names them:
+**Three more texts follow from them.** They were not in the approved plan. The owner approved them with the land on 2026-12-28:
 
 - **The invariant "The result of a test depends only on the code"** in [architecture-invariants.md](../../documentation/rule/architecture-invariants.md): "A result that the machine can change is not kept." becomes "A
   result that ended at a limit of the machine is not kept, and an answer counts each kept result that something outside of the program can change."
