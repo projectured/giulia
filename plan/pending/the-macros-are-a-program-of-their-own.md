@@ -783,7 +783,7 @@ The branch got the changes of the branches that land before it (2026-12-28). Two
   the source of `functions-and-keywords`, and 584,208 and 583,968 kB for that of this branch. The largest memory of the compile, 562,412 kB, has the same cause. The owner accepted the two values as new records on 2026-12-28.
 - **The other measures that compile the source of the compiler** are 1.8 to 3.6 % worse than the records of `functions-and-keywords`, as the owner accepted on 2026-12-27. For the old source of 2bb1785, the compiler needs 1.2 % fewer instructions.
   No other row is 2 % worse. These are the rows of 38abd174c. The faster search for the row of a call, which lands together with the macros, makes a round of `DictionaryCopies` 30 % cheaper.
-- **The seed has 5,719,108 bytes,** 2.4 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,345 definitions, and an executable that calls it gets 620,864 bytes larger.
+- **The seed has 5,719,236 bytes,** 2.4 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,345 definitions, and an executable that calls it gets 620,928 bytes larger.
 
 ### The parts
 
