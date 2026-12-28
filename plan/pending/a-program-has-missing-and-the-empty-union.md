@@ -1,7 +1,7 @@
 # A program has `missing` and `Union{}`
 
 This is step 4 of [the language takes more code of Julia as it is](the-language-takes-more-code-of-julia-as-it-is.md). The owner approved the step on 2026-12-27, on a branch, without a land and without a push. The branch is
-`missing-and-empty-union`. It starts at `computed-constants`, because `missing` is a computed constant.
+`missing-and-empty-union`. It holds `main` with `computed-constants`, because `missing` is a computed constant, and `fault-place`.
 
 ## 1. The problem
 
@@ -133,7 +133,10 @@ proposal is to leave it out until a program needs it.
     They found the case of a type parameter with a limit in section 7. They also found two methods for which `typeintersect` of stock Julia fills the stack, so the comparison leaves out such a pair.
   - [x] The machine code of an open `==`, `!=`, `<`, `+`, `===` and `isequal` is the same as on `computed-constants`, byte for byte, in nine functions.
   - [ ] The comparison `questions`. It needs 6.5 GB for a process.
-  - [ ] The seed and the exact measures, after the land of `computed-constants`. Then also `language` and `library` of the folder `comparison`, whose server starts from the seed.
+  - [x] The seed, equal in two rounds. `CloneTest` passes with 94 % of its limit. `language` and `library` of the folder `comparison`, with the rounds of a land in one process, show no difference from stock Julia.
+  - [x] The exact measures (2026-12-28): no row is more than 2 % worse than `main`. The largest real difference is `set --whole` with +1.4 %. `giulia` is 896,536 bytes, which is 4,248 more than with `fault-place`, and the compiler as a file has 8,448 bytes more.
+    A round of `DictionaryCopies` needs 1.0 % more instructions. One run had +10.1 % and +9.4 % for an edit with its tests. Three more runs of this branch and of `fault-place` in turn gave equal numbers: these rows sometimes jump by 6 million instructions, also on other branches since 2026-12-28 at 02:00.
+  - The merge with `main` found one fault: the print of a union has its order from the compiler since fault 157, and this rule did not know `Missing`. Now `Missing` stands before `Nothing` there too.
 
 ## 7. What the question for the land names
 
