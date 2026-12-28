@@ -2425,8 +2425,6 @@ The number is fixed.
     message "no pass of this list gives an element" stood also at a list whose loop calls a function with an error; now it stands only at a list without a pass.
 - [x] **B3: one function for the type of a list.** Done on 2026-12-28: `widen_element_type` stands beside `promote_types` in `runtime/PromotedType.h`, and both use the same functions for `Nothing`. The code gives both the same list of types.
   The compiler gives the list a type above each type of the run: `Vector{<:Item}` for elements below `Item` (`find_joined_limit`).
-  The text before the merge: `places-with-two-types` brings `runtime/JoinedType.h` with `join_types`, and `find_element_type` for `[a, b]` with open values. A list from a rule widens its type with `promote_typejoin`, and
-  `[a, b]` promotes its values. So `widen_element_type` and `collect_rule` come beside them, and `join_types` stands one time.
 - [ ] **B4: the comparison.** `ListRuleTest.jl` with stock Julia, with exact and with open types; the empty lists with the type of Giulia written in the test; and random lists from a rule in `RandomLanguageProgram.jl`.
 - [ ] **B5: the seed, the exact measures and the comparison of the library.** No row can be more than 2 % worse than `main` without a word of the user. A program without a list from a rule keeps its code.
 - [ ] **B6: the report,** and the question for the land.
