@@ -201,8 +201,10 @@ end
 | 2 | `read_size(Absent())` is `0` | as Julia | an error of the edit: "first is Absent, the value gives Int" |
 | 3 | `count_bytes("abc")` is `3`, and `count_bytes(Absent())` throws a `MethodError` | as Julia | an error of the edit: "ncodeunits needs String, text gives Absent" |
 
-- *Program 2 is correct in Julia.* The branch refuses it because a variable with values of two types is an error, as the owner decided on 2026-12-26: "yes, keep it an error, with limit::Any = 1". The form
-  `first::Any = size` is not on `main` yet, so the program needs a second variable today. The branch `places-with-two-types` has it.
+- *Program 2 is correct in Julia.* The branch refuses it because a variable with values of two types is an error, as the owner decided on 2026-12-26: "yes, keep it an error, with limit::Any = 1".
+  - `main` refuses the same program today when its test is `size isa Absent`, with the same message. So M7 gives `=== Absent()` the effect that `isa Absent` has.
+  - With `nothing` in place of `Absent()`, both accept it, because a type joins with `Nothing`.
+  - The branch `places-with-two-types` keeps the error, because `Absent` and `Int` are two other types. It accepts `first::Union{Absent,Int} = size` and `first::Any = size`. Without this branch, the program needs a second variable.
 - *Program 3 has a real mistake,* and the edit now shows it before the run.
 - *Not measured:* how many methods of ProjecturEd have the form of program 2 or 3. The next complete run of the converter with this branch shows it.
 
