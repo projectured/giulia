@@ -118,7 +118,7 @@ or removes one.
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
-| `records` | all known answers: what a question read, with the answers, and what it gives |
+| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
