@@ -74,6 +74,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
+    keep_build_answers!(bound)
     write_executable(path, executable.bytes)
     writer = make_json_writer()
     open_object!(writer)
@@ -91,6 +92,22 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     end
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them.
+function keep_build_answers!(bound::BoundProgram)
+    program = bound.program
+    store = program.store.store
+    if program.store.safety_level >= 0 || length(program.answered) == 0
+        return
+    end
+    start_writing!(store)
+    if !is_program_current(bound)
+        cancel_writing!(store)
+        return
+    end
+    write_records!(program)
+    end_writing!(store)
 end
 
 function refuse_executable(reason::String)
