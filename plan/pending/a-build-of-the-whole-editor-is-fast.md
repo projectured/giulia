@@ -56,7 +56,7 @@ A program with many methods behind open calls shows the growth. These are the in
     Each check also has 9 questions `ASK_SIGNATURE` that the other one does not have. No kept answer reads them: the first try of a function that waits for another one asks them, so the order of the work decides which ones a store has.
   - [x] The numbers of the first check and of the small edits ([section 5](#5-the-stored-list-of-the-methods)).
   - [x] The numbers of a build, with 8 processors and with 1. Section 7.
-- [ ] **Step 6: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
+- [ ] **Step 6: a build after a change of one function.** Section 8 has the cause and a proposal, which waits for a word of the owner.
 - [ ] **Step 7: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
 
 A later table compares the whole editor in both languages, when the editor runs in both: the first build, a change of an agent, the start, the memory, a key and a draw.
@@ -154,3 +154,26 @@ load of the machine 6 to 12.5. Each cell has the time and the instructions of th
 - **The answers are equal.** All 865,468 answers that both stores have are the same. The store with the list has 35,062 lists more. Six questions `ASK_SIGNATURE` stand in one store only.
 - **The two files are not equal, and only by numbers.** The file holds for each name the number that the compiler gave to it in memory. With the list, two names come earlier, so 11,913 of the
   11,972 numbers are 2 higher, and the file is 64 bytes shorter. The files of 8 processors and of 1 processor are equal byte for byte.
+
+## 8. A build after a small change
+
+The goal is 10 s, and it needs 13 to 17 s. The samples are from 2026-12-28, for the build after another body of `get_document_title`, one processor, 4 GB, commit b158d0969 with the stored list: 14.6 s, 114 G instructions, 881 samples. A part
+of a sample can have an error of about 3 %, and the parts lie in each other.
+
+| Part | Share | What it does |
+| --- | --- | --- |
+| `find_executable_slots` | 77 % | the search for the 132,213 functions of the file |
+| `compute_record!`, mostly in this search | 47 % | it makes answers that the store does not have |
+| `load_records!` | 35 % | it reads what the stored answers depend on |
+| `accept_methods!` | 10 % | it compares the methods with the types of the values |
+| `make_code_image` | 4 % | it joins the machine code, which is stored |
+
+- **The cause:** the executable needs the direct code of each selection, `ASK_DIRECT_CODE`. A check does not ask for it, and a build writes no answer into the store. The store has 29,034 slots of selections and no direct code. So each build makes
+  these codes again, also when nothing changed.
+- **A proposal of the assistant:** a build writes the answers that it made into the store, as a new check of the same program. `update_libraries!` in [Library.gl](../../server/Library.gl) already does this for a new version of a library. The next build
+  then makes only the codes that changed.
+- **The risk:** an edit must not make these codes again, because only a build needs them. The exact measure `first-set` guards the number of answers of an edit. So the check of an edit must drop such an answer when it changes, and the next build
+  makes it.
+- **What it can give:** at most the 47 %, so about 7 s of 14.6 s. The stored answers must be read then, which costs a part of it again. This is an estimate and no measure.
+- **Not in the proposal:** a stored list of all functions of the last build. It could save more of the search, but it is a larger change. It comes only when the goal is not reached.
+- **An open observation:** in the night, one build in a server that was started again got no answer for 5 minutes, and the server used no processor time. The same store answered a build in 22 s after another start. The cause is not known.
