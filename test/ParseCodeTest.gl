@@ -1,0 +1,72 @@
+# Tests of `parse_code`, the parser as a function for a program. `ParseCodeTest.jl` compares its trees with those of the parser of Julia.
+
+function is_code(text::String, code::String)
+    return repr(parse_code(text)) == code
+end
+
+# Whether a text is an error at a line, with a message.
+function is_wrong_code(text::String, line::Int, message::String)
+    try
+        parse_code(text)
+    catch exception
+        if exception isa CodeException
+            return exception.line == line && exception.message == message
+        end
+        rethrow()
+    end
+    return false
+end
+
+function test_code_of_a_literal()
+    return is_code("12", "12") && is_code("1.5", "1.5") && is_code("1.5f0", "1.5f0") && is_code("true", "true")
+end
+
+function test_code_of_a_text_and_a_character()
+    return is_code("\"wrap\"", "\"wrap\"") && is_code("'a'", "'a'") && is_code("'é'", "'é'") && is_code("'\\n'", "'\\n'")
+end
+
+function test_code_of_a_name_and_a_symbol()
+    return is_code("limit", ":limit") && is_code("nothing", ":nothing") && is_code(":limit", "Code(:quote, Any[:limit])")
+end
+
+function test_code_of_a_call()
+    return is_code("limit + 1", "Code(:call, Any[:+, :limit, 1])") && is_code("wrap(limit, \"a\"; size = 2)",
+        "Code(:call, Any[:wrap, Code(:parameters, Any[Code(:kw, Any[:size, 2])]), :limit, \"a\"])")
+end
+
+function test_code_of_a_field()
+    return is_code("point.x", "Code(:., Any[:point, Code(:quote, Any[:x])])")
+end
+
+function test_code_of_a_statement()
+    return is_code("if a\n    b = 1\nend", "Code(:if, Any[:a, Code(:block, Any[Code(:(=), Any[:b, 1])])])")
+end
+
+function test_code_of_a_definition()
+    return is_code("struct Point <: Shape\n    x::Int\nend",
+        "Code(:struct, Any[false, Code(:<:, Any[:Point, :Shape]), Code(:block, Any[Code(:(::), Any[:x, :Int])])])")
+end
+
+function test_code_of_a_quote()
+    return is_code(":(\$a + 1)", "Code(:quote, Any[Code(:call, Any[:+, Code(:\$, Any[:a]), 1])])")
+end
+
+function test_code_has_no_lines()
+    return is_code("begin\n\n    a()\nend", "Code(:block, Any[Code(:call, Any[:a])])")
+end
+
+function test_parts_of_a_code()
+    code = parse_code("limit + 1")
+    if code isa Code
+        return code.head === :call && code.args[2] === :limit && length(code.args) == 3
+    end
+    return false
+end
+
+function test_text_without_one_code_is_an_error()
+    return is_wrong_code("", 1, "the text has no code") && is_wrong_code("a\nb", 2, "the text has more than one expression, statement or definition")
+end
+
+function test_wrong_text_has_the_message_of_the_compiler()
+    return is_wrong_code("try\n    a()\nend", 3, "a `try` needs a `catch` or a `finally`") && is_wrong_code("struct Point\n    x::Int\n    x::Int\nend", 3, "there are two fields with the name x")
+end

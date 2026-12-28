@@ -1008,6 +1008,7 @@ static int64_t find_shortened_braces(char **table, const MadeType *type) {
 
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
+    clear_near_rows();                  // the next new types get the same numbers
     Machine *run = get_machine(table);
     while (made_count > ready_count) {
         int64_t type = SLOT_LIMIT + made_count--;
@@ -1133,6 +1134,9 @@ typedef struct KeptTypes {
 
 // The lowest bit in the address of such a list. A code that uses its type parameters as types tests it at its start.
 enum { TUPLE_LIST_MARK = 1 };
+
+// The place of the types of such a list, without the mark.
+static const int64_t *get_kept_types(const int64_t *selected) { return (const int64_t *)((uintptr_t)selected & ~(uintptr_t)TUPLE_LIST_MARK); }
 
 static KeptTypes *kept_types;
 

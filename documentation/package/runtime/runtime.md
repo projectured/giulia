@@ -143,6 +143,22 @@ For a tuple, a method with type parameters can need the types of the parts, whic
 "not in the language yet" (`check_tuple_selection`).
 
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
+The time limit can end a run in the middle of a new row, and the process of a program continues with the next step. So a new room is written after its memory, the key is counted before its row, and the address of the block is written
+last: a row without it is empty.
+
+### The near rows
+
+Before the table of selections, a search looks at one place of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
+words of numbers. The first word has the use (a call, a field, a called field or a property), the slot and the number of the first type. The second word has the numbers of the other types, or the address of the
+name. So a call that finds its row there reads no description, no name and no block of methods.
+
+- **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
+  method, and a call with more numbers than the key can hold always ask the table of selections.
+- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
+  behind this table in the same memory, so a program with few calls writes into no more pages.
+- **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
+  made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).
+- **They hold only for the program table of the run.** The two tables of a traced run have other code for the same slots, so a traced run asks only the table of selections.
 
 ### A test with a type that leaves a part open
 
@@ -275,7 +291,7 @@ so `fieldtype` ends the run there. Another mark, without a name, stands for a fi
 
 A closure has the names of the variables that it uses, sorted, because Julia has the fields of a closure in this order. Its description has the variables in the order of their first use. So one more line behind the names has the place of each one in the
 description, such as `+2 1`, and `find_variable_place` reads it. A variable that Julia keeps in a `Core.Box` has the mark of a field that only Julia has: `fieldnames` gives its name, and a read ends the run. A local function that uses its own name is such a
-field of itself, with the place 0. The names come from the text of the whole method, so the check of the method writes them into the answer about the closure (`ASK_CLOSURE`), and a request only reads them. A use with the name in the text, such as `item.size`, never takes a variable of a closure, because its code has the type of the fields of the structs with this name (`refuse_variable`).
+field of itself, with the place 0. A closure with keywords has only the names of the variables that a default value uses. Before them stands the mark without a name, for the second function that Julia has as the first field. The names come from the text of the whole method, so the check of the method writes them into the answer about the closure (`ASK_CLOSURE`), and a request only reads them. A use with the name in the text, such as `item.size`, never takes a variable of a closure, because its code has the type of the fields of the structs with this name (`refuse_variable`).
 
 A struct that leaves a type parameter open, such as `Box`, has the names of the fields of its definition. Its description has no places of fields, because no value has this type. Behind the types in the braces, it has the number of the
 fields and the type number of each one, which the compiler finds with `list_open_field_types`. The number 0 stands for a type that has a `where` in Julia, and `fieldtype` ends the run there. A type of this form that the run made, such as

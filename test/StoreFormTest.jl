@@ -245,6 +245,22 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
         end
     end
 
+    # The first start changes the mode of the new file, and SQLite refuses this while another program reads the file.
+    @testset "a first start waits for a program that reads the store" begin
+        mktempdir() do folder
+            reader = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            foreach(command -> run_query!(reader, command), ("BEGIN", "SELECT COUNT(*) FROM sqlite_master"))
+            end_of_read = Timer(_ -> run_query!(reader, "COMMIT"), 0.5)
+            process = start_new_server(folder; seed = 1)
+            try
+                @test !isopen(end_of_read)
+                @test contains(last(send_command(folder, "set", "main"; input = make_own("own"))), "\"errors\": []")
+            finally
+                kill(process, Base.SIGKILL), wait(process), Giulia.close_database!(reader)
+            end
+        end
+    end
+
     # An edit that changes a struct and a method of its name changes the list of its fields and methods two times.
     @testset "the fields of a struct keep the order of its text" begin
         mktempdir() do folder

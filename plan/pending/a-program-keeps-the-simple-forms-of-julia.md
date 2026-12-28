@@ -223,7 +223,7 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | `@assert`, `@isdefined`, a default value of a field | A macro makes them. | [the macros](the-macros-are-a-program-of-their-own.md) for a macro of a program and for the default value; no plan for the macros of `Base` |
 | `@atomic` before a field | It has an effect with threads. | step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |
 | a name with other letters, such as `α` or `x₀` | It needs the table of the letters of Unicode, and a rule for two texts of one name. The editor has no such name, and 2,850 of the 16,651 files of the packages use such a letter. | no plan |
-| a closure with a default value or a keyword | It needs more than one method for a closure. | no plan |
+| a closure with a keyword | A closure has a code for each set of keywords. | step 10 of [more code of Julia](the-language-takes-more-code-of-julia-as-it-is.md) |
 | `missing`, `Some` | They are values of the library. | no plan names `missing` |
 
 ## 8. Risks

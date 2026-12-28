@@ -402,13 +402,16 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("merge", "agent-a", "main", "-"; input = set_wrap(70)) ==
                 (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0, """ *
                        """"tests": {"passed": 4, "problems": [], "blocked": [], "compiled_count": 1, "ran_count": 3}}""")
-            ask("merge", "main", "agent-a"), ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
+            ask("merge", "main", "agent-a")
+            @test ask("merge", "agent-a", "main", "-"; input = set_wrap(75)) ==
+                (false, """{"error": "main has all edits of agent-a already, so there is no conflict to decide; `giulia set` and `giulia delete` change a definition"}""")
+            ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
             @test first(ask("merge", "agent-a", "main", "wrap(Int)"))
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
