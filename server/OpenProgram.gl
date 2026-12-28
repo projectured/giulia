@@ -162,6 +162,7 @@ end
 # A program of the store in the memory, with nothing loaded yet.
 function open_program(store::Store, number::Int)::BoundProgram
     program = make_program()
+    program.order_seed = read_program_number(get_environment("GIULIA_ORDER_SEED"))
     link = program.store
     link.store = store
     program.part_names = store.part_numbers
@@ -238,7 +239,7 @@ function check_again!(bound::BoundProgram)
     end_writing!(link.store)
 end
 
-# Answer the functions of the slots with a tree that the compiler makes, as `answer_made_slots!` does, and list each question of the program for the check. An
+# Answer the functions of the slots with a tree that the compiler makes, as `order_states!` does, and list each question of the program for the check. An
 # answer that the store confirms is in no list of new answers, so the list has all questions, and it starts again when these answers brought more of them.
 function answer_all_made_slots!(program::Program)
     count = 0
@@ -248,7 +249,7 @@ function answer_all_made_slots!(program::Program)
         for number in 1:count
             push!(program.answered, number)
         end
-        answer_made_slots!(program)
+        order_states!(program, false)
     end
 end
 

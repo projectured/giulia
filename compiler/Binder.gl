@@ -630,6 +630,7 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
             end
         end
     end
+    others = Int[]
     for place in first:length(program.answered)
         question = program.questions[program.answered[place]]
         if question.kind == ASK_FUNCTION && question.mark != mark && question.answer > 0
@@ -638,10 +639,14 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
             if text != "" && length(read_function_answer(program, text).field_nodes) > 0
                 index = find_slot_method(bound, question.name)
                 if index != 0 && length(load_thing!(bound, index).open_fields) > 0
-                    push!(users, index)
+                    push!(others, index)
                 end
             end
         end
+    end
+    # The answers come in the order of the work, and the methods must have an order that does not depend on it.
+    for index in sort_things(bound, others)
+        push!(users, index)
     end
     return users
 end

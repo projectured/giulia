@@ -693,6 +693,7 @@ end
 # The program 0, which has nothing. A merge of two programs from two git repositories starts from it.
 function open_empty_program(store::Store)
     program = make_program()
+    program.order_seed = read_program_number(get_environment("GIULIA_ORDER_SEED"))
     link = program.store
     link.store = store
     link.collect_count = read_collect_count(store)

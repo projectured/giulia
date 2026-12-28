@@ -114,6 +114,7 @@ function find_answered_slots!(questions::Questions, previous::Program)
         slots = [program.names.texts[name] for name in names]
     end
     empty!(program.answered)
+    empty!(program.asked)
     questions.listed = questions.known
     return slots
 end

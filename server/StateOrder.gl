@@ -1,0 +1,91 @@
+# The order in which a write of a check stores the states of its questions. The numbers of the new names, texts and records come from this order. So it depends only on the program and on the questions that
+# the request asked itself, and not on the order in which the answers came: a check that finds its answers in another order writes the same rows.
+mutable struct StateOrder
+    places::NumberMap                        # 1 for a question of `program.answered` without a place in the order, and 2 for one with a place
+    noted_count::Int                         # so many questions of `program.answered` are in `places`
+    asked_count::Int                         # so many questions of `program.asked` have a place, with all that they read
+    left_count::Int                          # so many questions of `program.answered` had their turn in `place_left_questions!`
+    numbers::Vector{Int}                     # the questions in their order
+end
+
+# Give each question that got another record or another input a place, and answer the functions of the slots with a tree that the compiler makes. First come the questions that the request asked, each one
+# with all that it reads. Then come the others that the store must have (`place_left_questions!`). A computation that stops can ask a question that its last run does not ask. When no
+# record names such a question, it gets no place.
+function order_states!(program::Program, has_parent::Bool)::Vector{Int}
+    order = StateOrder(make_number_map(), 0, 0, 0, Int[])
+    has_own_property = length(ask_methods(program, NAME_GETPROPERTY)) + length(ask_methods(program, NAME_SETPROPERTY)) > 0
+    place_asked_questions!(order, program)
+    place_left_questions!(order, program, has_parent)
+    index = 1
+    while index <= length(order.numbers)
+        while index <= length(order.numbers)
+            answer_made_slots!(program, order.numbers[index], has_own_property)
+            place_asked_questions!(order, program)
+            index = index + 1
+        end
+        place_left_questions!(order, program, has_parent)
+    end
+    return order.numbers
+end
+
+# Write down the questions that got an answer since the last call.
+function note_answered_questions!(order::StateOrder, program::Program)
+    while order.noted_count < length(program.answered)
+        order.noted_count = order.noted_count + 1
+        number = program.answered[order.noted_count]
+        if find_value(order.places, number) == 0
+            set_value!(order.places, number, 1)
+        end
+    end
+end
+
+# Give a place to the questions that the request asked since the last call, in the order in which it asked.
+function place_asked_questions!(order::StateOrder, program::Program)
+    note_answered_questions!(order, program)
+    while order.asked_count < length(program.asked)
+        order.asked_count = order.asked_count + 1
+        place_question!(order, program, program.asked[order.asked_count])
+    end
+end
+
+# Give a place to a question and to all that it reads, in the order in which it read them. Only a question with a new answer gets a place.
+function place_question!(order::StateOrder, program::Program, first::Int)
+    if find_value(order.places, first) != 1
+        return
+    end
+    open = [first]
+    while length(open) > 0
+        number = pop!(open)
+        if find_value(order.places, number) == 1
+            set_value!(order.places, number, 2)
+            push!(order.numbers, number)
+            load_reads!(program, number)
+            reads = program.questions[number].reads
+            index = length(reads) - 1
+            while index > 0
+                if find_value(order.places, reads[index]) == 1
+                    push!(open, reads[index])
+                end
+                index = index - 2
+            end
+        end
+    end
+end
+
+# Give a place to the questions that nobody asked, and that the store must have: an input with a text, and each question that has a state in the store before an edit. Without a new state, the next request
+# would read the old one. They come in the order of the hashes of their names, because the numbers of the names can depend on the order of the work.
+function place_left_questions!(order::StateOrder, program::Program, has_parent::Bool)
+    left = ReaderPair[]
+    while order.left_count < length(program.answered)
+        order.left_count = order.left_count + 1
+        number = program.answered[order.left_count]
+        question = program.questions[number]
+        if find_value(order.places, number) == 1 && (has_parent && program.store.questions[number].number != 0 || is_input(question.kind) && get_answer_text!(program, question.answer) != "")
+            push!(left, ReaderPair(Int(compute_text_hash(get_text(program.names, question.name)) >>> 8) * KIND_ROOM + question.kind, number))
+        end
+    end
+    for pair in sort_pairs!(left, copy(left), length(left))
+        place_question!(order, program, pair.reader)
+    end
+end
+

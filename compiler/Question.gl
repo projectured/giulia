@@ -142,6 +142,8 @@ mutable struct Program
     part_names::Vector{Int}                  # the names of these functions; empty when no function writes a mark
     known_marks::Vector{String}              # for each kind of question, the marks of its last computation, or an empty text
     known_parts::Vector{Int}                 # the name of the set of functions that each of these marks says
+    asked::Vector{Int}                       # the questions that no computation asked, but the caller of the compiler, since the caller emptied this list
+    order_seed::Int                          # 0, or a number that mixes the order of the work, for a test: no answer depends on this order
     store::ProgramStore                      # where the rest of the program is, which no question asked for yet
 end
 
@@ -153,7 +155,7 @@ function make_program()
         push!(known_parts, 0)
     end
     return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, OpenQuestion[], Int[], 0, Int[], Int[],
-                   UInt8[], Int[], known_marks, known_parts, make_program_store())
+                   UInt8[], Int[], known_marks, known_parts, Int[], 0, make_program_store())
 end
 
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
@@ -225,6 +227,8 @@ function ask(program::Program, kind::Int, name::Int)
     question = program.questions[number]
     if length(program.open_reads) > 0
         add_read!(program, number)
+    else
+        push!(program.asked, number)
     end
     if !is_known
         return ""
@@ -311,14 +315,14 @@ function prepare_answer!(program::Program, number::Int)
 end
 
 # Find the first missing answer of a computation inside this computation, which then continues and does not start again. Return whether the answer is there. Without it, the
-# computation stops, and the loop of `find_answer!` around it finds the answer. This is so in a circle and at the depth `INSIDE_LIMIT`. The loop then takes the
+# computation stops, and the loop of `search_answer!` around it finds the answer. This is so in a circle and at the depth `INSIDE_LIMIT`. The loop then takes the
 # same way: in both cases, a computation waits for its first missing answer. So the circles do not depend on the depth.
 function find_inside!(program::Program, number::Int)
     if !program.searches_inside || program.outer_circle != 0 || program.inside_count == INSIDE_LIMIT || program.questions[number].is_open
         return false
     end
     program.inside_count = program.inside_count + 1
-    is_found = find_answer!(program, number)
+    is_found = search_answer!(program, number)
     program.inside_count = program.inside_count - 1
     program.needed = 0
     return is_found
@@ -330,11 +334,19 @@ function can_search_inside(program::Program, kind::Int)
     return (kind == ASK_BODY || kind == ASK_RESULT_TYPE) && length(program.circle) == 0
 end
 
+# Find the answer to a question for the caller of the compiler.
+function find_answer!(program::Program, number::Int)
+    if length(program.open_reads) == 0
+        push!(program.asked, number)
+    end
+    search_answer!(program, number)
+end
+
 # Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
 # questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
 # computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
 # over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
-function find_answer!(program::Program, number::Int)::Bool
+function search_answer!(program::Program, number::Int)::Bool
     open = [make_open_question(number)]
     program.questions[number].is_open = true
     while length(open) > 0
@@ -1021,6 +1033,26 @@ function read_lines(program::Program, text::String)
     return names
 end
 
+# With a seed, exchange the last of the first `count` numbers of a list with a random one of them.
+function move_random_last!(program::Program, numbers::Vector{Int}, count::Int)
+    requires(count > 0 && count <= length(numbers))
+    if program.order_seed != 0
+        # The next number of a linear congruential generator with 31 bits, plus 1, so it is never 0.
+        program.order_seed = ((program.order_seed * 1103515245 + 12345) & 2147483647) + 1
+        place = rem(program.order_seed >>> 8, count) + 1
+        number = numbers[place]
+        numbers[place] = numbers[count]
+        numbers[count] = number
+    end
+end
+
+# With a seed, give the numbers of a list a random order.
+function mix_order!(program::Program, numbers::Vector{Int})
+    for index in 1:length(numbers)
+        move_random_last!(program, numbers, length(numbers) + 1 - index)
+    end
+end
+
 # Find the answers after a change, one layer of questions after the other. First each question of the layer that the change can reach gets a mark.
 # Then the readers of each answer that changed look at their record, and an equal answer stops the way. A marked question is compared before its
 # answer is used, because two functions that begin to call each other must not both keep an old answer.
@@ -1039,13 +1071,21 @@ function update_program!(program::Program)
     for layer in 1:LAYER_COUNT
         answer_layer!(program, layer)
     end
+    numbers = Int[]
     for slot in program.changed_slots
         if find_function_name(program, slot) == 0
-            find_answer!(program, get_question!(program, ASK_LAYOUT, slot))
+            push!(numbers, get_question!(program, ASK_LAYOUT, slot))
         else
-            find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
-            find_answer!(program, get_question!(program, ASK_CODE, slot))
+            push!(numbers, get_question!(program, ASK_FUNCTION, slot))
+            push!(numbers, get_question!(program, ASK_CODE, slot))
         end
+    end
+    for number in numbers
+        push!(program.asked, number)
+    end
+    mix_order!(program, numbers)
+    for number in numbers
+        search_answer!(program, number)
     end
     program.changed_slots = Int[]
 end
@@ -1082,10 +1122,11 @@ function answer_layer!(program::Program, layer::Int)
     end
     later = Int[]
     answer_waiting!(program, layer, later)
+    mix_order!(program, marked)
     for number in marked
         # An answer from a circle has no record, so it can not be compared.
         if get_question_state(program, number) == STATE_MARKED && program.questions[number].is_in_circle
-            find_answer!(program, number)
+            search_answer!(program, number)
             answer_waiting!(program, layer, later)
         end
     end
@@ -1110,6 +1151,7 @@ end
 function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
     provides(length(program.waiting) == 0)
     while length(program.waiting) > 0
+        move_random_last!(program, program.waiting, length(program.waiting))
         number = pop!(program.waiting)
         kind = program.questions[number].kind
         if kind == ASK_POSSIBLE_SLOTS
@@ -1122,7 +1164,7 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
         elseif get_layer(kind) > layer
             push!(later, number)
         else
-            find_answer!(program, number)
+            search_answer!(program, number)
         end
     end
 end
