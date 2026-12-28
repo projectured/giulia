@@ -869,6 +869,7 @@ mean it.
 - **`hasfield(Label, :depth)` is `false`, and a deleted field is an error there.** The first one asks for a name that `Label` never had. The second one holds the number of a field that is gone, so the program means something that does not exist.
 - **`fieldnames(typeof(x))` has the type `Any` when only the run knows the type of `x`. The owner, 2026-12-23.** The value is the tuple of Julia, and a `for` over the call gets symbols. **Rejected: an array of symbols.** It is not equal to the
   tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
+- **For a tuple, `fieldnames` gives the numbers of the parts,** as in Julia: `(1, 2)`. A `for` over the call itself still gets symbols, so it ends the run for a tuple with a part.
 - **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
 - **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
 - **`getfield(x, 1)` and `isdefined(x, 1)` take the number of a field,** as in Julia. **The owner, 2026-12-25.** A number in the text beside its struct is the use of the field at this place. For another one, a wrong number throws the `BoundsError` of
@@ -5131,9 +5132,14 @@ the owner approved the design on 2026-12-22, and asked for the loop on 2026-12-2
 - **Each call gives `nothing` or a tuple.** When only the run knows the count of parts, as for `Tuple`, a value with fewer than two parts throws a `BoundsError`, as in Julia. Another result is an error of the edit. Julia reads the two fields of each value with `getfield`, so the array `[1, 2]` gives its memory and its size there. No method means this.
 - **`iterate` of an array, a text and a tuple is a tree of the language,** as `==` of two arrays. A struct with an array or a text gives its loop to this value with it, as ten of the 19 methods of the editor do. The state is the next index.
 - **Such a loop has no known last pass.** A rule for a state that grows, such as an index, could show an end for some loops. No program asks for it yet.
+- **`a, b = items` and `f(items...)` with a value whose type only the run knows call one function of the language,** `%list_elements(items, count)`, which walks with `iterate` and gives an array. The run process then walks through this array as through each other one. The code asks the run process
+  first, as a loop does, so a value without an own `iterate` makes no array. The node of the statement holds the call only when a method of the program can take the value, so an edit of `iterate` checks these statements again. The result type `Any` is written, so an `iterate` that itself has `a, b = value`
+  makes no circle of result types. No message names the function, because nobody writes it. The cost is one question to the run process. In a loop with a list of two elements, `f(items...)` takes 2.7 % more time, and `a, b = items` with an array 2.3 %.
+- **Rejected: the loop of `iterate` in the code of each `a, b = items`.** It would give `a` its value before `b` is asked, as in Julia, but each such statement would have two more calls that select their method in the run.
+- **Rejected: a call of `iterate` from the run process.** The run process calls no method of the program for a statement, so the facts and the blocked tests would not know this call.
 - **Rejected: a loop that calls `iterate` for each value.** Each result that can be `nothing` is a tuple in memory of its own, and the loop over an array makes no value.
 - **Rejected: a change of the text by the reader.** The reader does not know the type of a value, and `show` gives the text of the agent.
-- **Shown by:** [IterateTest.jl](../../test/IterateTest.jl), in both kinds of code against stock Julia. "an edit of `iterate` runs the tests with a loop over its values" in [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits. A part of
+- **Shown by:** [IterateTest.jl](../../test/IterateTest.jl), in both kinds of code against stock Julia, and "each form that reaches an own `iterate`" in [OwnComparisonTest.jl](../../test/OwnComparisonTest.jl). "an edit of `iterate` runs the tests with a loop over its values" in [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits. A part of
   the loops in the random programs of the comparisons calls `iterate`.
 
 ## 206. An empty field is the address 0, and only a field that a `new` leaves empty has a check

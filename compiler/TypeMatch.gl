@@ -533,11 +533,15 @@ function add_called_type(names::TextTable, types::Vector{Int}, name::Int)
     return all_types
 end
 
-# The signature of the default constructor in a slot `new Row(String, Int)`, or `new Box(Any)` for a struct with type parameters.
+# The signature of the default constructor in a slot `new Row(String, Int)`, or `new Box(Any)` for a struct with type parameters. That of `new Box{#1}(Any)` has the type `Box{T}` behind the
+# types of the values, as the signature of the method `Box{T}(value) where {T}`.
 function find_constructor_signature(program::Program, slot::Int)::MethodSignature
     names = program.names
     name = find_function_name(program, get_inner_slot(names, slot))
-    if has_braces(names, name) || !takes_type_parts(program, name)
+    if is_braces_constructor(names, slot)
+        parameters = list_type_parameters(program, get_type_family(names, name))
+        return MethodSignature(add_called_type(names, get_slot_types(names, slot), make_braces_type(names, get_type_family(names, name), list_node_names(parameters))), parameters)
+    elseif has_braces(names, name) || !takes_type_parts(program, name)
         return MethodSignature(add_called_type(names, get_method_types(program, slot), name), Node[])
     end
     tree = ask_tree(program, name)
@@ -597,7 +601,7 @@ function find_called_slot(program::Program, method::Int, name::Int, types::Vecto
     if !has_slot_start(names, method, NEW_SLOT_START) || has_number(found, 0) || has_number(found, get_number!(names, TYPE_OF_VAL_MARK))
         return make_exact_slot(names, method, found)
     end
-    return find_default_constructor(program, make_braces_type(names, find_function_name(program, get_inner_slot(names, method)), found))
+    return find_default_constructor(program, make_braces_type(names, get_type_name(names, find_function_name(program, get_inner_slot(names, method))), found))
 end
 
 # Whether each call with the types can go to a method. `single_types` and `is_general` are those of `find_parameter_types`.
