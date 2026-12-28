@@ -195,6 +195,7 @@ of a sample can have an error of about 3 %, and the parts lie in each other.
 - **The steps:**
   - [x] The size of the store and the time, for both forms.
   - [x] The repair in `keep_build_answers!` and `write_records!`, with a test in BuildTest and the documents.
-  - [ ] The near tests, the random comparisons `builds`, `executables` and `collect`, and the exact measures.
+  - [x] The near tests, and the random comparisons `builds` (20 rounds), `executables` (6), `collect` (4) and `servers` (1), without a difference. The exact measures of the groups with a build: "a build without an edit, 2000 methods behind open calls" needs 308 M
+    instructions in place of 1,027 M, a build of the compiler without an edit 8.2 % less and after an edit 7.6 % less. No row is more than 2 % worse than its record.
   - [ ] A new seed and the land, after the word of the owner.
 - **An open observation:** in the night, one build in a server that was started again got no answer for 5 minutes, and the server used no processor time. The same store answered a build in 22 s after another start. The cause is not known.
