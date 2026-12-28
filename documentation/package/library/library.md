@@ -86,8 +86,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `deleteat!` | a `Vector`, with a place, a range, a list of places, or a list of the type `Bool` |
 | | `vcat` | [two to four lists and items](#one-list-from-many-values) |
 | | `only` | a list or a tuple with one item, or a text with one character |
-| | `append!` | a `Vector`, with the items of a list or of a tuple |
-| | `append!` with two or three collections, `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
+| | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
+| | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
@@ -534,6 +534,8 @@ end
   tuple of an open type, the run selects the method and each comparison, and the call needs 90 to 120 ns.
 - **`any` and `all` stop at the first item that gives the answer,** and a test that gives no `Bool` throws a `TypeError`, as in Julia.
 - **`append!` changes nothing when an item of a tuple does not fit** the type of the array. When an item of an array does not fit, the items before it stay in the array. Both are as in Julia.
+- **`prepend!` reads the whole collection before the first change,** so `prepend!(items, items)` works. It then puts the items in from the last to the first. When an item does not fit, the items behind it
+  stay in the array, and an item of a tuple that does not fit changes nothing. Both are as in Julia.
 - **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
   `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
@@ -543,9 +545,9 @@ end
 
 What differs from Julia, and what is missing:
 
-- **`pushfirst!` moves each item by one place,** so its time grows with the length of the array. Julia keeps free places before the first item. For many items, use `push!` and `reverse`.
+- **`pushfirst!` moves each item by one place** for each call, so its time grows with the length of the array. Julia keeps free places before the first item. For many items, use `push!` and `reverse`.
 - **`append!` of an array that has a place without a value** throws an `UndefRefError`. Julia copies the place.
-- **Missing:** `first` and `last` of an array with a count, `append!` with more than one collection, `pushfirst!` with more than one item, `something` with more than four values, and all these functions for a
+- **Missing:** `push!` of an array with more than one item, `something` with more than four values, and all these functions but `append!` and `prepend!` for a
   range, a set or a dictionary.
 
 ## The methods of `convert`
@@ -956,8 +958,9 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Eight tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
+Nine tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
+[AddedItemsTest.jl](../../../test/AddedItemsTest.jl) for the items of each collection that `append!`, `prepend!` and `pushfirst!` add,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 

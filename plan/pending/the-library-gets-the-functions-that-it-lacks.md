@@ -76,6 +76,14 @@ Step 4 of the plan of the smaller converter, on the local branch `range-and-fix`
 - **What can go away in the converter:** its form for `Base.Fix1` and `Base.Fix2`, when it writes the names without the module.
 - **The cost:** the load of the library needs 12,852 million instructions, where the commit before needs 12,817 million, so 0.3 % more. An edit of a program needs the same as before.
 
+## `append!` and `prepend!` of each collection
+
+Built on the local branch `own-append-and-float-ranges` above `main` 8e6fa6edb: 58 lines of the library, no change of the compiler and no seed. The user agreed to the build on 2026-12-28.
+
+- **The gap:** `append!(items, others)` took only an `AbstractVector` or a tuple. ProjecturEd adds the items of its own list type, a `CellVector` with an own `iterate`. This gap stopped 18 parts of the tests of the program.
+- **What is there now:** `append!` and `prepend!` take each value that a `for` loop takes, also more than one of them, and `pushfirst!` takes more than one item. The value and the array after the call are those of Julia, also after an item that does not fit.
+- **`push!(items, a, b)` is not built.** A method of the library `push!(items, first, second, rest...)` gives an error, because `push!` of an array belongs to the language. No call of the editor is known that needs it.
+
 ## Own dictionaries and own sets
 
 ProjecturEd has `ImmutableTable <: AbstractDict` and `ImmutableSet <: AbstractSet`. The library had a struct for the keys and one for the values of each `AbstractDict`, but their functions read the lists of a `Dict`.
@@ -101,7 +109,7 @@ not show the types, so a number with a star is an upper limit.
 | 7 | `clamp` with mixed types | 191* | 10 |
 | 8 | `typemax` and `typemin` of the other number types, `Bool` and `Char`, and of a value; `floatmax`, `floatmin` and `eps` of Float32; `floor` and `ceil` to Int32 | 17 | 60 |
 | 9 | `items[places] = values` | not known | 25 |
-| 11 | `ismissing`, `minmax`, `isvalid(character)`, `mapreduce`, `axes`, `prepend!`, `argmax(items)`, `symdiff` of two lists, `titlecase(text)`, `similar`, `trailing_zeros`, `count_ones`, `sincosd`, `iscntrl`, `extrema`, `findfirst`, `findlast` and `unique` of a tuple | 36 | 150 |
+| 11 | `ismissing`, `minmax`, `isvalid(character)`, `mapreduce`, `axes`, `argmax(items)`, `symdiff` of two lists, `titlecase(text)`, `similar`, `trailing_zeros`, `count_ones`, `sincosd`, `iscntrl`, `extrema`, `findfirst`, `findlast` and `unique` of a tuple | 36 | 150 |
 | 12 | `escape_raw_string(io, text)` | 0 | 5 |
 | 13 | `abs` of `Bool` and `UInt8`, and `*` of two texts; found by the session "Giulia plain tuples", and not in the 127 calls of the probe | not counted | 15 |
 

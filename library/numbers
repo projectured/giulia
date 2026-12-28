@@ -1202,9 +1202,11 @@ write(Union{8493,8349}, Char) v26wzjgs4g
 7173(AbstractVector) ajuld0fnt4
 7174 c7crae08zr
 7174(Vector, AbstractVector) tu3pjqtzbn
+7174(Vector, Any) n062igm4n0
 7174(Vector, Any, Any) jx2d7kv3rl
 7174(Vector, Any, Any, Any) rjej3d2i23
 7174(Vector, Tuple) u8bip62rza
+7174(Vector, Union{Char,Number}) a48st3lpb3
 7175 x6svanwle7
 7175(7083) ik3dc8upvw
 7175(7205) ykpon8ju3z
@@ -1231,6 +1233,7 @@ write(Union{8493,8349}, Char) v26wzjgs4g
 7177(Tuple) unc8lr0qs8
 7178 frcfx607q8
 7178(Vector, Any) al9wio5obg
+7178(Vector, Any, Any, Vararg{Any}) rm6xlzjprm
 7179 ecr6cb9hue
 7179(Vector, Int) mygjh1kkaa
 7180 mqh7kqru5x
@@ -2686,3 +2689,9 @@ write(Union{8493,8349}, Char) v26wzjgs4g
 8959() e67wk2loii
 8959(Int) dci35dfcdx
 8959(Int, Int) p4b7t1x4ln
+8960 ixmb41d329
+8960(Vector, Any) p6pa02mk5a
+8960(Vector, Any, Any, Vararg{Any}) s39ei3aqt8
+8960(Vector, Tuple) j2tlax0bot
+8961 ubabnlbmzf
+8961(Vector{#1}, Vector{#1}) c8ncm2yv0x
