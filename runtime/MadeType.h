@@ -65,7 +65,6 @@ static int64_t *known_types, known_room, known_count;
 static const char *made_type_refusal = "a type that no text of the program names, in a run whose program can change,";
 void allow_made_types(void) { made_type_refusal = NULL; }
 void refuse_made_types(const char *reason) { made_type_refusal = reason; }
-bool has_made_types(void) { return made_count > 0; }
 static bool is_program_fixed(void) { return !made_type_refusal; }
 
 // What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
@@ -140,6 +139,37 @@ static void write_made_key(const MadeType *type, TypeKey *key) {
     for (int64_t index = 0; index < parts->count; index++) {
         add_word(key, type->kind == VALUE_TUPLE || type->kind == VALUE_NAMED_TUPLE ? 0 : parts->items[index].is_open);
         add_word(key, parts->items[index].type);
+    }
+}
+
+// Adds a row for each made type to the record of a test: 0 in the place of the slot, the number of the type and the words of `write_made_key`. Each type in these words has the words of
+// `write_type_words`, and a type that stands in another one has the row before it. So the server can name a made type in the rows of the selections. This is for the time after the test, when
+// no fault can end the run: a record without room for a type counts as one that can not name it.
+void record_made_types(void) {
+    static TypeKey key;
+    for (int64_t index = 0; index < made_count; index++) {
+        write_made_key(&made_types[index], &key);
+        int64_t form = key.words[0], start = form == KEY_BRACES ? 2 : form == KEY_NAMED_TUPLE ? 3 + (key.words[2] + 7) / 8 : 1;
+        bool has_marks = form != KEY_UNION && form != KEY_OPEN_TUPLE;
+        int64_t size = 1 + start;
+        for (int64_t place = start; place < key.count; place++) {
+            int64_t added = has_marks && (place - start) % 2 == 0 ? 1 : write_type_words(NULL, key.words[place]);
+            if (added == 0) has_unnamed = true;
+            size += added;
+        }
+        if (selection_record[0] + 2 + size > selection_record_size - 1) has_unnamed = true;
+        if (has_unnamed) return;
+        int64_t *row = selection_record + 1 + selection_record[0], *word = row + 2;
+        row[0] = 0;
+        row[1] = size;
+        *word++ = SLOT_LIMIT + 1 + index;
+        memcpy(word, key.words, start * sizeof *word);
+        word += start;
+        for (int64_t place = start; place < key.count; place++) {
+            if (has_marks && (place - start) % 2 == 0) *word++ = key.words[place];
+            else word += write_type_words(word, key.words[place]);
+        }
+        selection_record[0] += 2 + size;
     }
 }
 

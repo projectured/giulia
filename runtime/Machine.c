@@ -2708,34 +2708,36 @@ static bool has_unnamed;
 // Whether a test selected a method by a symbol that its record can not name. The test then runs at each request.
 bool has_unnamed_selection(void) { return has_unnamed; }
 
-// Adds the types of a selection to the record of a test. A row has a word for each type. A `Val` with a symbol has more: the word has the count of the bytes in the place of the
-// address, and the bytes follow. The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
+// Writes the words of a type in the record of a test. A type has one word, and a type that the run made has the number that its own row gives (`record_made_types`). A `Val` with
+// a symbol has more: the word has the count of the bytes in the place of the address, and the bytes follow. Returns the count of the words, or 0 for a symbol that the record can not name. `words` can be NULL.
+static int64_t write_type_words(int64_t *words, int64_t type) {
+    if (words) words[0] = type;
+    if (!is_part_value(type) || get_val_kind(type) != VAL_SYMBOL) return 1;
+    const Text *symbol = (const Text *)get_val_word(type);
+    if (!has_plain_name(symbol)) return 0;
+    int64_t count = (symbol->count + 7) / 8;
+    if (words) {
+        words[0] = make_val_word(VAL_SYMBOL, symbol->count);
+        words[count] = 0;
+        memcpy(words + 1, symbol->bytes, symbol->count);
+    }
+    return 1 + count;
+}
+
+// Adds the types of a selection to the record of a test.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
     int64_t size = 0;
     for (int64_t index = 0; index < count; index++) {
-        size++;
-        if (!is_part_value(types[index])) {
-            if ((uint32_t)types[index] > SLOT_LIMIT) return;
-        } else if (get_val_kind(types[index]) == VAL_SYMBOL) {
-            const Text *symbol = (const Text *)get_val_word(types[index]);
-            if (!has_plain_name(symbol)) {
-                has_unnamed = true;
-                return;
-            }
-            size += (symbol->count + 7) / 8;
+        int64_t added = write_type_words(NULL, types[index]);
+        if (added == 0) {
+            has_unnamed = true;
+            return;
         }
+        size += added;
     }
     if (size > selection_record_size) stop_full_record(table);
     int64_t words[size + 1], place = 0;
-    for (int64_t index = 0; index < count; index++) {
-        words[place++] = types[index];
-        if (!is_part_value(types[index]) || get_val_kind(types[index]) != VAL_SYMBOL) continue;
-        const Text *symbol = (const Text *)get_val_word(types[index]);
-        words[place - 1] = make_val_word(VAL_SYMBOL, symbol->count);
-        words[place + (symbol->count - 1) / 8] = 0;
-        memcpy(words + place, symbol->bytes, symbol->count);
-        place += (symbol->count + 7) / 8;
-    }
+    for (int64_t index = 0; index < count; index++) place += write_type_words(words + place, types[index]);
     append_record_row(table, select_slot, words, size);
 }
 
@@ -3430,7 +3432,7 @@ static void check_julia_fields(char **table, int64_t type, const Text *fields) {
 
 // Adds a name that is a value to the record of a test. No field has a name with a line end, so such a name needs no row.
 static void record_field_name(char **table, int64_t slot, int64_t type, const Text *name) {
-    if (type > SLOT_LIMIT || memchr(name->bytes, '\n', name->count)) return;
+    if (memchr(name->bytes, '\n', name->count)) return;
     if (name->count > LONGEST_FIELD_NAME) stop_full_record(table);
     int64_t words[2 + LONGEST_FIELD_NAME / 8 + 1] = {type, name->count};
     memcpy(words + 2, name->bytes, name->count);

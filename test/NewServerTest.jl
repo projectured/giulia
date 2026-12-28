@@ -879,6 +879,62 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # No text of the program names the types that these tests make. Each method takes one of them.
+    @testset "a test that makes a type keeps its result, and only a method that takes the type runs it again" begin
+        made = ["number" => ("wrap(find_number())", "Box{Float64}"),
+                "list" => ("[wrap(find_number())]", "Vector{Box{Float64}}"),
+                "pair" => ("wrap((find_number(), 1))", "Box{Tuple{Float64,Int}}"),
+                "named" => ("wrap((size = find_number(), name = 1))", "Box{@NamedTuple{size::Float64,name::Int}}"),
+                "nested" => ("wrap(wrap(find_text()))", "Box{Box{String}}"),
+                "union" => ("make_places(find_text())", "Vector{Union{Nothing,Box{String}}}"),
+                "symbol" => ("wrap(make_val(find_name()))", "Box{Val{:dark}}"),
+                "type" => ("wrap(typeof(wrap(find_text())))", "Box{DataType}")]
+        program = """
+            struct Box{T}
+                value::T
+            end
+            function wrap(value::T) where {T}
+                return Box{T}(value)
+            end
+            function make_places(value::T) where {T}
+                return Vector{Union{Nothing,Box{T}}}(nothing, 1)
+            end
+            function make_val(name::Symbol)
+                return Val(name)
+            end
+            function find_number()::Any
+                return 2.5
+            end
+            function find_text()::Any
+                return "a"
+            end
+            function find_name()::Any
+                return :dark
+            end
+            function describe(value)
+                return 1
+            end
+            """
+        tests = join("function test_$name()\n    value::Any = $value\n    return describe(value) == 1\nend\n" for (name, (value, _)) in made)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program * tests)
+                @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && contains(answer, "\"problems\": []")
+                @test send("test", "main") == (0, """{"passed": $(length(made)), "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": $(length(made)), "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                for (name, (_, type)) in made
+                    send("branch", name, "main")
+                    code, answer = send("set", name; input = "function describe(value::$type)\n    return 2\nend\n")
+                    @test code == 0 && contains(answer, "\"test\": \"test_$name()\", \"outcome\": \"failed\"") && endswith(answer, "\"ran_count\": 1}}\n")
+                end
+                code, answer = send("set", "main"; input = "struct Box{T}\n    value::T\n    is_new::Bool\nend\nfunction wrap(value::T) where {T}\n    return Box{T}(value, true)\nend\n")
+                @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && endswith(answer, "\"ran_count\": $(length(made))}}\n")
+            end
+        end
+    end
+
     @testset "a new version of a library of C runs the tests that call it again" begin
         mktempdir() do folder
             library = joinpath(folder, "libvalues.so")

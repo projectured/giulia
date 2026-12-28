@@ -8,10 +8,10 @@
 //   slots, the selections, the inputs, the calls that waited (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and
 //   then the text of the fault. The inputs and this text are bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault
 //   either, but it has the calls. A test depends on the memory when its stack was full, also when a `catch` took the exception, and when a search
-//   made a weak reference empty. The outcome of a test that made a type counts as one of them, because no table of the server has the number of this type.
+//   made a weak reference empty.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
-// places of the call, and the type at each place. An input is a question of the test about a file of the machine (`Input.c`).
+// places of the call, and the type at each place. A row with the slot 0 says what a type that the test made is (`record_made_types`). An input is a question of the test about a file of the machine (`Input.c`).
 
 #include "Runtime.h"
 #include <errno.h>
@@ -64,7 +64,8 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types() || has_unnamed_selection();
+    record_made_types();
+    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_unnamed_selection();
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
