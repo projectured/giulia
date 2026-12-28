@@ -251,6 +251,7 @@ A test file starts with the names of the helper files that it uses, for example
 | Helper file | What it holds |
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
+| `ArenaUse.jl` | puts an arena around each method of a program, for a run of the tests with `GIULIA_TEST_ARENAS` ([below](#the-variables-of-the-tests)) |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl`, `Descriptions.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl`, which `PrinterTest.jl` compares |
@@ -758,6 +759,7 @@ solved runs, Fisher's exact test says whether one way is less safe.
 | `GIULIA_TEST_SERVER` | the path of the server that a run of all files built before the test files |
 | `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL` | the settings of the search for free memory, which `Setup.jl` sets |
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
+| `GIULIA_TEST_ARENAS` | a file. Each program that a test compiles and runs gets an [arena](../package/runtime/memory.md#the-open-arenas) around nearly each of its methods, and the file gets a line with the number of these methods. The results must stay the same. A test of the names or the count of the called methods fails with it. |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
 | `GIULIA_EXECUTABLES` | a folder into which the comparison `executables` writes each file and each call |
 | `GIULIA_TEST_POINTS` | the points at which a build of `giulia` for the tests stops an instance |

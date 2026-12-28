@@ -1790,10 +1790,12 @@ static char *make_condition_error(char **table, const int64_t *types, const char
     return (char *)object;
 }
 
-// The value of a broken condition of a struct for its exception. The bytes of a struct that can not change lie in the list of the touched values.
+// Whether the value of a broken condition is the bytes of a struct that can not change, in the list of the touched values. The entry of the value stands before them.
+static bool is_listed_value(const TouchedList *list, const char *value) { return list->memory && value >= list->memory && value < list->memory + TOUCHED_ROOM; }
+
+// The value of a broken condition of a struct for its exception.
 static char *take_touched_value(char **table, char *value) {
-    const TouchedList *list = &get_machine(table)->touched_values->list;
-    if (!list->memory || value < list->memory || value >= list->memory + TOUCHED_ROOM) return value;
+    if (!is_listed_value(&get_machine(table)->touched_values->list, value)) return value;
     const TouchedValue *entry = (const TouchedValue *)value - 1;
     return memcpy(make_object(table, entry->header, entry->size), value, entry->size);
 }
@@ -4347,6 +4349,7 @@ typedef struct {
     uint16_t current;                   // the number of the memory that takes the new values
     uint16_t free_record;               // the first free one of the records that arenas had, or 0
     int64_t record_count;               // the largest number that an arena had, or 0
+    int64_t open_count;                 // so many arenas are open
     int64_t joined_count;               // so many arenas joined since the last walk over all pages, so their records are not free yet
     int64_t ended_page;                 // the first page of the chain that the ended blocks left behind, or `NO_PAGE`
     int64_t next_look;                  // `find_due_arena` looks at the arenas when the run took so many bytes

@@ -197,6 +197,7 @@ static RARE void note_joined(MemoryRecord *record, uint16_t to) {
     record->state = MEMORY_JOINED;
     record->joined = to;
     memory.joined_count++;
+    memory.open_count--;
 }
 
 // The caller knows that no page has the number of an arena that joined.
@@ -305,14 +306,17 @@ static uint16_t take_record(Machine *run) {
     return number;
 }
 
-// Gives the innermost block of the task an arena, from which it takes the memory of its new values from now on. Without a free record, the block goes on without one.
+// Gives the innermost block of the task an arena, from which it takes the memory of its new values from now on. Without a free record, the block goes on without one. Each open arena can hold
+// a page with only one small value. So the arenas of a deep recursion get at most one eighth of the pages, and the other blocks go on without one.
 static __attribute__((noinline)) void open_arena(Machine *run) {
+    if (memory.open_count >= memory.page_room / 8) return;
     Block *block = run->blocks;
     const uint16_t number = take_record(run);
     if (number == COMMON_MEMORY) return;
     const int64_t depth = get_depth(get_innermost_arena(block->before)) + 1;
     memory_records[number] = (MemoryRecord){.state = MEMORY_OPEN, .depth = (int32_t)depth, .first_page = NO_PAGE, .last_page = NO_PAGE, .limit = block->limit};
     block->arena = block->memory = block->innermost_arena = number;
+    memory.open_count++;
     enter_memory(run, number);
 }
 
@@ -407,4 +411,5 @@ static void free_arena(Machine *run) {
     const uint16_t number = block->arena;
     drop_block(run);
     release_record(number);
+    memory.open_count--;
 }

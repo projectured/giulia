@@ -340,15 +340,19 @@ static __attribute__((noinline)) bool copy_result(char **table, char *data, cons
     return false;
 }
 
+// Whether a touched value lies in a memory with this depth or a younger one, or refers to one. The list has the bytes of a struct that can not change, and a word that is the address of a
+// value by accident does no harm.
+static bool names_younger_value(const TouchedValue *entry, int64_t depth) {
+    if (!entry->size) return get_depth(find_memory(entry->value)) >= depth;
+    for (int64_t place = 0; place + 8 <= entry->size; place += 8)
+        if (get_depth(find_memory(*(char *const *)(entry->value + place))) >= depth) return true;
+    return false;
+}
+
 // Whether a value of the arena of the innermost block waits for the check of its condition. Only the entries since the start of the block can name one.
 static bool has_touched_value(const Machine *run, const Block *block) {
-    const int64_t depth = get_depth(block->arena);
-    for (const TouchedValue *entry = run->touched_values->list.newest; entry->number > block->first_touch; entry = entry->before) {
-        if (!entry->condition) continue;
-        if (!entry->size && get_depth(find_memory(entry->value)) >= depth) return true;
-        for (int64_t place = 0; place + 8 <= entry->size; place += 8)
-            if (get_depth(find_memory(*(char *const *)(entry->value + place))) >= depth) return true;
-    }
+    for (const TouchedValue *entry = run->touched_values->list.newest; entry->number > block->first_touch; entry = entry->before)
+        if (entry->condition && names_younger_value(entry, get_depth(block->arena))) return true;
     return false;
 }
 
@@ -421,8 +425,9 @@ static void end_block(char **table, char *data, int64_t type) {
 
 // Whether the exception of the last fault names a value of a memory with this depth or a younger one. The `catch` makes this exception from the words of the fault, and a word that is the
 // address of a value by accident does no harm.
-static RARE bool has_thrown_value(int64_t depth) {
+static RARE bool has_thrown_value(const Machine *run, int64_t depth) {
     if (get_depth(find_memory((const char *)thrown.first)) >= depth || get_depth(find_memory((const char *)thrown.second)) >= depth) return true;
+    if (thrown.kind == FAULT_MAINTAINS && is_listed_value(&run->touched_values->list, (const char *)thrown.second)) return names_younger_value((const TouchedValue *)thrown.second - 1, depth);
     for (int64_t index = 0; thrown.kind == FAULT_METHOD && index < refused_call.count; index++)
         if (get_depth(find_memory(refused_call.values[index])) >= depth) return true;
     return false;
@@ -434,7 +439,7 @@ static RARE void leave_blocks(char **table, const Handler *handler) {
     Machine *run = get_machine(table);
     while (run->blocks && is_left(run->blocks->frame, handler)) {
         const uint16_t arena = run->blocks->arena;
-        if (arena != COMMON_MEMORY && !run->exception && has_thrown_value(get_depth(arena))) join_arenas(run, arena, get_innermost_arena(run->blocks->before));
+        if (arena != COMMON_MEMORY && !run->exception && has_thrown_value(run, get_depth(arena))) join_arenas(run, arena, get_innermost_arena(run->blocks->before));
         end_innermost_block(table, (char *)&run->exception, &place, run->exception != NULL);
     }
     // The exception can come from a function that let another memory take the new values.

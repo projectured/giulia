@@ -431,6 +431,72 @@ end
     end
 end
 
+@testset "a broken condition of a struct in an arena keeps its value for the exception" begin
+    program = compile_program(TEXT_FUNCTIONS * """
+        struct Stack
+            items::Vector{Int}
+            count::Int
+        end
+        maintains(Stack, stack -> stack.count == length(stack.items))
+        mutable struct List
+            items::Vector{Int}
+            count::Int
+        end
+        maintains(List, list -> list.count == length(list.items))
+        function drop_stack()
+            items = Stack([7, 8], 2).items
+            pop!(items)
+            return length(items)
+        end
+        function drop_list()
+            list = List([7, 8], 2)
+            pop!(list.items)
+            return list.count
+        end
+        function make_garbage()
+            total = 0
+            for number in 1:20000
+                total = total + length([number, number])
+            end
+            return total
+        end
+        function run_way(way::String)
+            way == "stack" && return run_in_arena(() -> run_in_arena(drop_stack))
+            way == "list" && return run_in_arena(() -> run_in_arena(drop_list))
+            return fetch(@async run_in_arena(() -> run_in_arena(drop_stack)))::Int
+        end
+        function run_caught(way::String)
+            try
+                return string(run_way(way))
+            catch exception
+                make_garbage()
+                found = exception
+                if found isa TaskFailedException
+                    found = found.task.exception
+                end
+                if found isa ConditionError
+                    value = found.value
+                    if value isa Stack
+                        return string("stack ", value.items[1], " ", length(value.items), " ", value.count)
+                    elseif value isa List
+                        return string("list ", value.items[1], " ", length(value.items), " ", value.count)
+                    end
+                end
+            end
+            return "another exception"
+        end
+        function run_free(way::String)
+            return string(run_way(way))
+        end
+        """; safety_level = 2)
+    shown = ["stack" => "Stack([7], 2)", "list" => "List([7], 2)", "task" => "Stack([7], 2)"]
+    for setting in EACH_SETTING
+        caught, free = withenv(() -> (run_calls(program, ["run_caught" => way for way in ("stack", "list", "task")]), run_calls(program, ["run_free" => first(way) for way in shown])), setting...)
+        @test (setting, [result.text for result in caught]) == (setting, ["stack 7 1 2", "list 7 1 2", "stack 7 1 2"])
+        @test (setting, [occursin(text, result.text) for ((_, text), result) in zip(shown, free)]) == (setting, [true, true, true])
+    end
+end
+
 @testset "only a program that calls `run_in_arena` has the checks of the writes" begin
     text = "mutable struct Item\n value::Any\nend\nfunction f(item::Item, other::Item)\n item.value = place_beside(item, other)\n return nothing\nend\nfunction g()\n return 1\nend\n"
     read_code_of(program) = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "f(Item, Item)")).text

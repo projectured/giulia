@@ -899,7 +899,7 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 - [x] **Part 2: the search of one memory.** First the random programs of [the model](../../probe/own-memory-rules.jl) run with D2 and D3. Then the search, with the limits of section 12.5, in the C code only. *Done when* a test program in C, as [SearchThreads.c](../../test/SearchThreads.c), opens arenas over random values and finds each value again after each search, with 1 and 3 threads.
 - [x] **Part 3: the check, the join, the copies and the end of a block,** also in C. *Done when* the random programs of the model run on the C code too, with the same result as the machine of Julia.
 - [x] **Part 4: the language.** The six words, the input of the compiler, the check at each write, `make_beside`, the library, and the functions for stock Julia. The words for the sources of the compiler in `src/` come with part 7, which uses them first. *Done when* each row of the table in section 12.3 has a test with a write that is right, one that copies and one that joins.
-- [ ] **Part 5: the tasks and the instances.** *Done when* section 12.7 has a test for each point, and an instance keeps its variables after a request that ended in a block.
+- [x] **Part 5: the tasks and the instances.** ([ArenaInstanceTest.jl](../../test/ArenaInstanceTest.jl), and the tests of the tasks with an arena for each method.) *Done when* section 12.7 has a test for each point, and an instance keeps its variables after a request that ended in a block.
 - [ ] **Part 6: the proof and the measures 1 to 3.** 10,000 random programs with arenas and tasks give the result of stock Julia. Then comes the land, with a new seed.
 - [ ] **Part 7: the first use.** The five kinds of questions that have 96 % of the bytes that become free run in arenas, and the places that write into the tables of the program use `make_beside`. The probe found 7 of them. It needs the seed of part 6, because the compiler compiles itself. *Done when* the table of section 12.12 has its numbers.
 
@@ -962,6 +962,10 @@ No result of a program changes by these points. Each one is a proposal of the bu
 - **The check of a write and the copies start no search.** When no page is free, the arena joins.
 - **The result of a block is copied into the memory that takes the new values around it.** Around the block, this can be the memory of a `make_beside`.
 - **An open arena under 1 MB has no search of its own.** Many small arenas, one inside the other, can hold up to 1 MB each.
+- **The number of the open arenas has a limit:** one for each 8 pages of the memory limit. Each one can hold a page of 64 KB for one small value, and a recursion with 60,000 arenas passed the limit of 1 GB. A block beyond the number runs as a plain call.
+- **The time of a block does not grow with the blocks around it.** Each block knows the innermost arena and the innermost `make_beside` from it outwards. Before, 16,000 nested arenas needed 646 ms, and now 28 ms.
+
+**The test files as a proof:** with the variable `GIULIA_TEST_ARENAS`, each test that compiles a program gives nearly each of its methods an arena of its own ([ArenaUse.jl](../../test/ArenaUse.jl)): `f(x)` calls `run_in_arena(() -> f_in_arena1(x))`. The results must stay the same. This found the time and the memory of a deep recursion, and the last of the rules below.
 
 **Rules that the random programs found.** Each one has a planted fault in the test:
 
@@ -970,3 +974,4 @@ No result of a program changes by these points. Each one is a proposal of the bu
 - A number of a memory that C keeps while it takes memory can name a record that is free again. So C reads the number again.
 - A function that takes a new record joins the loose blocks before it makes the chains again.
 - An array must not grow in its place when its elements end where an open `make_beside` started.
+- The value of a broken condition can be a plain struct, whose bytes lie in the list of the values that wait and not in a page. When its exception leaves the block, each word of these bytes can name a value of the arena, and then the arena joins.

@@ -230,7 +230,7 @@ A block of [`run_in_arena`](../compiler/language.md#open-arenas) has a memory of
 - **Each page has the number of its memory** in a list with 2 bytes for each page (`page_memories`): 0 for the common memory, and another one for each open arena. A run without a block writes no number.
 - **Each arena has a record:** the chain of its pages, its room for new values, its bytes since its last search, its live bytes, its limit, and its depth. An arena in another one has a larger depth. So the rule says: a reference goes only to a memory with the same depth or a smaller one.
 - **The machine has the room of one memory,** that which takes the new values now. The start and the end of a block exchange the rooms (`enter_memory`), so the code that makes a value does not change.
-- **With 65,535 records in use,** a block has no arena and runs as a plain call.
+- **With many open arenas,** a block has no arena and runs as a plain call. An open arena can hold a page of 64 KB for one small value, so all open arenas together can be at most one for each 8 pages of the memory limit: 2,048 with a limit of 1 GB, and never more than 65,535. Only a deep recursion comes so far.
 
 ### The check of a write
 
