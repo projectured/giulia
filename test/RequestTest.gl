@@ -163,7 +163,16 @@ end
 function test_request_gives_a_variable_another_type_with_a_first_assignment()
     return find_wrong_request([
         RequestCase("total = \"a\"", "arguments: -; value: String; results: total::String"),
-        RequestCase("if total > 0\n    total = \"a\"\nend", "2: total is Int, the value gives String")]) == ""
+        RequestCase("if total > 0\n    total = \"a\"\nend", "2: total is Int, the value gives String; give the new value another name")]) == ""
+end
+
+# Each request can give a variable of the instance another type, so only a variable of a loop has a written type.
+function test_request_takes_a_written_type_only_for_a_variable_of_a_loop()
+    message = ": a variable of the instance has the type of its last value, so write no type here"
+    return find_wrong_request([
+        RequestCase("total::Any = 1", combine_texts(["1", message])), RequestCase("x::Any = 1\nx", combine_texts(["1", message])),
+        RequestCase("if total > 0\n    x::Any = 1\nend", combine_texts(["2", message])),
+        RequestCase("for index in 1:3\n    x::Any = index\n    x = \"a\"\nend", "arguments: -; value: none; results: -")]) == ""
 end
 
 # A value that is taken apart gives a variable each part, and the request gives the whole value.
@@ -176,7 +185,7 @@ end
 function test_request_takes_a_value_apart_from_the_left_to_the_right()
     return find_wrong_request([
         RequestCase("table.rows[total], total = 2, 3", "arguments: table, total; value: Tuple{Int,Int}; results: total::Int"),
-        RequestCase("table.rows[total], total = 2, \"a\"", "1: total is Int, the value gives String"),
+        RequestCase("table.rows[total], total = 2, \"a\"", "1: total is Int, the value gives String; give the new value another name"),
         RequestCase("total, table.rows[total] = 2, 7", "arguments: table; value: Tuple{Int,Int}; results: total::Int")]) == ""
 end
 

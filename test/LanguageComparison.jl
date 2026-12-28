@@ -301,8 +301,6 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(convert, Type{get_type(found[2])}, get_type(found[1]))
     found = match(r"^Giulia has no call of typeof\((.+)\) with (\d+) values? yet, and Julia has one$", reason)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
-    # A type parameter stands for a tuple whose type no code of the program names. Julia makes this type in the run.
-    reason == "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet" && return true
     # Two methods can differ in the types of the parts of a tuple, and only the run knows the type of a part.
     contains(reason, r"^the selection of .+ for a value of the type (Named)?Tuple\{.+\} is not in the language yet: a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs\.md gives it$") && return true
     found = match(r"^the call of a value of the type (.+) would select its method by the types in a tuple, which is not in the language yet$", reason)

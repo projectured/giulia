@@ -184,6 +184,7 @@ mutable struct ClosureScan
     assigned_steps::Vector{Int}              # the step of the last assignment before the place of the walk
     captured::Vector{Bool}                   # whether a closure before the place of the walk uses the variable
     shared::Vector{Bool}                     # whether the variable can get a value after a closure that uses it was made, or in the closure
+    types::Vector{Node}                      # the type of each variable in `name::Type = value`, or a `NODE_NONE`
     visible::Vector{Int}                     # the variables that the place of the walk sees, the innermost one last
     loop_steps::Vector{Int}                  # the step at the start of each loop around the place
     owner::Int                               # the number of the closure around the place, or 0
@@ -194,7 +195,7 @@ end
 # The variables that the closures of a tree use, one entry for each closure in the order of the text.
 function scan_closures(names::TextTable, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
-    scan = ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Int[], Int[], 0, 0, 0)
+    scan = ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], 0, 0, 0)
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if length(typed.children) == 2
@@ -217,6 +218,7 @@ function add_scan_variable!(scan::ClosureScan, name::Int)
     push!(scan.assigned_steps, scan.step)
     push!(scan.captured, false)
     push!(scan.shared, false)
+    push!(scan.types, make_node(NODE_NONE, 0, Node[]))
     push!(scan.visible, length(scan.variables))
 end
 
@@ -292,6 +294,9 @@ function scan_node!(scan::ClosureScan, node::Node)
         scan_node!(scan, node.children[2])
         for name in list_given_names(scan.names, node)
             note_assignment!(scan, name)
+        end
+        if length(node.children) == 3
+            scan.types[find_scan_variable(scan, node.children[1].name)] = node.children[3]
         end
         for place in list_given_places(node)
             if place.kind != NODE_NAME
@@ -449,7 +454,7 @@ end
 const CLOSURE_VALUE = "closure value"
 
 # The tree of the code of a closure in a slot such as `Closure {1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
-# an assignment of each variable that the closure uses: `limit = closure value.limit`. A local function that uses its own name has the assignment
+# an assignment of each variable that the closure uses: `limit = closure value.limit`. A shared variable with a written type keeps it there. A local function that uses its own name has the assignment
 # `add = closure value` too. Then each argument that the slot leaves out gets its default value, in the order of the text, and an argument that is taken apart gets
 # an assignment after them. A kept program can still ask about the slot after an edit took the closure away, and the slot then has no tree.
 function make_closure_tree(program::Program, slot::Int)
@@ -487,9 +492,14 @@ function make_closure_tree(program::Program, slot::Int)
         end
     end
     statements = Node[]
-    for name in use.names
-        field = make_node(NODE_FIELD, name, [make_node(NODE_NAME, value, Node[])])
-        push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), field]))
+    for index in 1:length(use.names)
+        name = use.names[index]
+        children = [make_node(NODE_NAME, name, Node[]), make_node(NODE_FIELD, name, [make_node(NODE_NAME, value, Node[])])]
+        shown_type = scan.types[use.variables[index]]
+        if shown_type.kind != NODE_NONE && scan.shared[use.variables[index]]
+            push!(children, make_node(NODE_NAME, shown_type.name, Node[]))
+        end
+        push!(statements, make_node(NODE_ASSIGNMENT, 0, children))
     end
     if use.uses_itself
         push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, closure.name, Node[]), make_node(NODE_NAME, value, Node[])]))

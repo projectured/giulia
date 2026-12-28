@@ -6,6 +6,9 @@
 const NO_BOX = -1
 const GIVEN_BOX = -2
 
+# The entry in `written_types` of a variable that starts with a value, such as an argument or the variable of a `for`: it has no place for `name::Type = value`.
+const HAS_FIRST_VALUE = -1
+
 mutable struct FunctionChecker
     program::Program
     slot::Int
@@ -18,6 +21,7 @@ mutable struct FunctionChecker
     scope_names::Vector{Vector{Int}}         # the names that the function and then each scope of `scopes` assign outside the scopes in them
     argument_types::Vector{Int}              # the type of each argument in the signature; the arguments are the first variables
     variable_types::Vector{Int}              # the whole type of each variable: the type of all its values; 0 when an error hides it
+    written_types::Vector{Int}               # the type of each variable in `name::Type = value`, 0 without one, or `HAS_FIRST_VALUE`
     now_types::Vector{Int}                   # the type of each variable now, or 0 when it is its whole type
     known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables with a name start with
     named_variables::Vector{Int}             # the place of each variable with a name. Each pass makes the same ones in the same order, also for code that never runs. The
@@ -589,7 +593,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types.
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
-    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Int[], Layout[], Int[], Int[],
+    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
                            CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[])
 end
@@ -856,6 +860,7 @@ function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     push!(checker.variables, name)
     push!(checker.variable_depths, length(checker.open_scopes))
     push!(checker.variable_types, whole)
+    push!(checker.written_types, 0)
     push!(checker.now_types, 0)
     push!(checker.whole_reads, 0)
     push!(checker.box_scopes, NO_BOX)
@@ -896,6 +901,7 @@ end
 function add_given_variable!(checker::FunctionChecker, name::Int, given_type::Int, scope::Int)
     type = hide_missing_type(checker, given_type)
     variable = add_variable!(checker, name, type)
+    checker.written_types[variable] = HAS_FIRST_VALUE
     set_box!(checker, variable, scope)
     if checker.variable_types[variable] != type
         set_now_type!(checker, variable, type)
@@ -1596,12 +1602,14 @@ function check_result_conditions!(checker::FunctionChecker)
             variables = checker.variables
             variable_depths = checker.variable_depths
             variable_types = checker.variable_types
+            written_types = checker.written_types
             now_types = checker.now_types
             whole_reads = checker.whole_reads
             box_scopes = checker.box_scopes
             checker.variables = Int[]
             checker.variable_depths = Int[]
             checker.variable_types = Int[]
+            checker.written_types = Int[]
             checker.now_types = Int[]
             checker.whole_reads = Int[]
             checker.box_scopes = Int[]
@@ -1609,6 +1617,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 push!(checker.variables, variables[index])
                 push!(checker.variable_depths, 0)
                 push!(checker.variable_types, variable_types[index])
+                push!(checker.written_types, HAS_FIRST_VALUE)
                 push!(checker.now_types, 0)
                 push!(checker.whole_reads, whole_reads[index])
                 push!(checker.box_scopes, box_scopes[index])
@@ -1623,6 +1632,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 push!(checker.variables, statement.name)
                 push!(checker.variable_depths, 0)
                 push!(checker.variable_types, type)
+                push!(checker.written_types, HAS_FIRST_VALUE)
                 push!(checker.now_types, 0)
                 push!(checker.whole_reads, 0)
                 push!(checker.box_scopes, NO_BOX)
@@ -1634,6 +1644,7 @@ function check_result_conditions!(checker::FunctionChecker)
             checker.variables = variables
             checker.variable_depths = variable_depths
             checker.variable_types = variable_types
+            checker.written_types = written_types
             checker.now_types = now_types
             checker.whole_reads = whole_reads
             checker.box_scopes = box_scopes
@@ -1857,6 +1868,9 @@ function check_try!(checker::FunctionChecker, node::Node)::Bool
                 variable = add_assigned_variable!(checker, node.name, NAME_ANY)
             elseif checker.variable_types[variable] == 0
                 checker.variable_types[variable] = NAME_ANY
+            elseif get_written_type(checker, variable) != 0 && checker.variable_types[variable] != NAME_ANY
+                add_check_error!(checker, node, combine_texts([get_text(checker.program.names, node.name), " is ",
+                    get_text(checker.program.names, checker.variable_types[variable]), ", the exception gives Any"]))
             else
                 checker.variable_types[variable] = join_value_types(checker, checker.variable_types[variable], NAME_ANY)
             end
@@ -2338,13 +2352,19 @@ end
 function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type::Int, part::Int)
     names = checker.program.names
     variable = find_checked_variable(checker, name)
-    if variable == 0
+    is_new = variable == 0
+    if is_new
         variable = add_assigned_variable!(checker, name, 0)
+    end
+    if node.kind == NODE_ASSIGNMENT && length(node.children) == 3
+        set_written_type!(checker, node, variable, is_new)
     end
     found = type
     if checker.closure_number != 0 && type != 0 && is_shared_type(names, type)
         checker.box_scopes[variable] = GIVEN_BOX
         found = get_shared_content(names, type)
+    elseif get_written_type(checker, variable) != 0
+        found = place_variable_value!(checker, node, name, variable, type, part)
     end
     whole = checker.variable_types[variable]
     if found == 0
@@ -2353,12 +2373,79 @@ function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type:
         checker.variable_types[variable] = found
         set_now_type!(checker, variable, found)
     elseif join_value_types(checker, whole, found) == 0
-        add_new_value_error!(checker, node, get_text(names, name), whole, found, part)
+        add_two_types_error!(checker, node, name, variable, found, part)
     else
         checker.variable_types[variable] = join_value_types(checker, whole, found)
         set_now_type!(checker, variable, found)
     end
     return variable
+end
+
+# Whether a request gives the variable back to its instance.
+function is_kept_variable(checker::FunctionChecker, variable::Int)
+    return checker.is_request && checker.variable_depths[variable] == 0
+end
+
+# The type that a variable has in `name::Type = value`, as the text writes it, or 0 without one.
+function get_written_type(checker::FunctionChecker, variable::Int)
+    if checker.written_types[variable] == HAS_FIRST_VALUE
+        return 0
+    end
+    return checker.written_types[variable]
+end
+
+# A variable with the type of `name::Type = value` has this type for all its values, so the type stands at the first one. A general code knows only a type above one that names a
+# type parameter. Each request can give a variable of the instance another type, so it has no written one.
+function set_written_type!(checker::FunctionChecker, node::Node, variable::Int, is_new::Bool)
+    type = find_type!(checker, node.children[3].name, node.children[3])
+    if is_kept_variable(checker, variable)
+        add_check_error!(checker, node, "a variable of the instance has the type of its last value, so write no type here")
+    elseif !is_new
+        add_check_error!(checker, node, combine_texts([get_text(checker.program.names, node.children[1].name), " has a value before this place; write its type at its first value"]))
+    elseif type != 0
+        checker.written_types[variable] = type
+        checker.variable_types[variable] = open_code_type(checker, type)
+    end
+end
+
+# Give a variable with a written type a value of the type `found`, which changes into this type as `convert` of Julia does. Return the type that the value has
+# then, or 0 for the whole type of the variable.
+function place_variable_value!(checker::FunctionChecker, node::Node, name::Int, variable::Int, found::Int, part::Int)
+    program = checker.program
+    type = checker.variable_types[variable]
+    if found == 0 || names_unknown_type(program.names, checker.written_types[variable]) || checker.hides_types && names_unknown_type(program.names, found)
+        return 0
+    elseif part == 0
+        found = place_child!(checker, node, 2, found, type)
+    elseif converts_by_method(program, found, type)
+        # As in `check_new_value!`, the code of the place calls the method.
+        return 0
+    end
+    if !fits_place(program, found, type)
+        add_new_value_error!(checker, node, get_text(program.names, name), type, found, part)
+        return 0
+    elseif find_placed_type(program, found, type) != 0
+        return find_placed_type(program, found, type)
+    elseif needs_run_change(program, found, type)
+        return 0
+    end
+    return found
+end
+
+# A variable without a written type gets a value of a type that no exact type joins with that of its other values. The message names the form that takes both.
+function add_two_types_error!(checker::FunctionChecker, node::Node, name::Int, variable::Int, found::Int, part::Int)
+    names = checker.program.names
+    whole = checker.variable_types[variable]
+    form = "; give the new value another name"
+    if checker.written_types[variable] != HAS_FIRST_VALUE && !is_kept_variable(checker, variable)
+        type = NAME_ANY
+        if !names_unknown_type(names, whole) && !names_unknown_type(names, found)
+            type = find_nearest_type(checker.program, whole, found, true)
+        end
+        form = combine_texts(["; write `", get_text(names, name), "::", get_text(names, type), " = …` at its first value"])
+    end
+    add_check_error!(checker, node, combine_texts([get_text(names, name), " is ", get_text(names, whole), ", ", describe_part(checker, node.children[2], part), " gives ",
+        get_text(names, found), form]))
 end
 
 # Give a field or an element a value. The part `part` of the value of the assignment has the type `type`. The part 0 is the whole value, whose type the checker finds
@@ -3050,8 +3137,7 @@ function has_made_keywords(checker::FunctionChecker)
     return !checker.is_request && has_keyword_part(checker.program.names, checker.slot) && find_code_definition(checker.program, checker.slot) == 0
 end
 
-# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type. Two functions have two types, and an
-# array of them is a `Vector{Function}`. An array of more than one kind of number has the type to which an operation changes them.
+# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type.
 function find_array_type!(checker::FunctionChecker, node::Node)
     if node.kind == NODE_LIST_ARRAY && node.name != 0
         return find_typed_array_type!(checker, node)
@@ -3059,53 +3145,48 @@ function find_array_type!(checker::FunctionChecker, node::Node)
         node.kind = NODE_LIST_ARRAY
         return find_list_array_type!(checker, node)
     end
-    return find_value_array_type!(checker, node, node.children, find_argument_types!(checker, node))
+    types = find_argument_types!(checker, node)
+    type = find_value_array_type!(checker, node, types)
+    element = 0
+    if type != 0 && !is_run_array(checker.program, types)
+        element = get_element_type(checker.program.names, type)
+    end
+    for index in 1:length(types)
+        # Each value goes to a place of this type, as in `Item[a, b]`.
+        if types[index] == element || element == 0
+            node.children[index] = get_unplaced_value(node.children[index])
+        else
+            found = place_child!(checker, node, index, types[index], element)
+            check_placed_value!(checker, get_unplaced_value(node.children[index]), found, element, "this array")
+        end
+    end
+    return type
 end
 
-# The same for the array `node` with some values and their types.
-function find_value_array_type!(checker::FunctionChecker, node::Node, values::Vector{Node}, types::Vector{Int})
+# The same for the array `node` with values of some types. Two functions have two types, and an array of them is a `Vector{Function}`.
+function find_value_array_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     names = program.names
-    type = types[1]
-    if checker.hides_types && has_number(types, 0)
-        return 0                             # each value can change the type of the elements
-    elseif type != 0 && is_function_type(names, type)
-        for index in 2:length(types)
-            other = types[index]
-            if other == 0 || !is_function_type(names, other)
-                if other != 0
-                    add_check_error!(checker, values[index], combine_texts(["this array needs a function, ", describe_value(checker, values[index]), " gives ",
-                        get_text(names, other)]))
-                end
-                type = 0
-            elseif type != 0
-                type = join_types(program, type, other)
-            end
-        end
-        if type == 0
-            return 0
-        end
-        return get_vector_type(names, type)
-    elseif type == NAME_VAL
+    if has_number(types, 0)
+        return 0
+    end
+    is_open = is_run_array(program, types)
+    element = find_element_type(program, types, is_open)
+    if element != NO_ELEMENT_TYPE && get_needed_type(names, element) == NAME_VAL
         add_check_error!(checker, node, "write `Val[...]` for an array with a `Val`; Julia gives an array without a written type the type of the value, such as `Vector{Val{:dark}}`")
         return 0
-    elseif is_run_array(program, types)
-        if has_number(types, 0)
-            return 0
+    elseif element == NO_ELEMENT_TYPE
+        texts = String[]
+        for type in types
+            push!(texts, get_text(names, type))
         end
-        return find_run_array_type(program, types)
-    end
-    for index in 2:length(types)
-        if type != 0 && is_real_type(type) && is_real_type(types[index])
-            type = find_common_number_type(type, types[index])
-        elseif type != 0
-            check_found_type!(checker, values[index], types[index], type, "this array")
-        end
-    end
-    if type == 0
+        add_check_error!(checker, node, combine_texts(["write `Any[...]` for an array with values of the types ", join_texts(texts, ", "),
+            "; Julia gives it a type that is not in the language yet"]))
         return 0
+    elseif is_open
+        return find_run_array_type(program, element)
     end
-    return get_vector_type(names, type)
+    return get_vector_type(names, element)
 end
 
 # The type of `[first, rest...]`. The values of the run give it when a list can be empty or can have values of another type than the other parts. As in Julia,
@@ -3120,6 +3201,8 @@ function find_list_array_type!(checker::FunctionChecker, node::Node)
     parts = read_tuple_parts(names, type)
     types = copy(parts.types)
     if parts.repeated != 0
+        # Two times, because a list gives any number of values.
+        push!(types, parts.repeated)
         push!(types, parts.repeated)
     elseif length(types) == 0
         return get_vector_type(names, NAME_ANY)
@@ -3134,15 +3217,11 @@ function find_list_array_type!(checker::FunctionChecker, node::Node)
     if has_exact_types && has_one_type && has_value
         return get_vector_type(names, types[1])
     elseif has_exact_types && parts.repeated == 0
-        values = Node[]
-        for part_type in types
-            push!(values, node)
-        end
-        return find_value_array_type!(checker, node, values, types)
+        return find_value_array_type!(checker, node, types)
     elseif !has_value
         push!(types, NAME_ANY)
     end
-    return find_run_array_type(program, types)
+    return find_run_array_type(program, find_element_type(program, types, true))
 end
 
 # Whether some values and lists have a value in each run.
