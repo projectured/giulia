@@ -908,6 +908,36 @@ program by itself, so each call that can make a task brings the constant.
 A switch between two tasks occurs only inside a function of the machine. So the code of a program keeps no value in a register over a switch but in the six registers that each call keeps, and it needs no
 instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md) has the switch and the stacks.
 
+## Open arenas
+
+A block is a call of its function between two calls of the run process ([Arena.gl](../../../compiler/Arena.gl)):
+
+```text
+run_in_arena(f; search_after = n)     start_arena_block(table, n), the call of f, end_block(table, address of the result, its type)
+make_beside(f, owner)                 start_beside_block(table, owner), the call of f, end_block(table, null, 0)
+place_beside(owner, value)            the same, with the code of the value in the place of the call
+```
+
+The end of a block copies the result out, so the code writes the result into its frame, gives the address there, and reads the result again. `type` is the number of the type of a struct with references, -1 for one reference, and 0 for a result without any.
+
+**Each write of a reference into a value that exists has a check.** It gives the value that the write puts there: the value itself, or its copy.
+
+| The write | The function of the compiler |
+| --- | --- |
+| an element, `push!` | `write_place!`, `write_push!` |
+| a field, also with `setfield!` | `write_field_store!`, `write_setfield!` |
+| a variable that functions share | `write_store_variable!` |
+| a value of an open type, a value for another task | `write_kept_value` and the functions of [Task.c](../../../runtime/Task.c), in the run process |
+
+`write_kept!` writes the check for each reference in the value, so a struct with two references has two. The check has two helpers. `@keep_reference` is a part of the code of the function: it reads the entry `page_memories` of the machine, which is null while no
+block is open. `@check_reference` compares the numbers of the memories of the two values, and calls the run process only when they differ and that of the value is not the common memory.
+
+**The first values of a new value have no check,** because no other value is younger. In a `make_beside`, the new value lies in an older memory. So the end of this block looks at each of its new values
+([memory.md](../runtime/memory.md#the-open-arenas)), and the code stays without a check there too.
+
+**Only a program with the word `run_in_arena` has the blocks and the checks** (`has_arenas!`), but then in each function. The functions that a block can reach change with most edits, and each change would give many functions another code. Whether a program has the word changes almost never. In each
+other program, a block is the plain call, and `place_beside(owner, value)` is the code of its two values. A request of an instance whose program does not have the word runs its own blocks as plain calls.
+
 ## The table of the calls
 
 Behind the code of a block lies a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
@@ -988,6 +1018,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [OpenOperation.gl](../../../compiler/OpenOperation.gl) | the operations with open types: the types that a value can have, the type of the result, and the ways of the slot |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
+| [Arena.gl](../../../compiler/Arena.gl) | the code of the blocks with an arena, and the check of a write of a reference |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |

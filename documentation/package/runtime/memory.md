@@ -218,6 +218,64 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
 - **`@noinline`** keeps the code of a method out of its callers. A test uses it for the function that makes the values, because the address of a value can
   stay in the frame of a function until the function ends.
 
+## The open arenas
+
+A block of [`run_in_arena`](../compiler/language.md#open-arenas) has a memory of its own, an arena. The end of the block frees all its pages at one time, without a look at a value.
+[memory-with-threads.md](../../design/memory-with-threads.md) has the model, [Arena.h](../../../runtime/Arena.h) and [ArenaValue.h](../../../runtime/ArenaValue.h) have the code. The one rule is:
+
+**A value never refers to a value of a younger arena,** which ends before it. So nothing outside of an arena leads into it, but the stack of its task. A search of an arena then needs no other page, and the end of a block needs none at all.
+
+### The memories
+
+- **Each page has the number of its memory** in a list with 2 bytes for each page (`page_memories`): 0 for the common memory, and another one for each open arena. A run without a block writes no number.
+- **Each arena has a record:** the chain of its pages, its room for new values, its bytes since its last search, its live bytes, its limit, and its depth. An arena in another one has a larger depth. So the rule says: a reference goes only to a memory with the same depth or a smaller one.
+- **The machine has the room of one memory,** that which takes the new values now. The start and the end of a block exchange the rooms (`enter_memory`), so the code that makes a value does not change.
+- **With 65,535 records in use,** a block has no arena and runs as a plain call.
+
+### The check of a write
+
+`keep_reference(table, owner, value)` gives what a write into `owner` puts there. When the memory of `value` has a larger depth than that of `owner`:
+
+1. **A value that can not change is copied** into the memory of `owner`, when all that it reaches in younger memories can not change either, C has no address of it, and all copies together have at most 64 bytes. The copy keeps its number of `objectid`. Julia compares such values by their contents.
+2. **A text that goes to the common memory** has no limit of its size. A text with pages of its own (more than 16 KB) gives these pages to the common memory, and nothing is copied. For the others, a small table remembers the last 64 copies, so a loop that writes one text many times makes one copy.
+3. **Else the arena joins** the memory of `owner`, with each arena between the two. No value moves: the record says which memory it joined, and the pages get the new number at their next use or at the next search.
+
+After a join, the block takes its new values from the memory that its arena joined. When it took there as many bytes as the join gave away, and at least 1 MB, it gets a new arena at its next check. Else a loop that joins in each pass would give away a page each time.
+
+A copy starts no search. So no value moves between the check and the write.
+
+### The loose values of a `make_beside`
+
+The new values of `make_beside(owner) do … end` lie in the memory of `owner`, and the code writes their first references without a check. So they can refer to an arena around the block until the block ends. These values are **loose**:
+
+- **The end of the block looks at each new value** (`check_loose_values`), from the first page of the block to the last one, and makes each reference right, as the check of a write does.
+- **A search of an arena around the block waits** until this end, because it would not see these references.
+- **Before a search of all memories and before another task runs,** these arenas join the memory of `owner` (`join_loose_blocks`).
+- **An array does not grow in its place over the start of a block** (`starts_block`), because the end of the block walks from value to value.
+
+### The search of an arena
+
+It is the search of all pages, on fewer pages: it covers the pages of the arena and of the arenas inside it, and starts from the words of its task. It does not follow a reference to another page.
+
+- **When it starts:** when all arenas without a limit of their own together took as many bytes as the table [above](#when-a-search-starts) says for their live bytes, and one of the task that runs took at least 1 MB and as many as live in it. The search starts at the one that took the most.
+- **An arena with `search_after`** has its search after so many bytes, and after at least as many as live in it. It does not count for the others.
+- **A search of the common memory** covers all pages, so it also frees the garbage of the open arenas. Its limit counts only the bytes of the common memory.
+
+### The end of a block
+
+1. The loose values of the block get their check.
+2. The result, or the exception that leaves the block, is copied into the memory around the block with all that it reaches in the arena. It keeps circles and shared parts. The copy uses the list of work of the search and starts no search.
+3. The chain of the pages goes to the ended pages. The next page that the run needs comes from there. Before a walk over all pages, `free_ended_pages` marks them as free.
+
+The arena joins in place of the copy when the copies need more than 64 KB and more than half of the bytes of the arena, when C has the address of a value of the result, when `fix_address!` holds a value of the arena, and when one of its values still waits for the check of its condition.
+
+An exception ends each block that it leaves, before the run goes on at the `catch` (`leave_blocks`). A run that ends leaves its blocks open. Their arenas then join the common memory, and in an instance the next search frees them.
+
+### The tasks
+
+A task has blocks of its own, and a switch exchanges them with the room (`switch_blocks`). A `Task`, a condition, and each value that one task gives to another one lie in the common memory. A search of the common memory reads the arenas of each task that lives.
+When nothing can wake a task, its arenas join the common memory during the search, which then frees them.
+
 ## The settings of the tests
 
  [Setup.jl](../../../test/Setup.jl) sets three variables for each run process of the tests:
@@ -228,6 +286,10 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
 | `GIULIA_MOVE_ALL` | Each search moves the values of each page that can move, also of a page that is not nearly empty. |
 | `GIULIA_SEARCH_THREADS=n` | The largest number of the threads of a search ([The threads of a search](#the-threads-of-a-search)). With another setting of this table for the start of a search, helpers start at the first value, and without the variable never. |
 | `GIULIA_CHECK_MEMORY` | A free page gets the byte `0xdb` in each place, so a read of it shows. After each call that ends with a result, a check walks through each value that can live: each value of a page that got values after the last search, and each marked value of another page. Each value needs a description that fits it, each array a block that fits it, and each pointer into the pages must name a value that can live. |
+| `GIULIA_ARENAS=0` | Each block of `run_in_arena` runs as a plain call. |
+| `GIULIA_JOIN_EACH=n` | Each n-th write that needs a copy or a join makes the arena join. With this setting or one of the searches, a block whose arena joined gets a new one at its next check. |
+
+With a setting that starts the searches, the searches of the common memory and of each open arena take turns. The first block of a process reads the settings of the arenas.
 
 `GIULIA_SEARCH_EACH_CHECKS=n` starts a search at each n-th check of the code, or after as many checks as values were alive after the last search
 when this is more ([machine-code.md](../compiler/machine-code.md#the-checks)). So a search also runs in a loop without calls and without new values.
@@ -244,7 +306,15 @@ line to this file at its end:
 searches 14 longest_ns 1873201 threads 8
 ```
 
-The line has the count of the searches of the process, without those that gave up, the time of the longest one of all, and the largest number of the threads of one search. The time goes from the start of `search_memory` to its end. The
+A program that ran a block of `run_in_arena` adds three numbers: its blocks, how many of their arenas joined another memory, and the bytes of these arenas. A block that joins gains nothing, and the program gives the same results, so only this number shows it:
+
+```
+searches 0 longest_ns 0 threads 0 blocks 300 joins 0 joined_bytes 0
+```
+
+[ArenaReportTest.jl](../../../test/ArenaReportTest.jl) compares these numbers for each kind of block.
+
+The line has the count of the searches of the process, also of those of one arena, without those that gave up, the time of the longest one of all, and the largest number of the threads of one search. The time goes from the start of `search_memory` to its end. The
 output, the error output and the exit code stay as they are, and a run that breaks writes the line too. When the process can not write the file, it
 says so on the error output. A program that starts another executable gives it the variable, so the file then has a line for each of them. Without the
 variable, the process reads no clock and writes nothing. The group `programs` of [run-measures.jl](../../../test/run-measures.jl) reads the report for
@@ -255,6 +325,7 @@ the rows "longest search for free memory".
 | Function of the language | What it does |
 | --- | --- |
 | `GC.gc()` | starts a search now ([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)) |
+| `search_arena()`, `set_search_limit!(size)` | start a search of the innermost arena; set the limit of the common memory ([the open arenas](#the-open-arenas)) |
 | `WeakRef(value)` | makes a reference that does not keep its value. Its field `value` gives the value, or `nothing` after a search that freed the value ([above](#weak-references)). |
 | `objectid(value)` | gives a number: from the contents of a value that can not change, and from the run at the first ask for a value that can change. The number stays when the value moves ([decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). A value of an open type has the number that it has with its exact type ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). |
 | `fix_address!(value)`, `free_address!(value)` | keeps a value alive and at its place while C holds its address in a way that the compiler does not see ([machine-code.md](../compiler/machine-code.md#what-belongs-to-the-code)) |

@@ -2,8 +2,8 @@
 
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [memory-without-a-search.md](memory-without-a-search.md), [memory.md](../package/runtime/memory.md), [tasks.md](../package/runtime/tasks.md)
 
-This document says which memory the tasks of a program share, which memory belongs to one task, and how a value can go from one to the other. **Nothing of
-it is built.** The owner ordered it, answered four questions and approved it with its plan, all on 2026-12-26. Each other choice is a proposal of the assistant, approved with
+This document says which memory the tasks of a program share, which memory belongs to one task, and how a value can go from one to the other. **The open arenas on one
+thread are built** ([memory.md](../package/runtime/memory.md#the-open-arenas)), and nothing else of it. The owner ordered it, answered four questions and approved it with its plan, all on 2026-12-26. Each other choice is a proposal of the assistant, approved with
 the plan. [The plan](../../plan/pending/a-task-has-a-memory-of-its-own.md) has the steps.
 
 ## The model in short
@@ -115,8 +115,8 @@ There are four ways for a value to go into the common memory:
 
 ### The check
 
-**Each write of a reference has a check, in all code that can run while a block is open.** There is no proof that leaves a check out, but for one case: the first values of the fields of a new value, outside of `make_beside`. The new value is
-the youngest one, so it can hold each older one. The first value of a variable that a function shares has the check, because its cell can be older. A proof from the text of a block is wrong as soon as an arena can join in the middle:
+**Each write of a reference has a check, in all code of a program that has the word `run_in_arena`.** There is no proof that leaves a check out, but for one case: the first values of the fields of a new value. The new value is
+the youngest one, so it can hold each older one. In a `make_beside`, it lies in an older memory. So the end of this block looks at each of its new values. The first value of a variable that a function shares has the check, because its cell can be older. A proof from the text of a block is wrong as soon as an arena can join in the middle:
 
 ```julia
 run_in_arena() do
@@ -143,7 +143,7 @@ value at once, so the arena must not search or move it from this moment on. The 
 - **A new arena opens only at a [check of the code](../package/compiler/machine-code.md#the-checks),** and never while the machine makes a value. An array and its block of elements are two parts, and both must lie in one memory.
 - **Nothing stops a join in the middle,** also not the time limit of a run.
 - **A join is one atomic write.** Each page names the record of its arena, and the record says which memory it joined. So a [helper](#a-loan-to-other-tasks) can join the arena of its parent while the parent runs. The parent sees it at its next check of the code.
-- **An arena lies below the innermost one of its task,** also when it opens inside of `make_beside`. The result of a block goes into this memory too. So a block can use each variable around it.
+- **An arena lies below the innermost one of its task,** also when it opens inside of `make_beside`. So a block can use each variable around it. The result of a block goes into the memory that takes the new values around the block, which in a `make_beside` is that of its owner.
 
 ### The copy of a text
 
@@ -152,13 +152,12 @@ value at once, so the arena must not search or move it from this moment on. The 
 - **The table holds only copies in the common memory.** For a container in an outer arena, a text of at most 64 bytes is copied each time, and with a longer one the inner arena joins.
 - **A text of more than 16 KB has pages of its own.** These pages alone leave the arena and become common pages, without a copy and without a join of the rest, because a text refers to nothing.
 - **A text whose address C has** is not copied, and neither is one with `fix_address!`. The arena joins.
-- **A `WeakRef` to such a value** keeps it: each one in an arena, and in the common memory one to a text that was copied. Else it would become empty while the other copy lives, which can not occur in Julia.
+- **A `WeakRef` to a value that was copied** keeps it (`COPIED_BIT`). Else it would become empty while the other copy lives, which can not occur in Julia.
 - **A helper copies a lent text of each length.** Only the task of an arena takes pages out of it.
 
 ### The containers of the library
 
-A `Dict` that grows makes a new list of its places. In an arena, this list would make the arena join, so the functions of the library make it with `make_beside(index)`. A program with the same pattern needs the same word.
-Inside `make_beside`, the first values of the fields have the check too.
+A `Dict` that grows makes a new list of its places. In an arena, this list would make the arena join, so the functions of the library make it with `place_beside(index, …)`, which is a `make_beside` for the code of one value. A program with the same pattern needs the same word.
 
 ### All ways to another task
 
@@ -179,14 +178,14 @@ A `Task`, a lock, a condition and a timer always lie in the common memory.
 
 ### The end of a block
 
-1. The block ends, also with an exception. The check of the touched values (`maintains`, at the safety level 2) runs before anything becomes free.
+1. The block ends, also with an exception. When a touched value (`maintains`, at the safety level 2) still waits for its check, the arena joins, and the check runs later.
 2. The end waits for each open [loan](#a-loan-to-other-tasks).
-3. The result, or the exception, is copied out. Nothing else holds a value of the arena then, so no program can see the copy. It keeps shared parts, circles and the number of `objectid`. A `WeakRef` in the result gets the copy of its value when the result
-   reaches this value in another way, and else `nothing`. When its value is a text, the arena joins in place of the copy.
+3. The result, or the exception, is copied out. When the copy needs more than half of the bytes of the arena, and more than 64 KB, the arena joins. Nothing else holds a value of the arena, so no program can see the copy. It keeps shared parts, circles and the number of `objectid`. A `WeakRef` in the result gets the copy of its value, and the next search
+   empties it when nothing else keeps this value.
 4. The touched values and the last exception of the task do not name a value of the arena any more, and the table of the copied texts is empty.
 5. All pages become free.
 
-A run that ends without a `catch`, such as at its time limit, leaves its arenas open. In an instance, the start of the next run frees them.
+A run that ends without a `catch`, such as at its time limit, leaves its arenas open. Their pages join the common memory. In an instance, the next search frees them.
 
 ## When two tasks can use the same value
 
@@ -398,7 +397,7 @@ It has no unequal questions and no joins, and its common search runs on one thre
 | A search stops all threads ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#5-tasks-and-threads)) | Only the search of the common memory does. |
 | After a write that breaks the rule, the block frees nothing at its end (P15) | The arena joins the common memory at the write. |
 | A block starts no task and does not wait (P17) | It can wait. Later it can also lend values to tasks that end before it (the owner, 2026-12-26). |
-| A search in a block reads the whole memory (section 10.4 of the plan) | It reads only the arena. |
+| A search in a block reads the whole memory (section 10.4 of the plan) | It reads only the arena and those inside it. |
 | Only a text that comes out of `make_beside` is copied (section 10.2 of the plan) | Texts and small values that can not change are copied at each write into an older value. |
 | The compiler shows for a write that it follows the rule, and leaves the check out (P14) | Each write of a reference has the check. The decision of the owner in P14 stays: no word of a program turns a check off. |
 

@@ -402,6 +402,7 @@ end
 | an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
 | the memory of C | `unsafe_load(address)`, which gives the value there, and `unsafe_load(address, place)`; `unsafe_store!(address, value)` and `unsafe_store!(address, value, place)`, which write it; `unsafe_string(address)`, a text with the bytes up to the first byte 0, and `unsafe_string(address, count)` |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
+| a memory of its own for a block | `run_in_arena() do … end`, `make_beside(owner) do … end`, `place_beside(owner, value)`, `search_arena()`, `set_search_limit!(size)` ([below](#open-arenas)) |
 
 A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
 numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. A `Ptr{S}` and a `Ptr{Cvoid}` take a `Ref{S}` of [the library](../library/library.md#ref),
@@ -1667,6 +1668,55 @@ exception comes in each run.
 
 The reasons are in [decision 169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia). [tasks.md](../runtime/tasks.md) says how the run process does it.
 
+## Open arenas
+
+A search for free memory stops the program. A block of `run_in_arena` has a memory of its own for its new values, an **arena**. At its end, all of them become free at one time, without a search. Only the result goes into the memory around the block.
+
+```julia
+function count_words(counts::Counts, text::String)::Int
+    return run_in_arena() do
+        words = split_words(text)                # many new values, which nothing needs after the block
+        for word in words
+            add_count!(counts, word)
+        end
+        return length(words)
+    end
+end
+```
+
+| The call | What it does |
+| --- | --- |
+| `run_in_arena() do … end`, `run_in_arena(f)` | calls `f`, a function without arguments, with a new arena, and gives its value |
+| `run_in_arena(search_after = size) do … end` | the same, and a search of the arena starts when the block took `size` bytes since the last one. Without the keyword, the run process decides. |
+| `make_beside(owner) do … end`, `make_beside(f, owner)` | calls `f`, and its new values lie in the memory of the older value `owner` |
+| `place_beside(owner, value)` | the same for the code of one value, without a function |
+| `search_arena()` | searches the arena of the innermost block now. Without one, it does nothing. |
+| `set_search_limit!(size)` | a search of the common memory, which each value outside of an arena has, starts when the run took `size` bytes since the last one. 0 gives the choice back to the run process. A number below 0 throws an `ArgumentError`. |
+
+- **No result changes.** In stock Julia, a block is the plain call of its function, and here it gives the same. These words change only the time and the memory of a run.
+- **A value of the arena can stand in an older value.** `push!(counts.words, word)` keeps `word` after the block. A text, and a value of at most 64 bytes that can not change, are copied at the write, and no program can see the copy. For each other value,
+  the whole arena **joins** the memory of the older value: from then on, its values become free only by a search. So one such write takes the gain of the block away.
+- **`make_beside` keeps the arena apart.** A value that must stay is made beside its owner from the start:
+
+  ```julia
+  run_in_arena() do
+      entry = make_beside(() -> Entry(name, Int[]), table)     # lies in the memory of `table`
+      push!(table.entries, entry)                              # so the arena does not join
+  end
+  ```
+
+- **`place_beside` is for a new list of an older value.** The library uses it when a dictionary, a set or a file takes a new list of places or bytes. In a program without `run_in_arena`, it adds nothing to the code of `value`.
+- **An array grows in its own memory,** so `push!(numbers, 5)` in a block never makes the arena join.
+- **Blocks can stand in each other,** and each task has blocks of its own. A task can wait in a block. A task that starts in a block takes its function and its variables into the common memory.
+- **The end of a block by an exception** frees the arena too. The exception is copied out, as a result is.
+- **A result with more than half of the bytes of the arena,** and with more than 64 KB, is not copied. The arena joins, so no block needs the memory of its result two times.
+- **The facts of a method** see a block as the call of its function: `run_in_arena(f)` can throw what `f` can throw. `search_arena()` and `set_search_limit!` change the memory of the run, so a method with one of them does not keep `reads_only`.
+- **Where a block helps:** a piece of work that makes many values and keeps few of them. An arena takes at least one page of 64 KB. A program with the word `run_in_arena` has a check at each write of a reference into a value, also outside of the blocks
+  ([machine-code.md](machine-code.md#open-arenas)).
+- **To see if a block helps,** build an executable and set `GIULIA_SEARCH_REPORT`. The report counts the blocks, those whose arena joined, and the searches ([memory.md](../runtime/memory.md#the-report-about-the-searches)).
+
+[memory.md](../runtime/memory.md#the-open-arenas) says how the run process does it.
+
 ## The cases where the result of Julia needs care
 
 - A throw that no `catch` takes ends the run in both systems. The reason is the text of an `ErrorException`, and the print of another value,
@@ -2415,6 +2465,9 @@ end
 | ``write `rand()`, `rand(count)`, …``, ``write `Random.seed!(number)` `` | another number of values, a keyword, or a range with a step |
 | ``rand needs an array, …`` | a `rand` of a text, of a type, or of a count with a second count |
 | ``write `disable_sigint() do … end` or `disable_sigint(f)` `` | a `disable_sigint` without a function, or with two values |
+| ``write `run_in_arena() do … end` or `run_in_arena(f)`, with the keyword `search_after` …`` | a `run_in_arena` without a function, with two values, or with another keyword |
+| ``write `make_beside(owner) do … end` or `make_beside(f, owner)` ``, ``write `place_beside(owner, value)` `` | another number of values, or a keyword |
+| `` `search_arena()` takes no value``, ``write `set_search_limit!(size)` `` | another number of values |
 | ``wait needs a Task or a Base.Condition, x gives Int`` | a `wait` for another value; `fetch`, `errormonitor` and `Base._wait2` need a task, `notify` and `Base.isempty` a condition |
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |

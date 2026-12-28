@@ -7,7 +7,7 @@
 #
 # An older value never refers to a value of a younger arena. So a write of a reference into a value has a check (`write_kept!`): the run process copies a small value that can not change, or the
 # arena joins the memory of the owner. The first values of a new value need no check, because no value is younger. The code has the checks and the blocks only in a program with the word
-# `run_in_arena` (`has_arenas`). In each other program, a block is the plain call of its function. documentation/design/memory-with-threads.md has the rules, and `runtime/Arena.h` the memories.
+# `run_in_arena` (`has_arenas!`). In each other program, a block is the plain call of its function. documentation/design/memory-with-threads.md has the rules, and `runtime/Arena.h` the memories.
 
 const ARENA_WORD = "run_in_arena"
 const SEARCH_AFTER = "search_after"
@@ -19,19 +19,41 @@ function is_arena_name(name::Int)
     return name >= NAME_RUN_IN_ARENA && name <= NAME_SET_SEARCH_LIMIT
 end
 
-# Whether the text of a definition has the word `run_in_arena`. A comment with the word counts too, which gives the program checks that it does not need.
-function has_arena_word(text::String)
-    for index in 1:(ncodeunits(text) - ncodeunits(ARENA_WORD) + 1)
-        if has_text_at(text, index, ARENA_WORD)
+# Whether the text of a definition calls `run_in_arena`. Almost no text has the word, so only one with it needs its tree, which knows a call from a comment.
+function opens_arena(program::Program, text::String)
+    return has_arena_word(text) && has_arena_call(read_source(program, text))
+end
+
+function has_arena_call(node::Node)::Bool
+    if node.kind == NODE_CALL && node.name == NAME_RUN_IN_ARENA
+        return true
+    end
+    for child in node.children
+        if has_arena_call(child)
             return true
         end
     end
     return false
 end
 
-# Whether a definition of the program can open an arena. A second use of the word changes no answer that asks this.
-function has_arenas(program::Program)
-    return ask(program, ASK_ARENA_USES, NAME_RUN_IN_ARENA) != ""
+function has_arena_word(text::String)
+    for index in 1:(ncodeunits(text) - ncodeunits(ARENA_WORD) + 1)
+        if codeunit(text, index) == Int('r') && has_text_at(text, index, ARENA_WORD)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of the program can open an arena, so that the code needs its blocks and its checks. A second use of the word changes no answer that asks this.
+function has_arenas!(writer::LlvmWriter)
+    if writer.arena_state == 0
+        writer.arena_state = 1
+        if ask(writer.checker.program, ASK_ARENA_USES, NAME_RUN_IN_ARENA) != ""
+            writer.arena_state = 2
+        end
+    end
+    return writer.arena_state == 2
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the check
@@ -139,7 +161,7 @@ function write_arena_call!(writer::LlvmWriter, node::Node)
         has_block = write_beside_start!(writer, owner, node.children[1].type)
         return write_beside_end!(writer, has_block, write_value!(writer, node.children[2]))
     elseif node.name == NAME_SEARCH_ARENA
-        if has_arenas(writer.checker.program)
+        if has_arenas!(writer)
             note_node!(writer, node)
             add_line!(writer, ["call void ", use_helper!(writer, HELPER_SEARCH_ARENA), "(ptr %table)"])
         end
@@ -161,7 +183,7 @@ function write_arena_block!(writer::LlvmWriter, node::Node)
         limit = write_value!(writer, node.children[2].children[1])
     end
     note_node!(writer, node)
-    if !has_arenas(writer.checker.program)
+    if !has_arenas!(writer)
         return write_first_call!(writer, call, called)
     end
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_START_ARENA), "(ptr %table, i64 ", limit, ")"])
@@ -188,7 +210,7 @@ end
 
 # Let the memory of a value take the new values. A value without an address has no memory of its own, and a program without arenas has only one memory.
 function write_beside_start!(writer::LlvmWriter, owner::String, type::Int)
-    has_block = type != 0 && is_reference(writer.checker, type) && has_arenas(writer.checker.program)
+    has_block = type != 0 && is_reference(writer.checker, type) && has_arenas!(writer)
     if has_block
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_START_BESIDE), "(ptr %table, ptr ", owner, ")"])
     end
@@ -232,7 +254,7 @@ end
 # The value that the code writes into the older value `owner`: `value` with each reference as the run process keeps it. The check comes before the write, and it moves no value.
 function write_kept!(writer::LlvmWriter, owner::String, value::String, type::Int)::String
     checker = writer.checker
-    if !holds_reference(checker, type) || !has_arenas(checker.program)
+    if writer.arena_state == 1 || !holds_reference(checker, type) || !has_arenas!(writer)
         return value
     elseif is_reference(checker, type)
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_KEEP_REFERENCE), "(ptr %table, ptr ", owner, ", ptr ", value, ")"])

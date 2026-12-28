@@ -98,6 +98,7 @@ mutable struct LlvmWriter
     given_memories::Vector{String}           # and its name
     indexed_names::Vector{Int}               # the name of each index with an `end` whose object is no variable
     indexed_values::Vector{String}           # and the value of this object
+    arena_state::Int                         # whether the program can open an arena: 0 before the first question, 1 for no and 2 for yes
 end
 
 function make_writes_check()
@@ -120,7 +121,7 @@ end
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
-                      String[], Int[], String[])
+                      String[], Int[], String[], 0)
 end
 
 function write_function_code!(writer::LlvmWriter)

@@ -431,6 +431,26 @@ end
     end
 end
 
+@testset "only a program that calls `run_in_arena` has the checks of the writes" begin
+    text = "mutable struct Item\n value::Any\nend\nfunction f(item::Item, other::Item)\n item.value = place_beside(item, other)\n return nothing\nend\nfunction g()\n return 1\nend\n"
+    read_code_of(program) = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "f(Item, Item)")).text
+    plain_code = read_code_of(ask_about(text))
+    @test !occursin("call", plain_code)
+    for other in ("function h()\n # run_in_arena(g)\n return \"run_in_arena(g)\"\nend", "function h(item::Item)\n search_arena()\n return make_beside(g, item)\nend")
+        @test (other, read_code_of(ask_about(text * other)) == plain_code) == (other, true)
+    end
+    program = ask_about(text * "function h()\n return run_in_arena(g)\nend")
+    checked_code = read_code_of(program)
+    @test occursin("@check_reference", checked_code)
+    slot = Compiler.get_number!(program.names, "h()")
+    Compiler.set_definition!(program, slot, "function h()\n return 5 + run_in_arena(() -> 7)\nend")
+    Compiler.update_program!(program)
+    @test read_code_of(program) == checked_code
+    Compiler.set_definition!(program, slot, "function h()\n return 5\nend")
+    Compiler.update_program!(program)
+    @test read_code_of(program) == plain_code
+end
+
 @testset "the compiler knows what a block of an arena can do" begin
     for (word, body, reason) in (
         ("ends", "y = run_in_arena(g)", nothing), ("throws_nothing", "y = run_in_arena(g)", nothing), ("reads_only", "y = run_in_arena(g)", nothing), ("same_result", "y = run_in_arena(() -> h(x); search_after = 5)", nothing),
