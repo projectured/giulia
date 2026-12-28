@@ -1,6 +1,6 @@
 # A `set` runs only the tests that a change reaches
 
-> **Status (2026-12-28): approved, step 1 is built, step 2 is in work.** The owner approved the plan with the change of the two sentences of [section 3](#3-the-rules) on 2026-12-28. The limits and the names of commands
+> **Status (2026-12-28): complete, all three steps are built.** The owner approved the plan with the change of the two sentences of [section 3](#3-the-rules) on 2026-12-28. The limits and the names of commands
 > and fields are proposals of the assistant, approved with the plan. The land needs a word of the owner.
 
 ## 1. The goal
