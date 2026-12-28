@@ -174,10 +174,27 @@ of a sample can have an error of about 3 %, and the parts lie in each other.
 
 - **The cause:** the executable needs the direct code of each selection, `ASK_DIRECT_CODE`. A check does not ask for it, and a build writes no answer into the store. The store has 29,034 slots of selections and no direct code. So each build makes
   these codes again, also when nothing changed.
-- **A proposal of the assistant:** a build writes the answers that it made into the store, as a new check of the same program. `update_libraries!` in [Library.gl](../../server/Library.gl) already does this for a new version of a library. The next build
-  then makes only the codes that changed.
-- **The risk:** an edit must not make these codes again, because only a build needs them. The exact measure `first-set` guards the number of answers of an edit. So the check of an edit must drop such an answer when it changes, and the next build
-  makes it.
-- **What it can give:** at most the 47 %, so about 7 s of 14.6 s. The stored answers must be read then, which costs a part of it again. This is an estimate and no measure.
-- **Not in the proposal:** a stored list of all functions of the last build. It could save more of the search, but it is a larger change. It comes only when the goal is not reached.
+- **The repair, approved on 2026-12-28 for a branch:** a build writes the answers that it made into the store. The branch is `build-answers-kept`, from `main` 32ba3d406. Two forms were measured with `main`, for the same steps in a new store, with 4 processors
+  and a limit of 8 GB, at the same time of the day. The instructions are those of the user code of all processes of the server:
+
+  | The step, whole editor | `main` | a new check with states | records without a state |
+  | --- | --- | --- | --- |
+  | the first load | 150.6 s, 1,662 G | 144.7 s, 1,662 G | 149.4 s, 1,662 G |
+  | the first build | 108.5 s | 106.2 s | 112.6 s |
+  | a build without a change | 23.3 s, 229 G | 7.2 s, 56 G | 8.0 s, 65 G |
+  | a build after another body | 22.0 s, 228 G | 6.7 s, 55 G | 8.0 s, 64 G |
+  | a build after a new method of `print_document` | 22.0 s, 228 G | 7.0 s, 55 G | 8.1 s, 65 G |
+  | the edit of a body after a build | 0.10 s, 0.4 G | 0.36 s, 2.7 G | 0.09 s, 0.4 G |
+  | the edit with a new method of `print_document` | 0.79 s, 6.9 G | 1.01 s, 10.9 G | 0.78 s, 6.9 G |
+  | what the first build adds to the database | 256 MB | 317 MB | 291 MB |
+
+- **The decision:** records without a state. The goal of 10 s holds, an edit costs nothing more, and the database grows by 36 MB, 2.8 %. The limit for the size was 10 %. The reasons are in
+  [decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records).
+- **The build of `main` became slower meanwhile:** 22.0 s and 228 G in place of the 14.6 s and 114 G above. The check of an edit does not ask for the codes behind an open call any more (the repair of fault 177), so each build made about 61,600 codes and
+  36,500 trees again too. The records hold them as well.
+- **The steps:**
+  - [x] The size of the store and the time, for both forms.
+  - [x] The repair in `keep_build_answers!` and `write_records!`, with a test in BuildTest and the documents.
+  - [ ] The near tests, the random comparisons `builds`, `executables` and `collect`, and the exact measures.
+  - [ ] A new seed and the land, after the word of the owner.
 - **An open observation:** in the night, one build in a server that was started again got no answer for 5 minutes, and the server used no processor time. The same store answered a build in 22 s after another start. The cause is not known.

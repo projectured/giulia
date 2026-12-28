@@ -6500,3 +6500,18 @@ open type, such as `measure(value)` with `value::Any`, needs the methods of `mea
 - **Rejected: a table of the lists in the memory of the process.** It makes the first check as fast. But no record says which list a body used, so an edit does not know which bodies it must check again.
 - **Shown by:** "an edit makes a list of the methods that can fit a call again only when it can change the list" and "the search for the callers of a function goes through the lists of the methods that can fit a call" in
   [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+
+## 292. A build keeps its answers as records
+
+**Built** ([Build.gl](../../server/Build.gl), [StoreWrite.gl](../../server/StoreWrite.gl)). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. A build needs answers that the check of a program does not ask for:
+the code of each selection for a file (`ASK_DIRECT_CODE`), and the code and the trees of slots that only the compiler makes. The whole editor has about 148,000 of them, and each build made them again, also when nothing changed. Now the build
+writes each new answer into the table `records`, with what it read. The next build finds the record and takes its answer when all reads are equal.
+
+- **A record of a build has no state.** So no check has these answers, and `readers` has no row for them. An edit that changes what a selection read does nothing for it, and the next build makes the new code.
+- **What it gives,** for the text of the editor with 132,206 functions in the file: a build after a small change needs 8.0 s and 64 G instructions in place of 22.0 s and 228 G. The times of the edits are the same as before.
+- **Cost:** 36 MB more in the database of this program, 2.8 %. The first build writes the records in one change of the store.
+- **A build with another safety level than the process writes no record.** Its answers read the level as a setting of the request.
+- **`collect` deletes these records,** because no state names them. The next build makes them again, one time.
+- **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
+  with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
+- **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
