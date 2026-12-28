@@ -89,13 +89,13 @@ function defines_thing(node::Node)
     return is_type_definition(node) || node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME || node.kind == NODE_CONSTANT
 end
 
-# Whether a macro call or a `quote` is in a tree.
-function has_macro_form(node::Node)::Bool
-    if node.kind == NODE_MACRO_CALL || node.kind == NODE_QUOTE
+# Whether a closure, a macro call or a `quote` is in a tree, so that a part of it can have lines of its own.
+function has_part_with_lines(node::Node)::Bool
+    if node.kind == NODE_CLOSURE || node.kind == NODE_MACRO_CALL || node.kind == NODE_QUOTE
         return true
     end
     for child in node.children
-        if has_macro_form(child)
+        if length(child.children) > 0 && has_part_with_lines(child)
             return true
         end
     end

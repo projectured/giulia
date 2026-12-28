@@ -416,7 +416,9 @@ end
 # macro defines has its text in the call.
 function has_shown_text(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
-    if is_defined_in_call(thing)
+    if thing.kind == NODE_FUNCTION
+        return true
+    elseif is_defined_in_call(thing)
         return false
     end
     return thing.kind != NODE_FUNCTION_NAME || length(load_members!(bound, index)) == 0 || has_function_text(thing)

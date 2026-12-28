@@ -183,7 +183,7 @@ end
 
 # Whether the call of a macro has the definition of a thing. While more than one thing changes, a thing can have a definition of its own too for a moment.
 function is_defined_in_call(thing::Thing)
-    return thing.owner != 0 && has_global_name(thing)
+    return thing.owner != 0 && thing.kind != NODE_FUNCTION && has_global_name(thing)
 end
 
 # The thing whose content has the definition of a thing: mostly the thing itself, and else the call of a macro.

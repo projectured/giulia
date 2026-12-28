@@ -12,7 +12,7 @@ mutable struct Printer
     line_start::Int                          # the number of the bytes before the line
     indent::Int                              # the spaces before the statement
     is_flat::Bool                            # whether the code stays in its line
-    has_lines::Bool                          # whether a closure is in the definition, or a text that keeps its lines
+    has_lines::Bool                          # whether a closure, a macro call or a `quote` is in the definition, or a text that keeps its lines
     first_place::Int                         # the number of the bytes before the first place for a new line in a value that stays in its line, or 0
     values::Vector{Node}                     # in the code of a `quote`, the value of each `$`
     value_texts::Vector{String}              # the text of each one in one line
@@ -50,7 +50,7 @@ function print_definition(names::TextTable, tree::Node, notes::Vector{Note})
 end
 
 function print_definition_tree!(printer::Printer, tree::Node)
-    printer.has_lines = has_closure(tree) || has_note(printer, NOTE_TEXT) || has_macro_form(tree)
+    printer.has_lines = has_part_with_lines(tree) || has_note(printer, NOTE_TEXT)
     print_statement!(printer, tree)
 end
 
@@ -112,7 +112,7 @@ function get_printed_name(names::TextTable, name::Int, values::Vector{String})::
         return combine_texts([get_printed_name(names, get_written_family(names, name), values), "{", join_texts(parts, ","), "}"])
     elseif is_thing_number(text) || is_argument_mark(text) || is_parameter_mark(text)
         return combine_texts(["var\"", text, "\""])
-    elseif is_value_mark(text) && get_mark_number(text) <= length(values)
+    elseif length(values) > 0 && is_value_mark(text) && get_mark_number(text) <= length(values)
         return values[get_mark_number(text)]
     end
     return text
@@ -894,8 +894,6 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "(")
         print_parts!(printer, node, false, rest + 1)
         print!(printer, ")")
-    elseif is_code_only(node)
-        print_code_only!(printer, node, rest)
     elseif node.kind == NODE_INTEGER
         digits = find_note(printer, node, NOTE_DIGITS)
         if digits == ""
@@ -1003,6 +1001,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
         print_value!(printer, values[1], !can_have_suffix(values[1]), measure_list_start!(printer, values, 2, rest))
         print_call_values!(printer, values, 2, rest)
+    elseif node.kind != NODE_NAME && is_code_only(node)
+        print_code_only!(printer, node, rest)
     elseif node.kind == NODE_CLOSURE
         print_closure!(printer, node, rest)
     elseif node.kind == NODE_TYPED_VALUE
@@ -1022,7 +1022,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_enclosed_call!(printer, node, rest)
     elseif node.kind == NODE_QUOTE
         print_quote!(printer, node, rest)
-    elseif node.kind == NODE_NAME && is_value_mark(get_text(printer.names, node.name)) && length(printer.values) > 0
+    elseif node.kind == NODE_NAME && length(printer.values) > 0 && is_value_mark(get_text(printer.names, node.name))
         print_marked_value!(printer, node.name, rest)
     else
         print_name!(printer, node.name)

@@ -1137,7 +1137,7 @@ function find_definitions(bound::BoundProgram, part::String, groups::Vector{Int}
         if is_group_chosen(groups, group.index)
             add_lines_with!(found, group.index, show_group_comment(bound, group.index), part)
             for index in list_definitions!(bound, group.index)
-                add_lines_with!(found, index, show_definition(bound, index), part)
+                add_lines_with!(found, index, show_own_definition(bound, index), part)
             end
         end
     end

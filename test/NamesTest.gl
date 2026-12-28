@@ -341,7 +341,7 @@ end
 function test_names_that_no_macro_can_have_are_in_order()
     words = split_words(JULIA_MACROS)
     for index in 2:length(words)
-        if !is_text_before(words[index - 1], words[index])
+        if !is_text_before(words[index - 1], words[index]) || !is_julia_macro(words[index])
             return false
         end
     end

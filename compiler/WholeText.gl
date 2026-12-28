@@ -414,11 +414,7 @@ function check_shared_names!(whole::WholeEdit)
     bound = whole.bound
     for edit in whole.edits
         for definition in edit.reading.definitions
-            nodes = list_defined_nodes(edit.reading.names, definition.tree)
-            if definition.tree.kind != NODE_MACRO_CALL
-                push!(nodes, definition.tree)
-            end
-            for node in nodes
+            for node in list_named_nodes(edit.reading.names, definition.tree)
                 if !is_name_with_number(bound, node.name)
                     entry = get_named_things!(bound, node.name)
                     if length(entry.things) > 1

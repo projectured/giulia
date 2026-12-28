@@ -110,10 +110,7 @@ end
 
 # Add the uses of a definition behind its name. `outer` are the variables around it.
 function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, outer::Vector{Int})
-    parameters = copy(outer)
-    for name in collect_type_parameters(tree)
-        push!(parameters, name)
-    end
+    parameters = join_variables(outer, collect_type_parameters(tree))
     if has_type_parameters(tree)
         for parameter in get_type_parameters(tree)
             add_type_uses!(uses, names, parameter.children[1], parameters)
@@ -166,10 +163,7 @@ function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, o
         if tree.children[2].kind != NODE_NONE
             add_type_uses!(uses, names, tree.children[2], parameters)
         end
-        variables = copy(outer)
-        for name in collect_definition_variables(names, tree)
-            push!(variables, name)
-        end
+        variables = join_variables(outer, collect_definition_variables(names, tree))
         collect_block_uses!(uses, names, tree.children[3], variables)
     elseif has_function_set(tree)
         add_restriction_uses!(uses, names, tree.children[1])
@@ -177,6 +171,26 @@ function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, o
         # The sets in a set of restrictions, the written type of a scoped value, or the structs of the value.
         collect_block_uses!(uses, names, tree.children[1], outer)
     end
+end
+
+# The variables around a definition and those of the definition. Only a definition in the call of a macro has some around it.
+function join_variables(outer::Vector{Int}, inner::Vector{Int})
+    if length(outer) == 0
+        return inner
+    end
+    variables = copy(outer)
+    for name in inner
+        push!(variables, name)
+    end
+    return variables
+end
+
+# The nodes of a definition that give a thing its name: the definition itself, or what the call of a macro defines.
+function list_named_nodes(names::TextTable, tree::Node)
+    if tree.kind == NODE_MACRO_CALL
+        return list_defined_nodes(names, tree)
+    end
+    return [tree]
 end
 
 # The nodes that define a thing in the call of a macro, in the order of the text.

@@ -64,11 +64,16 @@ end
 # A name with a number comes first, because it can be a new name for the thing. The old name is then free for a new thing.
 # A whole text covers its groups: a thing there that the text does not define goes away. `covered` has 1 at the place of each such group.
 function find_defined_things!(edits::Vector{TextEdit}, covered::Vector{Int})
+    no_things = Int[]
     for edit in edits
         edit.things = make_zeros(length(edit.reading.definitions))
         edit.defined_things = Vector{Int}[]
         for definition in edit.reading.definitions
-            push!(edit.defined_things, make_zeros(length(list_defined_nodes(edit.reading.names, definition.tree))))
+            if definition.tree.kind == NODE_MACRO_CALL
+                push!(edit.defined_things, make_zeros(length(list_defined_nodes(edit.reading.names, definition.tree))))
+            else
+                push!(edit.defined_things, no_things)
+            end
         end
     end
     written_names = Int[]
@@ -144,9 +149,7 @@ function find_defined_types(edits::Vector{TextEdit}, has_number::Bool)
     types = DefinedTypes(Int[], Int[])
     for edit in edits
         for definition in edit.reading.definitions
-            nodes = list_defined_nodes(edit.reading.names, definition.tree)
-            push!(nodes, definition.tree)
-            for node in nodes
+            for node in list_named_nodes(edit.reading.names, definition.tree)
                 if is_type_definition(node)
                     name = node.name
                     if !has_number

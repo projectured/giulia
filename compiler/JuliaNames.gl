@@ -14,20 +14,29 @@ function is_julia_macro(name::String)
     return has_word(JULIA_MACROS, name)
 end
 
-# Whether a word is in a list of words with a space before and after each one.
+# Whether a word is in a list of words with a space before and after each one. The words are in the order of their bytes, so each step leaves half of the list.
 function has_word(words::String, word::String)
-    place = 1
-    while place < ncodeunits(words)
+    first = 1                                # the space before the first word that is left
+    last = ncodeunits(words)                 # the space behind the last one
+    while first < last
+        start = div(first + last, 2)
+        while codeunit(words, start) != 32
+            start = start - 1
+        end
         index = 1
-        while index <= ncodeunits(word) && codeunit(words, place + index) == codeunit(word, index)
+        while index <= ncodeunits(word) && codeunit(words, start + index) == codeunit(word, index)
             index = index + 1
         end
-        if index > ncodeunits(word) && get_byte(words, place + index) == 32
+        byte = peek_byte(words, start + index)
+        if index > ncodeunits(word) && byte == 32
             return true
-        end
-        place = place + 1
-        while get_byte(words, place) != 32
-            place = place + 1
+        elseif index > ncodeunits(word) || byte > get_byte(word, index)
+            last = start
+        else
+            first = start + index
+            while first < last && codeunit(words, first) != 32
+                first = first + 1
+            end
         end
     end
     return false

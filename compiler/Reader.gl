@@ -1675,6 +1675,9 @@ end
 
 # Collect the names that a part of a function assigns, with the names of its local functions. The variables of a closure are its own.
 function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node)
+    if length(node.children) == 0
+        return
+    end
     if node.kind == NODE_ASSIGNMENT || node.kind == NODE_FOR && node.name == 0
         for place in list_given_places(node)
             if place.kind == NODE_NAME && !has_number(variables, place.name) && !is_unused_name(names, place.name)

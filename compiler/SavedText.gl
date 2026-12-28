@@ -181,7 +181,13 @@ function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_fo
         end
     end
     for index in shown
-        text = show_thing(bound, index, is_for_file)
+        text = ""
+        if is_for_file
+            saved = get_thing_text!(bound, index)
+            text = saved.text
+        else
+            text = show_own_definition(bound, index)
+        end
         is_constant = load_thing!(bound, index).kind == NODE_CONSTANT
         if index != shown[1] && (!is_after_constant || !is_constant || peek_byte(text, 1) == 35)
             end_line!(printer)
@@ -202,7 +208,12 @@ end
 
 # The text of a definition, as `giulia show` prints it, without the end of its last line. It is the whole call for a thing that the call of a macro defines.
 function show_definition(bound::BoundProgram, index::Int)
-    kept = keep_thing_text!(bound, bound.shown_texts, get_defining_thing(bound, index), false)
+    return show_own_definition(bound, get_defining_thing(bound, index))
+end
+
+# The same for a thing that has a text of its own.
+function show_own_definition(bound::BoundProgram, index::Int)
+    kept = keep_thing_text!(bound, bound.shown_texts, index, false)
     return kept.text
 end
 
