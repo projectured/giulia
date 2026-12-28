@@ -360,11 +360,10 @@ const HIDDEN_FIELD_MARK = "+"                # a field that only the language ha
 # The fields of a type for a run process, with their names of now: one in each line, with its mark. The first ones are those of the description of the
 # type, in its order.
 function make_field_names(program::Program, type::Int)
-    texts = list_marked_names(program, type)
-    if is_closure_type(program.names, type) && length(texts) > 0
-        push!(texts, make_places_line(program, type, texts))
+    if is_closure_type(program.names, type)
+        return ask_closure_fields(program, type)
     end
-    return join_texts(texts, "\n")
+    return join_texts(list_marked_names(program, type), "\n")
 end
 
 # The same names, each with its mark. The empty text has no field.
@@ -406,62 +405,6 @@ function list_marked_names(program::Program, type::Int)
         push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
     end
     return texts
-end
-
-# The names of the fields of a closure, each with its mark. In Julia, each variable from outside that a closure uses is a field of it, and a local function that uses its own name has itself as a
-# field. The fields stand in the order of their names. A variable in a `Core.Box` has the mark of a field that only Julia has. The type of another one in Julia is that of its value, so it can be
-# another type than that of the variable. The answer comes from the text of the method and the names of now, so a check of this method can ask for it.
-function list_closure_names(program::Program, type::Int)
-    marked = String[]
-    scan = scan_closure_method(program, type)
-    number = get_closure_number(program.names, type)
-    if number > length(scan.uses)
-        return marked
-    end
-    use = scan.uses[number]
-    texts = String[]
-    boxed = String[]
-    for variable in use.variables
-        text = ask_shown_name(program, scan.variables[variable])
-        push!(texts, text)
-        if is_boxed(scan, variable)
-            push!(boxed, text)
-        end
-    end
-    if use.uses_itself
-        own_name = ask_shown_name(program, scan.variables[use.own_variable])
-        push!(texts, own_name)
-        push!(boxed, own_name)
-    end
-    sort_texts!(texts)
-    for text in texts
-        mark = OTHER_FIELD_MARK
-        if is_text_in(boxed, text)
-            mark = JULIA_FIELD_MARK
-        end
-        push!(marked, combine_texts([mark, text]))
-    end
-    return marked
-end
-
-# The line behind the names of the fields of a closure for the run process: the place of each one in the description of the closure, such as `+2 1`. The description has the variables in the order
-# of their first use, so a program that asks for no field has the same code as without these names. A local function that uses its own name is no field there, and its place is 0.
-function make_places_line(program::Program, type::Int, marked::Vector{String})
-    variables = String[]
-    for variable in ask_layout(program, type).field_names
-        push!(variables, ask_shown_name(program, variable))
-    end
-    places = String[]
-    for text in marked
-        place = 0
-        for index in 1:length(variables)
-            if variables[index] == get_text_part(text, 2, ncodeunits(text))
-                place = index
-            end
-        end
-        push!(places, make_number_text(place))
-    end
-    return combine_texts([HIDDEN_FIELD_MARK, join_texts(places, " ")])
 end
 
 # The names of the own methods for the properties of a struct: `getproperty`, `setproperty!`, both or none.
