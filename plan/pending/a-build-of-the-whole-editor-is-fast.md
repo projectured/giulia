@@ -122,6 +122,14 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
   the old name and an own `getproperty`, with the same text in an empty program: the contents, the types and the errors are the same. The random comparison of whole texts compares the errors with those of an empty program too.
 - **State:** built on the branch `whole-text-keeps-fields`, which the owner approved on 2026-12-28 without a land.
 - **Proof:** WholeTextTest, BinderTest, StoreTest and DocumentationTest passed. The random comparisons had no difference: 60 rounds of whole texts with 2,696 changed texts, 2 rounds of servers and 6 rounds of new names for fields.
+- **What it gives,** for the newest text of the editor, one processor, 4.9 GHz, a job of 5 GB, one run each on 2026-12-28:
+
+  | Edit | Before | After |
+  | --- | --- | --- |
+  | `set --whole` of the same text | 35.2 s, 304 G instructions | 7.5 s, 75 G |
+  | `set --whole` with another body of one function | not measured | 7.8 s, 76 G |
+
+  The first load of the text in this run needed 1,855 G instructions, and 1,706 G in the night. The night had a limit of 14 GB, another commit and no other difference that is known. The cause is not measured.
 
 ## 7. The whole editor with 8 processors, with the list and without it
 
