@@ -44,6 +44,7 @@ The structure is that of the documentation of
 | [accepted-requirements.md](requirement/accepted-requirements.md) | what | What must the system do, who asked for it, and what is true today? |
 | [delivery-roadmap.md](requirement/delivery-roadmap.md) | what | What is built, what is in work, and what comes next? |
 | [plan-map.md](requirement/plan-map.md) | what | Which step of a plan needs which other step, and what can start now? |
+| [work-state.md](requirement/work-state.md) | what | Which branch lands next, which branches are in work or at rest, which faults are open, and which numbers are free? |
 
 ### design/
 

@@ -39,7 +39,7 @@ digraph plan_map {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  CP [label="The check on all processors\n2 of 5 steps"];
+  CP [label="The check on all processors\n3 of 5 steps"];
   LO [label="A loop over an array\n1 of 4 steps"];
   SA [label="The processors share the\nanswers of a check\n2 of 5 steps"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
