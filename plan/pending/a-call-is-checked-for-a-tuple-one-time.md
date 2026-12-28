@@ -22,9 +22,27 @@ Not taken: a table in the memory of the process with the types of each method. N
 
 ## 3. The steps
 
-- [ ] Count how often the check asks for the types of the same method.
+- [x] The count, for the first check of the whole editor: 378,018 checks for 23,442 different calls. They compared 29.6 million methods, and at least 35.5 million questions for the types of a method had 78,540 different methods.
 - [x] The question, the search for the callers, the documents and a test in `QuestionTest`.
 - [x] The near tests: 15 files. `QuestionTest` has new lists for two edits, because an edit of a method now checks fewer callers again: a body with a call of `measure(Any)` reads no list of methods, but only that the run can select one.
 - [x] The comparisons: 16 rounds each of `questions`, `type-parameters` and `properties`, no difference.
-- [ ] The first check of the whole editor, three runs of each side in turns. When the gain is under 5 %, the work stops.
+- [x] The first check of the whole editor, three runs of each side in turns. The gain is 19 % of the instructions and 18 % of the time. Section 4.
+- [ ] The merge of `main`, and the near tests again.
 - [ ] The land. It needs the word of the owner.
+
+## 4. The numbers
+
+One processor, a job with 6 GB, a new store for each load, on 2026-12-28. The commit before the repair is 465d02797. The instructions of the runs of one side differ by less than 0.01 %.
+
+| | before | with the repair |
+| --- | --- | --- |
+| the first check of the whole editor | 1,665 G instructions; 152.3, 155.9 and 149.9 s | 1,348 G instructions; 126.5, 124.3 and 125.1 s |
+| the first edit of a body, which starts the holder | 77.7 G, 6.4 s | 77.8 G, 6.3 s |
+| the next edit of a body | 0.87 G, 0.1 s | 0.87 G, 0.1 s |
+| a new struct | 1.35 G, 0.2 s | 1.35 G, 0.2 s |
+| a new method of `print_document` | 7.4 G, 0.8 s | 4.1 G, 0.5 s |
+| a new own method of `getproperty` | 409 G, 38.5 s | 131 G, 14.9 s |
+| states, records and readers in the store | 788,266, 599,304 and 5,298,296 | 811,708, 622,746 and 5,372,432 |
+| the file of the store after the edits | 900 MB | 903 MB |
+
+The answers of the load and of the five edits have the same bytes on both sides.
