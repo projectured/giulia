@@ -48,7 +48,8 @@ each thread its own near rows, or write a row in one step.
 - [x] **3. Test the end of a row:** [NearRowTest.jl](../../test/NearRowTest.jl), 34 checks. A run process that never empties the near rows is the deliberate fault. The test then fails after new methods, a
   merge, another supertype and fields at other places. It passes after a deleted method and an own property, so for these two the test compares only the answers. In
   [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl), two older tests fail with this fault too: a new method that wins, and a value of a struct with another supertype.
-- [ ] **4. Make the seed,** equal in two rounds.
+- [ ] **4. Test the seed in git.** The change is only in the C code of the run process, so no rule in [seed.md](../../documentation/package/server/seed.md#when-git-needs-a-new-seed) asks for a new seed.
+  CloneTest and SeedTest must pass with the seed that is there.
 - [ ] **5. Measure each group exactly.** No row gets more than 2 % worse, and an executable gets less than 4 kB larger.
 - [ ] **6. Report to the owner.** The land needs a word of its own.
 
