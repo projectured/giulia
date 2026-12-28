@@ -623,7 +623,7 @@ end
   - The question and the second try cost code only at a place whose type the run finds. A place whose type the compiler knows calls `%placed` directly.
   - A part of a list such as `Item[first, rest...]` that needs a method ends the run with a limit of the language. The run process puts these parts together itself.
 - [x] **5.4: the methods of the library,** with random values of 12 types beside stock Julia, at places and in written calls.
-- [ ] **5.5: the documents, a decision, and the word to the two sessions of the converter,** so that `convert_value` of the converter goes.
+- [x] **5.5: the documents and a decision** ([decision 281](../../documentation/design/architecture-decisions.md#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). The two sessions of the converter get the word with the land, so that `convert_value` of the converter goes.
 
 **The land:** the branch lands as a pair with `computed-constants`, with one seed. **The owner** approved this rule for the waiting branches of the compiler on 2026-12-27. The coordinator put the corrections of the faults 177 and 237 (`hidden-errors`) into the same seed. The pair needs its own word for the land.
 
@@ -738,30 +738,29 @@ What stays:
 - A variable that gets a `Vector` and then a `Union{Nothing,Vector{Int}}` is refused (fault 259). The cause is the rule for the types of variables, and `main` refuses it too.
 - When two methods of a block `methods f(T)` have their codes in exchange, the comparison `orders` does not see it, because it compares the numbers of the block as one sorted list. The name of each slot in the place of its number would show it.
 
-**The checks of the pair** (6e787c2ba, 2026-12-27), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
+**The checks of the pair** (2ca692c49, 2026-12-28), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
 
-- All test files and the comparisons pass at GitHub, in two early runs. The first one, with all 55 kinds, found fault 250, and the second one ran all test files and the kinds that were red. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
-- `reader` ran 132 rounds and `printer` 53 rounds on this computer after the repair of fault 250, and `orders` 16 rounds, without a difference.
-- The exact measures against the record of `main`, the rows with more than 2 %. The column "constants" is `computed-constants` 410d8bafc alone:
+- All test files and all kinds of comparisons, with `own-errors` and `orders`, passed at GitHub in an early run of a71b85850. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
+- The exact measures against the record of `main`, the rows with more than 2 %. The user accepted each of them on 2026-12-27 or 2026-12-28:
 
-| Measure | Constants | Pair |
-|---|---:|---:|
-| `DictionaryCopies`: the size of its file | +2.5 % | +9.4 % |
-| `load` of one more commit, 10,000 functions | +8.4 % | +8.1 % |
-| the compiler as a file compiles its source, largest memory | +2.1 % | +7.0 % |
-| an edit beside an error that stops 2,000 functions | -0.2 % | +6.9 % |
-| `CompilerRounds`: instructions of a round | +0.5 % | +5.5 % |
-| `CompilerRounds`: memory of the work | +0.9 % | +4.7 % |
-| `compare` of two branches, 10,000 functions | +3.0 % | +3.8 % |
-| `load` of 10 commits, for each commit | +3.8 % | +3.7 % |
-| `load` into an empty store | +0.9 % | +2.7 % |
-| the size of a small file, of `giulia` and of its small run process | +2.4 to 2.8 % | +2.4 to 3.0 % |
-| the size of the compiler as a file | +0.9 % | +2.1 % |
+| Measure | More than `main` |
+|---|---:|
+| `DictionaryCopies`: the size of its file | 9.4 % |
+| the compiler as a file compiles its source, largest memory | 8.6 % |
+| `CompilerRounds`: memory of the work | 5.6 % |
+| `CompilerRounds`: instructions of a round | 5.4 % |
+| a new method of a function with 300 methods that have an error | 4.5 % |
+| the size of the small run process that `giulia` carries | 3.0 % |
+| the size of a small file | 2.4 to 2.8 % |
+| `load` into an empty store | 2.5 % |
+| the size of the compiler as a file, and of its machine code | 2.1 % and 2.0 % |
 
-- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.5 %. The longer source is about 1.4 %. The rest is not examined.
-- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.4 % more
+- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.4 %. The longer source is about 1.4 %. The rest is not examined.
+- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.1 % more
   instructions than `main`.
-- **The edit beside an error:** the search for the callers made the text of the slot `language %placed(Type, Any)` 2,038 times in one request. Now it makes it only for a slot of the language.
+- **An edit beside an error that stops 2,000 functions** needs 0.4 % fewer instructions than `main`. The search for the callers makes the text of the slot `language %placed(Type, Any)` only for a slot of the language.
+- **The row "from the edit to its results … all others reach `wrap`" jumps** by about 6 million instructions from edit to edit, on `main` too. The middle of five edits was 10 % more in some runs and equal in others. 60 edits on each side gave a mean of 58.7 million here and 60.1 million
+  on `main`. So the row keeps the record of `main`. The cause of the jump is not examined.
 
 **What can go wrong:**
 
