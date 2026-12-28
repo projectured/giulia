@@ -5278,6 +5278,9 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **A type that only the run knows** has no slot in the code. The process goes to its list from `below Any`, along the types above it. A list names the lists of the abstract types in it, so the code needs no table of all types.
 - **The order is the one of the names,** as in Julia. The process sorts, because it has the names of now, and a list in the store has none.
 - **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
+- **The type of a function has a name with `#`,** as in Julia: `nameof(typeof(width))` is `Symbol("#width")`. **The owner** decided on 2026-12-28 that the type of a closure has a stable name of Giulia, such as `#closure 2 of make_page`: the number of the
+  closure and the function that holds it. *This is another name than in Julia,* whose made names have numbers that change with the definitions before the closure and with the session. **Rejected:** a copy of these numbers, because no program can depend on them in
+  Julia either. The name comes from the text that `string(typeof(f))` gives, so a program that does not ask has the same code.
 - **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
   `supertype(Vector{Int})`.
 - **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its

@@ -3504,6 +3504,23 @@ by "a closure has the names of its variables of now" in [FieldNameServerTest.jl]
 
 A store of an older Giulia needs no step: a request checks a program again when its check names another compiler.
 
+### The name of the type of a function
+
+**The problem.** The converted editor prints a value whose type it does not know as the name of its type and then its fields: `string(nameof(typeof(value)))`. Two navigator sets of the platform stopped there, because a field of the value held a closure.
+
+```julia
+nameof(typeof(width))                # Julia and Giulia: Symbol("#width"); Giulia before: the end of the run
+nameof(typeof(make_two(1)[2]))       # Julia: Symbol("#make_two##2#make_two##3"); Giulia: Symbol("#closure 2 of make_two")
+```
+
+**The owner** decided on 2026-12-28 ("Yes to all", on a proposal of the assistant): a named function gives the name of Julia, and a closure gives a stable name of Giulia.
+
+- [x] The run process makes the name from the shown name of the type (`find_function_name` in `TypeQuestion.h`), which each run and each executable has. So no block of code holds the name, and a test that asked for it runs again when the function gets another name.
+- [x] Checked beside Julia 1.14: 8 named functions, with a known type, an open type and a type parameter. Checked for Giulia alone: 17 closures of each kind of function, two stores with other numbers for the things, an instance and an executable.
+- *Two closures can have one name:* those of two methods of one function, and those of two exact codes. `typeof(f) === typeof(g)` compares the types.
+- *Stays a stop:* `nameof(f)` of a closure. Julia gives another made name there, such as `Symbol("#make_two##2")`, and `:add` for a local function `add`.
+- **The cost for a program that does not ask:** its code is the same, and the file has the same size. The C runtime in it has 152 more bytes of code.
+
 ### A fault of Julia: closures in a loop
 
 ```julia

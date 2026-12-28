@@ -1946,7 +1946,7 @@ end
 
 | Function | What it gives |
 | --- | --- |
-| `nameof(T)`, `nameof(f)` | the name of a type without its braces, or the name of a function, as a symbol |
+| `nameof(T)`, `nameof(f)` | the name of a type without its braces, or the name of a function, as a symbol. The type of a function has a name with `#` |
 | `supertype(T)` | the type right above |
 | `get_type_without_braces(T)` | `Box` for `Box{Int}` and for `Box`, `Vector` for an array, and `T` itself for each other type, such as `Label` |
 | `S <: T` | whether each value of `S` is a value of `T`. A side can be a value of an open type, such as `step.type <: Item` with `type::Any`. A value that is no type throws a `TypeError`. |
@@ -1968,6 +1968,18 @@ end
 - **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their names. A tuple with names has its place at `NamedTuple`, and each other tuple at `Tuple`. A new name of a struct can change this order. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
+- **`nameof(typeof(f))` has a `#` before the name of the function,** as in Julia: `Symbol("#width")` for `width`. For a closure, it has the number of the closure in its method and the name of the function that holds it.
+
+  ```julia
+  function make_two(size)
+      return Any[() -> size, () -> 1]
+  end
+  nameof(typeof(make_two(1)[2]))       # Giulia: Symbol("#closure 2 of make_two"), Julia: Symbol("#make_two##2#make_two##3")
+  ```
+
+  *This name is another one than in Julia.* The numbers of Julia depend on the definitions before the closure, so the name changes with an edit and with the order of the files. The name of Giulia is the same in each store, in an instance and in an executable. It
+  changes when the function gets another name, or when a closure before this one comes or goes, and then a test that asked for it runs again. A local function such as `add(n) = n + size` counts as a closure too. `string(typeof(f))` has the same words with the types of the
+  method: `closure 2 of make_two(Any)`. The closures of two methods of one function, and those of two exact codes, can have the same name.
 - **`list_argument_types` finds the parts of a program that extend it.** A program can name its file formats in the methods of one function:
 
   ```julia
@@ -1989,7 +2001,7 @@ end
   - `supertype(Box)` when the type above has type parameters without types too, as in `struct Box{T} <: AbstractBox{T}`. In Julia, this type has the type parameters of `Box`, and it is `AbstractBox` itself only when their names are
     the same;
   - `isbitstype` of the type of a closure that uses a variable of an open type. In Julia, this type names the type of the value in the variable. `isbits(value)` gives the answer;
-  - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof` of the type of a function;
+  - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof(f)` of a closure;
   - `nameof` and `supertype` of a union, which throw a `MethodError` in Julia, and `get_type_without_braces` of a union;
   - `get_type_without_braces` of a type such as `Tuple{Vararg{Int}}` that only the run knows, of a `Ptr{T}`, of the type of a `catch_backtrace()`, and of an abstract type of the arrays that only the run knows;
   - `subtypes` of a type of the language, such as `Real`, because Julia has other types below it;
@@ -2583,7 +2595,6 @@ end
 | ``` `map` needs a tuple whose names the compiler knows, …``` | `map(f, options)` with `options::NamedTuple`. A run ends with the same text when only the run knows that the value has names |
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |
-| `` `nameof` takes no type of a function; …`` | `nameof(typeof(width))` |
 | `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(DataType)` |
 | `` `subtypes` needs an abstract type of the program, and Real is a type of the language, …`` | `subtypes(Real)`, `subtypes(Label)` |
 | `` `list_argument_types` needs a function that the compiler knows, …`` | a variable of the type `Function` or `Any` |
