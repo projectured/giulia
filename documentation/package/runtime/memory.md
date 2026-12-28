@@ -137,8 +137,9 @@ fills in part, such as a set of signals, and no single byte. [MemorySearchTest.j
 A search stops the program, so each millisecond of it counts. A long search shares its two long steps between threads: the marks (step 2) and the corrections (step 6).
 
 - **One thread marks the first 4 MB alone** (`ALONE_SIZE`), because the other threads need about this time to start. Only when more values live, the search starts helpers (`follow_with_helpers`). So a search of a small program never starts a thread.
-- **How many:** at most 8 threads with that of the run, at most the processors that the process can use, and at most the processors that are free now, which the process reads from `/proc/loadavg` (`find_thread_count`). A person can set another number with the variable
-  `GIULIA_SEARCH_THREADS` or the option `--search-threads`, and then the search uses this number.
+- **How many:** at most 8 threads with that of the run, and at most the processors that the process can use (`find_most_threads`). A person can set another limit with the variable `GIULIA_SEARCH_THREADS` or the option `--search-threads`.
+- **Fewer when other programs work:** no file of the system says how many processors are free for this process, because other processes can have the same ones. So each shared step measures it: a thread of a step always has work or looks for some, so it waits only for a processor.
+  The next search has as many threads as processors worked for this step (`note_useful_threads`). After 8 long searches, one search tries twice as many threads, and when no thread waits, the next one tries again at once (`find_thread_count`).
 - **The marks.** Each thread has a list of its own. When another thread has no work, it takes up to 128 values from the shared place of this one (`offer_work`, `take_shared_work`). The mark of a value is one atomic operation, so exactly one thread follows the value.
   A block with more than 1,024 elements is divided into halves for two threads. The marks are complete when all threads look for work at the same time.
 - **The corrections.** Each thread takes groups of 16 pages from one counter. A pointer lies in exactly one page, so no two threads write the same place.

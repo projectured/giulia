@@ -2,6 +2,7 @@
 //
 //   search-threads random <seed> <count>         random graphs of values: nodes, arrays with holes, long arrays, chains and trees. The last number of the line that it prints is a
 //                                                sum over the place of each value after each search, so it is the same with each number of threads
+//   search-threads processors <numbers> <count>  the number of the threads that each of `count` long searches chooses, for each of the numbers of free processors, such as `8,1,8`
 //   search-threads times <shape> <count>         the time of the marks for `tree`, `chain`, `array` and `mixed` with 1, 2, 4 and 8 threads, in ms
 //
 // `GIULIA_CHECK_MEMORY` and `GIULIA_SEARCH_THREADS` count as in each run process. The test compiles it a second time with `-fsanitize=thread`, which finds two threads that use one place of
@@ -182,6 +183,7 @@ static void make_shape(const char *shape, int64_t count) {
 static double time_marks(int64_t threads) {
     memory.thread_count = threads;
     memory.alone_size = threads == 1 ? INT64_MAX : ALONE_SIZE;
+    together.useful_threads = 0;
     close_room(get_machine(table));
     find_held_values(table);
     clear_marks();
@@ -213,14 +215,30 @@ static void run_times(const char *shape, int64_t count) {
     printf("\n");
 }
 
+// Each step takes 10 ms, and its threads share the free processors.
+static void show_thread_counts(const char *numbers, int64_t count) {
+    const int64_t time = 10000000;
+    for (const char *number = numbers; *number; number += strspn(number, "0123456789"), number += *number == ',') {
+        const int64_t free = read_count(number);
+        printf("%" PRId64 " free:", free);
+        for (int64_t turn = 0; turn < count; turn++) {
+            const int64_t threads = find_thread_count();
+            printf(" %" PRId64, threads);
+            if (threads > 1) note_useful_threads(threads, (threads < free ? threads : free) * time, time);
+        }
+        printf("\n");
+    }
+}
+
 __attribute__((noinline)) static void run_command(char **arguments) {
     if (!strcmp(arguments[1], "random")) run_random(strtoull(arguments[2], NULL, 10), atoll(arguments[3]));
     else if (!strcmp(arguments[1], "times")) run_times(arguments[2], atoll(arguments[3]));
-    else fail("say `random` or `times`");
+    else if (!strcmp(arguments[1], "processors")) show_thread_counts(arguments[2], atoll(arguments[3]));
+    else fail("say `random`, `times` or `processors`");
 }
 
 int main(int count, char **arguments) {
-    if (count != 4) fail("say `random <seed> <count>` or `times <shape> <count>`");
+    if (count != 4) fail("say `random <seed> <count>`, `times <shape> <count>` or `processors <numbers> <count>`");
     prepare_pages((size_t)2 << 30, leave);
     // A run of this process never starts a search by itself.
     memory.limit = INT64_MAX;

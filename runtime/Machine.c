@@ -4498,6 +4498,7 @@ typedef struct {
     int64_t *live, live_values;
     char **table;
     pthread_t thread;
+    int64_t processor_time;             // of the last shared step, in ns
     // With helpers: the values that another thread can take. The count is 0 while only this thread uses the place, and -1 while another one takes the values.
     _Alignas(128) _Atomic int64_t shared_count;
     char *shared[SHARED_VALUES];
@@ -4696,6 +4697,8 @@ static struct {
     _Atomic int64_t idle_count;         // the threads without work
     _Atomic int64_t next_page;          // the first page that no thread has corrected or corrects now
     int64_t search_threads;             // of this search, or 1 when it needs no helper
+    int64_t useful_threads;             // the threads that got a processor in the last shared step, or 0 before the first one
+    int64_t searches_since;             // the long searches since a step had more threads than processors
     void (*step)(SearchThread *thread);
 } together;
 
@@ -4846,7 +4849,19 @@ static void follow_together(SearchThread *thread) {
 
 static void *run_helper(void *thread) {
     together.step(thread);
+    ((SearchThread *)thread)->processor_time = read_processor_time();
     return NULL;
+}
+
+// Finds how many threads of a shared step got a processor. A thread of a step always has work or looks for some, so it waits only for a processor. With 7/8 of the time, all
+// threads had one. Else only as many are useful as processors worked for the step. A short step says nothing.
+static void note_useful_threads(int64_t count, int64_t processor_time, int64_t time) {
+    enum { SHORT_STEP = 1000000 };      // in ns
+    if (time < SHORT_STEP) return;
+    together.useful_threads = count;
+    if (8 * processor_time >= 7 * count * time) return;
+    together.useful_threads = processor_time < time ? 1 : processor_time / time;
+    together.searches_since = 0;
 }
 
 // Runs a step of a search on this thread and on helpers, which live only during the step. So a copy of the process never misses a thread, and a program that runs or
@@ -4854,6 +4869,7 @@ static void *run_helper(void *thread) {
 // thread that calls it. When the system gives no thread, the step has fewer.
 static void run_together(char **table, int64_t count, void (*step)(SearchThread *thread)) {
     static const size_t HELPER_STACK_SIZE = 256 << 10;
+    const int64_t start = read_steady_time(), thread_start = read_processor_time();
     int64_t started = 1;
     sigset_t all, before;
     pthread_attr_t attributes;
@@ -4871,7 +4887,12 @@ static void run_together(char **table, int64_t count, void (*step)(SearchThread 
     }
     atomic_store(&together.thread_count, started);
     step(&search_threads[0]);
-    for (int64_t number = 1; number < started; number++) pthread_join(search_threads[number].thread, NULL);
+    int64_t processor_time = read_processor_time() - thread_start;
+    for (int64_t number = 1; number < started; number++) {
+        pthread_join(search_threads[number].thread, NULL);
+        processor_time += search_threads[number].processor_time;
+    }
+    note_useful_threads(started, processor_time, read_steady_time() - start);
     pthread_attr_destroy(&attributes);
     sigprocmask(SIG_SETMASK, &before, NULL);
 }
@@ -4900,11 +4921,9 @@ static void follow_with_helpers(char **table, int64_t count) {
     munmap(lists, size);
 }
 
-static void read_system_file(const char *path, char *text, size_t room);
-
-// The threads of a long search: the number of the setting, or else at most 8, at most as many as the process has processors, and only as many helpers as
-// processors have no work now. It asks the system without the functions of the C library for it, because the start of each executable would look for each of them.
-static int64_t find_thread_count(void) {
+// The most threads of a long search: the number of the setting, or else at most 8 and at most as many as the process has processors. It asks the system without
+// the functions of the C library for it, because the start of each executable would look for each of them.
+static int64_t find_most_threads(void) {
     if (memory.thread_count > 0) return memory.thread_count;
     enum { USUAL_THREADS = 8 };
     uint64_t processors[128];           // one bit for each of 8,192 processors
@@ -4912,16 +4931,18 @@ static int64_t find_thread_count(void) {
     int64_t count = 0;
     for (long index = 0; index < size / 8; index++)
         for (uint64_t rest = processors[index]; rest != 0; rest &= rest - 1) count++;
-    if (count <= 1) return 1;
-    // `0.52 1.07 1.20 3/1911 40123`: 3 threads of the system run now, and this one is among them.
-    char text[100];
-    read_system_file("/proc/loadavg", text, sizeof text);
-    char *slash = strchr(text, '/');
-    if (!slash) return 1;
-    while (slash > text && slash[-1] != ' ') slash--;
-    int64_t free = sysconf(_SC_NPROCESSORS_ONLN) - read_count(slash);
-    if (count > free + 1) count = free + 1;
     return count < 1 ? 1 : count > USUAL_THREADS ? USUAL_THREADS : count;
+}
+
+// The threads of a long search. No file of the system says how many processors are free for this process: other processes can have the same ones, and a group of
+// processes can have a limit of its processor time. So the last shared step says it. After some searches with this number, one search tries twice as many threads. When
+// they all get a processor, the next search tries again at once. A search of the tests always has the number of its setting.
+static int64_t find_thread_count(void) {
+    enum { SEARCHES_BEFORE_TRIAL = 8 };
+    const int64_t most = find_most_threads(), useful = together.useful_threads;
+    if (memory.alone_size == 0 || useful == 0) return most;
+    const int64_t count = together.searches_since++ < SEARCHES_BEFORE_TRIAL ? useful : 2 * useful;
+    return count < most ? count : most;
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches. It gives up, with values in the work, when more than `most_live`
@@ -5160,11 +5181,13 @@ static void correct_together(SearchThread *thread) {
         correct_pages(thread->table, first, first + GROUP_PAGES < memory.page_count ? first + GROUP_PAGES : memory.page_count);
 }
 
-// Corrects the pointers to the values that moved, with helpers when the marks had some.
+// Corrects the pointers to the values that moved, with helpers when the marks had some and these got processors.
 static void correct_pointers(char **table) {
-    if (together.search_threads < 2) return correct_pages(table, 0, memory.page_count);
+    int64_t count = together.search_threads;
+    if (count > 1 && count > together.useful_threads && together.useful_threads > 0 && memory.alone_size > 0) count = together.useful_threads;
+    if (count < 2) return correct_pages(table, 0, memory.page_count);
     atomic_store(&together.next_page, 0);
-    run_together(table, together.search_threads, correct_together);
+    run_together(table, count, correct_together);
 }
 
 // The bytes after which the next search starts outside of the tests, when the values that live after a search have `live` bytes. A search costs time for the

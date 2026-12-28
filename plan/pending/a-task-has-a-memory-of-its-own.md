@@ -560,7 +560,7 @@ A helper lives only during one shared step. The search starts the helpers, works
 
 - **A copy of the process** has only the thread that made it. No helper exists when the program runs, so a copy misses none.
 - **A signal** comes to any thread that does not block it. Each helper blocks all signals, so the time limit and the samples come to the thread of the program, as today. A new thread takes the blocked signals of the thread that starts it. So the search blocks all of them before it starts the helpers and
-  sets them back after it, and no signal can reach a helper between its start and its first instruction. All of this uses `pthread_sigmask`, also `hold_time_limit`, because the standard does not define `sigprocmask` for a process with threads.
+  sets them back after it, and no signal can reach a helper between its start and its first instruction. This uses `sigprocmask`, which on Linux changes only the thread that calls it, as `pthread_sigmask` does. An executable already has it, so its start looks for one function less.
 - **A program that waits** has no other thread, so nothing changes in its memory and in the lists of the system.
 - **An error in the helpers** can not come between two searches.
 
@@ -587,7 +587,9 @@ The new address of a moved value lies in its old place. The moves are complete b
 - **Only a long search.** One thread marks the first 4 MB alone. Only when more values live, the helpers start and share the rest. So a short search never starts a thread, and no search must guess its length from the last one. The first search of a run, which can give up, gives up below this limit in most cases.
 - **A stopped thread of the program can be a helper.** A shared step is one function that a thread enters with its number and the count of all threads. Today the search starts the threads for it. When programs have threads, those that stopped for the search enter it, so 8 workers never need 16 threads. Threads that run code are not part of this design. They are step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
 - **At most 8 threads** when no person sets another number, and at most the processors that the process can use.
-- **The free processors limit only the threads that the search starts itself.** The process reads the count of the threads that run from `/proc/loadavg`. That count is for the whole computer, and it can contain threads of the program that are still on their way to the stop. So the stopped threads of the program enter the step without this check: the program used their processors before the search.
+- **Only as many threads as got a processor in the last shared step.** A thread of a step always has work or looks for some, so it waits only for a processor. When all threads had a processor for almost the whole step (7/8 of it), the number stays. Else the next search has
+  only as many as processors worked for this step. After 8 long searches with this number, one search tries twice as many threads, and when that is good, the next one tries again at once: 1, 2, 4, 8. The first long search starts with the most threads. **Rejected, because step 3 measured it:** the count of the threads that run from
+  `/proc/loadavg`. It is for the whole computer, and other processes can have the same processors as this one.
 - **A person can set the largest number** ([section 11.12](#1112-how-a-person-sets-the-number)). With 1, the search is that of today.
 - **A helper that finds no thread** (the system refuses it) is no error. The search goes on with fewer.
 
@@ -654,15 +656,27 @@ The names and the places are a proposal of the assistant. The number is the larg
 
 Without any of them, the rules of section 11.5 choose. A value that is no number from 1 to 64 is an error at the start, and not a silent 1.
 
-### 11.13 The next step
+### 11.13 The checks
 
-The work stopped here on 2026-12-28. The code of steps 1, 2 and 4 is committed on the branch `search-on-many-threads`, with its documents. No step is done, because these checks are open:
+1. **The near test files** are green: 19 files, among them `SearchThreadsTest`, `MemorySearchTest`, `BuildTest`, `LanguageTest`, `InstanceTest`, `TaskTest`, `ProgramRunTest` and `ExecutableSlotsTest`. The comparison `memory` ran 16 rounds with 2,692 calls without a difference, with three threads as one of its settings.
+2. **The whole editor,** first check into a new store with one process, on 7 cores (8 hardware threads) of a computer with a load of about 7, at a clock of about 5 GHz. Two turns for each number of threads:
 
-1. **The near test files.** `SearchThreadsTest`, `InstanceCommandTest`, `BuildTest`, `NewServerTest`, `ProgramRunTest` and `ExecutableSlotsTest` have new or changed tests that did not run yet. Then `MemorySearchTest`, `LanguageTest`, `InstanceTest`, `TaskTest`, `ClosureTest`, `OpenTupleTest`, `OldValueTest`,
-   `ProfileTest`, `ProcessTest`, `HolderTest` and `DocumentationTest`. By hand, `SearchThreads.c` gave the same places with 1, 2 and 8 threads, and the check for data races found nothing after its repair.
-2. **The whole editor** with 1 and with 8 threads: the time of each step, the longest search, and the same states of the store (the conditions of steps 1 and 2). Then step 3 with four checks at the same time.
-3. **The exact measures** with `GIULIA_SEARCH_THREADS=1`, and the size of `giulia`, which can grow by about 2 %.
-4. **A decision** with the measured numbers in the list of the decisions, the merge with `main`, and a new seed, because the option changes the server. Then the owner decides about the land.
+   | | 1 thread | 8 threads | |
+   | --- | --- | --- | --- |
+   | the marks | 8.22 s and 8.27 s | 1.68 s and 1.72 s | 4.9 and 4.8 times as fast |
+   | the corrections | 7.88 s and 7.86 s | 1.17 s and 1.21 s | 6.7 and 6.5 times |
+   | the shared pages | 2.76 s and 2.78 s | 2.68 s and 2.67 s | one thread |
+   | the moves, the roots and the free pages | 0.77 s | 0.79 s | one thread |
+   | all 124 searches | 19.70 s and 19.76 s | 6.40 s and 6.47 s | 3.1 times |
+   | the longest search | 0.234 s | 0.077 s and 0.080 s | 2.9 to 3.0 times |
+   | the check | 77.1 s and 77.7 s | 65.2 s and 64.8 s | 16 % less |
+
+   The 448,786 states of the store were equal in the four runs. With 8 threads, the shared pages are the longest step (42 %), so the change of section 11.7 comes next. It waits until this work is on `main`.
+3. **The four checks at the same time** of step 3: with the rule of `/proc/loadavg`, the four checks were 12 % and 7 % slower (91.4 s and 86.5 s on average, against 81.5 s and 80.7 s with one thread). Each process saw 24 free processors in the computer, but the four processes
+   had four together. So step 3 did not hold, and section 11.5 has a new rule. Its measurement is open.
+4. **The exact measures** with one thread: the requests need the same instructions, from 0.1 % less to 0.2 % more than before this work. One report goes over its step with it (0.6 % above its record, of which 0.4 % was there before). Worse by 2 % or more, so for the word of the owner: the smallest executable
+   has 344,155 bytes (3.7 % more, three pages of 4 kB), with `--small` 303,195 (4.2 %), and `giulia` 887,824 (2.0 %).
+5. **Open:** the merge with `main`, a new seed, because the option changes the server, and the word of the owner about the land.
 
 ### 11.14 What the build found
 
@@ -678,3 +692,5 @@ The work stopped here on 2026-12-28. The code of steps 1, 2 and 4 is committed o
 - **Proof 1 has another form.** The process does not make two copies of itself. `SearchThreads.c` makes the same random values with 1, 2, 3 and 8 threads and prints a sum over the place of each value after each search. The sums are equal. With `GIULIA_CHECK_MEMORY`, each search with
   helpers also marks again on one thread and compares the marks and the pages.
 - **The marks alone, on a computer with other work** (the median of 9 turns, 8 threads against 1): a random graph 3.9 to 4.6 times as fast, a tree 4.1 times, one array in a random order 1.1 times, and one long chain needs about two times the time. The last two are the worst cases. The whole editor decides.
+- **Each function of the C library costs the start of an executable about 900 instructions,** because the start looks for all of them. The first form needed 12 more functions, so the smallest executable started with 208,448 instructions in place of 197,300. The search now asks the system
+  directly for the processors, and it uses functions that the executable already has. Three more functions remain, and the start needs 202,315 instructions.

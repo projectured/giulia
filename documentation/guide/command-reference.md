@@ -369,7 +369,7 @@ The server in Julia uses the setting `safety level` in `GIULIA_SETTINGS` instead
 
 ## The threads of a search
 
-A program stops while Giulia searches for memory that it can reuse. In a program with many live values, a search uses several threads, so that the stop is short: up to 8, but never more than the processors that are free at that moment. A search in a small program uses one thread.
+A program stops while Giulia searches for memory that it can reuse. In a program with many live values, a search uses several threads, so that the stop is short: up to 8, and fewer when other programs keep the processors busy. A search in a small program uses one thread.
 
 `--search-threads <number>` sets another limit, from 1 to 64. `run`, `start` and `build` accept it anywhere after the command. Use 1 to keep the other processors free, for example when you run many programs at the same time. The number changes only the speed, never a result.
 
