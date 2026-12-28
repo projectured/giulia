@@ -735,4 +735,4 @@ Fault 262 is the reason: a request that came to its time limit in the middle of 
 
 What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`, and a library cannot load with a variable that nothing defines. So the mark stands in `Machine.c`. An endless loop with an almost empty body loses the mark often, because the check is most of its work.
 
-**Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The branch `selection-rows` repairs this case too.
+**Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The table now also stays in order when a run ends at any instruction, so this case is repaired too ([NearRowTest.jl](../../test/NearRowTest.jl)).

@@ -7,7 +7,7 @@ struct KeptWork
     instances::InstanceWork
     answers::NumberMap
     runs::Vector{Int}
-    codes::Vector{Vector{Int}}
+    codes::Vector{Vector{Int32}}
 end
 
 # The rows of a program or of a check in the order of their numbers: the parent, the line, and the origins of each one.
@@ -133,7 +133,7 @@ end
 # The code and the results that the programs of the branches, their candidates, and the programs of the instances use: the code of each function and of each C function and
 # type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::InstanceWork)
-    work = KeptWork(instances, make_number_map(), Int[], Vector{Int}[])
+    work = KeptWork(instances, make_number_map(), Int[], Vector{Int32}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances.programs)
         bound = open_program(store, number)
@@ -210,19 +210,20 @@ end
 # The results of each function without arguments of a program, also of one that is no test now, with the code of the program.
 function add_kept_results!(work::KeptWork, program::Program)
     store = program.store.store
+    known = make_name_keys()
     for number in read_list(store, LIST_TESTS)
         slot = load_name!(program, number)
         if ask(program, ASK_SOURCE, slot) != ""
             for run in find_runs(store, find_question_answer!(program, ASK_CODE, slot))
                 is_complete = true
                 for used in run.names
-                    name = load_name!(program, used)
+                    name = load_name!(program, Int(used))
                     is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name) ||
                                                   is_input_name(program.names, name))
                 end
                 if is_complete
                     push!(work.runs, run.number)
-                    push!(work.codes, find_run_codes!(program, run))
+                    push!(work.codes, find_run_codes!(program, known, run))
                 end
             end
         end
@@ -430,25 +431,25 @@ end
 function collect_results!(store::Store, work::KeptWork)
     statement = prepare_shared_query!(store, QUERY_ALL_RESULTS, "SELECT run, codes FROM results")
     runs = Int[]
-    lists = Vector{Int}[]
+    lists = Vector{Int32}[]
     while next_row!(statement)
         push!(runs, read_number_column(statement, 1))
-        push!(lists, read_numbers_column(statement, 2))
+        push!(lists, read_words_column(statement, 2))
     end
     for index in 1:length(runs)
         if !is_kept_result(work, runs[index], lists[index])
             statement = prepare_shared_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
             bind_number!(statement, 1, runs[index])
-            bind_numbers!(statement, 2, lists[index])
+            bind_words!(statement, 2, lists[index])
             run_statement!(statement)
         end
     end
     run_commands!(store.database, "DELETE FROM runs WHERE number NOT IN (SELECT run FROM results)")
 end
 
-function is_kept_result(work::KeptWork, run::Int, codes::Vector{Int})
+function is_kept_result(work::KeptWork, run::Int, codes::Vector{Int32})
     for index in 1:length(work.runs)
-        if work.runs[index] == run && is_same_list(work.codes[index], codes)
+        if work.runs[index] == run && is_same_word_list(work.codes[index], codes)
             return true
         end
     end

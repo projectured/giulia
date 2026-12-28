@@ -121,7 +121,7 @@ function pushfirst!₇₁₇₈(items::Vector{T}, first, second, rest...)::Vecto
 end
 
 # Put the items of another collection before the first one, in their order. An item that does not fit throws, and the items before it then stand in the array from the last one to the first one, as in Julia.
-function prepend!₈₉₆₀(items::Vector{T}, others::A)::Vector{T} where {T, A}
+function prepend!₈₉₉₉(items::Vector{T}, others::A)::Vector{T} where {T, A}
     added = T[]
     try
         append!(added, others)
@@ -133,12 +133,12 @@ function prepend!₈₉₆₀(items::Vector{T}, others::A)::Vector{T} where {T, 
 end
 
 # An item of another type than `T` throws before the array changes, as in Julia.
-function prepend!₈₉₆₀(items::Vector{T}, others::Tuple)::Vector{T} where {T}
+function prepend!₈₉₉₉(items::Vector{T}, others::Tuple)::Vector{T} where {T}
     return put_first!(items, append!(T[], others))
 end
 
 # Each other item moves one time, by the count of the new items.
-function put_first!₈₉₆₁(items::Vector{T}, added::Vector{T})::Vector{T} where {T}
+function put_first!₉₀₀₀(items::Vector{T}, added::Vector{T})::Vector{T} where {T}
     count = length(added)
     old_count = length(items)
     append!(items, added)
@@ -152,7 +152,7 @@ function put_first!₈₉₆₁(items::Vector{T}, added::Vector{T})::Vector{T} w
 end
 
 # The items of more than one collection, one collection after the other.
-function prepend!₈₉₆₀(items::Vector{T}, first, second, rest...)::Vector{T} where {T}
+function prepend!₈₉₉₉(items::Vector{T}, first, second, rest...)::Vector{T} where {T}
     for place in length(rest):-1:1
         prepend!(items, rest[place])
     end

@@ -1247,6 +1247,17 @@ function write_pop!(writer::LlvmWriter, node::Node)
     return element
 end
 
+# The question of `ask(0, array, 0)`: how many elements the array takes before it needs more memory. The code answers it without a call, and the `push!` after a test of this number needs no
+# test of its own.
+const FREE_ROOM_QUESTION = "0"
+
+function write_free_room!(writer::LlvmWriter, node::Node)
+    array = write_value!(writer, node)
+    count = add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"]), HEADER_KIND])
+    room = add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 2"]), HEADER_KIND])
+    return add_value!(writer, ["sub i64 ", room, ", ", count])
+end
+
 # Give an array the new count of its elements.
 function write_count!(writer::LlvmWriter, array::String, count::String)
     address = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
@@ -1542,6 +1553,9 @@ end
 # the run process gets.
 function write_value_question!(writer::LlvmWriter, node::Node)::String
     question = write_value!(writer, node.children[1])
+    if question == FREE_ROOM_QUESTION
+        return write_free_room!(writer, node.children[2])
+    end
     value = write_value!(writer, node.children[2])
     index = write_value!(writer, node.children[3])
     if node.children[2].type == NAME_NOTHING_TYPE

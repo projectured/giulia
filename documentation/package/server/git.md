@@ -39,6 +39,8 @@ end
 - **A method of a type in braces** has these types in its line, such as `51{12}(Int) r4t8m2x6cv` for `function Box₅₁{Point₁₂}(value::Int)`. So it has another line than
   the method `function Box₅₁(value::Int)`.
 
+- **A call of a macro** has its number behind the name of the macro in each file, as in `@wrap_at₆₀ 100 function wrap₄₁₂ end`. Its line in `numbers` ends with the number of the macro, as in
+  `60 m2n6b4v8cx @21`, because more than one macro can have this name. A thing that the call defines has a line as each other one.
 - **The files say all about a program** but the keys of the places, and the programs that it was made from as a whole. The commits say these.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
   order of the files. Otherwise its place is there.
