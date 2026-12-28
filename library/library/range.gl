@@ -99,6 +99,51 @@ function Base.:(:)(start::Char, step::Int, stop::Char)::StepRange{Char,Int}
     return StepRange{Char,Int}(start, step, stop)
 end
 
+# The range of `range`, from three of the four values or fewer. With a first value, a last value and a count, Julia divides the way between the two, so its items are
+# numbers of the type `Float64`. The library has no such range, and throws.
+function range₈₉₅₈(start::Int, stop::Int;
+                   step::Union{Nothing,Int} = nothing)::Union{StepRange{Int,Int},UnitRange{Int}}
+    if step === nothing
+        return start:stop
+    end
+    return start:step:stop
+end
+
+function range₈₉₅₈(start::Int; stop::Union{Nothing,Int} = nothing,
+                   step::Union{Nothing,Int} = nothing,
+                   length::Union{Nothing,Int} = nothing)::Union{StepRange{Int,Int},UnitRange{Int}}
+    if stop !== nothing && length !== nothing
+        throw(ArgumentError("a range with a start, a stop and a length has items of the type Float64, and the library has no such range yet"))
+    elseif stop !== nothing
+        return range(start, stop; step)
+    elseif length === nothing
+        throw(ArgumentError("range needs a stop or a length"))
+    elseif step === nothing
+        return UnitRange(start, start + length - 1)
+    end
+    return StepRange(start, step, start + step * (length - 1))
+end
+
+function range₈₉₅₈(; start::Union{Nothing,Int} = nothing, stop::Union{Nothing,Int} = nothing,
+                   step::Union{Nothing,Int} = nothing,
+                   length::Union{Nothing,Int} = nothing)::Union{OneTo{Int},StepRange{Int,Int},UnitRange{Int}}
+    if start !== nothing
+        return range(start; stop, step, length)
+    elseif stop !== nothing && length !== nothing
+        if step === nothing
+            return UnitRange(stop - length + 1, stop)
+        end
+        return StepRange(stop - step * (length - 1), step, stop)
+    elseif step !== nothing
+        throw(ArgumentError("range needs a start, or a stop and a length, beside its step"))
+    elseif stop !== nothing
+        return OneTo(stop)
+    elseif length !== nothing
+        return OneTo(length)
+    end
+    throw(ArgumentError("range needs a start, a stop or a length"))
+end
+
 # The last item of a range with a step. The rests by the step give the distance to `stop`, because the difference of two numbers can be larger than the largest `Int`. The end of an empty
 # range is the number before its start, against the direction of the step.
 function find_last_item₇₂₁₃(start::Int, step::Int, stop::Int)::Int

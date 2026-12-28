@@ -66,6 +66,16 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | `Base.Fix1` and `Base.Fix2` as types with the fields `f` and `x` | the text of a filter |
 | `atexit(action)`, `global_logger` | the end of a program in a terminal |
 
+## `range` and `Fix1`
+
+Step 4 of the plan of the smaller converter, on the local branch `range-and-fix` above `own-dictionary`: 55 lines of the library, no change of the compiler and no seed.
+
+- **`range` of whole numbers** with a stop, a step or a length, as in Julia. **`range(start, stop; length)` is not one of them:** Julia gives numbers of the type `Float64` for it, also for `range(1, 10; length = 4)`.
+- **ProjecturEd has one `range` with a length,** in the chart of a function, and it is one of `Float64`. So this step helps no method of the program.
+- **`Fix1(f, x)`,** beside `Fix2`, which the library had. `_get_comparison` of the arrangement asks `comparison isa Base.Fix1` and reads `f` and `x`.
+- **What can go away in the converter:** its form for `Base.Fix1` and `Base.Fix2`, when it writes the names without the module.
+- **The cost:** the load of the library needs 12,852 million instructions, where the commit before needs 12,817 million, so 0.3 % more. An edit of a program needs the same as before.
+
 ## Own dictionaries and own sets
 
 ProjecturEd has `ImmutableTable <: AbstractDict` and `ImmutableSet <: AbstractSet`. The library had a struct for the keys and one for the values of each `AbstractDict`, but their functions read the lists of a `Dict`.
