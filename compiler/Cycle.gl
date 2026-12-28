@@ -17,7 +17,7 @@ function compute_calls(program::Program, slot::Int)
         end
     elseif !has_made_code(names, slot)
         body = ask(program, ASK_BODY, slot)
-        if program.needed != 0 || body == ""
+        if program.worker.needed != 0 || body == ""
             return ""
         end
         for text in read_called_texts(body)
@@ -27,7 +27,7 @@ function compute_calls(program::Program, slot::Int)
             end
         end
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     sort_texts!(texts)
@@ -50,7 +50,7 @@ end
 function compute_group_calls(program::Program, group::Int)
     slots = read_lines(program, ask(program, ASK_GROUP_METHODS, group))
     texts = ask_each(program, ASK_CALLS, slots)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     lines = String[]
@@ -83,7 +83,7 @@ end
 function compute_cycles(program::Program)
     names = program.names
     graph = read_call_graph(program)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     blocks = String[]
@@ -105,7 +105,7 @@ end
 function read_call_graph(program::Program)
     graph = CallGraph(Int[], Int[], Int[])
     texts = ask_each(program, ASK_GROUP_CALLS, read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE)))
-    if program.needed != 0
+    if program.worker.needed != 0
         return graph
     end
     lines = Int[]                            # the names in the lines of all blocks, with a 0 before each block
@@ -133,7 +133,7 @@ function read_call_graph(program::Program)
             push!(asked, graph.slots[index])
         end
         texts = ask_each(program, ASK_CALLS, asked)
-        if program.needed != 0
+        if program.worker.needed != 0
             return graph
         end
         first = length(graph.slots) + 1
@@ -280,7 +280,7 @@ end
 # a cycle of other methods changes, so a new cycle reaches only its own methods.
 function compute_cycle(program::Program, slot::Int)
     cycles = ask(program, ASK_CYCLES, NAME_MODULE)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     own = get_text(program.names, slot)
@@ -364,11 +364,11 @@ end
 # it needs waits for it: then nothing is known.
 function compute_cycle_facts(program::Program, slot::Int)
     members = read_lines(program, ask(program, ASK_CYCLE, slot))
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     texts = ask_each(program, ASK_LOCAL_FACTS, members)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     cycle = CycleSolution(members, LocalFacts[], FactSolution[], Summary[], Summary[], Vector{Int}[])
@@ -390,7 +390,7 @@ function compute_cycle_facts(program::Program, slot::Int)
         end
     end
     texts = ask_each(program, ASK_SUMMARY, called)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     for facts in cycle.all_facts
@@ -414,11 +414,11 @@ function compute_cycle_facts(program::Program, slot::Int)
         has_declaration = has_declaration || facts.declared[FACT_ENDS] == FACT_YES
     end
     solve_cycle_objects!(program, cycle)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     find_cycle_values!(program, cycle, is_cut)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     add_cycle_promises!(cycle)
@@ -503,7 +503,7 @@ function solve_cycle_objects!(program::Program, cycle::CycleSolution)
                 solve_objects!(solution, facts, cycle.summaries)
                 find_fresh_result!(solution, facts, cycle.summaries)
                 summary = make_summary(program, facts, solution, is_closure_slot(program.names, cycle.members[place]))
-                if program.needed != 0
+                if program.worker.needed != 0
                     return
                 end
                 if !is_same_objects(summary, cycle.own_summaries[place])
@@ -554,7 +554,7 @@ function find_cycle_values!(program::Program, cycle::CycleSolution, is_cut::Bool
             if is_waiting[place]
                 find_fact_values!(cycle.solutions[place], cycle.all_facts[place], cycle.summaries, is_open)
                 summary = make_summary(program, cycle.all_facts[place], cycle.solutions[place], is_closure_slot(program.names, cycle.members[place]))
-                if program.needed != 0
+                if program.worker.needed != 0
                     return
                 end
                 summary.promises = fill_facts(0)
@@ -624,7 +624,7 @@ end
 function read_cycle_local_facts(program::Program, members::Vector{Int})::Vector{LocalFacts}
     all_facts = LocalFacts[]
     texts = ask_each(program, ASK_LOCAL_FACTS, members)
-    if program.needed != 0
+    if program.worker.needed != 0
         return all_facts
     end
     for text in texts

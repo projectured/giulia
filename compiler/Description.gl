@@ -126,7 +126,7 @@ function compute_description(program::Program, slot::Int)
         return write_code(program, [slot], combine_texts(["; the description of a tuple with names in the place of an open type\n",
             "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 1, i64 \$0, i64 ", make_number_text(IDENTITY_CONTENTS),
             ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 1], align 8\n"]))
-    elseif !has_type(program, type) || program.needed != 0
+    elseif !has_type(program, type) || program.worker.needed != 0
         return ""
     end
     kind = DESCRIPTION_STRUCT
@@ -218,7 +218,7 @@ function compute_description(program::Program, slot::Int)
         braces_place = 8 * (start + length(julia))
         add_braces!(program, type, slots, julia)
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     julia_types = String[]

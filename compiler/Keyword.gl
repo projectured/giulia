@@ -297,7 +297,7 @@ function compute_default_result_type(program::Program, slot::Int)
         return NEVER_RESULT
     elseif message != "" || has_keyword_part(names, slot)
         answer = ask(program, ASK_BODY, slot)
-        if program.needed != 0 || answer == ""
+        if program.worker.needed != 0 || answer == ""
             return ""
         end
         name = find_function_name(program, method)
@@ -311,7 +311,7 @@ function compute_default_result_type(program::Program, slot::Int)
             end
             if find_function_name(program, call) == name
                 result = ask(program, ASK_RESULT_TYPE, called)
-                if program.needed != 0
+                if program.worker.needed != 0
                     return ""
                 elseif is_call_error(result) && message != ""
                     return make_call_error([message])
@@ -726,9 +726,9 @@ end
 # body has an answer of its own. In a circle the body has no answer yet, so the definition is checked in its own slot to give the error of the circle.
 function write_keyword_definition(program::Program, slot::Int, tree::Node)
     text = ask(program, ASK_BODY, get_body_slot(program.names, slot, list_keywords(tree)))
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0
+    elseif program.worker.needed != 0
         return write_checked_function(program, slot, tree)
     elseif text == ""
         return ""
@@ -738,7 +738,7 @@ function write_keyword_definition(program::Program, slot::Int, tree::Node)
         return text
     end
     text = write_checked_function(program, slot, make_small_code_tree(program, slot, tree))
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return text
     end
     answer = read_function_answer(program, text)

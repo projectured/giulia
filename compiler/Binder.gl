@@ -626,15 +626,16 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
             thing = load_thing!(bound, index)
             if length(thing.open_fields) > 0 && thing.kind == NODE_FUNCTION
                 push!(users, index)
-                program.questions[get_question!(program, ASK_FUNCTION, thing.slot)].mark = mark
+                program.worker.question_marks[get_question!(program, ASK_FUNCTION, thing.slot)] = mark
             end
         end
     end
     others = Int[]
     for place in first:length(program.answered)
-        question = program.questions[program.answered[place]]
-        if question.kind == ASK_FUNCTION && question.mark != mark && question.answer > 0
-            question.mark = mark
+        number = program.answered[place]
+        question = program.questions[number]
+        if question.kind == ASK_FUNCTION && program.worker.question_marks[number] != mark && question.answer > 0
+            program.worker.question_marks[number] = mark
             text = get_answer_text!(program, question.answer)
             if text != "" && length(read_function_answer(program, text).field_nodes) > 0
                 index = find_slot_method(bound, question.name)

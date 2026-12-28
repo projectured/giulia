@@ -32,7 +32,7 @@ end
 # the method has one.
 function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     facts = make_body_facts(program, slot)
-    if program.needed != 0 || step < 1 || step > length(facts.kinds)
+    if program.worker.needed != 0 || step < 1 || step > length(facts.kinds)
         return make_no_step()
     end
     definition = find_code_definition(program, slot)
@@ -94,7 +94,7 @@ function add_cause_parts!(parts::Vector{CausePart}, program::Program, slot::Int,
     while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
         push!(seen, current)
         text = ask(program, ASK_SUMMARY, current)
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
         summary = read_summary(text)
@@ -120,7 +120,7 @@ function add_cause_parts!(parts::Vector{CausePart}, program::Program, slot::Int,
             part = make_step_part(program, current, fact, summary.causes[fact], false, is_declared_value(found))
             next = find_next_method(program, current, fact, part)
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
         push!(parts, part)
@@ -131,7 +131,7 @@ end
 # The part of a way at a step of a method. A `while` that makes a declared value has a measure.
 function make_step_part(program::Program, slot::Int, fact::Int, step::Int, is_promise::Bool, is_measured::Bool)
     cause = find_cause_step(program, slot, step)
-    if program.needed != 0
+    if program.worker.needed != 0
         return CausePart(slot, cause, "", false)
     end
     return make_cause_part(program, slot, fact, cause, is_promise, is_measured)
@@ -166,7 +166,7 @@ function is_cause_itself(program::Program, slot::Int, fact::Int, called::Int)
     end
     text = ask(program, ASK_SUMMARY, slot)
     called_text = ask(program, ASK_SUMMARY, called)
-    if program.needed != 0
+    if program.worker.needed != 0
         return false
     end
     called_summary = read_summary(called_text)
@@ -185,7 +185,7 @@ end
 # Whether the exceptions of a method can only leave it before its body.
 function throws_only_at_start(program::Program, slot::Int)
     text = ask(program, ASK_SUMMARY, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return false
     end
     summary = read_summary(text)
@@ -195,7 +195,7 @@ end
 # Whether a method is in the cycle of calls of the method in a slot.
 function is_in_cycle_of(program::Program, slot::Int, other::Int)
     cycle = ask(program, ASK_CYCLE, slot)
-    return program.needed == 0 && find_member_place(cycle, get_text(program.names, other)) != 0
+    return program.worker.needed == 0 && find_member_place(cycle, get_text(program.names, other)) != 0
 end
 
 # What the method in a slot declares about a fact. The word `same_result` says a yes about two facts, and `outside_effect` a no.
@@ -319,7 +319,7 @@ end
 function describe_result_step(program::Program, slot::Int, kind::Int)
     is_unknown = false
     text = ask(program, ASK_SUMMARY, slot)
-    if program.needed == 0
+    if program.worker.needed == 0
         is_unknown = read_summary(text).values[FACT_FRESH_RESULT] == FACT_UNKNOWN
     end
     if is_unknown && kind == STEP_HOLD
@@ -338,11 +338,11 @@ end
 function list_break_parts(program::Program, slot::Int)
     parts = CausePart[]
     facts = make_body_facts(program, slot)
-    if program.needed != 0 || !facts.is_known || !has_number(facts.kinds, STEP_CONDITION) && !has_number(facts.kinds, STEP_LATE_CONDITION)
+    if program.worker.needed != 0 || !facts.is_known || !has_number(facts.kinds, STEP_CONDITION) && !has_number(facts.kinds, STEP_LATE_CONDITION)
         return parts
     end
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0
+    if program.worker.needed != 0
         return parts
     end
     solution = make_fact_solution(facts)

@@ -108,7 +108,7 @@ end
 # The result type of a call or of a method, or 0 while it is not known. A method that always throws for the keywords of a call gives nothing.
 function find_known_result_type(program::Program, slot::Int)
     text = ask(program, ASK_RESULT_TYPE, slot)
-    if program.needed != 0 || text == "" || text == NO_FUNCTION
+    if program.worker.needed != 0 || text == "" || text == NO_FUNCTION
         return 0
     elseif is_call_error(text) || text == NEVER_RESULT
         return NAME_NOTHING
@@ -208,7 +208,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
         if direct.last_method != 0
             find_known_result_type(program, direct.last_method)
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         end
     else
@@ -616,7 +616,7 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     method = get_inner_slot(names, slot)
     result = find_known_result_type(program, method)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     is_boxed = has_slot_start(names, slot, BOXED_SLOT_START)
@@ -704,7 +704,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         return compute_tested_code(program, slot, methods[1], is_traced)
     end
     result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     checker = make_slot_checker(program, slot)
@@ -759,7 +759,7 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         elseif is_call_error(answer)
             reason = get_call_error(answer)
@@ -828,7 +828,7 @@ function compute_called_operation_code(program::Program, slot::Int, call::Int, i
     names = program.names
     select = make_selection_slot(names, SELECT_SLOT_START, call)
     result = find_known_result_type(program, select)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     checker = make_slot_checker(program, slot)
@@ -844,7 +844,7 @@ function compute_called_operation_code(program::Program, slot::Int, call::Int, i
         # The tree of `a != b` and the code of `isequal(a, b)` call `==`, whose method can hide the type too.
         obstacle = find_select_obstacle(program, call, select)
         blocking = find_blocking_method(program, obstacle)
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         elseif blocking != 0
             add_number!(methods, blocking)
@@ -933,7 +933,7 @@ end
 function compute_tested_code(program::Program, slot::Int, method::Int, is_traced::Bool)
     names = program.names
     result = find_known_result_type(program, method)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     checker = make_slot_checker(program, slot)

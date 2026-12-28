@@ -388,7 +388,7 @@ function compute_changed_reads(program::Program, slot::Int)
         return ""
     end
     checker = check_function(program, slot, tree)
-    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
         return ""
     end
     given = list_given_reads(checker)
@@ -396,11 +396,11 @@ function compute_changed_reads(program::Program, slot::Int)
         return ""
     end
     facts = make_body_facts(program, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     solution = make_fact_solution(facts)

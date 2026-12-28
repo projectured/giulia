@@ -705,7 +705,7 @@ function find_tree_error(program::Program, call::Int, asking_slot::Int)::String
         return ""
     end
     text = ask(program, ASK_RESULT_TYPE, tree)
-    if program.needed != 0 || !is_call_error(text)
+    if program.worker.needed != 0 || !is_call_error(text)
         return ""
     end
     return get_call_error(text)

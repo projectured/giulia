@@ -508,7 +508,7 @@ function compute_language_result_type(program::Program, slot::Int)
         return compute_method_result_type(program, slot, tree)
     end
     text = ask(program, ASK_BODY, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
@@ -546,14 +546,14 @@ function find_blocking_method(program::Program, slot::Int)
     if has_slot_start(names, slot, NEW_SLOT_START)
         # The struct can be valid when only one type of a union in a field is not. Then the body of the constructor needs that type.
         is_valid = definition != 0 && is_layout_valid(ask_layout(program, definition))
-        if program.needed != 0 || !is_valid
+        if program.worker.needed != 0 || !is_valid
             return definition
         end
     elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return definition
     end
     answer = read_function_answer(program, text)

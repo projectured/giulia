@@ -63,7 +63,7 @@ function compute_forms_block(program::Program, slot::Int)
     for field in order
         push!(words, make_number_text(field))
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     slots = [slot]

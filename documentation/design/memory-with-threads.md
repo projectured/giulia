@@ -362,12 +362,12 @@ end
 The program and the finished answers are common. The work of one question is in an arena. When a question misses the answer of another one, its computation stops and starts again later, so nothing of its arena must stay.
 The compiler needs no rule that another program does not have. If it gets threads at all is a decision of [another plan](../../plan/pending/the-processors-share-the-answers-of-a-check.md).
 
-**The model is enough for a parallel check, but the compiler must change first.** Two sessions that know the parallel check looked at this on 2026-12-26 and agree:
+**The model is enough for a parallel check, but the compiler must change first.** Two sessions that know the parallel check looked at this on 2026-12-26 and agree. The first two points are built:
 
-- `Program` mixes the common tables with the state of one computation, such as `open_reads`, `circle` and `part_marks`. This state must go into an object of the worker, in its own memory. The mark of a question that says who read it last must go there too.
+- The state of one computation, such as `open_reads`, `circle` and `part_marks`, is in an object of its own, `Worker` ([Question.gl](../../compiler/Question.gl)). The mark of a question that says who read it last is there too. So each thread can have its own `Worker`, in its own memory.
+- The rows of the store do not depend on the order of the work ([decision 290](architecture-decisions.md#290-the-store-does-not-depend-on-the-order-of-the-work)). One transaction still writes them.
 - The tables of the names, the questions and the answers must become tables that only grow.
 - No worker waits for an answer of another one without an end, because two workers in one circle of functions would wait for ever. The model does not solve this.
-- One transaction writes the store, and its rows must not depend on the order of the threads.
 
 **The search of the common memory decides how much 8 threads can give,** because it runs on one thread and stops all. [The probe with processes](../../plan/pending/the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures)
 measured both checks of the whole editor on 2026-12-26. One process needs 72 to 81 s, and the search takes 46 % of the processor cycles in the parts that can be divided. From a run of 73 s the times of 8 threads are calculated:

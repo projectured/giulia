@@ -242,11 +242,11 @@ function check_kept_facts!(checker::FunctionChecker)
     broken = find_broken_facts(program, checker.slot, facts)
     for fact in broken
         problem = describe_restriction_break(checker, fact)
-        if program.needed == 0
+        if program.worker.needed == 0
             add_restriction_error!(checker, problem.node, fact, problem.text)
         end
     end
-    if program.needed == 0 && length(facts) > length(broken)
+    if program.worker.needed == 0 && length(facts) > length(broken)
         check_default_values!(checker, facts, broken)
     end
 end
@@ -259,7 +259,7 @@ function find_broken_facts(program::Program, slot::Int, facts::Vector{Int})
     end
     broken = Int[]
     for index in 1:length(facts)
-        if program.needed == 0 && !is_shown_fact(texts[index])
+        if program.worker.needed == 0 && !is_shown_fact(texts[index])
             push!(broken, facts[index])
         end
     end
@@ -325,14 +325,14 @@ function check_default_values!(checker::FunctionChecker, facts::Vector{Int}, bro
         for fact in find_broken_facts(program, code.slot, asked)
             made = check_function(program, code.slot, get_code_tree(program, code.slot, ask_tree(program, code.slot)))
             problem = describe_restriction_break(made, fact)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return
             end
             push!(broken, fact)
             place = combine_texts(["in the default value of `", get_text(names, code.name), "`, "])
             add_restriction_error!(checker, code.value, fact, combine_texts([place, problem.text]))
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
     end
@@ -378,12 +378,12 @@ function describe_restriction_break(checker::FunctionChecker, fact::Int)
     names = checker.program.names
     tree = checker.tree
     text = ask(checker.program, ASK_SUMMARY, checker.slot)
-    if checker.program.needed != 0
+    if checker.program.worker.needed != 0
         return RestrictionBreak(tree, "")
     end
     summary = read_summary(text)
     parts = list_cause_parts(checker.program, checker.slot, fact)
-    if checker.program.needed != 0
+    if checker.program.worker.needed != 0
         return RestrictionBreak(tree, "")
     end
     value = summary.values[fact]
@@ -549,7 +549,7 @@ function describe_changed_objects(checker::FunctionChecker, step::Int)
     set_argument_objects!(facts, program, checker.argument_types)
     add_all_steps!(facts, checker)
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0 || step < 1 || step > length(facts.kinds)
+    if program.worker.needed != 0 || step < 1 || step > length(facts.kinds)
         return ""
     end
     solution = make_fact_solution(facts)
@@ -617,7 +617,7 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
     set_argument_objects!(facts, program, types)
     add_value_steps!(facts, checker, expression)
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     solution = make_fact_solution(facts)
@@ -644,7 +644,7 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
                 end
                 parts = list_expression_parts(checker, statement, facts, step, fact, value)
                 problem = describe_step_break(checker, statement, value, parts, fact, changed, true)
-                if program.needed != 0
+                if program.worker.needed != 0
                     return
                 end
                 insert_check_error!(checker, problem.node, combine_texts([user, " keeps ", describe_language_word(fact, CONDITION_SET), ", and ", problem.text]))
@@ -671,11 +671,11 @@ function check_test_effect!(checker::FunctionChecker)
         return
     end
     text = ask(program, get_fact_question(fact), checker.slot)
-    if program.needed != 0 || read_fact_value(text) != FACT_NO
+    if program.worker.needed != 0 || read_fact_value(text) != FACT_NO
         return
     end
     problem = describe_restriction_break(checker, fact)
-    if program.needed == 0
+    if program.worker.needed == 0
         insert_check_error!(checker, problem.node, combine_texts(["a test keeps ", describe_language_word(fact, TEST_SET), " unless it declares `", OUTSIDE_EFFECT_WORD, "`, and ", problem.text]))
     end
 end
@@ -696,7 +696,7 @@ function list_expression_parts(checker::FunctionChecker, statement::Node, facts:
     part = make_cause_part(program, checker.slot, fact, cause, false, false)
     push!(parts, part)
     next = find_next_method(program, checker.slot, fact, part)
-    if next != 0 && program.needed == 0
+    if next != 0 && program.worker.needed == 0
         add_cause_parts!(parts, program, next, fact, value)
     end
     return parts

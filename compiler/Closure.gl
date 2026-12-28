@@ -121,7 +121,7 @@ end
 function compute_closure(program::Program, type::Int)
     names = program.names
     body = ask(program, ASK_BODY, get_closure_method(names, type))
-    if program.needed != 0 || body == ""
+    if program.worker.needed != 0 || body == ""
         return ""
     end
     answer = read_function_answer(program, body)

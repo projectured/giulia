@@ -2499,7 +2499,7 @@ end
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** A computation that needs an
 answer of a chain stops, and a loop finds that answer and starts the computation again
 ([decision 27](#27-a-question-that-waits-stops-and-a-loop-continues)). `ask_each` asks a list of questions of one kind. When answers are missing,
-the computation gives the loop all of their questions: `program.needed` has the first one, and `program.also_needed` the others. `find_answer!`
+the computation gives the loop all of their questions: `needed` of the `Worker` has the first one, and `also_needed` the others. `search_answer!`
 finds each of them, one after the other, and then starts the computation again.
 
 - **Why:** the question of the cycles reads the calls of each method, and the facts of a cycle read the local facts of each of its methods and the

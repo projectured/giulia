@@ -3421,13 +3421,13 @@ function test_question_comparison_continues_at_the_read_without_an_answer()
 end
 
 function start_computation!(program::Program)
-    push!(program.open_reads, Int[])
-    push!(program.open_marks, start_mark!(program))
+    push!(program.worker.open_reads, Int[])
+    push!(program.worker.open_marks, start_mark!(program))
 end
 
 function end_computation!(program::Program)::Vector{Int}
-    pop!(program.open_marks)
-    return pop!(program.open_reads)
+    pop!(program.worker.open_marks)
+    return pop!(program.worker.open_reads)
 end
 
 function add_reads!(program::Program, numbers::Vector{Int})
@@ -3759,15 +3759,15 @@ function test_question_answer_from_a_circle_is_a_text_that_its_readers_can_read(
     body = get_question!(program, ASK_BODY, slot)
     program.questions[body].answer = 0
     set_question_state!(program, body, STATE_NEW)
-    program.circle = [slot]
+    program.worker.circle = [slot]
     if read_summary(compute_summary(program, slot)).is_known
         return false
     end
-    program.needed = 0
+    program.worker.needed = 0
     # An answer that its readers can not read stops the test with an error, so the read of the answer is the check.
     answer = read_function_answer(program, compute_function(program, slot))
-    program.needed = 0
-    program.circle = Int[]
+    program.worker.needed = 0
+    program.worker.circle = Int[]
     return length(answer.error_messages) >= 0
 end
 

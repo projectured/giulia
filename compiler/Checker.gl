@@ -145,7 +145,7 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
         answer = ask(program, ASK_BODY, slot)
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         end
         result = read_field!(TextReader(answer, 1))
@@ -257,15 +257,15 @@ function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     if is_exact_slot(program.names, slot)
         text = write_blocked_code(program, slot)
-        if program.needed != 0 || text != ""
+        if program.worker.needed != 0 || text != ""
             return text
         end
     end
     body = ask(program, ASK_BODY, slot)
-    if program.needed != 0 && length(program.circle) > 0
+    if program.worker.needed != 0 && length(program.worker.circle) > 0
         # The questions wait for each other, so the answer is that of the check in the circle.
         return compute_body(program, slot)
-    elseif program.needed != 0 || body == ""
+    elseif program.worker.needed != 0 || body == ""
         return ""
     end
     tree_text = ask(program, ASK_TREE, slot)
@@ -273,17 +273,17 @@ function compute_function(program::Program, slot::Int)
         return write_general_function(program, slot, body)
     elseif has_child_of_kind(tree_text, 1, NODE_KEYWORD, NODE_KEYWORD) && !has_keyword_part(program.names, slot)
         text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
-        if program.needed != 0 && length(program.circle) == 0
+        if program.worker.needed != 0 && length(program.worker.circle) == 0
             return ""
-        elseif program.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
+        elseif program.worker.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
             return text
         end
         return body
     end
     text = write_language_errors(program, slot, body)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed == 0 && text != ""
+    elseif program.worker.needed == 0 && text != ""
         return text
     end
     has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_KEEPS, NODE_KEEPS) ||
@@ -296,7 +296,7 @@ function compute_function(program::Program, slot::Int)
     end
     tree = ask_tree(program, slot)
     is_test = is_test_method(program, slot, tree)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
     elseif !has_side_part && !is_struct_condition && !is_restricted && !is_test
         return body
@@ -304,16 +304,16 @@ function compute_function(program::Program, slot::Int)
     checker = check_function(program, slot, tree)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
-    if program.needed == 0 && is_struct_condition
+    if program.worker.needed == 0 && is_struct_condition
         check_maintained_reads!(checker)
-    elseif program.needed == 0
+    elseif program.worker.needed == 0
         check_conditions!(checker)
     end
-    if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+    if program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
         if is_test
             check_test_effect!(checker)
         end
-        if program.needed == 0
+        if program.worker.needed == 0
             check_declared_facts!(checker, is_test)
         end
     end
@@ -322,12 +322,12 @@ function compute_function(program::Program, slot::Int)
         # An error in the line of the function stands there, and no method of the function can run before it is right.
         checker.obstacle = get_function_set_slot(program.names, function_name)
     end
-    if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+    if program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
         check_kept_facts!(checker)
     end
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0
+    elseif program.worker.needed != 0
         return body
     elseif is_blocked || length(checker.error_nodes) > error_count
         answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
@@ -351,9 +351,9 @@ function write_general_function(program::Program, slot::Int, body::String)
     end
     set = get_function_set_slot(program.names, function_name)
     is_right = is_layout_valid(ask_layout(program, set))
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0 || is_right
+    elseif program.worker.needed != 0 || is_right
         return body
     end
     answer = read_function_answer(program, body)
@@ -435,12 +435,12 @@ function write_checked_function(program::Program, slot::Int, tree::Node)
 end
 
 function write_checker_answer(program::Program, slot::Int, checker::FunctionChecker)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
     end
     answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
                             checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots)
-    if program.needed != 0
+    if program.worker.needed != 0
         answer.obstacle = 0
         answer.called_slots = Int[]
         answer.value_slots = Int[]
@@ -928,12 +928,12 @@ function get_method_text(checker::FunctionChecker)
     return get_text(names, get_shown_method(names, get_positional_slot(names, checker.slot)))
 end
 
-# The next method of the program in `program.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
+# The next method of the program in `program.worker.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
 # belongs to the methods of the program, because an agent can edit only them.
 function find_circle_method(program::Program)
-    for index in 2:length(program.circle)
-        if !has_slot_start(program.names, program.circle[index], LANGUAGE_SLOT_START) && !has_slot_start(program.names, program.circle[index], SPREAD_SLOT_START)
-            return program.circle[index]
+    for index in 2:length(program.worker.circle)
+        if !has_slot_start(program.names, program.worker.circle[index], LANGUAGE_SLOT_START) && !has_slot_start(program.names, program.worker.circle[index], SPREAD_SLOT_START)
+            return program.worker.circle[index]
         end
     end
     return 0
@@ -963,7 +963,7 @@ function takes_closure_of(names::TextTable, slot::Int, owner::Int)
     return false
 end
 
-# Say that the functions in `program.circle` wait for each other. The error is at the call that closes the circle for this function,
+# Say that the functions in `program.worker.circle` wait for each other. The error is at the call that closes the circle for this function,
 # and it goes between the other errors in the order of the nodes.
 #
 # The variables of a closure come from the check of the whole method around it, also when this method has a written result type. So a method that takes the closure
@@ -973,8 +973,8 @@ function add_circle_error!(checker::FunctionChecker)
     own = get_shown_method(program.names, get_positional_slot(program.names, checker.slot))
     methods = Int[]
     takers = Int[]                           # the methods that take a closure of this method
-    for index in 2:length(program.circle)
-        slot = program.circle[index]
+    for index in 2:length(program.worker.circle)
+        slot = program.worker.circle[index]
         method = get_shown_method(program.names, get_positional_slot(program.names, slot))
         if method != own && !has_number(methods, method)
             push!(methods, method)
@@ -1010,7 +1010,7 @@ end
 function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
     program = checker.program
     if checker.obstacle == 0 && !(checker.hides_types && find_unknown_name(get_text(program.names, slot), 1) != 0)
-        if program.needed == 0
+        if program.worker.needed == 0
             definition = find_blocking_method(program, slot)
             if definition != 0
                 slot = definition
@@ -4206,13 +4206,13 @@ end
 # type of `a == b` hides that of `isequal(a, b)`, which calls it. In a circle, no other check follows, so the obstacle is a method, first one of the circle: the slot of the call has
 # no definition, and nobody can read an error there.
 function find_select_obstacle(program::Program, call::Int, select::Int)::Int
-    if program.needed != 0
+    if program.worker.needed != 0
         methods = find_possible_methods(program, call)
-        if length(program.circle) == 0 || length(methods) == 0
+        if length(program.worker.circle) == 0 || length(methods) == 0
             return select
         end
         for method in methods
-            if has_number(program.circle, method)
+            if has_number(program.worker.circle, method)
                 return method
             end
         end
@@ -4240,7 +4240,7 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
         definition = find_code_definition(program, method)
         if definition != 0 && definition != method && ask_tree(program, definition).children[2].kind == NODE_NONE
             text = ask(program, ASK_BODY, definition)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return select
             elseif text != "" && !is_function_valid(read_function_answer(program, text))
                 return definition

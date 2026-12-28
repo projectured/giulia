@@ -62,11 +62,11 @@ end
 
 # Whether a step had each answer that it needs. When one was missing, the step must start again, and the program has this answer then.
 function has_each_answer!(program::Program)
-    needed = program.needed
+    needed = program.worker.needed
     if needed == 0
         return true
     end
-    program.needed = 0
+    program.worker.needed = 0
     find_answer!(program, needed)
     return false
 end
@@ -239,7 +239,7 @@ end
 function add_direct_methods!(program::Program, needs::SlotNeeds, call::Int, result::Int)
     names = program.names
     direct = find_direct_calls(program, call)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     types = get_selecting_types(names, call)
@@ -279,7 +279,7 @@ function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, dire
     for method in list_block_methods(program, block)
         code = find_call_code(program, method, call)
         widest = find_widest_types(program, get_positional_slot(names, method))
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
         taken = copy_first_types(widest, length(types))
@@ -303,7 +303,7 @@ function can_select(program::Program, lists::ExecutableLists, method::Selectable
                 index = index + 1
             end
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return false
         end
         method.next_made[place] = index
@@ -463,7 +463,7 @@ function read_code!(program::Program, needs::SlotNeeds, slot::Int, direct::Vecto
     return
 end
 
-# What the program needs because of a kept slot, whose code names the slots `direct`. The answer has no meaning while `program.needed` is not 0.
+# What the program needs because of a kept slot, whose code names the slots `direct`. The answer has no meaning while `program.worker.needed` is not 0.
 function find_slot_needs(program::Program, slot::Int, direct::Vector{Int})
     names = program.names
     needs = SlotNeeds(Int[], Int[], Int[], Int[], SelectableMethod[])

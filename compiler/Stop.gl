@@ -65,7 +65,7 @@ end
 # Then the function needs another check. An error keeps its place when no value and no statement has it, such as one in a `declares`.
 function place_stops!(checker::FunctionChecker)
     program = checker.program
-    if program.needed != 0 || length(checker.never_calls) == 0 && (length(checker.error_nodes) == 0 || !runs_exact_code(checker))
+    if program.worker.needed != 0 || length(checker.never_calls) == 0 && (length(checker.error_nodes) == 0 || !runs_exact_code(checker))
         return false
     end
     find_closures!(checker)

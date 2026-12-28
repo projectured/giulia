@@ -23,11 +23,11 @@ function write_language_errors(program::Program, slot::Int, body::String)
         return ""
     end
     errors = find_language_errors(program, read_language_slots(program, body))
-    if program.needed != 0 || length(errors.slots) == 0
+    if program.worker.needed != 0 || length(errors.slots) == 0
         return ""
     end
     checker = check_function(program, slot, ask_tree(program, slot))
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     add_language_errors!(checker, errors)
@@ -77,7 +77,7 @@ function find_language_errors(program::Program, slots::Vector{Int})
         end
         for start in starts
             message = find_language_error(program, start)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return errors
             elseif message != "" && !has_number(errors.slots, slot)
                 push!(errors.slots, slot)
@@ -128,7 +128,7 @@ function find_language_error(program::Program, start::Int)::String
         push!(seen, slot)
         if has_slot_start(names, slot, SELECT_SLOT_START)
             found = ask(program, ASK_SELECTION, slot)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return ""
             elseif is_call_error(found)
                 return get_call_error(found)
@@ -138,7 +138,7 @@ function find_language_error(program::Program, start::Int)::String
             end
         elseif has_slot_start(names, slot, LANGUAGE_SLOT_START)
             text = ask(program, ASK_FUNCTION, slot)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return ""
             elseif text != ""
                 answer = read_function_answer(program, text)

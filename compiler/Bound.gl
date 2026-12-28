@@ -299,12 +299,12 @@ function list_depth_parts(program::Program, found::CallDepths, slot::Int)
         elseif next != 0
             is_end = found.sets[next] == found.sets[place] && (found.limits[place] == 0 || found.depths[place] != 0)
             text = ask(program, ASK_LOCAL_FACTS, method)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return parts
             end
             step = find_step_of_call(program.names, read_local_facts(program, text), found.graph.slots[next])
             part = make_step_part(program, method, FACT_ENDS, step, !is_end, false)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return parts
             end
             push!(parts, part)
@@ -487,7 +487,7 @@ function find_call_bytes(program::Program, slots::Vector{Int})::CallBytes
     place = 1
     while place <= length(found.graph.slots)
         add_method_bytes!(program, found, found.graph.slots[place])
-        if program.needed != 0
+        if program.worker.needed != 0
             return found
         end
         place = place + 1
@@ -502,11 +502,11 @@ function find_call_bytes!(program::Program, slots::Vector{Int})::CallBytes
     place = 1
     while place <= length(found.graph.slots)
         add_method_bytes!(program, found, found.graph.slots[place])
-        if program.needed == 0
+        if program.worker.needed == 0
             place = place + 1
         else
-            needed = program.needed
-            program.needed = 0
+            needed = program.worker.needed
+            program.worker.needed = 0
             find_answer!(program, needed)
         end
     end
@@ -529,7 +529,7 @@ end
 function add_method_bytes!(program::Program, found::CallBytes, slot::Int)
     summary_text = ask(program, ASK_SUMMARY, slot)
     facts_text = ask(program, ASK_LOCAL_FACTS, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     summary = read_summary(summary_text)
@@ -538,7 +538,7 @@ function add_method_bytes!(program::Program, found::CallBytes, slot::Int)
     declared = 0
     if value != FACT_YES && value != FACT_DECLARED_YES && facts.is_known && facts.declared[FACT_MAKES_NOTHING] == FACT_NO
         declared = find_declared_bytes(program, slot)
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
     end
@@ -578,7 +578,7 @@ end
 # The number of bytes that the method in a slot declares, which can be the name of a constant, or `EXPRESSION_BYTES`.
 function find_declared_bytes(program::Program, slot::Int)
     tree = ask_tree(program, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return EXPRESSION_BYTES
     end
     value = get_declared_bytes(program.names, tree.children[3])
@@ -589,7 +589,7 @@ function find_declared_bytes(program::Program, slot::Int)
             end
         end
         constant = ask_tree(program, value.name)
-        if program.needed != 0 || length(constant.children) == 0
+        if program.worker.needed != 0 || length(constant.children) == 0
             return EXPRESSION_BYTES
         end
         value = constant.children[1]
@@ -763,7 +763,7 @@ function list_byte_parts(program::Program, found::CallBytes, slot::Int)
             return parts
         end
         part = make_byte_part(program, found, place, is_promise)
-        if program.needed != 0
+        if program.worker.needed != 0
             return parts
         end
         push!(parts, part)
@@ -778,7 +778,7 @@ function make_byte_part(program::Program, found::CallBytes, place::Int, is_promi
     step = found.steps[place]
     part = make_step_part(program, method, FACT_MAKES_NOTHING, step, is_promise, false)
     text = ask(program, ASK_LOCAL_FACTS, method)
-    if program.needed != 0 || found.nexts[place] != 0
+    if program.worker.needed != 0 || found.nexts[place] != 0
         return part
     end
     facts = read_local_facts(program, text)

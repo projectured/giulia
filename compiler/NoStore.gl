@@ -48,19 +48,19 @@ end
 
 # The marks of the functions of the compiler that started since the last `clear_marks!`.
 function copy_marks(program::Program)
-    provides(result -> length(result) == length(program.part_marks))
-    return copy(program.part_marks)
+    provides(result -> length(result) == length(program.worker.part_marks))
+    return copy(program.worker.part_marks)
 end
 
 function restore_marks!(program::Program, marks::Vector{UInt8})
     for index in 1:length(marks)
-        program.part_marks[index] = marks[index]
+        program.worker.part_marks[index] = marks[index]
     end
 end
 
 function clear_marks!(program::Program)
-    for index in 1:length(program.part_marks)
-        program.part_marks[index] = UInt8(0)
+    for index in 1:length(program.worker.part_marks)
+        program.worker.part_marks[index] = UInt8(0)
     end
 end
 

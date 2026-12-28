@@ -124,7 +124,7 @@ the definition is a check of its own, with an unknown type in the place of each 
 4. **A computation** makes a new answer with a new record (`compute_record!`).
 
 The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`,
-`ASK_SUMMARY`, `ASK_BODY`, `ASK_PROPERTY_BODY`, `ASK_CLOSURE`, `ASK_GROUP_CALLS` and those from `ASK_CALLS` to `ASK_NO_OUTSIDE_EFFECT` and from `ASK_ENDS` to `ASK_FRESH_RESULT` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
+`ASK_SUMMARY`, `ASK_BODY`, `ASK_PROPERTY_BODY`, `ASK_CLOSURE`, `ASK_GROUP_CALLS` and those from `ASK_CALLS` to `ASK_NO_OUTSIDE_EFFECT` and from `ASK_ENDS` to `ASK_FRESH_RESULT` do not call each other. When such an answer is missing, the computation stops. A loop, `search_answer!`, computes the missing answer and then starts the computation
 again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
 missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
@@ -137,8 +137,8 @@ computation, and the computation continues with the answer ([decision 256](../..
 In these cases the computation stops as described above, and the loop around it takes the same way:
 
 - At most 16 loops run inside each other (`INSIDE_LIMIT`), so a long chain of calls needs no deep stack.
-- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer and hands its open questions over (`Program.handed`). The computation around it
-  stops, and the next loop puts them behind its own ones. This goes on up to the loop with the question where the circle ends (`Program.outer_circle`). Its list is then the same as without loops inside of computations, and
+- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer and hands its open questions over (`Worker.handed`). The computation around it
+  stops, and the next loop puts them behind its own ones. This goes on up to the loop with the question where the circle ends (`Worker.outer_circle`). Its list is then the same as without loops inside of computations, and
   no loop goes over the circle again.
 - A list of questions from `ask_each` goes to the loop, which chooses their order.
 
@@ -197,6 +197,9 @@ without the layers, each edit marks a question of each method of the program, an
 The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is one byte in one list of the program, `states`. So the marks of
 an edit in a copy of a process write few pages of memory
 ([decision 94](../../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+
+`Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the first question without an answer, the open circle, and the marks of a
+walk over many questions. So an answer does not depend on the worker, and a second worker needs only a second object.
 
 The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A server
 visits only the slots of these questions

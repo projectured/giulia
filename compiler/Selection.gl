@@ -1238,7 +1238,7 @@ function compute_select_result_type(program::Program, slot::Int)
     gives_value = joined != NAME_NOTHING
     if tree != 0
         text = ask_tree_result(program, call, tree)
-        if program.needed != 0 || text == "" || is_call_error(text)
+        if program.worker.needed != 0 || text == "" || is_call_error(text)
             return text
         end
         joined = join_results(program, joined, get_number!(names, text))
@@ -1246,7 +1246,7 @@ function compute_select_result_type(program::Program, slot::Int)
     equality = find_called_equality(program, call)
     if equality != 0
         text = ask(program, ASK_RESULT_TYPE, equality)
-        if program.needed != 0 || text == "" || is_call_error(text)
+        if program.worker.needed != 0 || text == "" || is_call_error(text)
             return text
         elseif text == get_text(names, NAME_NOTHING)
             return make_call_error([combine_texts(["`isequal` needs the value of ", get_text(names, get_inner_slot(names, equality)), ", and a method of `==` can come back without one"])])
@@ -1258,7 +1258,7 @@ function compute_select_result_type(program::Program, slot::Int)
     errors = String[]
     for method in find_possible_codes(program, call)
         text = ask(program, ASK_RESULT_TYPE, method)
-        if program.needed != 0 || text == "" || text == NO_FUNCTION
+        if program.worker.needed != 0 || text == "" || text == NO_FUNCTION
             return ""
         elseif is_call_error(text)
             push!(errors, get_call_error(text))

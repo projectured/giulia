@@ -6,7 +6,7 @@
 function write_precompile_answer(program::Program, slot::Int, tree::Node)
     checker = make_checker(program, slot, tree, false, false, Int[])
     check_precompile_line!(checker)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
@@ -37,7 +37,7 @@ function check_precompile_line!(checker::FunctionChecker)
             count = count + 1
         end
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     elseif count == 0 && is_language_name(called.name)
         add_check_error!(checker, called, combine_texts(["no method of the program fits ", get_text(program.names, call), ", so this `precompile` does nothing"]))

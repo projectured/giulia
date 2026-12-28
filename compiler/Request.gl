@@ -89,7 +89,7 @@ function write_checked_request(program::Program, method::Int)
         return ""
     end
     checker = check_request(program, request)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[],
@@ -111,10 +111,10 @@ function compute_request(program::Program, name::Int)
     end
     if length(reading.error_lines) == 0
         checker = check_request(program, request)
-        if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+        if program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
             add_language_errors!(checker, find_language_errors(program, list_reached_slots(checker)))
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         end
         for index in 1:length(checker.error_nodes)
@@ -136,7 +136,7 @@ function compute_request(program::Program, name::Int)
                                              Int[], String[], String[], Int[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
-            if program.needed != 0
+            if program.worker.needed != 0
                 return ""
             end
             for variable in answer.layout.results

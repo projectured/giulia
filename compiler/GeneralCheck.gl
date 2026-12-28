@@ -75,9 +75,9 @@ end
 function write_general_method(program::Program, slot::Int)
     names = program.names
     checker = check_general_method(program, slot, ask_tree(program, slot))
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0 && has_number(program.circle, checker.obstacle) && has_type_parameters(ask_tree(program, checker.obstacle))
+    elseif program.worker.needed != 0 && has_number(program.worker.circle, checker.obstacle) && has_type_parameters(ask_tree(program, checker.obstacle))
         # This method waits for a selection that waits for it, or for another method with type parameters that does. No other check says so: a method without type
         # parameters says it itself, and an exact code as the obstacle blocks nothing.
         checker.obstacle = 0
@@ -114,7 +114,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     end
     text = ask(program, ASK_BODY, definition)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
@@ -122,7 +122,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)
-        if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
+        if program.worker.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
             return ""
         end
     end
@@ -137,9 +137,9 @@ function stops_by_own_error(program::Program, slot::Int, text::String)
         return false
     end
     text = ask(program, ASK_BODY, find_made_method(program, slot))
-    if program.needed != 0
+    if program.worker.needed != 0
         # When the method waits for this result type, the exact code gives the type that it has.
-        return length(program.circle) == 0
+        return length(program.worker.circle) == 0
     end
     return text != "" && !is_function_valid(read_function_answer(program, text))
 end
@@ -343,7 +343,7 @@ end
 # Take each error out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
 function drop_unsure_errors!(checker::FunctionChecker)
     program = checker.program
-    if checker.hides_types || checker.obstacle == 0 || length(checker.error_nodes) == 0 || program.needed != 0 && length(program.circle) == 0
+    if checker.hides_types || checker.obstacle == 0 || length(checker.error_nodes) == 0 || program.worker.needed != 0 && length(program.worker.circle) == 0
         return
     end
     second = make_checker(program, checker.slot, copy_tree(checker.tree), checker.is_request, checker.has_unknown_types, Int[])

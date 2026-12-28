@@ -191,7 +191,7 @@ Make the questions about an empty program, with the functions of this compiler a
 """
 function make_marked_program()
     program = make_program()
-    program.part_marks = get_part_marks()          # one set of marks, so one task at a time can use the compiler
+    program.worker.part_marks = get_part_marks()          # one set of marks, so one task at a time can use the compiler
     for (name, version) in zip(PART_NAMES, PART_VERSIONS)
         number = get_number!(program.names, name)
         push!(program.part_names, number)

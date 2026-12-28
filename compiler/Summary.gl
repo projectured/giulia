@@ -441,7 +441,7 @@ end
 # the definition of a method with keywords are those of its code, the small code for a call without keywords.
 function compute_local_facts(program::Program, slot::Int)
     facts = make_body_facts(program, slot)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
     end
     return write_local_facts(program, facts)
@@ -457,11 +457,11 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         return facts
     end
     checker = check_function(program, slot, tree)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return facts
     end
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
-    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
         facts.is_known = false
         return facts
     end
@@ -471,7 +471,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         push!(closure_types, closure.type)
     end
     ask_each(program, ASK_CLOSURE, closure_types)
-    if program.needed != 0
+    if program.worker.needed != 0
         facts.is_known = false
         return facts
     end
@@ -495,7 +495,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     end
     facts.declared[FACT_MAKES_NOTHING] = find_declared_value(program.names, tree.children[3], FACT_MAKES_NOTHING)
     set_argument_objects!(facts, program, checker.argument_types)
-    if program.needed != 0
+    if program.worker.needed != 0
         facts.is_known = false
         return facts
     end
@@ -2909,36 +2909,36 @@ end
 # calls. A method in a cycle has its part of the facts of the cycle. When a question that the summary needs waits for the summary, nothing is known.
 function compute_summary(program::Program, slot::Int)
     cycle = ask(program, ASK_CYCLE, slot)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0
+    elseif program.worker.needed != 0
         return write_summary(make_unknown_summary())
     elseif cycle != ""
         text = ask(program, ASK_CYCLE_FACTS, get_number!(program.names, get_first_member(cycle)))
-        if program.needed != 0 && length(program.circle) == 0
+        if program.worker.needed != 0 && length(program.worker.circle) == 0
             return ""
-        elseif program.needed != 0 || text == ""
+        elseif program.worker.needed != 0 || text == ""
             return write_summary(make_unknown_summary())
         end
         return read_cycle_summary(text, find_member_place(cycle, get_text(program.names, slot)))
     end
     text = ask(program, ASK_LOCAL_FACTS, slot)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0
+    elseif program.worker.needed != 0
         return write_summary(make_unknown_summary())
     end
     facts = read_local_facts(program, text)
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.needed != 0
+    elseif program.worker.needed != 0
         return write_summary(make_unknown_summary())
     end
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
     summary = make_summary(program, facts, solution, is_closure_slot(program.names, slot))
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
     end
     return write_summary(summary)
@@ -2959,7 +2959,7 @@ function read_called_summaries!(facts::LocalFacts, program::Program)
     end
     summaries = Summary[]
     texts = ask_each(program, ASK_SUMMARY, called)
-    if program.needed != 0
+    if program.worker.needed != 0
         return summaries
     end
     for text in texts
@@ -3378,11 +3378,11 @@ end
 function compute_fact(program::Program, fact::Int, slot::Int)
     requires(fact >= 1 && fact <= FACT_COUNT)
     text = ask(program, ASK_SUMMARY, slot)
-    if program.needed != 0 && length(program.circle) == 0
+    if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
     end
     summary = make_unknown_summary()
-    if program.needed == 0
+    if program.worker.needed == 0
         summary = read_summary(text)
     end
     bytes = UInt8[]
@@ -4734,22 +4734,22 @@ end
 # The rule of each fact that a method declares.
 function check_declared_facts!(checker::FunctionChecker, is_test::Bool)
     check_declared_effect!(checker, is_test)
-    if checker.program.needed == 0
+    if checker.program.worker.needed == 0
         check_declared_result!(checker)
     end
-    if checker.program.needed == 0
+    if checker.program.worker.needed == 0
         check_declared_writes!(checker)
     end
-    if checker.program.needed == 0
+    if checker.program.worker.needed == 0
         check_declared_end!(checker)
     end
-    if checker.program.needed == 0
+    if checker.program.worker.needed == 0
         check_loop_measures!(checker)
     end
-    if checker.program.needed == 0
+    if checker.program.worker.needed == 0
         check_declared_exceptions!(checker)
     end
-    if checker.program.needed == 0
+    if checker.program.worker.needed == 0
         check_declared_makes!(checker)
     end
 end
@@ -4763,7 +4763,7 @@ function check_declared_exceptions!(checker::FunctionChecker)
         return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
-    if program.needed == 0 && !is_declared_value(read_summary(text).values[FACT_THROWS_NOTHING])
+    if program.worker.needed == 0 && !is_declared_value(read_summary(text).values[FACT_THROWS_NOTHING])
         add_declaration_warning!(checker, body, FACT_THROWS_NOTHING, "the compiler finds what the method can throw, so this `declares` is not needed")
     end
 end
@@ -4774,13 +4774,13 @@ function check_loop_measures!(checker::FunctionChecker)
     program = checker.program
     check_own_measures!(checker)
     for closure in checker.closures
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
         tree = ask_tree(program, closure.slot)
-        if program.needed == 0 && length(list_measured_loops(tree)) > 0
+        if program.worker.needed == 0 && length(list_measured_loops(tree)) > 0
             inner = check_function(program, closure.slot, tree)
-            if program.needed == 0
+            if program.worker.needed == 0
                 check_own_measures!(inner)
             end
             for index in 1:length(inner.error_nodes)
@@ -4797,7 +4797,7 @@ end
 function check_own_measures!(checker::FunctionChecker)
     for loop in list_measured_loops(checker.tree)
         statement = loop.children[2].children[1]
-        if checker.program.needed == 0 && !has_error_inside(checker, statement)
+        if checker.program.worker.needed == 0 && !has_error_inside(checker, statement)
             measure = get_loop_measure(loop)
             check_expression_facts!(checker, statement, measure, MEASURE_USER, find_word_facts(CONDITION_SET), list_read_variables(checker, measure), checker.variable_types)
         end
@@ -4816,7 +4816,7 @@ function check_declared_end!(checker::FunctionChecker)
         return
     end
     members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     for statement in body.children
@@ -4824,7 +4824,7 @@ function check_declared_end!(checker::FunctionChecker)
             check_declared_number!(checker, statement, MEASURE_USER, members)
         end
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     if length(members) == 0
@@ -4832,7 +4832,7 @@ function check_declared_end!(checker::FunctionChecker)
         return
     end
     all_facts = read_cycle_local_facts(program, members)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     place = find_uncut_method(all_facts)
@@ -4847,10 +4847,10 @@ end
 # are the methods of the cycle of calls of the method. The method has no error of another kind.
 function check_declared_number!(checker::FunctionChecker, statement::Node, user::String, members::Vector{Int})
     for value in statement.children
-        if checker.program.needed == 0
+        if checker.program.worker.needed == 0
             check_number_calls!(checker, statement, get_argument(value), user, members)
         end
-        if checker.program.needed == 0 && !has_error_inside(checker, statement)
+        if checker.program.worker.needed == 0 && !has_error_inside(checker, statement)
             check_expression_facts!(checker, statement, get_argument(value), user, find_word_facts(CONDITION_SET), list_argument_names(checker), checker.argument_types)
         end
     end
@@ -4882,7 +4882,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
         return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     summary = read_summary(text)
@@ -4910,7 +4910,7 @@ function check_declared_result!(checker::FunctionChecker)
         return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     summary = read_summary(text)
@@ -4936,18 +4936,18 @@ function check_declared_makes!(checker::FunctionChecker)
         return
     elseif declared == FACT_NO
         members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
-        if program.needed == 0
+        if program.worker.needed == 0
             check_declared_number!(checker, find_declaration(program.names, body, FACT_MAKES_NOTHING), BYTES_USER, members)
         end
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     summary = read_summary(text)
     if declared == FACT_NO && summary.values[FACT_MAKES_NOTHING] != FACT_YES
         found = find_call_bytes(program, [checker.slot])
-        if program.needed == 0 && found.declared[1] > 0 && !found.is_declared[1]
+        if program.worker.needed == 0 && found.declared[1] > 0 && !found.is_declared[1]
             add_declaration_warning!(checker, body, FACT_MAKES_NOTHING, combine_texts(["the compiler finds that a call makes at most ",
                 make_number_text(found.bytes[1]), " bytes, so this `declares` is not needed"]))
         end
@@ -4974,7 +4974,7 @@ function check_declared_writes!(checker::FunctionChecker)
         return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     value = read_summary(text).values[FACT_READS_ONLY]
@@ -4990,7 +4990,7 @@ function check_declared_writes!(checker::FunctionChecker)
     for step in 1:length(facts.kinds)
         if facts.kinds[step] == STEP_CALL || facts.kinds[step] == STEP_START
             called = ask(program, ASK_SUMMARY, facts.slots[step])
-            if program.needed != 0
+            if program.worker.needed != 0
                 return
             end
             summary = make_called_summary(read_summary(called), false)

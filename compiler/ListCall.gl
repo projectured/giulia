@@ -631,13 +631,13 @@ end
 function compute_spread_result_type(program::Program, slot::Int)
     names = program.names
     tree = ask_tree(program, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     elseif tree.kind != NODE_FUNCTION
         return make_call_error([get_text(names, make_spread_tree(program, slot).name)])
     end
     text = ask(program, ASK_BODY, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
