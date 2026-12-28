@@ -856,7 +856,15 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
 // address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
 // others.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST };
+//
+// `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
+// of the tuple with the keywords. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry of the called value for such a call, so only a value without this entry refuses it.
+//
+// `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
+
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and

@@ -226,12 +226,21 @@ function describe_local_function(signature, block)
 end
 
 function describe_closure(name, arguments, result_type, block)
+    # The parser of Julia gives `(a; b) -> a` a block with two parts, and with more arguments a tuple with keywords.
+    if length(arguments) == 1 && Meta.isexpr(arguments[1], :block)
+        parts = get_parts(arguments[1])
+        check(length(parts) == 2)
+        arguments = [Expr(:parameters, parts[2]), parts[1]]
+    end
     # The parser of Julia gives `(b = 1) -> b` an assignment and `f(b = 1) = b` a keyword.
-    arguments = [Meta.isexpr(argument, :(=), 2) ? Expr(:kw, argument.args...) : argument for argument in arguments]
+    read_default(argument) = Meta.isexpr(argument, :(=), 2) ? Expr(:kw, argument.args...) : argument
+    arguments, keywords = map(list -> map(read_default, list), split_keywords(arguments))
+    others = findfirst(is_list, keywords)
+    check(others === nothing || others == length(keywords))
     check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw)), arguments))
     first_default = findfirst(argument -> Meta.isexpr(argument, :kw), arguments)
     first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), arguments[first_default:end]))
-    return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
+    return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)..., map(describe_keyword_argument, keywords)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
 """
@@ -613,8 +622,8 @@ function describe_value(value)
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
-        check(!is_named_tuple_type(args[1]) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
-        return join_parts("call", map(describe_call_value, args)...)
+        check(!is_named_tuple_type(args[1]))
+        return describe_call("call", args; has_keywords = true)
     end
     args[1] === :ccall && return describe_c_call(args)
     args == [:NamedTuple] && return "(named)"

@@ -914,10 +914,13 @@ function parse_prefix!(parser::Parser)::Node
         return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
     end
     if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser) && start.name != NAME_AMPERSAND
-        # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
+        # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses. Julia reads `-(a; b) -> a` as the operator before a closure, and `-(a, b) -> a` as an arrow after a call.
         place = parser.place
+        is_closure = has_arrow_after_bracket(parser)
         arguments = parse_arguments!(parser)
-        if has_kind(arguments, NODE_SPLAT)
+        if is_closure && !parser.has_fault && is_prefix_operator(start.name) && has_kind(arguments, NODE_KEYWORD)
+            return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
+        elseif has_kind(arguments, NODE_SPLAT)
             return parse_value_rest!(parser, start, finish_other(parser, start, OPERATOR_LIST_FORM))
         elseif !is_prefix_operator(start.name)
             return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, add_do_block!(parser, arguments)))

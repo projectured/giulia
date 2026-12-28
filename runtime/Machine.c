@@ -463,6 +463,11 @@ static bool has_julia_count(const char *type_name, int64_t count) {
     return false;
 }
 
+// Whether a function of the language that can be a value takes keywords in Julia.
+static bool has_julia_keywords(const char *type_name) {
+    return strcmp(type_name, "typeof(showerror)") == 0 || strcmp(type_name, "typeof(round)") == 0;
+}
+
 // The number at the start of a text, such as a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
 static int64_t read_count(const char *text) {
@@ -581,6 +586,12 @@ static RARE void write_conversion_text(char **table, const char *value, int64_t 
     add_method_text(&method_text, " to an object of type ");
     add_name_mark(type, NAME_WHOLE);
 }
+
+// Adds the names and the types of the keywords of a call, which are in a tuple with names, and the end of the call.
+static RARE void add_keyword_types(char **table, const Tuple *keywords);
+
+// Whether the text needs the keywords of the call, whose names only the run knows.
+static bool needs_keywords(void) { return method_text.size > 0 && method_text.bytes[method_text.size - 1] == ';'; }
 
 // Ends such a text with the types of the values of the refused call. Each other text stays as it is.
 static RARE void finish_method_text(char **table) {
@@ -2450,7 +2461,15 @@ static const char *find_selection_name(const char *names, int64_t number, int *s
     return name;
 }
 
-// Writes the text of Julia for a call that no method fits, or that is ambiguous. The first type of the call of a struct is that of the struct.
+// Whether only the run knows the names of the keywords in the call of a block.
+static RARE bool has_open_keywords(const char *call) {
+    static const char end[] = "; ...::NamedTuple)";
+    size_t size = strcspn(call, "\n");
+    return size >= sizeof end - 1 && strncmp(call + size - (sizeof end - 1), end, sizeof end - 1) == 0;
+}
+
+// Writes the text of Julia for a call that no method fits, or that is ambiguous. The first type of the call of a struct is that of the struct. A text that ends with a `;` still
+// needs the keywords of the call.
 static RARE void write_selection_text(char **table, int64_t methods_slot, const int64_t *types, int64_t count, bool is_ambiguous) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     const char *call = (const char *)methods + methods[2];
@@ -2460,6 +2479,10 @@ static RARE void write_selection_text(char **table, int64_t methods_slot, const 
         else add_name_mark(-methods_slot, NAME_FUNCTION);
         add_method_text(&method_text, "(");
         for (int64_t index = strncmp(call, "::(", 3) == 0; index < count; index++) add_argument_type(types[index]);
+        if (!is_ambiguous && has_open_keywords(call)) {
+            add_method_text(&method_text, ";");
+            return;
+        }
         add_name_mark(-methods_slot, NAME_KEYWORDS);
         add_method_text(&method_text, ")");
     } else {
@@ -2533,6 +2556,10 @@ static char *throw_refused_call(char **first, ...) {
     if (first != table) va_arg(rest, char **);
     if (refused_call.has_called) va_arg(rest, char *);
     for (int64_t index = 0; index < refused_call.count; index++) refused_call.values[index] = va_arg(rest, const char *);
+    if (needs_keywords()) {
+        method_text.size--;
+        add_keyword_types(table, va_arg(rest, const Tuple *));
+    }
     va_end(rest);
     if (refused_call.type) write_conversion_text(table, refused_call.values[0], refused_call.type);
     if (refused_call.range_types) refuse_range(table, refused_call.count, refused_call.values, refused_call.range_types);
@@ -2556,24 +2583,41 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
     return take_refused_call(table, count - has_called, has_called);
 }
 
-// Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception.
-_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, bool has_map_name) {
+static RARE void add_keyword_types(char **table, const Tuple *keywords) {
+    TuplePart part = {.tuple = keywords};
+    find_next_part(table, &part);
+    for (const char *name = read_part_names(table, keywords); find_next_part(table, &part);) {
+        int size = (int)strcspn(name, ",");
+        add_method_text(&method_text, "%s%.*s::", part.index == 2 ? "; " : ", ", size, name);
+        add_value_type(table, make_part_value(table, &part));
+        name += size + 1;
+    }
+    add_method_text(&method_text, ")");
+}
+
+// Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception. `keywords` is NULL when
+// the block has the names of the keywords.
+_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, const Tuple *keywords, bool has_map_name) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
     write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
     start_method_text("no method matching ");
-    add_name_mark(-methods_slot, NAME_FUNCTION);
-    add_method_text(&method_text, "(");
     TuplePart part = {.tuple = tuple};
     const char *values[tuple->count + 1];
     int64_t count = 0;
+    if (has_called && find_next_part(table, &part)) add_name_mark(get_type(make_part_value(table, &part)), NAME_CALLED);
+    else add_name_mark(-methods_slot, NAME_FUNCTION);
+    add_method_text(&method_text, "(");
     while (find_next_part(table, &part)) {
-        if (has_called && part.index == 1) continue;
         values[count] = make_part_value(table, &part);
         add_value_argument(table, values[count++]);
     }
     if (count == 2 && is_named_tuple(table, values[1])) refuse_open_map(table, methods_slot, has_map_name);
-    add_name_mark(-methods_slot, NAME_KEYWORDS);
-    add_method_text(&method_text, ")");
+    if (keywords) {
+        add_keyword_types(table, keywords);
+    } else {
+        add_name_mark(-methods_slot, NAME_KEYWORDS);
+        add_method_text(&method_text, ")");
+    }
     refuse_values(table, 0, count, values);
 }
 
@@ -2592,22 +2636,48 @@ static char *call_list_entry(char **table, const char *called, ...) {
 
 __attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
 
+// The entry of a value with a mark in the place of its count, or NULL.
+static char *find_marked_entry(char **table, const char *called, enum CallMark mark) {
+    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
+    if (!description->calls_place) return NULL;
+    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
+    for (int64_t index = 0; index < calls[0]; index++)
+        if (calls[1 + 2 * index] == mark) return table[calls[2 + 2 * index]];
+    return NULL;
+}
+
 // Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
 static bool find_list_entry(char **table, const char *called, int64_t count) {
-    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
-    if (!description->calls_place) return false;
-    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
-    for (int64_t index = 0; index < calls[0]; index++) {
-        if (calls[1 + 2 * index] != -1) continue;
-        listed_call.entry = (__typeof__(listed_call.entry))table[calls[2 + 2 * index]];
-        listed_call.count = count;
-        return true;
+    char *entry = find_marked_entry(table, called, CALL_WITH_EACH_COUNT);
+    if (!entry) return false;
+    listed_call.entry = (__typeof__(listed_call.entry))entry;
+    listed_call.count = count;
+    return true;
+}
+
+// Throws the `MethodError` of a call with keywords, whose called value takes none. `values` starts with the called one.
+_Noreturn static RARE void refuse_keywords(char **table, const char *const *values, int64_t count, const Tuple *keywords) {
+    const char *name = get_type_name(table, (int64_t)values[0]);
+    if (has_julia_keywords(name)) {
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s as a value with a keyword yet, and Julia has one", name);
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
-    return false;
+    if (write_call_reason(table, (int64_t)values[0], count - 1, false) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    if (method_text.bytes[method_text.size - 1] == '(') {
+        for (int64_t index = 1; index < count; index++) add_value_argument(table, values[index]);
+        add_keyword_types(table, keywords);
+    }
+    refuse_values(table, 0, count - 1, values + 1);
 }
 
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
+    if (kind == CALL_WITH_KEYWORDS || kind == REFUSED_KEYWORDS) {
+        const char *const *values = (const char *const *)first;
+        char *entry = kind == CALL_WITH_KEYWORDS ? find_marked_entry(table, values[0], CALL_WITH_NAMES) : NULL;
+        if (!entry) refuse_keywords(table, values, count, (const Tuple *)called);
+        return entry;
+    }
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
     if (kind == REFUSED_VALUE && fits_count && find_list_entry(table, (const char *)first, count)) return (char *)enter_call_list_entry;
@@ -2618,7 +2688,8 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
-    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, count == 1);
+    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, count == 1);
+    if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, first, (const Tuple *)called, (const Tuple *)count, false);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;

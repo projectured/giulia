@@ -2006,7 +2006,7 @@ function run_invoke_order(text::String)
     return join_texts(steps, "; ")
 end
 
-# A function as a value and a closure beside keywords. A call of a value gives no keyword, so each keyword gets its default value, or the method throws an
+# A function as a value and a closure beside keywords. The calls of a value here give no keyword, so each keyword gets its default value, or the method throws an
 # `UndefKeywordError`.
 function mark_item(item::Box; mark::String)
     return mark

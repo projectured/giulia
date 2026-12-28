@@ -940,6 +940,60 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 - [ ] **Step 7: places with two types** (P8, P9). *Done when* each row of the first table of section 5 is accepted or has its message with the form to write. *Needs* nothing.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
+- [ ] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
+  - *Why:* 25 methods of the editor have such a call, and 18 of them stop only for it. An example is `apply(; text = …, regex = …)` in the widget of the filter bar. No limit of the machine forbids it: [decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)
+    left it out. The other way was a form of the converter for each such function, which changes the text of the program.
+  - [x] *Part 1, the call.* When the compiler knows the function, `f(x; size = 1)` is the call by the name, with the same code and the same time. When only the run knows it, the call makes one tuple with names of its keywords. The description of the type has one more entry for a function with a keyword,
+    `called f(Vararg{Any}; ...::NamedTuple)`, with the mark -2 in the place of the count. The entry makes a tuple of the values and calls `spread f(Tuple; ...::NamedTuple)`, the code of `f(values...; options...)`. So the choice of the method, the default values and the errors are those that exist.
+    A function without a keyword has no such entry, and the run throws the `MethodError` of Julia. A call without keywords does not change.
+  - [x] *Part 2, the closure.* A closure and a local function take keywords. The call of a known closure goes to a code with the keywords that it gives, `Closure {1, f(Int)}(Any; size::Int)`, which gives each other keyword its default value, as the shorter codes of a closure do for the values before the `;`. The entry for the run
+    is `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`.
+  - *What the work found:*
+    - A call of a known function in a variable with `options...` first got the rules of an open call, so a needed keyword was no error of the check. The compiler now asks the question with the name of the function (`get_named_call`).
+    - A call of an open function with a list and without a keyword, `draw(items...)`, where each method needs a keyword, stopped with a `MethodError`. Julia throws an `UndefKeywordError`, and Giulia now does too.
+    - The `MethodError` for an unknown keyword now has the names and the types of the keywords of the call, as in Julia. This is also better for a call by the name with a list of keywords.
+    - A struct that is a function takes keywords in the same way, and its methods with keywords have the same entry.
+  - *Tests:* [KeywordValueTest.jl](../../test/KeywordValueTest.jl) runs each form in both languages, with a known function and with one that only the run knows. The random comparison `keyword-lists` now also calls values, structs and local functions with keywords: 5,985 calls in 16 rounds, with no difference.
+  - *Times of a call,* where only the run knows the function (in both languages the function comes from a `Vector{Any}`; the machine had other work, so the numbers are not exact):
+
+    | The call | Giulia | Julia |
+    |---|---:|---:|
+    | without keywords, to a function without keywords | 69 ns | 14 ns |
+    | without keywords, to a function with keywords | 72 ns | 14 ns |
+    | with one keyword | 612 ns | 18 ns |
+    | with two keywords | 662 ns | 18 ns |
+    | with one keyword, to a closure | 473 ns | 17 ns |
+    | with a list of one keyword | 643 ns | 18 ns |
+    | *for comparison:* a call by the name with a list of one keyword, which exists on `main` | 407 ns | 1 ns |
+    | *for comparison:* a known function with one keyword | 1.6 ns | 0.5 ns |
+
+    Only a call with keywords whose function the run alone knows needs this time. When the compiler knows the function, the call has the time of a call by the name. Most of the time is that of the code for a list of keywords, which looks for each name in the tuple. A faster way for this code helps both calls. No step does it yet.
+  - *Instructions of a call,* where only the run knows the function, on `main` e62da4df0 and on the branch in turns, two rounds with the same counts:
+
+    | The call | `main` | The branch |
+    |---|---:|---:|
+    | a function without keywords | 65 | 65 |
+    | a function with keywords, without a keyword in the call | 86 | 86 |
+    | a closure | 93 | 93 |
+    | a function with two values | 74 | 74 |
+    | `length` | 296 | 296 |
+    | a function with `values...` | 2,946 | 2,959 |
+    | a function with one keyword, and with two | refused | 3,683 and 3,990 |
+    | a closure with one keyword | refused | 2,979 |
+
+  - *The size of an executable:* on `main` 41dedcc6d, a file that only gives a number has 344,155 bytes in place of 340,059 (1.2 % more). The new code of the run process has 1.3 kB, and the file grows by one page. The compiler as a file is 1.3 % larger.
+    When the code of the file has a call with keywords of a function that only the run knows, each function with keywords that is a value adds more: 47 kB for the first one, and 2.6 kB for each other one. Without such a call, the build leaves these entries out: a program with ten such functions has 348,257 bytes, and
+    415,457 with one call with a keyword. In the converted text of the editor of 2026-12-28, 2 functions with keywords are values, `isempty` and `make_shell_top_placement`, and no function that only the run knows gets a keyword yet. The source has about 12 local functions with keywords, which come when the converter
+    leaves them as they are. So the binary of the editor gets about 0.1 MB larger at most.
+  - *The exact measures,* on `main` 41dedcc6d: no row of the branch is more than 2 % worse because of this work. The largest ones are the memory of `CompilerRounds` (1.9 % more, 565 to 576 MB), a round of `DictionaryCopies` (1.6 % more instructions) and the first build of the compiler
+    (1.3 % more, because the compiler has more code). The row of the memory that one of 16 programs has alone is above its record of 160 kB, but it changes from run to run: 160, 164, 184 and 196 kB on `main`, and 164, 168, 172 and 184 kB on the branch.
+  - *Why a round of `DictionaryCopies` has another number:* it depends on the programs that the same server built before it, and not on the code of the branch. The compiler of the branch gives 555,944 instructions for a round when it builds this program first. After the 12 programs of
+    the measure it gives 565,944, and 556,944 or 561,944 when one of the 12 is left out. The record of `main` is 556,944. The file has other numbers for its types then. Which search in the run costs more with them is not measured. So a step of 0.5 % is too small for this row.
+  - *Two texts of an exception that differ from stock Julia, also on `main`:* the tests of this work found them, and this work does not repair them. A `TypeError` names a function value by its name: `hide(half)::Int`, where `hide` gives an `Any`, says "got a value of type half", and Julia says
+    "got a value of type typeof(half)". The second one is the `MethodError` for an unknown keyword of a method that the run selects, whose untyped argument has the type `Any` in the text: `pair(hide(1), 2; other = 5)` with `pair(x::Int, y; size = 1)` and `pair(x::String, y; options...)` says `pair(::Int64, ::Any; other::Int64)`,
+    and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
+  - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
+  - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
 
 ## 10. The tests
 

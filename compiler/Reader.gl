@@ -1495,6 +1495,11 @@ function check_function_definition!(reading::Reading, node::Node)
     if check_statements_from!(reader, block, first, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
     end
+    check_last_keyword!(reading, arguments, block)
+end
+
+# Check the uses of the last keyword in the body of a function, when it is `options...`.
+function check_last_keyword!(reading::Reading, arguments::Vector{Node}, block::Node)
     if length(arguments) > 0 && arguments[length(arguments)].kind == NODE_KEYWORD && arguments[length(arguments)].name == NAME_DOTS
         check_other_keywords!(reading, block, get_argument(arguments[length(arguments)]).name)
     end
@@ -2006,9 +2011,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     for index in 1:length(arguments)
         argument = arguments[index]
         typed = get_argument(argument)
-        if argument.kind == NODE_KEYWORD
-            add_code_error!(reading, argument, "an argument of a closure is no keyword")
-        elseif is_repeated_part(reading.names, typed.children[1].name)
+        if is_repeated_part(reading.names, typed.children[1].name)
             add_code_error!(reading, argument, "a function without a name and a function in a function have no argument with `...` yet; write a function of its own")
         elseif has_default_value(typed)
             check_default_value!(reader, arguments, index, inner)
@@ -2041,6 +2044,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
         end
         add_code_error!(reading, node, combine_texts(["a path through ", name, " ends without `return`"]))
     end
+    check_last_keyword!(reading, arguments, block)
     reader.gives_value = outer.gives_value
     reader.loops = outer.loops
     reader.catches = outer.catches
@@ -2052,7 +2056,7 @@ end
 # code of the closure has no place for this variable beside its argument.
 function check_default_value!(reader::PathReader, arguments::Vector{Node}, index::Int, assigned::Vector{Bool})
     reading = reader.reading
-    value = arguments[index].children[2]
+    value = get_argument(arguments[index]).children[2]
     if has_closure(value)
         add_code_error!(reading, value, "a closure in the default value of an argument of a closure is not in the language yet")
         return
@@ -2072,7 +2076,7 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
     name = find_listed_name(value, hidden)
     if name != 0
         text = get_text(reading.names, name)
-        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, arguments[index].name), " names ", text,
+        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, get_argument(arguments[index]).name), " names ", text,
             ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
     end
 end
@@ -2234,7 +2238,7 @@ function read_call_keywords!(reading::Reading, node::Node)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
             elseif is_list_of_names(child) && is_language_name(node.name)
                 add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
-            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name) || lists_properties(node.name)) || is_name_of_new(reading.names, node.name)
+            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2250,6 +2254,11 @@ function read_call_keywords!(reading::Reading, node::Node)
     if has_list && length(reading.error_lines) == error_count
         join_keywords!(node)
     end
+end
+
+# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `repr` and `string` have keywords of the language, which only a call by the name takes.
+function takes_no_keyword(name::Int)
+    return is_language_name(name) && (!takes_methods(name) || name >= FIRST_SIGN || is_shown_name(name) || is_property_name(name) || lists_properties(name))
 end
 
 # Whether a keyword is a list with names, as `options...` in `draw(text; options...)`.
@@ -2386,12 +2395,8 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
     end
     read_call_keywords!(reader.reading, node)
     for child in node.children
-        if child.kind != NODE_KEYWORD
+        if child.kind != NODE_KEYWORD || child.name != 0
             check_expression!(reader, get_argument(child), assigned)
-        elseif child.name != 0 && node.name == 0
-            add_code_error!(reader.reading, child, "a call of a value takes no keyword")
-        elseif child.name != 0
-            check_expression!(reader, child.children[1], assigned)
         end
     end
     if node.name != 0
@@ -2460,10 +2465,8 @@ function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool
     end
     read_call_keywords!(reader.reading, node)
     for child in node.children
-        if child.kind == NODE_KEYWORD && child.name != 0
-            add_code_error!(reader.reading, child, "a call of a value takes no keyword")
-        elseif child.kind != NODE_KEYWORD
-            check_expression!(reader, child, assigned)
+        if child.kind != NODE_KEYWORD || child.name != 0
+            check_expression!(reader, get_argument(child), assigned)
         end
     end
 end

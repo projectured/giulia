@@ -17,7 +17,8 @@
 #   a type as a value that only the run knows, such as `fieldtype(typeof(x), name)`          the code names `Type`: `list_inner_types`
 #   the value in the braces of a `Val` that only the run knows                               the code names `Val`: `list_inner_types`
 #   a value of a type from a list of types, such as `make_value(subtypes(Shape)[1])`         the list names its types: `read_type_list!`
-#   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`
+#   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`,
+#                                                                                            and for a call with keywords `add_keyword_entries!`
 
 # The slots of an executable: `reached` holds all of them, with the slots that the run starts with in front, and `ended` those that stand for the values whose text can be in the
 # reason of the end of the run.
@@ -47,6 +48,7 @@ mutable struct ExecutableLists
     outer_places::NumberMap
     waiting_methods::Vector{SelectableMethod}
     waiting_ends::Vector{Int}                # the slots `ended T` whose function for the text is not in `kept` yet
+    waiting_entries::Vector{Int}             # the entries for calls with keywords, while the program has no such call
     ended::Vector{Int}
 end
 
@@ -206,15 +208,29 @@ function add_made_fields!(program::Program, lists::ExecutableLists, type::Int)
     add_types!(program, lists, types)
 end
 
-# A made value can be called, so the program needs the entries of its calls.
+# A made value can be called, so the program needs the entries of its calls. The entry for calls with keywords has much code, and many programs have no call with keywords of a function
+# that only the run knows. So this entry waits for the first one.
 function add_called_entries!(program::Program, lists::ExecutableLists, type::Int)
     names = program.names
     if has_type(program, type) && find_value(lists.named_places, get_type_slot(names, type)) != 0
         for slot in list_direct_names(program, get_type_slot(names, type))
-            if has_slot_start(names, slot, CALLED_SLOT_START)
+            if has_slot_start(names, slot, CALLED_SLOT_START) && has_keyword_part(names, get_inner_slot(names, slot))
+                push!(lists.waiting_entries, slot)
+            elseif has_slot_start(names, slot, CALLED_SLOT_START)
                 add_kept!(lists, slot)
             end
         end
+    end
+    return
+end
+
+# Move the entries for calls with keywords into the lists when the code of a kept slot has such a call. This code names the type of an empty tuple with names (`write_keyword_call!`).
+function add_keyword_entries!(program::Program, lists::ExecutableLists)
+    if find_value(lists.made_places, make_type_of_values(program, Int[], Int[])) != 0
+        for slot in lists.waiting_entries
+            add_kept!(lists, slot)
+        end
+        lists.waiting_entries = Int[]
     end
     return
 end
@@ -576,7 +592,7 @@ end
 # The slots that an executable needs when its run starts with some slots: a function, and the types of its arguments.
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
-    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), SelectableMethod[], Int[], Int[])
+    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), SelectableMethod[], Int[], Int[], Int[])
     for slot in starts
         if is_type_slot(names, slot)
             add_named!(program, lists, slot)
@@ -604,6 +620,7 @@ function find_executable_slots(program::Program, starts::Vector{Int})
             end
         end
         accept_methods!(program, lists)
+        add_keyword_entries!(program, lists)
         if kept_count == length(lists.kept) && made_count == length(lists.made) && outer_count == length(lists.outer)
             add_end_texts!(program, lists)
             is_done = kept_count == length(lists.kept)

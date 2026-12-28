@@ -22,7 +22,7 @@ const TRACED_ATTRIBUTES = " #0 \"traced\" "
 # caller. A method with `@noinline` is never copied either.
 function compute_copy(program::Program, slot::Int)
     if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_slot_start(program.names, slot, FIRST_SLOT_START) ||
-       has_slot_start(program.names, slot, CONSTANT_SLOT_START) || has_keyword_part(program.names, slot)
+       has_slot_start(program.names, slot, CONSTANT_SLOT_START) || has_keyword_part(program.names, slot) && !is_closure_slot(program.names, slot)
         return ""
     end
     tree = ask_tree(program, slot)
