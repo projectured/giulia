@@ -98,6 +98,27 @@ function Base.hash(part::SubString{String}, seed::UInt64)::UInt64
     return hash(String(part), seed)
 end
 
+# A part joined with a text, a character or a part to a new text, as `"a" * "b"`.
+function Base.:(*)(first::String, second::SubString{String})::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::SubString{String}, second::String)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::Char, second::SubString{String})::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::SubString{String}, second::Char)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::SubString{String}, second::SubString{String})::String
+    return string(first, second)
+end
+
 function Base.print(io::IO, part::SubString{String})
     print(io, String(part))
 end
@@ -183,6 +204,10 @@ end
 
 function Base.write(io::IO, part::SubString{String})::Int
     return write(io, String(part))
+end
+
+function Base.IOBuffer(part::SubString{String})::IOBuffer
+    return IOBuffer(String(part))
 end
 
 function Base.Symbol(part::SubString{String})::Symbol

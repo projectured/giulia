@@ -213,7 +213,7 @@ end
 function find_single_result(names::TextTable, name::Int, operation::Int, type::Int)
     if operation == OPERATION_CHANGE
         is_address = is_address_type(names, type) && (name == NAME_INT || name == NAME_UINT64)
-        if name == NAME_SYMBOL && (type == NAME_SYMBOL || type == NAME_STRING) || name == NAME_STRING && type == NAME_STRING ||
+        if name == NAME_SYMBOL && (type == NAME_SYMBOL || type == NAME_STRING) || name == NAME_STRING && (type == NAME_STRING || type == get_vector_type(names, NAME_UINT8)) ||
            name != NAME_SYMBOL && name != NAME_STRING && (is_real_type(type) || type == NAME_CHAR || is_address)
             return name
         end
@@ -332,7 +332,7 @@ function has_language_meaning(names::TextTable, name::Int, types::Vector{Int})
     elseif operation == OPERATION_PUSH || operation == OPERATION_WRITE
         return is_array_type(names, types[1]) && (count == 2 || is_whole_type(types[3]))
     elseif count == 1
-        return find_single_result(names, name, operation, types[1]) != 0 || name == NAME_STRING && types[1] == get_vector_type(names, NAME_UINT8)
+        return find_single_result(names, name, operation, types[1]) != 0
     end
     return find_pair_result(names, operation, types[1], types[2]) != 0
 end

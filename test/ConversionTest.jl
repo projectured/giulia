@@ -92,11 +92,13 @@ end
 
 @testset "a value without a method has a reason" begin
     # Without the library, the compiler refuses the call.
-    for (argument, type) in ("Symbol" => "Symbol", "Vector{Char}" => "Vector{Char}", "Int" => "Int", "Any" => "Any", "AbstractString" => "AbstractString")
+    for (argument, type) in ("Symbol" => "Symbol", "Vector{Char}" => "Vector{Char}", "Int" => "Int", "Union{Symbol,Char}" => "Union{Char,Symbol}")
         @test only(find_first_errors("function f(value::$argument)\n return String(value)\nend")) |> startswith("there is no method String($type); `String(value)` needs a method of the program")
     end
-    @test find_first_errors("function f(value::String)\n return String(value)\nend") == []
-    @test only(find_first_errors("function f(value::Vector{UInt8})\n return String(value)\nend")) |> startswith("write `String(copy(bytes))`")
+    # The language has the text of a text and of bytes, so the run decides for a value that can be one of them.
+    for argument in ("String", "Vector{UInt8}", "Any", "AbstractString", "Union{String,Vector{UInt8}}", "Union{Symbol,String}")
+        @test find_first_errors("function f(value::$argument)\n return String(value)\nend") == []
+    end
     # With another method, only the run knows that no method takes the value.
     program = compile_program("""
         struct Name
@@ -109,7 +111,7 @@ end
             return String(value)
         end
         function run_value(text::String)
-            for value in Any[Symbol("b"), ['c'], UInt8[100], 1.5]
+            for value in Any[Symbol("b"), ['c'], 1.5]
                 if string(typeof(value)) == text
                     return make_text(value)
                 end
@@ -117,10 +119,10 @@ end
             return make_text(Name(make_text(text)))
         end
         """)
-    results = run_calls(program, ["run_value" => text for text in ("Symbol", "Vector{Char}", "Vector{UInt8}", "Float64", "a")])
-    @test [result.exception for result in results[1:4]] == ["LimitError", "LimitError", "LimitError", "MethodError"]
+    results = run_calls(program, ["run_value" => text for text in ("Symbol", "Vector{Char}", "Float64", "a")])
+    @test [result.exception for result in results[1:3]] == ["LimitError", "LimitError", "MethodError"]
     @test results[1].text == "Giulia has no `String` of `Symbol` yet, and Julia has one"
-    @test (results[5].outcome, results[5].text) == (Giulia.passed, "a")
+    @test (results[4].outcome, results[4].text) == (Giulia.passed, "a")
 end
 
 @testset "the compiler knows the type of the text, and that the text of a text makes nothing" begin

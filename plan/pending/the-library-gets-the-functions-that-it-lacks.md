@@ -105,6 +105,7 @@ not show the types, so a number with a star is an upper limit.
 | 12 | `escape_raw_string(io, text)` | 0 | 5 |
 | 13 | `abs` of `Bool` and `UInt8`, and `*` of two texts; found by the session "Giulia plain tuples", and not in the 127 calls of the probe | not counted | 15 |
 
+- **Entry 13:** `*` of two texts is built on the branch `bytes-and-buffers` since 2026-12-28, as nine methods of the library for a text, a part of a text and a `Char`. No method for `*` of two texts was in the language, also not for exact types. `abs` waits.
 - **Entry 1,** `Sys.username()`, is built on the local branch `user-name`. No method of the program calls it.
 - **Entry 9 needs no change of the compiler.** This method takes a range and a list of places. Nine tests with exact, open and hidden types pass, and the whole library has no error. It needs the repair of fault 235, or each open write of an element is an
   error. Julia also checks that both sides have the same length, and it copies the values first when both sides share their memory. The 25 lines contain this.
@@ -115,6 +116,21 @@ not show the types, so a number with a star is an upper limit.
 
 - **Entry 10,** `convert`, belongs to the branch `own-convert`, which gives the values of Julia for the calls of the probe. What stays open there is in its text of language.md.
 - **`vcat(Pair{Int,Any}[1 => 2], [3 => 4])`** needs the change of a pair at a place, so it belongs to `own-convert` too.
+
+## Bytes and buffers
+
+Step 5 of the plan of the smaller converter, on the local branch `bytes-and-buffers`. It changes the compiler, the run process and the library, so its land needs a new seed.
+[Decision 286](../../documentation/design/architecture-decisions.md#286-stringbytes-empties-the-array-and-an-iobuffer-knows-the-place-of-its-next-byte) has the reasons.
+
+- [x] **`String(bytes)`** gives the text and empties the array, also for a value of an open type.
+- [x] **`IOBuffer(text)` and `IOBuffer(bytes)`** with the reads of an open file. ProjecturEd has three such calls, each one `eachline(IOBuffer(text))` with a value of an open type.
+- [x] **`write` of a character, a symbol, a number, a `Bool`, an array of numbers and several values** into each `IO`.
+- [x] **`round(x; sigdigits)`** and **`parse(Bool, text)`** with `tryparse`.
+- [x] **Found on the way:** the library printed an `EOFError` as `EOFError()`, and Julia prints `EOFError: read end of file`.
+- [x] **`isuppercase` and `islowercase` of an ASCII character** compare it with two letters and search no table. A program that asks this for each character of a text needed 92 ms, and needs 17 ms now
+  (stock Julia 14 ms). "Giulia converter 2" found the slow test, `test_letter_match` of ProjecturEd.
+- [ ] **The new seed.** It comes after the merge of `main` before the land. `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
+- **What can go away in the converter:** its form `:emptied_list` with `take_text!` for `String(bytes)`, and its forms for a `write` of another value and for a buffer of a text.
 
 ## Outside of this list
 

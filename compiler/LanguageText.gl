@@ -9,18 +9,23 @@
 # An `IOContext` gives a text to an own type byte for byte too, also when the type has a method for a text.
 const WRITE_METHODS = """
     function write(io::IOBuffer, text::String)
+        if io.place != 0
+            return write_over(io, text)
+        end
         append_text(io.data, text)
         return ncodeunits(text)
     end
 
     function write(io::IOBuffer, byte::UInt8)
-        push!(io.data, byte)
+        if ask(0, io.tail, 0) == 0
+            return write_byte_without_room(io, byte)
+        end
+        push!(io.tail, byte)
         return 1
     end
 
     function write(io::IOBuffer, bytes::Vector{UInt8})
-        append_text(io.data, String(copy(bytes)))
-        return length(bytes)
+        return write(io, String(copy(bytes)))
     end
 
     function write(io::IO, text::String)
@@ -50,8 +55,7 @@ const WRITE_METHODS = """
     function write(io::IOContext, text::String)::Int
         buffer = io.io
         if buffer isa IOBuffer
-            append_text(buffer.data, text)
-            return ncodeunits(text)
+            return write(buffer, text)
         end
         count = 0
         for index in 1:ncodeunits(text)
@@ -61,12 +65,68 @@ const WRITE_METHODS = """
     end
     """
 
-# The buffer is empty after it, and the array belongs to the caller.
+# The buffer is empty after it, and the array belongs to the caller. A buffer that takes no write keeps its bytes.
 const TAKE_METHODS = """
     function Base.take!(io::IOBuffer)
+        if !io.writable
+            return copy(io.data)
+        end
         bytes = io.data
         io.data = UInt8[]
+        io.tail = io.data
+        io.place = 0
         return bytes
+    end
+    """
+
+# `IOBuffer(text)` and `IOBuffer(bytes)` give a buffer for reads. The second one reads the array itself, as in Julia. The array for the bytes at the end of a new buffer is that of all its bytes.
+const BUFFER_METHODS = """
+    function IOBuffer()::IOBuffer
+        bytes = UInt8[]
+        return make_buffer(bytes, bytes, 0, true)
+    end
+
+    function IOBuffer(text::String)::IOBuffer
+        bytes = UInt8[]
+        append_text(bytes, text)
+        return make_buffer(bytes, UInt8[], 1, false)
+    end
+
+    function IOBuffer(bytes::Vector{UInt8})::IOBuffer
+        return make_buffer(bytes, UInt8[], 1, false)
+    end
+    """
+
+# A write that adds nothing at the end of a buffer: into a buffer that takes no write, or after a `seek`, where the new bytes take the places of others. The array `tail` of such a buffer has no
+# room, so the write of a byte finds it with the one test that each `push!` needs.
+const BUFFER_FUNCTIONS = """
+    function write_byte_without_room(io::IOBuffer, byte::UInt8)::Int
+        if io.place == 0
+            push!(io.tail, byte)
+            return 1
+        end
+        return write_over(io, String(UInt8[byte]))
+    end
+
+    function write_over(io::IOBuffer, text::String)::Int
+        if !io.writable
+            throw(ArgumentError("ensureroom failed, IOBuffer is not writeable"))
+        end
+        place = io.place
+        for index in 1:ncodeunits(text)
+            if place <= length(io.data)
+                io.data[place] = codeunit(text, index)
+            else
+                push!(io.data, codeunit(text, index))
+            end
+            place = place + 1
+        end
+        if place > length(io.data)
+            place = 0
+            io.tail = io.data
+        end
+        io.place = place
+        return ncodeunits(text)
     end
     """
 
@@ -151,11 +211,16 @@ function is_same_type_convert(names::TextTable, method::Int)
     return get_text(names, method) == SAME_TYPE_CONVERT
 end
 
-# The functions behind the calls `string(x; base = 16, pad = 2)` and `round(x; digits = 2)`, which `find_digits_type!` and `find_rounded_type!` write into the tree. They
+# The functions behind the calls `string(x; base = 16, pad = 2)`, `round(x; digits = 2)` and `round(x; sigdigits = 3)`, which `find_digits_type!` and `find_rounded_type!` write into the tree. They
 # compute what `base/intfuncs.jl` and `base/floatfuncs.jl` of Julia compute. A base below 0 gives each number its digits without a sign.
 #
 # A power of 10 above the largest float goes in two halves, each with the root of the power. For an odd count of digits, the root is the nearest float of the root of 10 with
 # a power of 10. When the root is too large too, the value keeps all its digits.
+#
+# `round(x; sigdigits = 3)` rounds to the digits that are left after those before the point. For a float, Julia counts these as `1 + floor(log10(abs(x)))`, and `log10` gives a whole number
+# for the floats just below a power of 10. `find_logarithm_start` gives the first float with a logarithm: it is some floats below the power, and a text has this distance for each logarithm,
+# from -323 on for a `Float64` and from -45 on for a `Float32`. Two characters are one distance plus 1, as digits of the base 40 from `0` on. `NumberKeywordTest` computes both texts with stock
+# Julia. The digits of a whole number are counted before it becomes a float. One of an open type with at most 32 bits is a `Float64` after a rounding to 0 digits.
 const NUMBER_FUNCTIONS = """
     function write_signed(value::Int, base::Int, pad::Int)::String
         if base <= 0
@@ -330,6 +395,83 @@ const NUMBER_FUNCTIONS = """
         return rounded
     end
 
+    function count_whole_digits(value::Int)::Int
+        count = 0
+        rest = value
+        while rest != 0
+            rest = div(rest, 10)
+            count = count + 1
+        end
+        return count
+    end
+
+    function count_float_digits(value::Float64, is_single::Bool)::Int
+        size = value
+        if value < 0.0
+            size = -value
+        end
+        if size == 0.0 || size - size != 0.0
+            return 0
+        end
+        count = div((Int(reinterpret(UInt64, size) >> 52) - 1023) * 1233, 4096)
+        while find_logarithm_start(count + 1, is_single) <= size
+            count = count + 1
+        end
+        while find_logarithm_start(count, is_single) > size
+            count = count - 1
+        end
+        return count + 1
+    end
+
+    function find_logarithm_start(logarithm::Int, is_single::Bool)::Float64
+        if logarithm < -323 || is_single && logarithm < -45
+            return 0.0
+        elseif logarithm > 308 || is_single && logarithm > 38
+            return 1.0 / 0.0
+        elseif is_single
+            distance = read_start_distance("010000010000040O101:1F0W191E0C0H0N0U0H0M0T0G0L0T0F0K0R0F0K0R0;0=0@0;0=0A0:0=080506080303030101020503080906070B0;0>0A0;0>0A0;0J0P0D0J0P0D0I0O0C0I0N0C0H0N0U0H1A1O151?1N13", logarithm + 45)
+            return Float64(reinterpret(Float32, reinterpret(Int32, Float32(10.0 ^ logarithm)) - Int32(distance)))
+        end
+        distance = read_start_distance("00000000000001000000010001020=3<8<:?<V84:5<J7T9R<>7L9J<27E9A;N>L99;D>?90;8>18P:W=L8G:L=?8?:B=388:9<O7W9W<B7O9N<77I9E;T7B9<;I>D93;=>78R;36U4>5A6N495<6H45576B42516<3W4V663R4Q603O4L5S7>4H5M774D5H6W4@5C6P4<5>6K47596D43546>404W683T4S623P4M5U3L4I5P7:4F5K724@5E6T4=5@6M495;6G45556A40516:3U4T653Q4O5W3N4K5R7<4G5M754B5G6W4>5B6P4:5<6J46586C43526>3W4V683R4Q623O4M5T7?4I5N794D5I714?5D6S4<5?6M485:6F43556@202D351W2B331U2A301S2>2U3I2<2R3G292O3C272M3@252J3=232G3:212E361W2C331V2@301T2?2V3K2=2S3H2:2Q3D282N3A262K3=252I3:212F371W2D341V2A1E0W181C0V171B1P161A1O151@1L131>1L131>1K111;1I111:1G10191F0W181E0D0G0N0U0H0M0S0F0L0S0G0L0R0E0L0R0;0=0A0<0=0A0;0=090507080305030101020503080906070B0;0>0A0;0>0A0;0J0P0D0I0P0D0H0O0D0I0N0C0G0N0U0H1B1P151@1N141?1L131>1K121=1I111;1H101:1F0W191E0V181C1R161A1O161A3E282N3B252L3>242I3;222G38202D351V2A321U2?2W1S2=2T3I2;2R3E292O3B272L3?252J3<232G3:212E361W2C331U2@301S2>2V3J2;2R3G2:2P3C272N3@265=6K47586D43536>3W4V683S4Q633P4L5T3M4I5O794E5J724@5E6S4<5?6M495:6G44566@40516:3U4S653R4P5V3N4J5Q7;4G5L754C5G6V4>5A6O495<6I45586C42536=3V4U673S4R613O4L5S7>4G5N774D5H704?5C6R4<5=6L485:6E43556@40506:3S4R633P4N5V3M4J5P7;4E5K734A5F6T4=5A6N495;6H46566B41526;3U4U<;7K9H;W7E9?;M>I96;A><8U;6=V8M:T=J8E:K==8=:A=084:7<L7U9T<A7M9K<47G9C;Q7@9:;E>B91;;>38Q;1=O8H:N=A8@:D=588", logarithm + 323)
+        return reinterpret(Float64, reinterpret(Int, 10.0 ^ logarithm) - distance)
+    end
+
+    function read_start_distance(distances::String, index::Int)::Int
+        return (Int(codeunit(distances, 2 * index + 1)) - 48) * 40 + Int(codeunit(distances, 2 * index + 2)) - 49
+    end
+
+    function round_significant(value::Float64, count::Int)::Float64
+        return round_digits(value, count - count_float_digits(value, false))
+    end
+
+    function round_whole_significant(value::Int, count::Int)::Float64
+        return round_digits(Float64(value), count - count_whole_digits(value))
+    end
+
+    function round_large_significant(value::UInt64, count::Int)::Float64
+        if value < UInt64(10)
+            return round_whole_significant(Int(value), count)
+        end
+        return round_digits(Float64(value), count - 1 - count_whole_digits(Int(div(value, UInt64(10)))))
+    end
+
+    function round_single_significant(value::Float32, count::Int)::Float32
+        return round_single_digits(value, count - count_float_digits(Float64(value), true))
+    end
+
+    function round_open_significant(value::Any, count::Int)::Union{Float64,Float32}
+        if value isa Float64
+            return round_significant(value, count)
+        elseif value isa Float32
+            return round_single_significant(value, count)
+        elseif value isa Int
+            return round_whole_significant(value, count)
+        elseif value isa UInt64
+            return round_large_significant(value, count)
+        end
+        return round_whole_significant(Int(Float64(round_open_digits(value, 0))), count)
+    end
+
     function round_open_digits(value::Any, digits::Int)::Union{Float64,Float32}
         if value isa Float64
             return round_digits(value, digits)
@@ -366,6 +508,8 @@ function get_language_text(names::TextTable, name::Int)
         return TAKE_METHODS
     elseif name == NAME_GET
         return GET_METHODS
+    elseif name == NAME_IO_BUFFER
+        return BUFFER_METHODS
     elseif name == NAME_PROPERTYNAMES
         return PROPERTYNAMES_METHODS
     elseif name == NAME_HASPROPERTY
@@ -376,6 +520,8 @@ function get_language_text(names::TextTable, name::Int)
         return PLACED_METHODS
     elseif is_print_helper(names, name) && find_helper_definition(names, NUMBER_FUNCTIONS, name) != 0
         return NUMBER_FUNCTIONS
+    elseif is_print_helper(names, name) && find_helper_definition(names, BUFFER_FUNCTIONS, name) != 0
+        return BUFFER_FUNCTIONS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS
     end
@@ -523,6 +669,8 @@ function name_machine_calls!(names::TextTable, node::Node)
         node.name = get_number!(names, combine_texts(["%", name]))
         if name == "make_context"
             node.name = NAME_IO_CONTEXT
+        elseif name == "make_buffer"
+            node.name = NAME_IO_BUFFER
         elseif name == "refuse_string"
             node.name = make_refused_block(names, get_slot!(names, NAME_STRING_CALL, [NAME_ANY]))
         elseif name == "refuse_round"

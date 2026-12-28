@@ -329,9 +329,10 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
 end
 
 # The check at the start of a function or a request that calls a function. A function that calls none does a bounded number of steps between
-# the checks of its loops, so it needs no check at its start, and its copies add no check to the loops of its callers.
+# the checks of its loops, so it needs no check at its start, and its copies add no check to the loops of its callers. A write of the language into a buffer
+# calls only functions of the language that never call this write again, so it needs none either.
 function write_start_check!(writer::LlvmWriter, body::Node)
-    if has_function_call(body)
+    if has_function_call(body) && !has_slot_start(writer.checker.program.names, writer.checker.slot, "language write(IOBuffer, ")
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_COUNT_DOWN), "(ptr %table)"])
     end
 end
