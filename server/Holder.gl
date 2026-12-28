@@ -165,6 +165,7 @@ function copy_beside_parent()
     parent = ccall((:getppid, LIBC), Int32, ())
     arguments = make_zeros(11)
     arguments[1] = 32768                     # `CLONE_PARENT`; the copy gets the exit signal of this process
+    ccall((:note_copy, RUNTIME), Cvoid, ())  # the search for free memory learns of a copy from the C library, but not from the system
     process = check_call(Int(ccall((:syscall, LIBC), Int, (Int, Ptr{UInt8}, Int), 435, arguments, 88)), "make a process")
     if process == 0
         ccall((:prctl, LIBC), Int32, (Int32, Int, Int, Int, Int), Int32(1), 9, 0, 0, 0)

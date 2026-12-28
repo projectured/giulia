@@ -4259,7 +4259,7 @@ typedef struct {
     bool is_dirty;                      // it can have bytes other than 0
     bool has_starts;                    // in a search: the marks have the start of each value of this new page, until `clear_marks`
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
-    bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has a part of it
+    bool is_shared;                     // a copy of the process, or the process that this is a copy of, still had a part of it at the last search
     uint16_t shared_parts;              // in a search: a bit for each page of 4 KB of the system in it that the other process still has
     bool has_weak_reference;            // in a search: a marked `WeakRef` lies in it
     bool is_target;                     // in a search: it gets the moved values
@@ -4294,6 +4294,7 @@ typedef struct {
     int64_t watched_room;               // the bytes that the run can take from the system before it reads the free memory again
     int64_t row_count;                  // in the last search before a run stops: the free pages in a row that the run needs, or 0
     int64_t row_first;                  // and the first page of the row that this search empties
+    bool has_new_copy;                  // the process made a copy, or became one, after the last search, so any page can be shared
     bool was_limit_held;                // in a search: the signal of the time limit waited already before it
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
@@ -4554,7 +4555,7 @@ static int open_pagemap(void) {
     return file;
 }
 
-enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32 };
+enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32, NO_FILE = -2 };
 
 // Sets `is_zero` for each page of 4 KB of the `count` from `start` on that is the page of zeros of the kernel. The kernel maps this page where a
 // process read memory that it never wrote, for example the room of a block of elements that the search follows, and `/proc/self/pagemap`
@@ -4577,31 +4578,47 @@ static void find_zero_pages(int file, const char *start, int64_t count, bool *is
 #endif
 }
 
+// The process makes a copy of itself now. Both processes then share all their pages, so the next search of each one reads all of them. The C library calls this before
+// its `fork`. Code that asks the system directly for a copy calls it itself. Without the call, a search moves values into shared pages, which costs memory but
+// changes no value.
+void note_copy(void) { memory.has_new_copy = true; }
+
 // Reads from the kernel which pages the process still shares with a copy of itself, or with the process that it is a copy of. A move would write
 // into such a page, and the kernel would then make a second copy of it, so the page does not move. `/proc/self/pagemap` has 8 bytes for each page
 // of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. The page of zeros of the kernel does not count. A
 // large value counts as shared when one of its pages is. Without the file, each page counts as only here.
+//
+// Only a new copy can make a page shared that was not. So without one since the last search, it reads only the pages that were shared then, and a process without
+// copies reads nothing.
 static void find_shared_pages(void) {
-    for (int64_t page = 0; page < memory.page_count; page++) {
-        memory.pages[page].is_shared = false;
-        memory.pages[page].shared_parts = 0;
-    }
-    int file = open_pagemap();
-    if (file < 0) return;
+    const bool reads_all = memory.has_new_copy;
+    memory.has_new_copy = false;
     uint64_t entries[GROUP * PARTS];
     bool is_zero[GROUP * PARTS];
     int64_t first = 0;
+    int file = NO_FILE;
     for (int64_t start = 0; start < memory.page_count; start += GROUP) {
         int64_t count = memory.page_count - start < GROUP ? memory.page_count - start : GROUP;
+        bool is_read = reads_all;
+        for (int64_t page = start; page < start + count; page++) {
+            is_read |= memory.pages[page].is_shared;
+            memory.pages[page].is_shared = false;
+            memory.pages[page].shared_parts = 0;
+        }
+        if (is_read && file == NO_FILE) file = open_pagemap();
         ssize_t size = count * PARTS * (ssize_t)sizeof *entries;
-        if (pread(file, entries, size, (off_t)((uintptr_t)get_page_start(start) / SYSTEM_PAGE * 8)) != size) break;
+        if (!is_read || file < 0 || pread(file, entries, size, (off_t)((uintptr_t)get_page_start(start) / SYSTEM_PAGE * 8)) != size) {
+            for (int64_t page = start; page < start + count; page++)
+                if (memory.pages[page].state != PAGE_LARGE_REST) first = page;
+            continue;
+        }
         bool has_shared = false;
         for (int64_t index = 0; index < count * PARTS; index++) has_shared |= (entries[index] >> 63 & 1) && !(entries[index] >> 56 & 1);
         if (has_shared) find_zero_pages(file, get_page_start(start), count * PARTS, is_zero);
         for (int64_t index = 0; index < count; index++) {
             int64_t page = start + index;
             if (memory.pages[page].state != PAGE_LARGE_REST) first = page;
-            for (int64_t part = 0; part < PARTS; part++) {
+            for (int64_t part = 0; has_shared && part < PARTS; part++) {
                 uint64_t entry = entries[index * PARTS + part];
                 if ((entry >> 63 & 1) && !(entry >> 56 & 1) && !is_zero[index * PARTS + part]) {
                     memory.pages[page].is_shared = memory.pages[first].is_shared = true;
@@ -4611,7 +4628,7 @@ static void find_shared_pages(void) {
             if (memory.pages[page].is_shared) memory.pages[page].is_fixed = true;
         }
     }
-    close(file);
+    if (file >= 0) close(file);
 }
 
 // Each fixed value is alive, and its pages do not move.
@@ -5673,6 +5690,10 @@ void prepare_pages(size_t size, void (*leave)(void)) {
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                       .report_path = getenv("GIULIA_SEARCH_REPORT"),
                               .size = size, .page_room = size / PAGE_SIZE, .watched_page = size / PAGE_SIZE};
+    memory.has_new_copy = true;
+    static bool is_told;                // of each copy that the C library makes
+    if (!is_told && pthread_atfork(note_copy, NULL, NULL) != 0) fail("cannot learn of the copies of the process");
+    is_told = true;
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     set_search_threads(thread_count);
@@ -5725,6 +5746,7 @@ void start_run(Program *program, const CallStack *stack) {
             for (int64_t page = kept; page < memory.dirty_count; page++) memory.pages[page].is_dirty = false;
             memory.dirty_count = kept;
         }
+        memory.has_new_copy = true;     // the pages do not say any more which ones a copy has
         memory.page_count = memory.free_page = memory.since = memory.kept_limit = 0;
         memory.limit = memory.values_between_searches ? memory.values_between_searches : compute_search_size(0);
         memory.is_searched = false;

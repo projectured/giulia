@@ -110,6 +110,9 @@ old address there would keep a dead value alive.
    The search reads which parts are shared from `/proc/self/pagemap`. The page of zeros of the
    kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](../../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
+   Only a new copy can make a page shared that was not. So the search reads all pages only when the process made a copy, or became one, since the last search. Else it reads
+   only the pages that were shared then, and a process without copies reads nothing (`find_shared_pages`). The C library tells the machine of each copy that it makes, and the
+   holder of the server, which asks the system directly, calls `note_copy`.
    A page moves only when its values fit into free memory, and a large value never moves.
    The last search before a run stops chooses its pages in another way ([The last search](#the-last-search)).
 6. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
