@@ -24,7 +24,8 @@ enum Form { TAKES_ARGUMENTS = 1, GIVES_NUMBER = 2 };
 
 typedef struct {
     int64_t slot_count, entry_count;
-    int64_t start_slot, start_caller;   // the start function, and the place in the code of the code that calls it from C
+    int64_t start_slot;
+    int32_t start_caller, start_frame;  // the place in the code of the code that calls the start function from C, and the number of its frame
     int64_t form;
     int64_t code_place, code_size;      // in the file
     int64_t source_size;
@@ -32,7 +33,14 @@ typedef struct {
     int64_t text_type, array_type;      // the numbers of the types of the arguments, or 0 when the function takes none
     int64_t end_text_count;             // the functions for the texts of values
     int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
+    int64_t frame_size;                 // the bytes of the other sizes of the frames, behind the conditions
 } ExecutableHeader;
+
+// The block of a function: its slot, its place in the code, and the number of its first frame (`FrameSizes.h`).
+typedef struct {
+    int64_t slot;
+    int32_t place, frame;
+} BlockEntry;
 
 // The function of the program that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and the slot.
 typedef struct {
@@ -108,6 +116,8 @@ static size_t find_region_size(void) {
     fail("the system gives no memory for the program");
 }
 
+#include "FrameSizes.h"
+
 // The text of a line of the source, such as `main` of `branch main`.
 static const char *find_source_line(const char *source, const char *head, int *size) {
     for (const char *line = source; *line; line = strchr(line, '\n') + 1) {
@@ -125,7 +135,25 @@ static const char *find_source_line(const char *source, const char *head, int *s
 // Ends a run that broke, with a line for the reason and a line for the program that the file holds, so that an agent can find its source.
 static bool empty_output_buffer(void);
 
-_Noreturn static void stop_run(const char *reason, int reason_size) {
+// Writes the calls that waited at a fault, the innermost one first: the slot of each function, and the place behind the call in its code. When each task waits for
+// another one, these are the calls of each task. Two points before a call say that the calls between it and the one before it are not known, because a `catch`
+// threw the exception again. `giulia explain-fault` gives the names of the calls.
+static void write_calls(const Fault *fault) {
+    const WaitingCalls *list = fault->tasks.count ? fault->tasks.calls : &fault->calls;
+    const char *start = "; calls";
+    for (int64_t rest = fault->tasks.count ? fault->tasks.count : fault->calls.count > 0; rest > 0 && list < fault->tasks.calls + WAITING_TASK_LIMIT; rest--, list++) {
+        fprintf(stderr, "%s", start);
+        start = " |";
+        for (int64_t place = 0; place < list->count && place < WAITING_CALL_LIMIT; place++) {
+            int64_t index = find_call_index(list->count, place);
+            int call = list->calls[index].call;
+            fprintf(stderr, " %s%d:%x", call < 0 ? ".." : "", list->calls[index].slot, abs(call));
+        }
+        if (list->count > WAITING_CALL_LIMIT) fprintf(stderr, " (of %d)", (int)list->count);
+    }
+}
+
+_Noreturn static void stop_run(const char *reason, int reason_size, const Fault *fault) {
     empty_output_buffer();              // the text of the program comes before the reason
     char *source = allocate(executable.source_size + 1, 1);
     read_at(executable.file, source, executable.source_size, executable.source_place);
@@ -136,7 +164,9 @@ _Noreturn static void stop_run(const char *reason, int reason_size) {
     // The reason is written with fwrite, because the text of an error can hold a 0 byte.
     fprintf(stderr, "%s: ", executable.name);
     fwrite(reason, 1, reason_size, stderr);
-    fprintf(stderr, "\n%s: made from program %.*s of %.*s\n", executable.name, program_size, program, branch_size, branch);
+    fprintf(stderr, "\n%s: made from program %.*s of %.*s", executable.name, program_size, program, branch_size, branch);
+    if (fault) write_calls(fault);
+    fprintf(stderr, "\n");
     exit(1);
 }
 
@@ -144,7 +174,7 @@ _Noreturn static void stop_run(const char *reason, int reason_size) {
 // comes here shows a fault of the build, and it must end with a clear reason, and not with a jump to a wrong address.
 _Noreturn static void stop_at_missing_method(void) {
     const char *reason = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.";
-    stop_run(reason, (int)strlen(reason));
+    stop_run(reason, (int)strlen(reason), NULL);
 }
 
 static void fill_empty_places(Program *program) {
@@ -198,7 +228,7 @@ _Noreturn static void stop_at_output_error(void) {
     int size = snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno));
     if (errno == EPIPE) end_at_closed_pipe();
     __fpurge(stdout);
-    stop_run(reason, size);
+    stop_run(reason, size, NULL);
 }
 
 // Writes the buffer before the process ends by a signal, such as the `SIGTERM` of the command `timeout`. A pipe that nobody reads must not hold the process,
@@ -319,7 +349,7 @@ static void check_processor(int64_t needed) {
     write_instruction_sets(missing, names, sizeof names);
     int size = snprintf(reason, sizeof reason, "this processor does not have %s, and the code of this file is for the processor of the machine that built it; "
                         "`giulia build` with `--processor x86-64` makes a file for each x86-64 processor", names);
-    stop_run(reason, size);
+    stop_run(reason, size, NULL);
 }
 
 // Runs the program behind the end of this file with the arguments of the command line, and ends the process with the exit code that the start
@@ -335,16 +365,15 @@ void run_executable(int argument_count, char **arguments) {
     ExecutableHeader header;
     read_at(file, &header, sizeof header, list);
     Program program = open_program_part(file, header.code_place, header.code_size, header.slot_count);
-    int64_t *entries = allocate(header.entry_count, 2 * sizeof *entries);
-    read_at(file, entries, header.entry_count * 2 * sizeof *entries, list + sizeof header);
+    BlockEntry *entries = allocate(header.entry_count + 1, sizeof *entries);
+    read_at(file, entries, header.entry_count * sizeof *entries, list + sizeof header);
     for (int64_t index = 0; index < header.entry_count; index++) {
-        int64_t slot = entries[2 * index], place = entries[2 * index + 1];
+        int64_t slot = entries[index].slot, place = entries[index].place;
         if (slot < 1 || slot > program.slot_count || place < 0 || place >= header.code_size) fail("the list of this executable is not complete");
         program.table[slot] = (char *)program.code + place;
     }
-    free(entries);
     fill_empty_places(&program);
-    int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * 2 * (int64_t)sizeof(int64_t);
+    int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * (int64_t)sizeof *entries;
     executable.end_text_count = header.end_text_count;
     executable.end_texts = allocate(header.end_text_count + 1, sizeof(EndText));
     read_at(file, executable.end_texts, header.end_text_count * sizeof(EndText), texts_place);
@@ -354,6 +383,15 @@ void run_executable(int argument_count, char **arguments) {
     executable.file = file;
     executable.source_place = lseek(file, 0, SEEK_CUR);
     executable.source_size = header.source_size;
+    frames.code = program.code;
+    entries[header.entry_count] = (BlockEntry){.place = header.start_caller, .frame = header.start_frame};
+    frames.blocks = entries;
+    frames.block_count = header.entry_count + 1;
+    frames.code_size = header.code_size;
+    frames.place = executable.source_place + header.source_size + header.condition_size;
+    frames.size = header.frame_size;
+    program.add_waiting_calls = add_executable_calls;
+    program.lists_each_fault = true;
     check_processor(header.instruction_sets);
     allow_made_types();                 // the program of an executable never changes
     prepare_calls(find_region_size());
@@ -370,14 +408,14 @@ void run_executable(int argument_count, char **arguments) {
         int64_t size;
         const char *reason = describe_method_fault(file, executable.source_place + header.source_size, header.condition_size, &size);
         if (!reason) reason = get_end_reason(&size);
-        stop_run(reason, (int)size);
+        stop_run(reason, (int)size, get_fault());
     }
     finish_program_output(false);
     if (!(header.form & GIVES_NUMBER)) exit(0);
     if (result < 0 || result > 255) {
         char reason[80];
         int size = snprintf(reason, sizeof reason, "the exit code %lld is not from 0 to 255", (long long)result);
-        stop_run(reason, size);
+        stop_run(reason, size, NULL);
     }
     exit((int)result);
 }
