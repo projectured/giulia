@@ -370,7 +370,7 @@ function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool, rest
     value = node.children[2]
     if is_enclosed || places.kind != NODE_TUPLE || !print_open_tuple!(printer, places, "", 2)
         print_value!(printer, places, false, 2)
-        if length(node.children) == 3
+        if has_written_type(node)
             print!(printer, "::")
             print_name!(printer, node.children[3].name)
         end

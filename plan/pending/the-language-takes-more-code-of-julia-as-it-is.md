@@ -789,6 +789,8 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
   language ([decision 205](../../documentation/design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). `IterateTest` compares 11 forms with 37 values with stock Julia, each form also in a method with a type parameter.
   Three forms stay as they were: `a, b = shelf` with `shelf::Shelf` is an error of the edit, so is an abstract type of the program, and `NamedTuple{names}(items)` takes no own list, because Julia also needs `length` there. Julia gives `a` its value before it asks for `b`. Here, `a` keeps
   its old value when an own `iterate` throws at the second element.
+  The third child of an assignment has two meanings: in `name::Type = value` it is the type, and in a checked `a, b = value` it is the call of `%list_elements`. Each place that reads the type asks `has_written_type` in [Node.gl](../../compiler/Node.gl), because the count of the children does not tell
+  the two apart.
 
 ## 8. What the converter no longer needs
 

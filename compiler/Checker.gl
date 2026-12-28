@@ -2356,7 +2356,7 @@ function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type:
     if is_new
         variable = add_assigned_variable!(checker, name, 0)
     end
-    if node.kind == NODE_ASSIGNMENT && length(node.children) == 3
+    if has_written_type(node)
         set_written_type!(checker, node, variable, is_new)
     end
     found = type

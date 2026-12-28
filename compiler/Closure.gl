@@ -295,7 +295,7 @@ function scan_node!(scan::ClosureScan, node::Node)
         for name in list_given_names(scan.names, node)
             note_assignment!(scan, name)
         end
-        if length(node.children) == 3
+        if has_written_type(node)
             scan.types[find_scan_variable(scan, node.children[1].name)] = node.children[3]
         end
         for place in list_given_places(node)
