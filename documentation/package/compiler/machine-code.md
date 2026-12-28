@@ -344,13 +344,14 @@ constant. Else the code calls an entry with the number of a slot and with the sy
 | `take_called_field` | the address of the field when all fields that the run can find have one exact type, and else the field as a value of an open type |
 | `write_called_field` | nothing after a write, or the type of the field when the new value does not fit. The code then throws the `TypeError`. |
 | `ask_fields` | the answer to the question that a number names: whether a type or a value has the field, the description of the type of the field, or the count of the fields |
-| `list_field_names` | the open tuple with a symbol for each field |
+| `list_field_names` | the open tuple with a symbol for each field, or for a tuple the one with the number of each part. A loop over the names gives it no type for the numbers, and then the run ends for a tuple with a part. |
 | `take_field_at` | the field with a number, as `take_called_field` gives one with a name. For `isdefined`, it is null when the value has no such field, or a field without a value. |
 
 A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
 A number in the text beside its struct needs no entry either: [FieldNumber.gl](../../../compiler/FieldNumber.gl) gives it the symbol of the field at this place, so `getfield(label, 1)` has the code of `label.size`. `isdefined(label, i)`
 compares `i` with the count of the fields when each field of the struct has a value. Another number has the slot `field ()` too. The text of the names has the order of the fields, so the row of all names in the record of a test is right for it.
-A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box.
+A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box. In `getfield(value, name)` and `isdefined(value, name)` with a name of an open type, the code tests whether the name is a symbol
+or an `Int`, and calls the entry for a name or the entry `take_field_at`.
 
 ### A question about a type
 

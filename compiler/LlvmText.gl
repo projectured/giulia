@@ -2894,11 +2894,16 @@ const INVOKE_WORD = "invoke: argument type error"
 
 # Throw a `TypeError` when a value of the type `found` has not the type that its place needs. `word` names the function that throws in Julia.
 function write_type_error_test!(writer::LlvmWriter, word::String, value::String, found::Int, type::Int)
+    write_shown_type_error_test!(writer, word, value, found, type, type)
+end
+
+# The same for a `TypeError` that shows another type than the one that the place takes.
+function write_shown_type_error_test!(writer::LlvmWriter, word::String, value::String, found::Int, type::Int, shown::Int)
     number = make_label_number!(writer)
     is_good = write_known_type_test!(writer, value, found, type)
     add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %fits_not", number])
     add_label!(writer, "fits_not", number)
-    expected = write_box!(writer, write_type_value!(writer, type), get_type_of_type(writer.checker.program, type))
+    expected = write_box!(writer, write_type_value!(writer, shown), get_type_of_type(writer.checker.program, shown))
     write_type_error!(writer, word, expected, write_converted!(writer, value, found, NAME_ANY))
     add_label!(writer, "fits", number)
 end

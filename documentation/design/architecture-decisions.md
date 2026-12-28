@@ -869,6 +869,7 @@ mean it.
 - **`hasfield(Label, :depth)` is `false`, and a deleted field is an error there.** The first one asks for a name that `Label` never had. The second one holds the number of a field that is gone, so the program means something that does not exist.
 - **`fieldnames(typeof(x))` has the type `Any` when only the run knows the type of `x`. The owner, 2026-12-23.** The value is the tuple of Julia, and a `for` over the call gets symbols. **Rejected: an array of symbols.** It is not equal to the
   tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
+- **For a tuple, `fieldnames` gives the numbers of the parts,** as in Julia: `(1, 2)`. A `for` over the call itself still gets symbols, so it ends the run for a tuple with a part.
 - **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
 - **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
 - **`getfield(x, 1)` and `isdefined(x, 1)` take the number of a field,** as in Julia. **The owner, 2026-12-25.** A number in the text beside its struct is the use of the field at this place. For another one, a wrong number throws the `BoundsError` of

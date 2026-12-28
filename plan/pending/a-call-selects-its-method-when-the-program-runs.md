@@ -3414,6 +3414,40 @@ in the two examples. The branch is `fields-of-open-types`, made from `editor-bui
 - *The time of a call* on 2026-12-28: 5 million calls of `make_box(type, value)` with the body `return Box{V}(value)`, in an executable, where the code of the caller knows neither the type nor the value. One call takes 28 ns for a struct
   without an own method, and 41 ns with one own method beside the constructor. The same program in stock Julia 1.12.7 takes 84 ns and 73 ns. Other programs ran on the computer at the same time.
 
+### The names of the parts of a tuple
+
+The session that coordinates the work gave this step on 2026-12-28, as a part of design 1. 13 test sets of the seventh run of the platform tests stop at `fieldnames(typeof((10, 20)))`: "the parts of Tuple{Int64, Int64} have numbers and no names".
+In 12 of them it is `walk_document` of the editor, and in one it is a loop over the call itself (measured by the session "Giulia converter 2"). The branch is `names-of-tuple-parts`, on top of `fields-of-open-types` b41548fae.
+
+- [x] `fieldnames(Tuple{Int,Int})`, `fieldnames(typeof(item))`, `propertynames((1, 2))` and `propertynames(item)` give the numbers of the parts, `(1, 2)`, also when only the run knows the tuple.
+- [x] `isdefined(item, name)` takes a name of an open type, a symbol or a number, as `getfield` does. Each other value throws the `TypeError` of Julia.
+- [x] `isdefined(item, :a)` and `hasproperty(item, :a)` are `false` for a tuple that only the run knows. They ended the run before.
+- [ ] A loop over the call itself, `for name in fieldnames(typeof(item))`. This is the open question below. Until then, the run ends for a tuple with a part, with a text that names the other way to write it.
+
+**An open question to the owner: the type of `name` in a loop over the call itself.**
+
+```julia
+for name in fieldnames(typeof(item))      # item::Any
+    push!(values, getfield(item, name))
+end
+```
+
+The rule of today gives `name` the type `Symbol`. It is a part of an answer of the owner of 2026-12-23. In Julia, `name` has the type `Union{Int,Symbol}`.
+
+| | A: the rule stays (built now) | B: `name` has an open type |
+|---|---|---|
+| A tuple in `item` | the run ends, and no `catch` takes the end | the loop gets the numbers, as in Julia |
+| The 59 such loops of the converted editor | compile as today | the name goes to `setproperty!`, `getproperty`, `fieldtype` or `hasfield` in at least 12 of them. These functions refuse a name of an open type today |
+| The time of a loop with `getfield` over a struct with 3 fields, in an executable | 120 ns | 180 ns |
+
+Stock Julia 1.12.7 takes 70 to 140 ns when it knows the struct, and 400 ns when it knows neither the struct nor the names. The times are from 2026-12-28, while other programs ran on the computer.
+
+**The proposal of the assistant:** B, together with the exact code for each method. There the compiler knows the type of `item`, so `name` is a `Symbol` or an `Int` again, and the time of A stays. Then `setproperty!`, `getproperty` and `fieldtype`
+take a name of an open type too.
+
+**Another gap that the work showed:** `fieldcount(T)` and `fieldnames(T)` with `value::T` end the run when only the run knows `T`, also for a plain struct: "the type T in a call that selects its method in the run is not in the language yet". `return T`
+works there. This is so on b41548fae too.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.

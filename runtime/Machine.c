@@ -3733,10 +3733,9 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     const TypeDescription *description = (const TypeDescription *)asked;
     int64_t type;
     if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
-        const char *user = question == FIELD_QUESTION_DEFINED ? "isdefined" : "hasproperty";
         if (is_named_tuple(table, asked))
             return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_machine(table)->names[slot]) != 0;
-        if (is_tuple(table, asked)) stop_field(table, "`%s` takes no tuple in the place of an open type; test it with `isa` first", user);
+        if (is_tuple(table, asked)) return false;               // its parts have numbers and no names
         type = get_type(asked);
         // Julia hides the fields of an array.
         if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
@@ -3778,14 +3777,38 @@ static char *list_part_names(char **table, const Tuple *tuple, int64_t tuple_typ
     return make_typed_tuple(table, tuple_type, count, types, values);
 }
 
-static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value) {
+// The names of the parts of a tuple without names: the numbers from 1 to `count`.
+static char *list_part_numbers(char **table, int64_t count, int64_t tuple_type, int64_t number_type) {
+    int64_t place = (get_values_place(count) + 7) & -8;
+    Tuple *numbers = (Tuple *)make_object(table, tuple_type, place + count * (int64_t)sizeof(int64_t));
+    numbers->count = count;
+    for (int64_t index = 0; index < count; index++) {
+        numbers->types[index] = number_type;
+        ((int64_t *)((char *)numbers + place))[index] = index + 1;
+    }
+    return (char *)numbers;
+}
+
+// Ends the run of a loop over the names themselves, whose variable has the type `Symbol`.
+_Noreturn static void stop_numbered(char **table, const char *type) {
+    stop_field(table, "the parts of %s have numbers and no names, and a loop over the names themselves takes symbols; give the names to a variable before the loop", type);
+}
+
+static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type) {
     if (takes_value && is_named_tuple(table, asked)) return list_part_names(table, (const Tuple *)asked, tuple_type, symbol_type);
-    if (takes_value && is_tuple(table, asked)) stop_field(table, "`propertynames` takes no tuple in the place of an open type; test it with `isa` first");
+    if (takes_value && is_tuple(table, asked)) {
+        int64_t part_count = count_shown_parts(table, (const Tuple *)asked);
+        if (part_count && !number_type) stop_numbered(table, get_type_name(table, (int64_t)asked));
+        return list_part_numbers(table, part_count, tuple_type, number_type);
+    }
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
     if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
     if (lacks_fields(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
-    if (part->kind == VALUE_TUPLE) stop_field(table, "the parts of %s have numbers and no names", name_type(table, part->type));
+    if (part->kind == VALUE_TUPLE) {
+        if (part->count && !number_type) stop_numbered(table, name_type(table, part->type));
+        return list_part_numbers(table, part->count, tuple_type, number_type);
+    }
     const Text *fields = read_field_names(table, slot, part->type);
     int64_t count = count_field_names(fields);
     if (count == 0) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);

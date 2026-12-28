@@ -566,8 +566,6 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             return tell(change_maybe!(nothing, 1.5))
         elseif text == "tuple"
             return tell(getfield(get_open((1, 2)), name))
-        elseif text == "defined"
-            return tell(isdefined(get_open((1, 2)), name))
         elseif text == "names"
             return string(length(fieldnames(typeof(get_open([1])))))
         elseif text == "exception"
@@ -595,7 +593,7 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     ends = ["read" => "the language does not have the field size of Vector{Int64}", "write" => "Label is no `mutable struct`, so `setfield!` can not change its fields",
             "number" => "Int64 is no `mutable struct`, so `setfield!` can not change its fields",
             "nothing" => "Nothing is no `mutable struct`, so `setfield!` can not change its fields",
-            "defined" => "`isdefined` takes no tuple in the place of an open type; test it with `isa` first", "names" => "the language does not have all fields of Vector{Int64}",
+            "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
             "type" => "the field type of Kind has the type `Type`, which is no value in the language", "task" => task_text, "result" => task_text]
     program = compile_program(FIELD_LIMIT_PROGRAM)
@@ -646,7 +644,12 @@ const GOOD_BODIES = [
     "return fieldnames(Label)" => "Tuple{Symbol,Symbol}",
     "return fieldnames(typeof(sheet))" => "Tuple{Symbol,Symbol,Symbol,Symbol,Symbol,Symbol}",
     "return fieldnames(typeof(value))" => "Any",
-    "return fieldnames(type)" => "Any"]
+    "return fieldnames(type)" => "Any",
+    "return fieldnames(Tuple{Int,String})" => "Tuple{Int,Int}",
+    "return fieldnames(Tuple{})" => "Tuple{}",
+    "return fieldnames(typeof((1, value)))" => "Tuple{Int,Int}",
+    "return isdefined(label, value)" => "Bool",
+    "return isdefined(value, value)" => "Bool"]
 
 const WRONG_BODIES = [
     "return getfield(label, :depth)" => ["Label has no field depth"],
@@ -679,7 +682,9 @@ const WRONG_BODIES = [
     "return fieldtype(BoundsError, :a)" => ["the fields of BoundsError can have other types in Julia"],
     "return fieldcount(Item)" => ["`fieldcount` needs the type of a struct, Item does not have a definite number of fields"],
     "return fieldnames(Vector{Int})" => ["the language does not have the fields of Vector{Int}"],
-    "return fieldnames(Tuple{Int,Int})" => ["the parts of Tuple{Int,Int} have numbers and no names"],
+    "return fieldtype(Tuple{Int,Int}, :a)" => ["the parts of Tuple{Int,Int} have numbers and no names"],
+    "return hasfield(Label, value)" => ["the name of a field needs a value of an exact type, value gives Any; test it with `isa` first"],
+    "return isdefined(label, sheet.label)" => ["the name of a field needs a value of an exact type, the value gives Union{Nothing,Label}; test it with `isa` first"],
     "return fieldnames(Task)" => ["`fieldnames` takes no Task, because Julia has other fields there than the language"],
     "return hasfield(IOBuffer, :data)" => ["`hasfield` takes no IOBuffer, because Julia has other fields there than the language"],
     "return getfield(IOBuffer(), :data)" => ["`getfield` takes no IOBuffer, because Julia has other fields there than the language"]]
@@ -709,6 +714,8 @@ const OPEN_BODIES = [
     "return setfield!(sheet, name, 1.5)" => "field ()",
     "return setfield!(value, :size, 5)" => "field size",
     "return isdefined(label, name)" => "field ()",
+    "return isdefined(label, value)" => "field ()",
+    "return isdefined(value, value)" => "field ()",
     "return isdefined(value, :size)" => "field size",
     "return hasfield(Label, name)" => "field ()",
     "return hasfield(typeof(value), :depth)" => "typeof",
@@ -722,7 +729,7 @@ const OPEN_BODIES = [
 const EXACT_BODIES = [
     "return getfield(label, 1)", "return getfield((1, 2), label.size)", "return isdefined(label, label.size)", "return isdefined(sheet, 2)",
     "return getfield(label, :size)", "return setfield!(sheet, :size, 5)", "return isdefined(label, :depth)", "return hasfield(Label, :size)", "return fieldtype(Label, :size)",
-    "return fieldcount(Label)", "return fieldnames(Label)", "return fieldnames(Empty)", "return fieldnames(typeof(sheet))",
+    "return fieldcount(Label)", "return fieldnames(Label)", "return fieldnames(Empty)", "return fieldnames(Tuple{Int,Int})", "return fieldnames(typeof(sheet))",
     "count = 0\nfor field in fieldnames(Label)\ncount = count + 1\nend\nreturn count"]
 
 # The use that breaks the fact in the function with a body, or "", and whether the machine code agrees with it.

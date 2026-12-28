@@ -1,7 +1,7 @@
 # `getfield(x, i)` and `isdefined(x, i)` with the number of a field. Each run is compared with stock Julia, with a number in the text and with one that is a value, for a value
-# whose type the compiler knows and for one that only the run knows.
+# whose type the compiler knows and for one that only the run knows. The names of the parts of a tuple are their numbers.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep")
+load_helpers("CallComparison", "KeptObjects", "LanguageRun", "LanguageText", "OpenStep")
 
 const FIELD_NUMBER_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -356,4 +356,188 @@ const OPEN_NAME_PROGRAM = FIELD_NUMBER_PROGRAM * """
     for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
         @test find_differences(OPEN_NAME_PROGRAM, calls; settings...) == []
     end
+end
+
+# The names of the parts of a tuple, as `fieldnames` and `propertynames` give them, and `isdefined` with a name that only the run knows as a symbol or as a number.
+const PART_NUMBER_PROGRAM = """
+    struct Label
+        size::Int
+        title::String
+    end
+    struct Empty
+    end
+    mutable struct Cell
+        value::String
+        function Cell()
+            return new()
+        end
+    end
+    function hide(value)::Any
+        return value
+    end
+    function fill_cell(text::String)
+        cell = Cell()
+        cell.value = text
+        return cell
+    end
+    function get_names(value::T) where {T}
+        return fieldnames(T)
+    end
+    function count_names(type::Type)::Int
+        return length(fieldnames(type))
+    end
+    function add_parts(item)::String
+        shown = ""
+        names = fieldnames(typeof(item))
+        for name in hide(names)
+            if isdefined(item, name)
+                shown = string(shown, name, "=", getfield(item, name), ";")
+            end
+        end
+        return shown
+    end
+    function has_name(test, names)::Bool
+        for name in names
+            if test(name)
+                return true
+            end
+        end
+        return false
+    end
+    function make_long(count::Int)
+        numbers = Int[]
+        for number in 1:count
+            push!(numbers, number)
+        end
+        return (numbers...,)
+    end
+    function add_numbers(numbers)::Int
+        total = 0
+        for number in hide(numbers)
+            total = total + number
+        end
+        return total
+    end
+    function loop_names(item)::String
+        shown = ""
+        for name in fieldnames(typeof(item))
+            shown = string(shown, name, ";")
+        end
+        return shown
+    end
+    function loop_properties(item)::String
+        shown = ""
+        for name in propertynames(item)
+            shown = string(shown, name, ";")
+        end
+        return shown
+    end
+    function loop_known(value)::String
+        shown = ""
+        for name in fieldnames(Tuple{Int,String,Char})
+            shown = string(shown, name + 1, ";")
+        end
+        for name in propertynames((1, value))
+            shown = string(shown, name + 1, ";")
+        end
+        return shown
+    end
+    function ask(ask_value, value, name)::String
+        try
+            return string(ask_value(value, name))
+        catch exception
+            if exception isa TypeError
+                return string("TypeError ", exception.func, exception.context)
+            end
+            return "another"
+        end
+    end
+    function ask_each(ask_value, value)::String
+        shown = ""
+        for name in Any[:size, :title, :value, :a, :c, 1, 2, 3, 0, -1, "size", nothing, 1.0, UInt8(1), 'a', true, Int, (1,)]
+            shown = string(shown, ask(ask_value, value, name), " ")
+        end
+        return shown
+    end
+    function ask_open(value, name)::Bool
+        return isdefined(value, name)
+    end
+    function ask_label(label::Label, name)::Bool
+        return isdefined(label, name)
+    end
+    function ask_cell(cell::Cell, name)::Bool
+        return isdefined(cell, name)
+    end
+    function ask_pair(pair::Tuple{Int,Any}, name)::Bool
+        return isdefined(pair, name)
+    end
+    function ask_size(size::@NamedTuple{a::Int,b::Any}, name)::Bool
+        return isdefined(size, name)
+    end
+    function ask_maybe(label::Union{Nothing,Label}, name)::Bool
+        return isdefined(label, name)
+    end
+    function ask_named(value, name::Union{Int,Symbol})::Bool
+        return isdefined(value, name)
+    end
+    function ask_all(value::T, name::N)::Bool where {T,N}
+        return isdefined(value, name)
+    end
+    """
+
+const PART_NUMBER_CALLS = [
+    "fieldnames(Tuple{Int,Int})", "fieldnames(Tuple{})", "fieldnames(Tuple{Int,Any})", "fieldnames(typeof((1, \"a\", 'b')))", "fieldnames(typeof(()))", "fieldnames(typeof((1, hide(2))))",
+    "fieldnames(typeof(hide((1, 2))))", "fieldnames(typeof(hide(())))", "fieldnames(typeof(hide((1, \"a\", :b, 2.5, nothing))))", "fieldnames(typeof(hide((a = 1, b = 2))))",
+    "fieldnames(typeof(hide((;))))", "fieldnames(typeof(hide(Label(1, \"a\"))))", "fieldnames(typeof(hide(Empty())))",
+    "propertynames((1, 2))", "propertynames(())", "propertynames((1, hide(\"a\")))", "propertynames(hide((1, \"a\")))", "propertynames(hide(()))", "propertynames(hide((a = 1, b = 2)))",
+    "propertynames(hide(Label(1, \"a\")))", "propertynames(hide([1, 2]))", "length(propertynames(hide((1, 2, 3))))",
+    "typeof(fieldnames(Tuple{Int,Int})) === Tuple{Int,Int}", "fieldnames(typeof(hide((1, 2)))) === (1, 2)", "hide((1, 2)) === fieldnames(typeof(hide((1.5, \"a\"))))",
+    "hide((1, 2)) == propertynames(hide((1.5, \"a\")))", "get_names((1, 2))", "get_names(())",
+    "count_names(Tuple{Int,Int})", "count_names(typeof(hide((1, 2, 3))))", "count_names(typeof(hide(Label(1, \"a\"))))", "count_names(Tuple)", "count_names(Tuple{Int,Vararg{Int}})",
+    "add_parts(hide((10, \"a\", :b)))", "add_parts((10, 20, 30))", "add_parts(hide(()))", "add_parts(hide((a = 1, b = 2)))", "add_parts(hide(Label(1, \"a\")))", "add_parts(hide(Cell()))",
+    "add_parts(hide(((1, 2), hide((3, 4)))))", "has_name(name -> name === 2, fieldnames(typeof(hide((1, 2)))))", "has_name(name -> name === 2, fieldnames(typeof(hide((a = 1, b = 2)))))",
+    "add_numbers(fieldnames(typeof(hide(make_long(1)))))", "add_numbers(fieldnames(typeof(hide(make_long(2)))))", "add_numbers(fieldnames(typeof(hide(make_long(3)))))",
+    "add_numbers(propertynames(hide(make_long(1001))))",
+    "loop_names(hide(()))", "loop_names(hide((a = 1, b = 2)))", "loop_names(hide(Label(1, \"a\")))", "loop_properties(hide(()))", "loop_properties(hide((a = 1, b = 2)))", "loop_known(hide(1))",
+    ["ask_each(ask_open, hide($value))" for value in ("(1, 2)", "()", "(a = 1, b = 2)", "(;)", "Label(1, \"a\")", "Cell()", "fill_cell(\"b\")", "Empty()", "5", "nothing")]...,
+    "ask_each(ask_label, Label(1, \"a\"))", "ask_each(ask_cell, Cell())", "ask_each(ask_cell, fill_cell(\"b\"))", "ask_each(ask_pair, (1, hide(2)))", "ask_each(ask_size, (a = 1, b = 2))",
+    "ask_each(ask_maybe, Label(1, \"a\"))", "ask_each(ask_maybe, nothing)", "ask_named(hide((1, 2)), 2)", "ask_named(hide((1, 2)), :a)", "ask_named(hide(Label(1, \"a\")), :title)",
+    "ask_each(ask_all, hide((1, 2)))", "ask_all((1, 2), 2)", "ask_all((1, 2), :a)", "ask_all(Label(1, \"a\"), :size)",
+    "isdefined((1, 2), :a)", "isdefined(hide((1, 2)), :a)", "isdefined(hide((1, 2)), 2)", "hasproperty((1, 2), :a)", "hasproperty(hide((1, 2)), :a)", "hasfield(typeof(hide((1, 2))), :a)"]
+
+@testset "the names of the parts of a tuple are their numbers, and isdefined takes a name that only the run knows as a symbol or as a number" begin
+    text, runs = make_call_program(PART_NUMBER_PROGRAM, ["string($call)" for call in PART_NUMBER_CALLS])
+    @test find_errors(ask_about(text)) == []
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test [PART_NUMBER_CALLS[parse(Int, chopprefix(call, "run_"))] => (expected, result.text) for ((call, _), expected, result) in find_differences(text, runs; settings...)] == []
+    end
+    # Only the run knows which function the argument `test` of `has_name` is.
+    @test setdiff(find_memory_differences(ask_about(text)), ["has_name(Any, Any)"]) == []
+end
+
+@testset "a loop over the names themselves takes symbols, so a tuple with a part ends the run" begin
+    program = PART_NUMBER_PROGRAM * """
+        function run_loop(text::String)
+            try
+                if text == "names"
+                    return loop_names(hide((1, "a")))
+                elseif text == "known"
+                    return loop_names((1, 2))
+                end
+                return loop_properties(hide((1, "a")))
+            catch exception
+                return "a catch"
+            end
+        end
+        function run_wrong(text::String)
+            return string(ask_open(hide((1, 2)), text))
+        end
+        """
+    results = run_calls(compile_program(program), ["run_loop" => "names", "run_loop" => "known", "run_loop" => "properties", "run_wrong" => "a"])
+    stops = ["the parts of $type have numbers and no names, and a loop over the names themselves takes symbols; give the names to a variable before the loop"
+             for type in ("Tuple{Int64, String}", "Tuple{Int64, Int64}", "Tuple{Int64, String}")]
+    @test [result.text for result in results[1:3]] == stops
+    @test all(result -> result.outcome == Giulia.stopped, results[1:3])
+    @test find_differences(program, ["run_wrong" => "a"]) == []
+    @test results[4].text == "TypeError(:isdefined, \"\", Symbol, \"a\")"
 end

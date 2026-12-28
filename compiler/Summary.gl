@@ -1659,6 +1659,10 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     elseif !has_symbol
         add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
     end
+    if node.name == NAME_ISDEFINED && has_open_field_name(program, node)
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        add_box!(facts, checker, node.children[1].type, NAME_ANY, node.children[1])
+    end
     if node.name == NAME_FIELDTYPE && (type == 0 || !has_symbol)
         add_throw!(facts, checker, NAME_FIELD_ERROR, node)
     end
