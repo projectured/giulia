@@ -682,6 +682,23 @@ end
     6 rounds each and `own-errors` with 4 rounds.
   - It found one gap: `push!` and `setindex!` with values of open types can reach an own `convert`. Two other gaps were found by reading: a struct with a method of its call that comes out of a method which
     the run selects, and such a method that a later edit adds. `TypeParameterServerTest` has these forms in both servers.
+  - It also ran in 36 cases with closures and in 104 other cases, and missed nothing. `TypeParameterServerTest` has the forms of the closures too.
+  - The four programs of fault 249 give their normal errors, and no fault of the server, when this walk and the repair of fault 249 are together in one tree.
+  - The row "answers that the first edit writes, a program where the run selects much" of the exact measures guards the count. The program has 2,031 answers with the walk of `main`, 2,667 with the first
+    repair, and 2,452 now.
+  - **What the first check of the whole ProjecturEd costs now:** 493,460 states, 10.0 % more than `main`, and 465 MB of text (`main` 410 MB, the first repair 572 MB). The user accepted the 10 %.
+    34,276 of the 44,674 states above `main` have a closure in their name: the walk follows the type of each closure to its code, and each exact code of a function has closures of its own. The others are
+    mostly the code of types, of `forms Box` and of constructors, and these are necessary. For example, in `value = Holder(Counter(1))` with a method `(counter::Counter)(size::T) where {T}`, only the code of
+    `type Counter` names this method.
+  - **The walk does not stop at a closure, although this would save most of these states.** The answer about a method already names what the bodies of its closures call, but it does not name each type that such
+    a body puts into an open place. A walk that stopped at closures missed errors for this reason. Before a walk can stop there, the answer about a method must also name:
+    - the type of the result of a closure, as in `() -> Counter(1)`;
+    - the type of an item, as in `() -> push!(items, Counter(1))` with `items = Any[]`;
+    - the type of a value for a captured variable with an open type, as in `held = Counter(1)` inside the closure;
+    - the type of a default value, as in `(x, y = Counter(1)) -> y`.
+
+    The local branch `closure-walk` has an unfinished start with the first of the four. With it, the three other forms still miss their error. These types can not go into `value_slots`, because
+    `find_obstacles` in `src/Program.jl` then blocks functions that can run.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
