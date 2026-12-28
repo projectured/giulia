@@ -6574,3 +6574,5 @@ descriptions of the types, to make the hash of their addresses and to compare th
 - **A program with more than one thread** must give each thread its own near rows, because a row has more than one word.
 - **Shown by:** "a row that a process used often ends with the program that gave it" in [NearRowTest.jl](../../test/NearRowTest.jl), for a new method, a deleted method, a merge, another supertype, an own property and
   fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.
+- **An end of a run at any instruction leaves the rows in order** (fault 282). The time limit can end C code, and the process of a program goes on. Each write that makes a row or a room valid comes after what it needs. Rejected: to hold the
+  time limit for each new row, because that needs two calls of the system. Shown by "a run that ends at any instruction leaves the rows in order" in the same file.

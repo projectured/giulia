@@ -2230,6 +2230,8 @@ struct TypeReads {
 static TypeReads selection_reads;       // of the selection that the process makes now; empty in a run whose program never changes, where no type gets another description
 static bool is_program_fixed(void);
 
+// The time limit can end a run between two instructions of C code, and the process of a program continues with the next step. So a room is written after the memory that has it, and the
+// count of the keys before the row that uses them. An end between the two leaves memory that no row uses, or rows that a call selects again.
 static Selection *selections;
 static int64_t selection_room;          // a power of 2
 static int64_t selection_count;
@@ -2248,8 +2250,10 @@ void record_selections(int64_t *record, int64_t size) {
 // The place for the key of a call, after the keys of the rows. A new row keeps it there, so a call that finds its row copies nothing.
 static int64_t *make_key_room(int64_t count) {
     if (selection_keys_count + count > selection_keys_room) {
-        selection_keys_room = 2 * (selection_keys_count + count) + 16;
-        selection_keys = reallocate(selection_keys, selection_keys_room * sizeof *selection_keys);
+        int64_t room = 2 * (selection_keys_count + count) + 16;
+        selection_keys = reallocate(selection_keys, room * sizeof *selection_keys);
+        __atomic_signal_fence(__ATOMIC_SEQ_CST);
+        selection_keys_room = room;
     }
     return selection_keys + selection_keys_count;
 }
@@ -2346,28 +2350,30 @@ RARE void clear_near_rows(void) {
     has_near_rows = false;
 }
 
-static Selection *find_empty_row(const int64_t *methods, const int64_t *key, int64_t count) {
-    uint64_t index = hash_selection(methods, key, count) & (selection_room - 1);
-    while (selections[index].methods) index = (index + 1) & (selection_room - 1);
-    return &selections[index];
+static Selection *find_empty_row(Selection *table, int64_t room, const int64_t *methods, const int64_t *key, int64_t count) {
+    uint64_t index = hash_selection(methods, key, count) & (room - 1);
+    while (table[index].methods) index = (index + 1) & (room - 1);
+    return &table[index];
 }
 
 static RARE void grow_selections(void) {
     Selection *old = selections;
-    int64_t old_room = selection_room;
-    selection_room = old_room ? 2 * old_room : 1 << FIRST_ROOM_BITS;
-    int shift = __builtin_clzll(selection_room) + 1;
+    int64_t old_room = selection_room, room = old_room ? 2 * old_room : 1 << FIRST_ROOM_BITS;
+    int shift = __builtin_clzll(room) + 1;
     if (shift < 64 - LAST_NEAR_BITS) shift = 64 - LAST_NEAR_BITS;
-    selections = allocate(1, selection_room * sizeof *selections + (sizeof *near_rows << (64 - shift)));
-    near_shift = 63;                    // the two first places are there in each room, so the time limit can end the run between these lines
-    __atomic_signal_fence(__ATOMIC_SEQ_CST);
-    near_rows = (NearRow *)(selections + selection_room);
-    __atomic_signal_fence(__ATOMIC_SEQ_CST);
-    near_shift = shift;
+    Selection *table = allocate(1, room * sizeof *table + (sizeof *near_rows << (64 - shift)));
     for (int64_t index = 0; index < old_room; index++) {
         if (!old[index].methods) continue;
-        *find_empty_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
+        *find_empty_row(table, room, old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
     }
+    near_shift = 63;                    // the two first places are there in each room
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    near_rows = (NearRow *)(table + room);
+    selections = table;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    near_shift = shift;
+    selection_room = room;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
     free(old);
 }
 
@@ -3087,16 +3093,20 @@ RARE void clear_selections(void) {
 }
 
 // Puts a new row into the table, which grows when it is three quarters full, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
-static Selection *add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const int64_t *selected, const TypeReads *reads) {
+static RARE Selection *add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const int64_t *selected, const TypeReads *reads) {
     int64_t read_count = reads ? reads->count : 0;
     const int64_t *key = make_key_room(count + 2 * read_count);
     if (read_count) memcpy(selection_keys + selection_keys_count + count, reads->items, 2 * read_count * sizeof *reads->items);
     if (4 * (selection_count + 1) > 3 * selection_room) grow_selections();
     if (selection_keys_count > UINT32_MAX || count > UINT16_MAX || read_count > UINT16_MAX) fail("the table of selections has too many keys");
-    Selection *row = find_empty_row(methods, key, count);
-    *row = (Selection){.methods = methods, .entry = entry, .selected = selected, .key_place = (uint32_t)selection_keys_count, .count = (uint16_t)count, .read_count = (uint16_t)read_count};
+    Selection *row = find_empty_row(selections, selection_room, methods, key, count);
+    uint32_t place = (uint32_t)selection_keys_count;
     selection_keys_count += count + 2 * read_count;
     selection_count++;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    *row = (Selection){.entry = entry, .selected = selected, .key_place = place, .count = (uint16_t)count, .read_count = (uint16_t)read_count};
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    row->methods = methods;             // a row without it is empty
     return row;
 }
 

@@ -157,3 +157,14 @@ const MANY_ROWS_PROGRAM = """
 @testset "more rows than places, and types as values, give the results of stock Julia" begin
     @test find_call_differences(MANY_ROWS_PROGRAM, ["string(weigh_all(3))", "name_all(3)"]) == []
 end
+
+@testset "a run that ends at any instruction leaves the rows in order (fault 282)" begin
+    mktempdir() do folder
+        program = joinpath(folder, "selection-ends")
+        # The linker leaves out the functions of `Machine.c` that need the other files of the run process.
+        run(`cc -std=gnu11 -O2 -w -ffunction-sections -fdata-sections -Wl,--gc-sections -o $program $(joinpath(@__DIR__, "SelectionEnds.c"))`)
+        answer = IOBuffer()
+        run(pipeline(ignorestatus(`$program`); stdout = answer))
+        @test contains(String(take!(answer)), "each next step got the right answers")
+    end
+end

@@ -79,7 +79,16 @@ One call in a loop, as an executable with 12 structs and 4 methods, with the run
 | a field of an open value, 12 structs | 183 | 71 | 33 | 15 |
 | a call with 3 open values, 1,728 different calls for 1,024 places | 442 | 374 | 98 | 83 |
 
-## Found, and not repaired here
+## Fault 282: an end in the middle of a new row
 
-- `grow_selections` writes the new size of the table of selections before the new table is there. When the time limit ends a step of `giulia run` between these lines, the next step can read behind the end of the old table.
-  I saw this in the text of the code on 2026-12-28, also on `main`. No run showed it. A repair can hold the time limit there with `hold_time_limit`.
+**The owner** approved the repair on this branch on 2026-12-28. The time limit can end a run between two instructions of C code, and the process of `giulia run` continues with the next step. Three places of the table of selections
+left a wrong state then, also on `main`:
+
+- `grow_selections` wrote the new room before the new table was there, so the next step read behind the end of the old table.
+- `make_key_room` did the same with the keys.
+- `add_selection_row` wrote the row before it counted its key. The next key took the place of this key, and a call could find the row of another call.
+
+Now a room is written after its memory, the key is counted before the row, and the block of methods, without which a row is empty, is written last. An end between them loses at most rows, and a call selects its method again.
+
+**The proof:** [SelectionEnds.c](../../test/SelectionEnds.c) has the code of `Machine.c` in it and stops the work after each count of instructions, 5,905 ends. Then it asks for each row. The code before the repair fails at the first new row.
+The test fails too when only one of the places, or the order of the mark of the near rows, is taken back. It does not end the work in the middle of a function of the C library.

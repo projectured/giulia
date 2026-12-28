@@ -143,6 +143,8 @@ For a tuple, a method with type parameters can need the types of the parts, whic
 "not in the language yet" (`check_tuple_selection`).
 
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
+The time limit can end a run in the middle of a new row, and the process of a program continues with the next step. So a new room is written after its memory, the key is counted before its row, and the address of the block is written
+last: a row without it is empty.
 
 ### The near rows
 
