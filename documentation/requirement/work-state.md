@@ -45,7 +45,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
 | `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
-| no branch yet | Giulia plain tuples | steps 3 and 4 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md): the memory of a function and of the server. Then a design without code: which values stay alive, and what holds them. | started on 2026-12-28 |
+| no branch yet | Giulia memory profiler | steps 3 and 4 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md): the memory of a function and of the server. Then a design without code: which values stay alive, and what holds them. | started on 2026-12-28 |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
 | `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
