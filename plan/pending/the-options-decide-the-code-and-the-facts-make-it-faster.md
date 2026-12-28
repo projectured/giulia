@@ -3,7 +3,7 @@
 > **Status (2026-12-28):** written after a discussion with the owner, and approved by the owner on the same day. Section 2 says which decisions are the owner's. All others are proposals of the
 > assistant, which the owner approved with the plan. Each step starts only with the word of the owner. Step 4 is started, on the local branch `compiler-says-what-it-needs`.
 >
-> **The proofs (2026-12-28):** the owner asked for [section 4.4](#44-factschecks-the-compiler-proves-a-condition), for steps 10 and 11, and for their measures and risks. This part is not approved yet.
+> **The proofs (2026-12-28):** the owner asked for [section 4.4](#44-factschecks-the-compiler-proves-a-condition), for steps 10 and 11, and for their measures and risks. The owner approved this part on the same day. The approval starts no step.
 
 ## 1. The goal
 
@@ -200,7 +200,7 @@ One compile of the compiler needed 13.1 · 10⁹ instructions, and 48.1 · 10⁹
 
 ### 4.4 `facts=checks`: the compiler proves a condition
 
-The owner asked for this section on 2026-12-28. **(P)** marks a proposal of the assistant.
+The owner asked for this section on 2026-12-28. **(P)** marks a proposal of the assistant, which the owner approved with the section on the same day.
 
 **The problem.** A run makes a check each time, also when it can only be true.
 
