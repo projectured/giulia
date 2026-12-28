@@ -772,10 +772,11 @@ The branch got the changes of the branches that land before it (2026-12-28). Two
   starts with a `$`, and whether the call of a macro has the group of a thing. The first two compare one number now, and the third one asks only for a thing without a group. `set --whole` needs 0.5 to 1.7 % more than before
   the land. Two builds of nearly the same code differ by 0.6 % in this row, because the addresses in the memory change.
 - **The compiler with its own source needs 7.1 % more,** because the source is 3 % longer and starts an 11th search for free memory, where the shorter source has 10. Without any search it needs 2.4 % more. The search needs the rest.
-- **`CompilerRounds` needs 3.4 % more memory, and only the longer source is the cause.** The source is 4.9 % longer than that of `main`, 8e6fa6edb. For one source, the two compilers need the same memory: 320,020 and 319,896 kB for the source
-  of 2bb1785, 568,264 and 568,536 kB for that of `main`, and 584,708 and 584,712 kB for that of this branch. The number grows in steps, because the moment of a search for free memory decides it.
-- **The other measures that compile the source of the compiler** are 2.1 to 2.8 % worse than their records in `functions-and-keywords`, and the compiler with its own source 5.7 %. No other row is 2 % worse. These are the rows of 9b5cbe11f, and
-  two lands come before this one, so the last exact run gives the records.
+- **The memory of the compiler with its own source grows only with the source.** It is 583,956 kB for three rounds of `CompilerRounds`, 3.3 % more than on `main` before the land, and 12.1 % more than the record of `functions-and-keywords`, which
+  lands just before. The source is 3.3 % longer than that of this branch, and the moment of a search for free memory decides the number, so it moves in steps. For one source, the two compilers need the same memory: 521,772 and 522,116 kB for
+  the source of `functions-and-keywords`, and 584,208 and 583,968 kB for that of this branch. The largest memory of the compile, 562,412 kB, has the same cause. The owner accepted the two values as new records on 2026-12-28.
+- **The other measures that compile the source of the compiler** are 1.8 to 3.6 % worse than the records of `functions-and-keywords`, as the owner accepted on 2026-12-27. For the old source of 2bb1785, the compiler needs 1.2 % fewer instructions.
+  No other row is 2 % worse. These are the rows of 38abd174c. The faster search for the row of a call, which lands together with the macros, makes a round of `DictionaryCopies` 30 % cheaper.
 - **The seed has 5,719,108 bytes,** 2.4 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,345 definitions, and an executable that calls it gets 620,864 bytes larger.
 
 ### The parts
