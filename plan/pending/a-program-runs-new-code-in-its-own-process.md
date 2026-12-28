@@ -41,7 +41,8 @@ The owner decided each of these points on 2026-12-28.
 | 8 | New code can call each function of the program. A program does not write a list of what is there already. It gives only its own values, such as `rho`. |
 | 9 | A function of the program, the hook, is called again and again while new code runs. |
 | 10 | New code calls the finished functions and has functions of its own. It does not replace a function of the running program. That can come later. |
-| 11 | `module`, `using`, `import` and `export` are not part of the language. |
+| 11 | On the long run, the machine code of new code stays in the store, as all other code. |
+| 12 | `module`, `using`, `import` and `export` are not part of the language. |
 
 **This plan does not cover:** new code that replaces a finished function or adds a method that finished code then calls, macros, new code on more than one thread, and a trial of new code in a copy of
 the program. A copy with an open window stops when it draws ([a live program takes a changed struct](a-live-program-takes-a-changed-struct.md)).
@@ -55,7 +56,7 @@ the program. A copy with an open window stops when it draws ([a live program tak
    │      ▲                           ▲           │
    │      │ the table: slot -> code   │ loads     │     ┌─────────────────┐
    │      └───────────────┬───────────┘           │     │ the store       │
-   │                 the compiler ── reads ───────┼────►│ (never written) │
+   │                 the compiler ── reads ───────┼────►│                 │
    │                      │                       │     └─────────────────┘
    │                      └── text for LLVM ──────┼────► the library LLVM
    └──────────────────────────────────────────────┘
@@ -113,7 +114,7 @@ A build writes the same random number into the file and into the store. The prog
 - **Another computer:** `build --with-store` writes a small store beside the file, only for this program.
 - **No store, or another number:** the program works as before. `run_code` throws an exception that names the reason and the store.
 
-The program never writes the store, so the agents that work in the same store do not wait for it.
+In the steps of this plan, the program only reads the store, so the agents that work in the same store do not wait for it.
 
 **The size of the small store.** The store of the whole editor had 1,583 MB after one check and one build, and 151 MB of machine code. The texts for LLVM and the answers with such a text have 1,028 MB of it.
 Without them, without the readers and without the records, about 100 MB stay, and the machine code. This is an estimate, and step 5 measures it.
@@ -165,7 +166,8 @@ run_code(parse_code("twice(rho)"), session)       # 1.6
 - `run_code(code, (; rho))` makes a session for one call. A formula uses this form.
 - A closure or an own function can go to a finished function, as in `sum(x -> x * rho, 1:3)`.
 - A definition with the name of a function of the program counts only in the session.
-- Nothing stays after the end of the program. The text of the code is in the document, so the next start compiles it again. **This point waits for the word of the owner.**
+- In the steps of this plan, the machine code of a session stays only in memory. The text of the code is in the document, so the next start compiles it again. [Section 13](#13-later-the-machine-code-of-new-code-stays-in-the-store)
+  has what comes later.
 
 The names `run_code`, `make_code_session` and `hook` are proposals.
 
@@ -259,3 +261,17 @@ Steps 5 and 6 can go in any order.
 - **Measured, by a read of a finished store:** the sizes of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit) and the equal names.
 - **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, the numbers of the types, and that a function of the program can run at a check. Step 1 looks
   at the first two and at the last two, and step 5 at the size.
+
+## 13. Later: the machine code of new code stays in the store
+
+The store keeps the machine code of a function under a key that comes from the content: the text of the function, what it uses, and the settings of the compiler. A formula of yesterday has the same key today. So the
+program can find its machine code in the store, as the server does for each other function, and no second kind of file is necessary. The owner wants this on the long run.
+
+It is not a step of this plan, because the program then also writes the store. This needs answers to four questions:
+
+- **Who writes?** Only one process can write the database at one time. The editor must not wait for a large edit of an agent. A way: the program writes after the code ran, and only when the store is free.
+- **What if the program can not write?** The small store of a program in a folder of the system is only for reading. The code then stays in memory, as in this plan.
+- **How long does the code stay?** `collect` must know which new code somebody still uses. A way: a session is a branch of the store, and the code goes away with the branch.
+- **Is it necessary?** Step 1 measures the time for 100 formulas. When all of them need less than 1 s, this work can wait.
+
+**What this plan does for it now:** the compiler of a program computes the same keys as the server. So the later work adds only the write, and it changes no code of the steps above.
