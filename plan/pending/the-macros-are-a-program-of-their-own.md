@@ -749,7 +749,7 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
 ### The merge with the work of other branches
 
-The branch got the changes of 297 commits before its land (2026-12-28). Two of them changed a form that the code for a macro has too:
+The branch got the changes of the branches that land before it (2026-12-28). Two of these changes are about a form that the code for a macro has too:
 
 - **A constant can have each value and a written type** ([decision 266](../../documentation/design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it)). So `const NAME = f(1)` has
   one tree in a program, in a `quote` and with a macro call as its value, and the tree of a `Code` has the written type. Rejected: the shorter tree that this branch had in a `quote`, because one meaning has one tree.
@@ -776,7 +776,7 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
   of 2bb1785, 568,264 and 568,536 kB for that of `main`, and 584,708 and 584,712 kB for that of this branch. The number grows in steps, because the moment of a search for free memory decides it.
 - **The other measures that compile the source of the compiler** are 2.1 to 2.8 % worse than their records in `functions-and-keywords`, and the compiler with its own source 5.7 %. No other row is 2 % worse. These are the rows of 9b5cbe11f, and
   two lands come before this one, so the last exact run gives the records.
-- **The seed has 5,678,725 bytes,** 2.5 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,343 definitions, and an executable that calls it gets 620,096 bytes larger.
+- **The seed has 5,719,108 bytes,** 2.4 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,345 definitions, and an executable that calls it gets 620,864 bytes larger.
 
 ### The parts
 
