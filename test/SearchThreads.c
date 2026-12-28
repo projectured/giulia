@@ -2,7 +2,7 @@
 //
 //   search-threads random <seed> <count>         random graphs of values: nodes, arrays with holes, long arrays, chains and trees. The last number of the line that it prints is a
 //                                                sum over the place of each value after each search, so it is the same with each number of threads
-//   search-threads processors <numbers> <count>  how many threads of a real step got a processor, and the number of the threads that each of `count` long searches chooses, for each of the
+//   search-threads processors <numbers> <count>  the threads after a real step of two threads, and those that each of `count` long searches chooses, for each of the
 //                                                numbers of free processors, such as `8,1,8`
 //   search-threads times <shape> <count>         the time of the marks for `tree`, `chain`, `array` and `mixed` with 1, 2, 4 and 8 threads, in ms
 //
@@ -184,7 +184,7 @@ static void make_shape(const char *shape, int64_t count) {
 static double time_marks(int64_t threads) {
     memory.thread_count = threads;
     memory.alone_size = threads == 1 ? INT64_MAX : ALONE_SIZE;
-    together.useful_threads = 0;
+    together.next_threads = 0;
     close_room(get_machine(table));
     find_held_values(table);
     clear_marks();
@@ -224,9 +224,9 @@ static void work_for_some_time(SearchThread *thread) {
 // First some real steps of two threads, until both have a processor for the whole step. Then steps of 10 ms whose threads share the free processors.
 static void show_thread_counts(const char *numbers, int64_t count) {
     enum { MOST_STEPS = 200 };
-    for (int turn = 0; turn < MOST_STEPS && together.useful_threads != 2; turn++) run_together(table, 2, work_for_some_time);
-    printf("a step on 2 threads: %" PRId64 "\n", together.useful_threads);
-    together.useful_threads = 0;
+    for (int turn = 0; turn < MOST_STEPS && together.next_threads != 3; turn++) run_together(table, 2, work_for_some_time);
+    printf("after a step on 2 threads with a processor for each: %" PRId64 "\n", together.next_threads);
+    together.next_threads = 0;
     const int64_t time = 10000;
     for (const char *number = numbers; *number; number += strspn(number, "0123456789"), number += *number == ',') {
         const int64_t free = read_count(number);
@@ -234,7 +234,7 @@ static void show_thread_counts(const char *numbers, int64_t count) {
         for (int64_t turn = 0; turn < count; turn++) {
             const int64_t threads = find_thread_count();
             printf(" %" PRId64, threads);
-            if (threads > 1) note_useful_threads(threads, (threads < free ? threads : free) * time, time);
+            if (threads > 1) propose_threads(threads, (threads < free ? threads : free) * time, time);
         }
         printf("\n");
     }
