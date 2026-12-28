@@ -1,7 +1,7 @@
 # A `set` runs only the tests that a change reaches
 
-> **Status (2026-12-28): pending.** The owner agreed on 2026-12-28 to the two rules of [section 3](#3-the-rules) and asked for this plan. The steps, the limits and the names of
-> commands and fields are proposals of the assistant. No code is written.
+> **Status (2026-12-28): approved, step 1 is in work.** The owner approved the plan with the change of the two sentences of [section 3](#3-the-rules) on 2026-12-28. The limits and the names of commands
+> and fields are proposals of the assistant, approved with the plan. The land needs a word of the owner.
 
 ## 1. The goal
 
