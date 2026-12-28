@@ -3548,9 +3548,10 @@ static const Text *get_field_names(char **table, int64_t type) {
     return names[type];
 }
 
-// Julia has other fields of a task, of a `Base.Condition` and of an output than the language. A line without a name says so.
+// Julia has other fields of a task, of a `Base.Condition` and of an output than the language. A line without a name says so. In a closure with keywords, this line is only the second
+// function, whose name no program can write, so the search finds each other field.
 static void check_julia_fields(char **table, int64_t type, const Text *fields) {
-    if (strncmp(fields->bytes, "-\n", 2) == 0 || strstr(fields->bytes, "\n-\n"))
+    if ((strncmp(fields->bytes, "-\n", 2) == 0 || strstr(fields->bytes, "\n-\n")) && find_julia_part((const TypeDescription *)table[type])->kind != VALUE_FUNCTION)
         stop_field(table, "the language does not find the fields of %s by their names, because Julia has other fields there", name_type(table, type));
 }
 
