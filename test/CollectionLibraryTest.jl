@@ -470,6 +470,6 @@ end
     # Julia copies a place without a value.
     @test (results[2].outcome, results[2].exception) == (Giulia.stopped, "UndefRefError")
     find_first_errors(call) = last.(find_errors(ask_about("$COLLECTION_LIBRARY\nfunction f(items::Vector{Int})\n return $call\nend")))
-    @test only(find_first_errors("first(items, 2)")) |> startswith("there is no first(Vector{Int}, Int)")
+    @test only(find_first_errors("first(items, 2.5)")) |> startswith("there is no first(Vector{Int}, Float64)")
     @test only(find_first_errors("all(items)")) |> startswith("there is no all(Vector{Int})")
 end

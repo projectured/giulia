@@ -213,3 +213,14 @@ end
 function isidentifier₈₃₄₁(name::Symbol)::Bool
     return isidentifier(string(name))
 end
+
+# Whether a character shows something, as a letter, a sign and a space do. The text of a character writes each other one with a `\`. Bytes that are too many for
+# their code point count as the character of the code point, and bytes without a code point show nothing.
+function isprint₈₉₃₄(character::Char)::Bool
+    code = get_code_point(character)
+    if code < 0
+        return false
+    end
+    shown = Char(code)
+    return shown == '\\' || shown == '\'' || codeunit(repr(shown), 2) != UInt8(92)
+end

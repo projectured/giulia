@@ -86,7 +86,8 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 
 - The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
   page without access ([A full stack](#a-full-stack)).
-- The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it.
+- The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it. Its signal ends the call at any instruction. Three kinds of work do not stop half done, so the signal waits for
+  their end (`hold_time_limit`): a search for free memory, the exchange of a question with the server, and a line of the answer. So a call can use the time of one search more than its limit.
 - A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
 - A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run. What it reads from other files is [an input of its result](#the-inputs-of-a-test).
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
@@ -138,6 +139,9 @@ names the call and the methods. So a call that finds its method pays nothing for
 the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
+For a tuple, a method with type parameters can need the types of the parts, which only the value has. The run goes on when the method that wins accepts fewer types than this one, or when both have the same code. Else it ends with the text
+"not in the language yet" (`check_tuple_selection`).
+
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
 
 ### A test with a type that leaves a part open
@@ -151,6 +155,8 @@ The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as o
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
+In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either, because
+the run ends then and no `catch` takes this end.
 
 ### A method with type parameters
 
@@ -208,6 +214,8 @@ A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type o
 
 `===` with two values of open types asks the process too, and so does `===` of two structs for each field of an open type: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
+A loop asks for one part after the other. So `walk_to_part` keeps the end of its last walk, when the walk had more than 4 parts, and the next walk over the same tuple continues there. A search for free memory and the start of a
+run forget this walk, because another tuple can then have the address.
 All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
 
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
@@ -228,6 +236,9 @@ then asks the table of selections. When also no method takes them, the code call
 `convert_value` changes a value of an open type for a field, an element, a variable or a result with a type, as `convert` in Julia. The code asks it only when the value has another type than the
 place. A result can have a type that the code of the caller does not name, so the code gives these functions a list with the numbers of the types of numbers and characters
 ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
+
+A value that `convert_value` can not change can still have a method of `convert` in the program or in the library. An entry that writes a field, an element or a new struct then writes nothing. It puts the type of the place into `needed_type` of the machine and the index of the value into `needed_value`, and returns. The code calls the method
+and asks the entry again with the result ([machine-code.md](../compiler/machine-code.md)). When no method of `convert` can run at a place, the code does not ask, and the entry throws the `MethodError`.
 
 ## The fields that a run finds
 
@@ -286,7 +297,8 @@ When no own `setproperty!` takes the new value, the process changes the field. T
 A symbol is the address of its record in the table of symbols of the process: `find_symbol` in [Machine.c](../../../runtime/Machine.c). The
 record holds the text of the symbol, with 8 zero bytes before and after it, in the memory of C. It is never freed, and a new code file keeps
 it. So a copy of the process keeps each symbol, and the number of a symbol never leaves the process. The table finds a record by the hash of
-its text, and it doubles its room when it is half full.
+its text, and it doubles its room when it is half full. Most symbols are constants of the code. So the process also keeps the last symbol for each of 1,024 places, and the address of a text gives its place there. When the symbol
+at this place has the content of the text, the process computes no hash.
 
 [Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
 `Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of

@@ -1,0 +1,1505 @@
+# The patterns of the regular expressions: `Regex(text, flags)` reads a pattern with the rules that Julia has by its library PCRE2, and writes the steps of its search.
+# `library/match.gl` goes through these steps.
+
+# The kinds of the characters as PCRE2 knows them. An entry has the number `16 * first + kind`, and its kind counts up to the first character of the next entry.
+# `test/make-character-tables.jl` writes the table from the answers of stock Julia. The kinds have the numbers of `CharacterSet.kinds`.
+const CHARACTER_KINDS₈₇₃₄ = "000000004H00070000@8000@@000H5000M00010A001=@001?G001@0001@B001M@0022H00230002@8002@@002E3002E@002I6002J0002JB002K0002LF002M3002M@002N6002O@00301003;@003<1003?B003K@003L200409004L2004LI0054B00559005LI005OB0060A0061B006290063I006510066200671006920069A006:B006;1006<B006>1006?2006?A006@B006A9006CI006EB006F9006GI006I1006J2006JI006L1006LB006MC006N1006NB00703007210072C007320073A007430074B007510075C007620076I007>B007?9007H2007HA007I3007IB007J9007KA007LB007M9008J2008M1008N2008NA008OB0090I009210093B009490098200::300:;200:H300;1000;3300;9000;@300;B@00;F300;F@00;G300;G@00<0400=H900=J300=J@00=K100=KB00=L000=M300=MB00=O000=OA00>0000>3100>3@00>4100>5@00>6100>6@00>7100>8200>8A00>A000>AA00>F200?7A00?8200?9100?:B00?<900?H200?J100?JB00?K000?KI00?M100?MB00?NA00@H200A@900B1000B1D00B4000B5900C0I00C7B00C8900DH000DHA00E;@00E<C00E=000E@200F4@00F8D00FO000FOD00G0000G0D00G1@00G2400G3000G3D00G4000G8300GE@00GGC00GI@00H8400H=@00H@300I5D00I@500IE000IG300IH400IHC00K:000K:C00K;400K>@00K?D00KBC00KCD00KD@00KE400KG300KH500KM300KN@00KOC00L0000L8300L8D00L9300LH400M5@00M6C00NC400NHC00NI000O0500O5300OED00OJ300OK000OM300OM@00OND00OO001003010;4010=3010=D010B3010BD010D3010DD010G001103011<D011>0011@3011E@011H3012400124C01280012;D012@301354013A0013AD0141@01423014M4014M@014N4014NC014O00150D0154@0156D01570015830158D015<3015A4015B0015C5015H0015HC0160D016100162C0166@0167C0168@0169C016D@016E3016H@016I3016I@016K3016M0016N4016NC016O00170D0172@0176D017730177@017>3017?0017?C017A4017B0017C5017H3017I0017J6017M0017N3017N@017O4017O@0180D0181@0182C0185@0187C0188@0189C018D@018E3018H@018I3018J0018JC018K@018L3018M0018N4018N@0190D0191@0193D0194@0195D019700198D01990019<C019>@019?3019?@019C5019H4019I3019JD019K001:0D01:1@01:2C01:7001:7C01:9001:9C01:D@01:E301:H@01:I301:J001:JC01:M001:N401:NC01:O001;0D01;3001;3D01;4@01;6D01;7001;8301;8@01;@301;A401;B001;C501;H001;LC01;M401<0001<0D01<1001<2C01<6@01<7C01<8@01<9C01<D@01<E301<H@01<I301<J001<JC01<M001<N401<NC01<O001<OD01=0001=0D01=2@01=6D01=7001=:D01=;@01=>301=?001=?C01=A401=B001=C501=H001=HC01=I601=L001>1401>1C01>2001>2C01>5@01>7301>8@01>9301>;001><C01>=@01>>301>>@01>?301>@001>AC01>B@01>D301>E@01>G301>M001?0401?0@01?6D01?7001?8301?8@01?C501?H601?I@01@0401@0@01@2401@2C01@6@01@7301@8@01@9301@D@01@E301@M001@N401@NC01@O401A0@01A3401A4@01A5401A7001A:D01A;@01A<301A=@01A>301A?001A@301AA401AB001AC501AH001AL601AO@01B0301B0D01B1001B2C01B6@01B7301B8@01B9301BD@01BE301BJ001BJC01BM001BN401BNC01BO001BOD01C0001C3401C3@01C6401C7001C>301C?@01C@301CA401CB001CC501CH001CHC01CI@01D0401D1001D2301D6@01D7301D8@01D9301DMD01DNC01DO001E0D01E2@01E6D01E7301E7@01E:301E;@01E<601E?C01EA401EB001EC501EH601EL@01EM301F0001F0D01F1001F2C01F;@01F=301FI001FIC01FN001FNC01FO001G0301G3@01G5401G5@01G9401G:@01G;401G;@01GC501GH001H0C01HHD01HI301HJ401HM@01I0301I3D01I7@01I8501I=001J0C01J1@01J2301J2@01J3301J5@01J6301JB001JBC01JC001JCC01JHD01JI301JJ401JNC01JO001K0301K2@01K3301K3@01K4401K7@01K8501K=001K>301K@001L0301L0@01L<401L=001L@501LE601LJ001LJD01LK001LKD01LL001LLD01LM001M0301M4001M4C01MF@01MHD01MO@01N0401N2@01N3401N4301N6D01N<001N<D01NN@01O3401O3@02003020E@020FD020H@020I4020L0020LD020M@020ND020OC021050215002183021;0021<4021=3021?4021@C021A0021BC021C@021G3021HD021JC022140221@0222D0223@0226D022730227@02285022=0022>D022?0022@1023300233A023400236A0237002382023M@023N3023NB024030294@029530297002983029;@029<3029<@029=3029?0029@302:4@02:5302:7002:8302:H@02:I302:K002:L302:O@02;0302;0@02;1302;3002;4302;;@02;<302<8@02<9302<;002<<302==@02=>D02=@002=DF02=N@02>0302>8002>@102?K002?L202?O002@0C02IF@02IGC02J0802J0C02J=@02J@302KE@02KG602KHC02KL@02L0302L9402L:@02L?C02LI402LJ002M0302M9402M:002M@302MF@02MG302MH@02MI402MJ002N0302NJ402NK002NKD02NO002O3402O3@02O4D02O:002O;C02O<002O>302O>D02O?002O@502OE002OH602OM00305D030780307D03085030=0030@3031L@032030322D0323C032DD032E3032E@032H3033K003403034?@034@4034A@034CD034D@034I4034I@034LD034N00353503583035G0035H3035J@03603036F0036H30375003785037=6037=@03803038;D038<@038=D038>0038@3039:@039;4039;@039<4039?@039@4039@@039A4039A@039BD039F@039ID039N@039OD03:0503:5003:8503:=003:CC03:D003:H403:O003:OD03;?003;@403;F003<0403<2003<2C03<J403<J@03<K403<M@03<N403<N@03=1403=1@03=2C03=6@03=8503==003=ED03=J003>0403>1003>1C03>@@03>A403>C003>D403>E003>ED03>G303>H503>M303?C403?C@03?D403?E003?FD03?G003?GD03?I003@0303@B003@F403@J003@K403@L003A0503A5003A6C03A8503A=303AO003B0203B4A03B5203B5@03B8103BM@03BNA03C0003C8403C9@03C:403C@@03CA403CDC03CFD03CG303CJ403CJC03CK@03CL403CM303CM@03D0203DF303EEB03EL303ELB03F=C03G0403H0903J;203J?903L0203L4103L8203L;003L<103L?003L@203LD103LH203LL103M0203M3003M4103M7003M8203M<003M<A03M=003M=A03M>003M>A03M?003M?A03M@203MD103MH203MO003N0203N4303N8203N<303N@203ND303NH203NJ@03NK203NL103NN303NN@03NO203NO@03O1203O2@03O3203O4103O6303O6@03O8203O:003O;203O<103O>003O@203OD103OF@03OI203OJ@03OK203OL103ON303ON@040080405@040D8040E0040GH040H0040OG0410@041:7041:@041?H041@0041H6041HC041I0041J6041M0041OC042060425004283042>@04384043>@043@D043A0043BD043H@044110441@0443A04440044520445A04472044810449B044:0044:A044;0044<A044?0044B1044B@044C1044C@044D1044D@044E1044G0044GB044H1044J2044JC044LB044M0044N2044O1045000452A0453204550045720457@045860461A046220462F0465004A@604B>004CE604D0004MK604N:005@0105@H205A@905AAA05ABB05ACI05AG105AHB05AI105AIB05AJA05AK205AN305AO105B0B05B1905CB205CB@05CEI05CGD05CI105CIB05CJ005CNF05CO005D0205DC005DCB05DD005DFB05DG005DH305ED005EGC05EH005EOD05F0305F;@05F@305FC@05FD305FG@05FH305FK@05FL305FO@05G0305G3@05G4305G7@05G8305G;@05G<305G?@05G@405H0005HGC05HH0060080600@0602C0603F06040060@F060E4060G0060HC060K0060L6060MC060N@0610C062;@062<D062=@062>C062@0062@C063M@063N3064000642C064H0064HC0667@06696066;0066@306700067H306800068@6068E006946069800698F069@006:0606:5006:HF06;0006@0309G0009H030DB6@0DC830DCO00DD030DH6@0DH830DH@50DHE30DHF00DI090DIG30DIGD0DIH00DIJ40DIO00DIOC0DJ090DJ>30DJ?40DJ@30DKC60DKH40DKI00DL;C0DL@00DLA90DLH20DLI90DMH30DMHB0DMLI0DMO90DN430DN4@0DN5I0DN7C0DN890DN:20DN;90DNEA0DNGB0DNH10DNJB0DNK90DO2A0DO420DO4I0DO690DO>@0DOHC0DOJA0DOK20DOKC0DOM20DOMC0E0140E01C0E0340E03C0E05D0E0630E0A@0E0BD0E0C@0E0F40E0F@0E0H60E0K00E1030E1J00E2130E2J00E3240E3300E3850E3=00E3@40E3I30E3L00E3MC0E3N00E3NC0E3OD0E4050E4530E4C40E4G00E4H30E53D0E5900E5@30E5N@0E6040E61@0E6230E6ID0E6J00E6K40E6M00E6N40E6O00E77C0E7850E7=00E7@30E7BD0E7C30E7H50E7M30E7O@0E8030E8DD0E8G@0E8HD0E8I@0E8JD0E8K@0E9030E91D0E9230E9640E96@0E9850E9=00E9@30E9K@0E9M30E9M@0E9N40E9N@0E9O30E:H40E:HC0E:I40E:JC0E:KD0E:LC0E:O40E;030E;0D0E;130E;1@0E;=C0E;?00E;@30E;E@0E;F40E;G00E;I30E;J@0E;K40E;K@0E<0C0E<3@0E<4C0E<7@0E<8C0E<;@0E<@30E<C@0E<D30E<G@0E<H20E==@0E=>30E=@20E=DC0E=E00E=H20E?030E?A@0E?BD0E?C00E?D40E?D@0E?FD0E?G00E?H50E?M00E@030JNB00JNH30JO3@0JO5C0JON00O4030O9G00O9H30O;=00O<020O<3@0O<9B0O<<00O<>C0O<?40O<?C0O<D@0O<E30O<K@0O<L30O<N@0O<O30O<O@0O=030O=100O=1C0O=2@0O=330O>I00O?9C0ODO00OE830OF800OF930OG400OGH30OGN00OH040OH800OH@40OHH00OHIG0OHJ@0OI6G0OI800OIH30OIJ@0OIK30OKN@0OL850OL=00OL@A0OLM@0OLOG0OM000OM0B0OM=@0OMC30ONO@0OO130OO400OO530OO800OO930OO<00OO=30OO>@10003100601006C100C@100D3100M@100N3100O0100OC1017010183101?010203103M@1043F104J010506105L@1065610660107ND107O010:0310:>@10:@310;8@10;@410;@F10;N010<0310<@610<B010<FC10=0F10=1310=5610=5@10=8310=K410=M@10>0310>?010>@310?2010?4310?8010?8F10?;010@0110@D210A8310B?010B@510BE010BH110C:010C<210CN010D0310DD010DH310EB010EH110EM@10EN110F5@10F6110F9@10F:110F;010F;B10FA010FAB10FI010FIB10FM010FMB10FN@10G0310GJ010H0310LK@10M0310M;010M@310MD010N0310N3010N3C10NH@10NI310NM@1100311030110431104@11053110K0110KC110L@110N3110N@110OC111;0111<6111@3111K@111LF11203112?@112CF112H0113@3113I@113J3113K0113MF11403114;6114>0114@3114M011503115=011603116L0116N6116O3117061178011796118031180D118201182D1183@1186411883118:0118:C118<0118<C118K0118L4118M@118OD119061194@119@3119NF119O@11:0311:>F11:@011;0311;4011;4C11;BD11;C@11;EF11;H011<0311<K011=0311=;011=<611=@311=I@11=L611>0311>9011>DF11>H011@0311A4@11B0111BI@11C0211CI@11CM611D0311DB411DD011DH511DM011E0511E5311E8111EC011EDD11EG011EGC11EH211F3011I@611IO@11J0311JE011JED11JF@11JH311JI011K1311K4011KM411L0311L>F11LCC11LD011LH311M3411M8F11M:@11MH311N1411N3011NH311O2F11O6011O@311OK@1200D120101201C120L41213@12196121C5121H4121HC121ID121JC121K0121OD122101221C122H0122ID122K@122LD122M@123141231@12383123D@123H5123M0124041241C124CD124F0124FD124J@124K512500125231252@1253C1254012583125ID125J0125K3125K@12604126101261C126I@126K4126O@1270C1272@1274D1276@1277D12785127=3127=@127>3127>@127@F127J@12803128901289C128F0128GD128I0128J4128J@128K4128L0128O4128OC1290D1291012:0312:3@12:4312:4@12:5312:7012:7C12:?012:?C12:D@12:H312;?D12;@012;AD12;E@12;H512;M012<0412<1012<2C12<6@12<7C12<8@12<9C12<D@12<E312<H@12<I312<J012<JC12<M012<MD12<NC12<O012=0412=0@12=8312=8@12=>C12=A012=C412=F@12=H412=J@12>0312>5012>5C12>6012>7312>7@12>8312>K012>KC12>L012>MD12?0@12?7412?7@12?8412?8C12?9412?9C12?:012?@D12?A@12@0312@J@12@L412A0012A1412A2@12A3412A3C12A5@12A8512A=012A?412A?C12AA012B0312BH012BID12BL@12BM412BM@12BOD12C0@12C1412C2312C3012C3C12C4012C8512C=012F0312FG@12FI412FK012FN412FO012FOD12G0@12G<312G>412G?012H0312HH012HID12HM@12HND12HO012HOD12I0@12I2312I2@12I8512I=012J0312JED12JF012JFD12JG012JH412JK012JKD12JL312JL@12K0512K5012K8512KB012L0312L=@12L>D12L?012L?D12L@012LA412LC012LCD12LF012LH512LM612LN012M0312M3@13003130F0130GD130L0130LD130M@132@113302133@5133E6133I@133OC1343@1344C1345013463134:0134:C134;@134<3134H0134MD134N@134O4134OC135001350C135101351D1352013585135=0136@3136D0136E31378@137:4137<0137=4137>0137@4137@C137A0137AC137B0138031380D1385C138ID138L@138M3138MD138O@1393D13940139831398D139;@139<D139>313:5413:;@13:<413:=013:>C13:?013:H313;L@13=@413=@@13=A413=B@13=C413=C@13?0313?@@13?H513?M013@0313@4@13@5313@G@13@H413@K@13@L413@O013@OD13A0313A0@13A8513A=613AF@13AI313B8013B9413BD013BE413BH@13BI413BJ013BJD13BK@13D0313D3@13D4313D5013D5C13DHD13DK@13DM413DM@13DN413DO013DOD13E3313E3D13E4013E8513E=013E@313EC013ECC13ED@13EE313F5013F8413F9013F:D13F;013F;D13F<313F<@13F@513FE013FH313G>013G@513GE013K@313KID13KJ@13L0413L1313L1@13L2313L8@13L9313LJ013LK413LM@13M0413M0@13M1413M1@13M8513M=413M=@13NH313NH@13O0613O:@1400314>=014@0614AG@14B0314E2015N8315OH@1600316@H016A0416A0C16A3D16A;016A@318?M@18@0318I3@1<4031<4?41<4E01<4FD1<4H51<4M01=0031=8L@1=9031=9?@1=9@51=9E01=9H31=:O@1=;051=;501=;831=;G01=;H41=;J@1=<031=<H41=<K@1==031==201==851===01===F1==A01==AC1==L01==NC1=>801=E031=EF@1=EH51=EM01=I011=I@21=J061=J;@1=J@11=JL@1=JMB1=K:01=L031=M5@1=M7D1=M831=M8@1=N7D1=N9C1=N@01=O@31=OA01=OAC1=OB41=OB@1=OI31=OJ61=OK@1>0031AC;01ACOC1AD?@1AF031AGI@1EOH31EOJ01EOJC1EON01EONC1EOO@1F0031F4A@1F4I31F4I@1F5831F59@1F5:C1F5;01F5B31F5D01F5H31F;N01G@031GAE@1GAH31GAN@1GB031GB4@1GB831GB=01GB>D1GB?@1ICH51ICM01IL041ILG01ILH41IM3@1J5CD1J5E01J5MD1J61@1J62D1J6601J6E41J6G01J9141J92@1J;061J;:01J;@61J;J01J=@61J=L@1J@011J@=21J@J11JA721JA:@1JA;21JAD11JB121JB>11JB>@1JB?11JB@01JBA11JBA@1JBBA1JBC@1JBDA1JBF@1JBG11JBK21JBM01JBMB1JBN01JBNB1JC201JC2B1JC811JCE21JD211JD301JD3A1JD5@1JD6A1JD:@1JD;11JD>@1JD?21JDL11JDM01JDMA1JDO@1JE011JE2@1JE311JE3@1JE511JE8@1JE921JEF11JF321JF@11JFM21JG:11JGG21JH411JHA21JHN11JI;21JIH11JJ521JJC01JJD11JK0@1JK121JK=@1JK>21JKA11JKM@1JKN21JL:@1JL;21JL>11JLJ@1JLK21JM7@1JM821JM;11JMG@1JMH21JN4@1JN521JN811JND@1JNE21JO1@1JO221JO511JO5B1JO601JO751K0001K8041K8K@1K8MD1K9F@1K9JD1K9K01K:241K:2@1K:=D1K:@01K:@D1K:H01KL021KL531KL5B1KL?@1KLBB1KLE@1L0041L03@1L0441L0<@1L0=D1L0A01L0AD1L0B@1L0C41L0E@1L0H31L1G01L27D1L2801L4031L4F@1L4H41L4KC1L4O01L5051L5501L5731L57@1L:831L:G41L:G@1L;031L;F41L;H51L;M01LC831LCF41LCH51LCM01LG831LGG41LGH31LGHE1LGM@1LK031LK?@1LK@31LKAD1LKB31LKC41LKCC1LKG41LKH31LKJD1LKK01LKO31LL001LO@31LOC@1LOD31LOF01LOFC1LOG@1LOH31LOO@1M0031M32@1M33F1M3841M3;@1M4011M4A21M5241M55C1M5601M5851M5=01MAHF1MBF01MBFF1MBH01MBHF1MBJ@1MD0F1MDG01MDGF1MDO01MH031MH201MH2C1MH@01MH@C1MHA@1MHB31MHB@1MHCC1MHD01MHDC1MHI@1MHJ31MHL01MHLC1MHM01MHMC1MHN01MI131MI1@1MI3C1MI401MI4C1MI501MI5C1MI601MI6C1MI801MI8C1MI9@1MI:31MI:@1MI;C1MI<01MI<C1MI=01MI=C1MI>01MI>C1MI?01MI?C1MI@01MI@C1MIA@1MIB31MIB@1MICC1MIE@1MIF31MII@1MIJ31MIL01MILC1MIN@1MIO31MIO@1MJ031MJ501MJ5C1MJ>01MJ@C1MJB01MJBC1MJE01MJEC1MJN01N4061N46@1O?H51O?M0200032DK@02DL032G0?02G0@32IJG02IJH32M?@@2M?H32MI?02O0032O8?03000332=5@32=8336AM0>0404>07H0"
+
+# The characters that are equal to more than one other character when the case has no meaning, as PCRE2 knows them, and those that have another case only in `LOWERCASE_RANGES` or `UPPERCASE_RANGES`. An entry
+# has a character and one of the others, or two times the character when it has none.
+const OTHER_CASES₈₅₈₈ = "0002;0003;0002;0089:0002C0003C0002C000;O0003;0002;0003;0089:0003C0002C0003C000;O0005E000LL0005E000ML0006500075000650089;0007500065000750089;0009@0009@0009A0009A000;O0002C000;O0003C000>4000>5000>4000>6000>5000>4000>5000>6000>6000>4000>6000>5000>7000>8000>7000>9000>8000>7000>8000>9000>9000>7000>9000>8000>:000>;000>:000><000>;000>:000>;000><000><000>:000><000>;000?A000?B000?A000?C000?B000?A000?B000?C000?C000?A000?C000?B000CG000CG000CL000CL000J5000LI000J5000MI000J5007MN000L@007NC000LB000MB000LB000N@000LE000ME000LE000OE000LH000MH000LH000NA000LH000OD000LI000J5000LI000MI000LI007MN000LJ000MJ000LJ000O@000LL0005E000LL000ML000M0000N0000M0000NF000M1000N1000M1000OA000M3000N2000M3000N3000M6000N6000M6000NE000M9000N9000M900896000M@007O3000MB000LB000MB000N@000ME000LE000ME000OE000MH000LH000MH000NA000MH000OD000MI000J5000MI000LI000MI007MN000MJ000LJ000MJ000O@000ML0005E000ML000LL000N0000M0000N0000NF000N1000M1000N1000OA000N2000M3000N2000N3000N3000M3000N3000N2000N6000M6000N6000NE000N9000M9000N900896000N@000LB000N@000MB000NA000LH000NA000MH000NA000OD000NE000M6000NE000N6000NF000M0000NF000N0000O@000LJ000O@000MJ000OA000M1000OA000N1000OD000LH000OD000MH000OD000NA000OE000LE000OE000ME0010B0011B0010B007400010D0011D0010D007410010N0011N0010N00742001110012100111007430011200122001120074400112007450011:0012:0011:007460011B0010B0011B007400011D0010D0011D007410011N0010N0011N00742001210011100121007430012200112001220074400122007450012:0011:0012:007460013200133001320074700133001320013300747007400010B007400011B007410010D007410011D007420010N007420011N00743001110074300121007440011200744001220074400745007450011200745001220074500744007460011:007460012:0074700132007470013300748019B:00748019B;007C0007C1007C0007DK007C1007C0007C1007DK007DK007C0007DK007C1007MN000J5007MN000LI007MN000MI007NC000L@007O3000M@00896000M900896000N90089:0002;0089:0003;0089;000650089;00075019B:00748019B:019B;019B;00748019B;019B:019NM019NM019O2019O201:J;01:J;01:J<01:J<01:K<01:K<01:K=01:K=01NH501NH601NH601NH503GJ003GJ003GJ103GJ103GJ803GJ803GJ903GJ903GJ:03GJ:03GJ;03GJ;03GJ=03GJ=03GJ>03GJ>03GJA03GJA03GJB03GJB03GK803GK803GK903GK903GK:03GK:03GK;03GK;03GK<03GK<03GK=03GK=03GK>03GK>03GK?03GK?03GKB03GKB03GKC03GKC03GKD03GKD03GKE03GKE03GKF03GKF03GKG03GKG03GKH03GKH03GKI03GKI03GKJ03GKJ03GKK03GKK03GKL03GKL03GKM03GKM03GKN03GKN03GKO03GKO"
+
+# The kinds of the nodes in the tree of a pattern.
+const NODE_CHARACTER₈₆₄₆ = 1
+const NODE_SET₈₆₄₇ = 2
+const NODE_SEQUENCE₈₆₄₄ = 3
+const NODE_CHOICE₈₆₆₃ = 4
+const NODE_GROUP₈₆₈₀ = 5
+const NODE_REPEAT₈₆₁₃ = 6
+const NODE_LOOK₈₆₂₁ = 7
+const NODE_ATOMIC₈₆₃₆ = 8
+const NODE_REFERENCE₈₅₆₆ = 9
+const NODE_PLACE₈₆₀₃ = 10
+const NODE_LINE_END₈₅₈₀ = 11
+
+# The places that a pattern can ask for: `^`, `$`, `\z`, `^` and `$` of each line, `\b` and `\B`.
+const PLACE_TEXT_START₈₆₁₆ = 1
+const PLACE_TEXT_END₈₇₄₉ = 2
+const PLACE_LAST₈₆₂₉ = 3
+const PLACE_LINE_START₈₇₁₆ = 4
+const PLACE_LINE_END₈₅₈₇ = 5
+const PLACE_WORD_EDGE₈₇₀₉ = 6
+const PLACE_NO_WORD_EDGE₈₅₈₅ = 7
+
+# How a repeat takes its characters: `*`, `*?` and `*+`.
+const REPEAT_LONG₈₅₇₈ = 0
+const REPEAT_SHORT₈₆₂₃ = 1
+const REPEAT_KEPT₈₆₇₆ = 2
+
+# The steps of a search. Behind the number of a step stand its values, in the order of the comment.
+# The character
+const STEP_CHARACTER₈₇₃₆ = 1
+
+# The set
+const STEP_SET₈₇₂₄ = 2
+
+# The step of the second way. The first way is the next step.
+const STEP_CHOICE₈₉₅₈ = 3
+
+# The step of the first way. The second way is the next step.
+const STEP_SHORT_CHOICE₈₆₈₅ = 4
+
+# The step
+const STEP_JUMP₈₅₇₃ = 5
+
+# The group that starts
+const STEP_GROUP_START₈₇₀₁ = 6
+
+# The group that ends
+const STEP_GROUP_END₈₅₉₄ = 7
+
+# The slot that gets the place
+const STEP_NOTE₈₆₁₁ = 8
+
+# The set, or `-1 - character`; the least count, the largest count or -1, and how it takes them
+const STEP_REPEAT₈₅₈₃ = 9
+
+# The place
+const STEP_PLACE₈₅₉₆ = 10
+
+# 1 for `(?=`, 2 for `(?!`, 3 for `(?<=` and 4 for `(?<!`; the count of the characters before; the step after it
+const STEP_LOOK₈₆₄₁ = 11
+
+# The step after it
+const STEP_ATOMIC₈₇₄₈ = 12
+
+# The group, and 1 when the case has no meaning
+const STEP_REFERENCE₈₇₁₁ = 13
+const STEP_LINE_END₈₇₁₉ = 14
+
+# The slot with the place where this pass began, the step where the loop starts, and how it takes the passes. A pass that read nothing ends the loop.
+const STEP_LOOP₈₆₅₃ = 15
+
+# The end of a look or of an atomic part
+const STEP_PART_END₈₆₅₄ = 16
+
+# The end of the pattern
+const STEP_END₈₅₇₉ = 17
+
+# A set of characters. The characters below 128 are bits, and the others are ranges and kinds.
+struct CharacterSet₈₆₀₈
+    low₈₅₉₃::UInt64
+    high₈₆₉₅::UInt64
+    # The first and the last character of each range, in turns.
+    ranges₈₇₃₇::Vector{Int}
+    # One bit for each kind: 1 an uppercase letter, 2 a lowercase one, 3 another letter, 4 a mark without a width, 5 a digit, 6 another number,
+    # 7 a character that joins, such as `_`, and 8 a space. The bit 0 stands for all other characters.
+    kinds₈₆₂₅::Int
+    # Whether the set has the characters from 128 on that are not in the ranges and the kinds. The bits have their final value.
+    is_negated₈₆₂₈::Bool
+end
+
+struct PatternNode₈₆₀₇
+    kind₈₇₄₇::Int
+    # The character, the set, the group or the place. For a look, the number of `STEP_LOOK`.
+    number₈₆₅₂::Int
+    least₈₇₂₇::Int
+    # The largest count of a repeat, or -1.
+    most₈₆₁₉::Int
+    # How a repeat takes its characters. For a reference, 1 when the case has no meaning.
+    mode₈₆₉₇::Int
+    parts₈₇₀₃::Vector{PatternNode}
+end
+
+struct Regex₈₅₇₂
+    pattern₈₆₈₂::String
+    # The flags in the order `imsx`.
+    flags₈₅₉₂::String
+    steps₈₇₁₂::Vector{Int}
+    sets₈₆₉₉::Vector{CharacterSet}
+    # The name of each group, and an empty text for a group without a name.
+    names₈₆₈₇::Vector{String}
+    # The count of the places that a search notes.
+    slot_count₈₇₄₂::Int
+    # Whether a match starts only at the start of the text.
+    is_anchored₈₆₇₉::Bool
+    # One bit for each byte that a match can start with. It has no numbers when a match can be empty.
+    first_bytes₈₅₉₅::Vector{UInt64}
+    # The only byte below 128 that a match can start with, or -1.
+    first_byte₈₆₃₂::Int
+    # A text that each match contains, or an empty one.
+    needed_text₈₇₁₈::String
+
+    function Regex₈₅₇₂(pattern::String, flags::String, steps::Vector{Int},
+                       sets::Vector{CharacterSet}, names::Vector{String}, slot_count::Int,
+                       is_anchored::Bool, first_bytes::Vector{UInt64}, first_byte::Int,
+                       needed_text::String)
+        return new(pattern, flags, steps, sets, names, slot_count, is_anchored, first_bytes,
+                   first_byte, needed_text)
+    end
+end
+
+function Regex₈₅₇₂(pattern::String, flags::String)
+    return make_pattern(pattern, flags)
+end
+
+function Regex₈₅₇₂(pattern::String)
+    return Regex(pattern, "")
+end
+
+function Regex₈₅₇₂(pattern::SubString{String})
+    return Regex(String(pattern), "")
+end
+
+function Regex₈₅₇₂(pattern::SubString{String}, flags::String)
+    return Regex(String(pattern), flags)
+end
+
+# What the read of a pattern knows at a place.
+mutable struct PatternReader₈₆₅₀
+    text₈₆₀₁::String
+    # The next byte.
+    place₈₉₅₇::Int
+    is_caseless₈₆₂₂::Bool
+    is_multiline₈₆₈₁::Bool
+    has_dot_all₈₆₄₈::Bool
+    is_extended₈₆₇₈::Bool
+    names₈₆₆₂::Vector{String}
+    sets₈₆₁₂::Vector{CharacterSet}
+    # The largest group that a reference names, and the offset for its error.
+    last_reference₈₉₅₃::Int
+    reference_offset₈₆₂₀::Int
+    # The offset of the first look behind a place without a limit, or -1.
+    endless_offset₈₆₉₁::Int
+end
+
+# A set that grows, before it becomes a `CharacterSet`.
+mutable struct SetMaker₈₆₃₃
+    low₈₇₁₀::UInt64
+    high₈₇₂₂::UInt64
+    ranges₈₅₉₈::Vector{Int}
+    kinds₈₇₄₅::Int
+end
+
+mutable struct StepWriter₈₇₀₀
+    steps₈₆₀₂::Vector{Int}
+    slot_count₈₅₆₉::Int
+end
+
+function make_pattern₈₇₃₉(pattern::String, flags::String)::Regex
+    for flag in flags
+        if flag == 'a'
+            error("Giulia has no flag `a` for a pattern")
+        elseif flag != 'i' && flag != 'm' && flag != 's' && flag != 'x'
+            throw(ArgumentError("unknown regex flag: $flag"))
+        end
+    end
+    check_pattern_text(pattern)
+    reader = PatternReader(pattern, 1, occursin('i', flags), occursin('m', flags),
+                           occursin('s', flags), occursin('x', flags), String[], CharacterSet[], 0,
+                           0, -1)
+    tree = read_choice!(reader, 0)
+    if reader.endless_offset >= 0
+        throw_pattern_error("length of lookbehind assertion is not limited", reader.endless_offset)
+    elseif reader.last_reference > length(reader.names)
+        throw_pattern_error("reference to non-existent subpattern", reader.reference_offset)
+    end
+    group_count = length(reader.names)
+    # Each group has its first and its last place, and the place where it waits for its end.
+    writer = StepWriter(Int[], 3 * group_count + 2)
+    write_steps!(writer, tree)
+    push!(writer.steps, STEP_END)
+    bytes = [UInt64(0), UInt64(0), UInt64(0), UInt64(0)]
+    first_byte = -1
+    if add_first_bytes!(bytes, reader.sets, tree)
+        bytes = UInt64[]
+    else
+        first_byte = find_only_byte(bytes)
+    end
+    return Regex(pattern, order_flags(flags), writer.steps, reader.sets, reader.names,
+                 writer.slot_count, starts_at_text_start(tree), bytes, first_byte,
+                 find_needed_text(tree))
+end
+
+function order_flags₈₇₀₄(flags::String)::String
+    ordered = ""
+    for flag in "imsx"
+        if occursin(flag, flags)
+            ordered = string(ordered, flag)
+        end
+    end
+    return ordered
+end
+
+function throw_pattern_error₈₇₃₁(reason::String, offset::Int)
+    error("PCRE compilation error: $reason at offset $offset")
+end
+
+function throw_missing_form₈₆₆₆(form::String)
+    error("Giulia has no `$form` in a pattern")
+end
+
+# A pattern has only whole characters, as in Julia.
+function check_pattern_text₈₆₃₈(pattern::String)::Nothing
+    place = 1
+    while place <= ncodeunits(pattern)
+        character, next = read_code(pattern, place)
+        if character == -1
+            throw_pattern_error("UTF-8 error: a byte that is no character", place - 1)
+        end
+        place = next
+    end
+    return nothing
+end
+
+# The code point at a place of a text and the place after it. It is -1 at the end and at a byte that belongs to no character.
+function read_code₈₇₄₃(text::S, place::Int)::Tuple{Int,Int} where {S<:AbstractString}
+    if place > ncodeunits(text)
+        return (-1, place)
+    end
+    byte = Int(codeunit(text, place))
+    if byte < 128
+        return (byte, place + 1)
+    end
+    return read_wide_code(text, place, byte)
+end
+
+# The same for a character whose first byte is 128 or more.
+function read_wide_code₈₆₆₈(text::S, place::Int,
+                            byte::Int)::Tuple{Int,Int} where {S<:AbstractString}
+    count = 1
+    if byte >= 240
+        count = 3
+    elseif byte >= 224
+        count = 2
+    end
+    if byte < 194 || byte > 244 || place + count > ncodeunits(text)
+        return (-1, place + 1)
+    end
+    number = byte & (63 >> count)
+    for index in 1:count
+        next = Int(codeunit(text, place + index))
+        if (next & 192) != 128
+            return (-1, place + 1)
+        end
+        number = (number << 6) | (next & 63)
+    end
+    if count == 2 && (number < 2048 || number >= 55296 && number <= 57343) ||
+       count == 3 && (number < 65536 || number > 1114111)
+        return (-1, place + 1)
+    end
+    return (number, place + count + 1)
+end
+
+function is_at_end₈₇₁₅(reader::PatternReader)::Bool
+    return reader.place > ncodeunits(reader.text)
+end
+
+# The next byte, or 0 at the end.
+function peek_byte₈₆₁₅(reader::PatternReader)::Int
+    return peek_byte(reader, 0)
+end
+
+function peek_byte₈₆₁₅(reader::PatternReader, offset::Int)::Int
+    if reader.place + offset > ncodeunits(reader.text)
+        return 0
+    end
+    return Int(codeunit(reader.text, reader.place + offset))
+end
+
+function has_next₈₆₈₈(reader::PatternReader, part::String)::Bool
+    return reader.place - 1 + ncodeunits(part) <= ncodeunits(reader.text) &&
+           has_bytes(reader.text, reader.place - 1, part)
+end
+
+function take_character!₈₆₅₉(reader::PatternReader)::Int
+    character, next = read_code(reader.text, reader.place)
+    reader.place = next
+    return character
+end
+
+function is_digit_byte₈₆₄₀(byte::Int)::Bool
+    return byte >= 48 && byte <= 57
+end
+
+# The parts between the signs `|`, up to the end or to a `)`.
+function read_choice!₈₇₄₄(reader::PatternReader, depth::Int)::PatternNode
+    if depth > 250
+        throw_pattern_error("parentheses are too deeply nested", reader.place - 1)
+    end
+    is_caseless = reader.is_caseless
+    is_multiline = reader.is_multiline
+    has_dot_all = reader.has_dot_all
+    is_extended = reader.is_extended
+    choices = PatternNode[]
+    push!(choices, read_sequence!(reader, depth))
+    while peek_byte(reader) == 124
+        reader.place = reader.place + 1
+        push!(choices, read_sequence!(reader, depth))
+    end
+    reader.is_caseless = is_caseless
+    reader.is_multiline = is_multiline
+    reader.has_dot_all = has_dot_all
+    reader.is_extended = is_extended
+    if length(choices) == 1
+        return choices[1]
+    end
+    return PatternNode(NODE_CHOICE, 0, 0, 0, 0, choices)
+end
+
+function read_sequence!₈₆₀₉(reader::PatternReader, depth::Int)::PatternNode
+    parts = PatternNode[]
+    while skip_ignored!(reader)
+        byte = peek_byte(reader)
+        if byte == 124
+            break
+        elseif byte == 41
+            if depth == 0
+                throw_pattern_error("unmatched closing parenthesis", reader.place)
+            end
+            break
+        elseif has_next(reader, "\\Q")
+            reader.place = reader.place + 2
+            while !is_at_end(reader) && !has_next(reader, "\\E")
+                push!(parts, make_character_node(reader, take_character!(reader)))
+            end
+            if !is_at_end(reader)
+                reader.place = reader.place + 2
+            end
+            if length(parts) > 0
+                read_repeat!(reader, parts)
+            end
+        else
+            count = length(parts)
+            read_item!(reader, parts, depth)
+            if length(parts) > count
+                read_repeat!(reader, parts)
+            end
+        end
+    end
+    if length(parts) == 1
+        return parts[1]
+    end
+    return PatternNode(NODE_SEQUENCE, 0, 0, 0, 0, parts)
+end
+
+# Goes over each `\E` without a `\Q`, each comment, and with the flag `x` over the spaces and the comments that start with `#`. The result says that the pattern goes on.
+function skip_ignored!₈₇₂₆(reader::PatternReader)::Bool
+    while !is_at_end(reader)
+        character, next = read_code(reader.text, reader.place)
+        if has_next(reader, "\\E")
+            reader.place = reader.place + 2
+        elseif has_next(reader, "(?#")
+            skip_comment!(reader)
+        elseif reader.is_extended && character == 35
+            while !is_at_end(reader) && take_character!(reader) != 10
+            end
+        elseif reader.is_extended && is_blank(character)
+            reader.place = next
+        else
+            return true
+        end
+    end
+    return false
+end
+
+function is_blank₈₇₀₆(character::Int)::Bool
+    return character == 32 || character >= 9 && character <= 13 || character == 133 ||
+           character == 8206 || character == 8207 || character == 8232 || character == 8233
+end
+
+function skip_comment!₈₇₂₃(reader::PatternReader)::Nothing
+    while !is_at_end(reader)
+        if take_character!(reader) == 41
+            return nothing
+        end
+    end
+    throw_pattern_error("missing ) after (?# comment", reader.place - 1)
+    return nothing
+end
+
+function make_leaf₈₅₇₀(kind::Int, number::Int)::PatternNode
+    return PatternNode(kind, number, 0, 0, 0, PatternNode[])
+end
+
+function make_character_node₈₉₅₆(reader::PatternReader, character::Int)::PatternNode
+    if reader.is_caseless && length(list_cases(character)) > 0
+        maker = make_set_maker()
+        add_range!(maker, character, character, true)
+        return add_set!(reader, maker, false)
+    end
+    return make_leaf(NODE_CHARACTER, character)
+end
+
+function make_set_maker₈₇₀₇()::SetMaker
+    return SetMaker(UInt64(0), UInt64(0), Int[], 0)
+end
+
+function add_set!₈₇₂₀(reader::PatternReader, maker::SetMaker, is_negated::Bool)::PatternNode
+    low = maker.low
+    high = maker.high
+    if is_negated
+        low = invert_bits(low)
+        high = invert_bits(high)
+    end
+    push!(reader.sets, CharacterSet(low, high, maker.ranges, maker.kinds, is_negated))
+    return make_leaf(NODE_SET, length(reader.sets))
+end
+
+function invert_bits₈₆₃₄(bits::UInt64)::UInt64
+    return xor(bits, UInt64(0) - UInt64(1))
+end
+
+# Adds the node of the next item to the parts. The item of flags, such as `(?i)`, has none.
+function read_item!₈₆₆₇(reader::PatternReader, parts::Vector{PatternNode}, depth::Int)::Nothing
+    start = reader.place
+    character = take_character!(reader)
+    if character == 40
+        read_group!(reader, parts, depth)
+    elseif character == 91
+        push!(parts, read_set!(reader))
+    elseif character == 92
+        push!(parts, read_escape!(reader))
+    elseif character == 94
+        if reader.is_multiline
+            push!(parts, make_leaf(NODE_PLACE, PLACE_LINE_START))
+        else
+            push!(parts, make_leaf(NODE_PLACE, PLACE_TEXT_START))
+        end
+    elseif character == 36
+        if reader.is_multiline
+            push!(parts, make_leaf(NODE_PLACE, PLACE_LINE_END))
+        else
+            push!(parts, make_leaf(NODE_PLACE, PLACE_TEXT_END))
+        end
+    elseif character == 46
+        maker = make_set_maker()
+        if !reader.has_dot_all
+            add_character!(maker, 10)
+        end
+        push!(parts, add_set!(reader, maker, true))
+    elseif character == 42 || character == 43 || character == 63
+        throw_pattern_error("quantifier does not follow a repeatable item", start)
+    elseif character == 123 && find_counts(reader, start)[3] > 0
+        least, most, next = find_counts(reader, start)
+        if most != -1 && most < least
+            throw_pattern_error("numbers out of order in {} quantifier", next - 2)
+        end
+        throw_pattern_error("quantifier does not follow a repeatable item", next - 1)
+    else
+        push!(parts, make_character_node(reader, character))
+    end
+    return nothing
+end
+
+# The two counts of `{2}`, `{2,}`, `{,3}` or `{2,3}` and the place after them. The place is 0 for another `{`, which is a character.
+function find_counts₈₇₅₁(reader::PatternReader, start::Int)::Tuple{Int,Int,Int}
+    text = reader.text
+    least, place = read_count(text, skip_blanks(text, start + 1))
+    place = skip_blanks(text, place)
+    most = least
+    if place <= ncodeunits(text) && codeunit(text, place) == UInt8(44)
+        most, place = read_count(text, skip_blanks(text, place + 1))
+        place = skip_blanks(text, place)
+        if least == -1 && most == -1
+            return (0, 0, 0)
+        end
+    elseif least == -1
+        return (0, 0, 0)
+    end
+    if place > ncodeunits(text) || codeunit(text, place) != UInt8(125)
+        return (0, 0, 0)
+    end
+    return (max(least, 0), most, place + 1)
+end
+
+function skip_blanks₈₅₈₆(text::String, start::Int)::Int
+    place = start
+    while place <= ncodeunits(text) &&
+          (codeunit(text, place) == UInt8(32) || codeunit(text, place) == UInt8(9))
+        place = place + 1
+    end
+    return place
+end
+
+# The number at a place and the place after it. The number is -1 when no digit stands there, and 65536 for each number that is too large.
+function read_count₈₆₁₈(text::String, start::Int)::Tuple{Int,Int}
+    number = -1
+    place = start
+    while place <= ncodeunits(text) && is_digit_byte(Int(codeunit(text, place)))
+        number = min(10 * max(number, 0) + Int(codeunit(text, place)) - 48, 65536)
+        place = place + 1
+    end
+    return (number, place)
+end
+
+# Reads the count after the last part, and puts a repeat in the place of this part.
+function read_repeat!₈₆₃₀(reader::PatternReader, parts::Vector{PatternNode})::Nothing
+    skip_ignored!(reader)
+    byte = peek_byte(reader)
+    start = reader.place
+    least = 0
+    most = -1
+    next = start + 1
+    if byte == 43
+        least = 1
+    elseif byte == 63
+        most = 1
+    elseif byte == 123
+        least, most, next = find_counts(reader, start)
+        if next == 0
+            return nothing
+        elseif max(least, most) > 65535
+            throw_pattern_error("number too big in {} quantifier", next - 2)
+        elseif most != -1 && most < least
+            throw_pattern_error("numbers out of order in {} quantifier", next - 2)
+        end
+    elseif byte != 42
+        return nothing
+    end
+    reader.place = next
+    skip_ignored!(reader)
+    mode = REPEAT_LONG
+    if peek_byte(reader) == 63
+        mode = REPEAT_SHORT
+        reader.place = reader.place + 1
+    elseif peek_byte(reader) == 43
+        mode = REPEAT_KEPT
+        reader.place = reader.place + 1
+    end
+    item = pop!(parts)
+    if item.kind == NODE_PLACE
+        throw_pattern_error("quantifier does not follow a repeatable item", next - 1)
+    end
+    push!(parts, PatternNode(NODE_REPEAT, 0, least, most, mode, [item]))
+    return nothing
+end
+
+function read_group!₈₆₄₃(reader::PatternReader, parts::Vector{PatternNode}, depth::Int)::Nothing
+    start = reader.place - 1
+    if peek_byte(reader) == 42
+        throw_missing_form("(*")
+    elseif peek_byte(reader) != 63
+        push!(reader.names, "")
+        push!(parts, finish_group!(reader, NODE_GROUP, length(reader.names), depth))
+        return nothing
+    end
+    reader.place = reader.place + 1
+    sign = peek_byte(reader)
+    next = peek_byte(reader, 1)
+    if sign == 58
+        reader.place = reader.place + 1
+        push!(parts, finish_group!(reader, NODE_SEQUENCE, 0, depth))
+    elseif sign == 62
+        reader.place = reader.place + 1
+        push!(parts, finish_group!(reader, NODE_ATOMIC, 0, depth))
+    elseif sign == 61
+        reader.place = reader.place + 1
+        push!(parts, finish_group!(reader, NODE_LOOK, 1, depth))
+    elseif sign == 33
+        reader.place = reader.place + 1
+        push!(parts, finish_group!(reader, NODE_LOOK, 2, depth))
+    elseif sign == 60 && (next == 61 || next == 33)
+        reader.place = reader.place + 2
+        number = 3
+        if next == 33
+            number = 4
+        end
+        push!(parts,
+              make_look_behind(reader, finish_group!(reader, NODE_LOOK, number, depth), start))
+    elseif sign == 60 && next == 42
+        throw_missing_form("(?<*")
+    elseif sign == 60 || sign == 39 || sign == 80 && next == 60
+        read_named_group!(reader, parts, depth)
+    elseif sign == 0 || sign == 41 || sign == 45 || sign == 105 || sign == 109 || sign == 115 ||
+           sign == 120
+        read_flags!(reader, parts, depth)
+    elseif sign == 42 || sign == 82 || sign == 38 || sign == 80 || sign == 40 || sign == 124 ||
+           sign == 43 || sign == 94 || sign == 110 || sign == 74 || sign == 85 || sign == 97 ||
+           sign == 91 || sign == 67 || is_digit_byte(sign)
+        throw_missing_form(string("(?", Char(sign)))
+    else
+        throw_pattern_error("unrecognized character after (? or (?-", reader.place)
+    end
+    return nothing
+end
+
+# The group `(?<name>…)`, `(?P<name>…)` or `(?'name'…)`.
+function read_named_group!₈₇₀₅(reader::PatternReader, parts::Vector{PatternNode},
+                               depth::Int)::Nothing
+    if peek_byte(reader) == 80
+        reader.place = reader.place + 1
+    end
+    stop = 62
+    if peek_byte(reader) == 39
+        stop = 39
+    end
+    reader.place = reader.place + 1
+    start = reader.place
+    if is_at_end(reader) || peek_byte(reader) == stop
+        throw_pattern_error("subpattern name expected", start - 1)
+    elseif is_digit_byte(peek_byte(reader))
+        throw_pattern_error("subpattern name must start with a non-digit", start)
+    end
+    while !is_at_end(reader)
+        character, next = read_code(reader.text, reader.place)
+        if !is_name_character(character)
+            break
+        end
+        reader.place = next
+    end
+    if reader.place == start
+        throw_pattern_error("subpattern name expected", start - 1)
+    elseif peek_byte(reader) != stop
+        throw_pattern_error("syntax error in subpattern name (missing terminator?)",
+                            reader.place - 1)
+    end
+    name = String(SubString(reader.text, start, prevind(reader.text, reader.place)))
+    reader.place = reader.place + 1
+    if name in reader.names
+        throw_pattern_error("two named subpatterns have the same name (PCRE2_DUPNAMES not set)",
+                            reader.place - 1)
+    end
+    push!(reader.names, name)
+    push!(parts, finish_group!(reader, NODE_GROUP, length(reader.names), depth))
+    return nothing
+end
+
+# A name has letters, digits and `_`.
+function is_name_character₈₅₉₀(character::Int)::Bool
+    if character < 0
+        return false
+    end
+    kind = find_character_kind(character)
+    return character == 95 || kind >= 1 && kind <= 3 || kind == 5
+end
+
+# The flags `(?i)`, which hold up to the end of the group around them, or `(?i:…)`.
+function read_flags!₈₇₄₆(reader::PatternReader, parts::Vector{PatternNode}, depth::Int)::Nothing
+    is_caseless = reader.is_caseless
+    is_multiline = reader.is_multiline
+    has_dot_all = reader.has_dot_all
+    is_extended = reader.is_extended
+    is_set = true
+    while !is_at_end(reader)
+        start = reader.place
+        character = take_character!(reader)
+        if character == 45 && is_set
+            is_set = false
+        elseif character == 105
+            reader.is_caseless = is_set
+        elseif character == 109
+            reader.is_multiline = is_set
+        elseif character == 115
+            reader.has_dot_all = is_set
+        elseif character == 120
+            reader.is_extended = is_set
+        elseif character == 41
+            return nothing
+        elseif character == 58
+            push!(parts, finish_group!(reader, NODE_SEQUENCE, 0, depth))
+            reader.is_caseless = is_caseless
+            reader.is_multiline = is_multiline
+            reader.has_dot_all = has_dot_all
+            reader.is_extended = is_extended
+            return nothing
+        elseif character == 45
+            throw_pattern_error("invalid hyphen in option setting", reader.place - 1)
+        elseif character == 74 || character == 85 || character == 97 || character == 110 ||
+               character == 114
+            throw_missing_form(string("(?", Char(character)))
+        else
+            throw_pattern_error("unrecognized character after (? or (?-", start)
+        end
+    end
+    throw_pattern_error("missing closing parenthesis", reader.place - 1)
+    return nothing
+end
+
+function finish_group!₈₅₇₆(reader::PatternReader, kind::Int, number::Int, depth::Int)::PatternNode
+    inner = read_choice!(reader, depth + 1)
+    if is_at_end(reader)
+        throw_pattern_error("missing closing parenthesis", reader.place - 1)
+    end
+    reader.place = reader.place + 1
+    return PatternNode(kind, number, 0, 0, 0, [inner])
+end
+
+# A look behind a place. Each way of it has a fixed count of characters, and ways with different counts become one look each.
+function make_look_behind₈₉₆₀(reader::PatternReader, node::PatternNode, start::Int)::PatternNode
+    ways = [node.parts[1]]
+    if ways[1].kind == NODE_CHOICE
+        ways = ways[1].parts
+    end
+    looks = PatternNode[]
+    has_one_width = true
+    for way in ways
+        width = compute_width(way)
+        if width == -1 && !has_endless_repeat(way)
+            error("Giulia has no look behind a place in a pattern, such as `(?<=a{1,3})`, when its length is not fixed")
+        elseif width == -1 && reader.endless_offset == -1
+            reader.endless_offset = start - 1
+        end
+        has_one_width = has_one_width && width == compute_width(ways[1])
+        push!(looks, PatternNode(NODE_LOOK, node.number, 0, 0, 0, [way]))
+    end
+    if has_one_width
+        return node
+    elseif node.number == 4
+        return PatternNode(NODE_SEQUENCE, 0, 0, 0, 0, looks)
+    end
+    return PatternNode(NODE_ATOMIC, 0, 0, 0, 0, [PatternNode(NODE_CHOICE, 0, 0, 0, 0, looks)])
+end
+
+function has_endless_repeat₈₆₅₅(node::PatternNode)::Bool
+    if node.kind == NODE_REPEAT && node.most == -1
+        return true
+    elseif node.kind == NODE_LOOK
+        return false
+    end
+    for part in node.parts
+        if has_endless_repeat(part)
+            return true
+        end
+    end
+    return false
+end
+
+# The count of the characters that each match of a node has, or -1.
+function compute_width₈₆₉₂(node::PatternNode)::Int
+    if node.kind == NODE_CHARACTER || node.kind == NODE_SET
+        return 1
+    elseif node.kind == NODE_PLACE || node.kind == NODE_LOOK
+        return 0
+    elseif node.kind == NODE_SEQUENCE || node.kind == NODE_GROUP || node.kind == NODE_ATOMIC
+        total = 0
+        for part in node.parts
+            width = compute_width(part)
+            if width == -1
+                return -1
+            end
+            total = total + width
+        end
+        return total
+    elseif node.kind == NODE_CHOICE
+        width = compute_width(node.parts[1])
+        for part in node.parts
+            if compute_width(part) != width
+                return -1
+            end
+        end
+        return width
+    elseif node.kind == NODE_REPEAT && node.least == node.most
+        width = compute_width(node.parts[1])
+        if width == -1
+            return -1
+        end
+        return width * node.least
+    end
+    return -1
+end
+
+# The kinds of `\w`, `\d` and `\s`, or of the characters that are not in them for an uppercase letter. It is 0 for another letter.
+function find_escaped_kinds₈₆₁₀(character::Int)::Int
+    if character == 119
+        return 254
+    elseif character == 87
+        return 257
+    elseif character == 100
+        return 32
+    elseif character == 68
+        return 479
+    elseif character == 115
+        return 256
+    elseif character == 83
+        return 255
+    end
+    return 0
+end
+
+function read_escape!₈₅₉₇(reader::PatternReader)::PatternNode
+    if is_at_end(reader)
+        throw_pattern_error("\\ at end of pattern", reader.place - 1)
+    end
+    character = take_character!(reader)
+    kinds = find_escaped_kinds(character)
+    if kinds != 0
+        maker = make_set_maker()
+        add_kinds!(maker, kinds)
+        return add_set!(reader, maker, false)
+    elseif character == 98
+        return make_leaf(NODE_PLACE, PLACE_WORD_EDGE)
+    elseif character == 66
+        return make_leaf(NODE_PLACE, PLACE_NO_WORD_EDGE)
+    elseif character == 65
+        return make_leaf(NODE_PLACE, PLACE_TEXT_START)
+    elseif character == 90
+        return make_leaf(NODE_PLACE, PLACE_TEXT_END)
+    elseif character == 122
+        return make_leaf(NODE_PLACE, PLACE_LAST)
+    elseif character == 82
+        return make_leaf(NODE_LINE_END, 0)
+    elseif character >= 49 && character <= 57
+        return read_reference!(reader, character)
+    end
+    return make_character_node(reader, read_escaped_character!(reader, character))
+end
+
+# A reference such as `\1`. A larger number without a group before it is the code of a character, with at most three digits from 0 to 7.
+function read_reference!₈₆₃₅(reader::PatternReader, character::Int)::PatternNode
+    start = reader.place
+    number = character - 48
+    while is_digit_byte(peek_byte(reader))
+        number = min(10 * number + peek_byte(reader) - 48, 100000)
+        reader.place = reader.place + 1
+    end
+    if number < 10 || character >= 56 || number <= length(reader.names)
+        if number > reader.last_reference
+            reader.last_reference = number
+            reader.reference_offset = reader.place - 1
+        end
+        mode = 0
+        if reader.is_caseless
+            mode = 1
+        end
+        return PatternNode(NODE_REFERENCE, number, 0, 0, mode, PatternNode[])
+    end
+    reader.place = start - 1
+    return make_character_node(reader, read_octal!(reader, 3))
+end
+
+function read_octal!₈₆₉₈(reader::PatternReader, limit::Int)::Int
+    number = 0
+    for index in 1:limit
+        byte = peek_byte(reader)
+        if byte < 48 || byte > 55
+            break
+        end
+        number = 8 * number + byte - 48
+        reader.place = reader.place + 1
+    end
+    return number
+end
+
+# The character of an escape that stands for one, such as `\n` or `\x41`.
+function read_escaped_character!₈₉₅₉(reader::PatternReader, character::Int)::Int
+    if character == 110
+        return 10
+    elseif character == 114
+        return 13
+    elseif character == 116
+        return 9
+    elseif character == 101
+        return 27
+    elseif character == 97
+        return 7
+    elseif character == 102
+        return 12
+    elseif character == 48
+        return read_octal!(reader, 2)
+    elseif character == 120
+        return read_hexadecimal!(reader, character, 2)
+    elseif character == 117
+        return read_hexadecimal!(reader, character, 4)
+    elseif character == 85
+        return character
+    elseif character == 67 || character == 71 || character == 72 || character == 75 ||
+           character == 78 || character == 80 || character == 86 || character == 88 ||
+           character == 99 || character == 103 || character == 104 || character == 107 ||
+           character == 111 || character == 112 || character == 118
+        throw_missing_form(string("\\", Char(character)))
+    elseif character >= 65 && character <= 90 || character >= 97 && character <= 122 ||
+           is_digit_byte(character)
+        throw_pattern_error("unrecognized character follows \\", reader.place - 1)
+    end
+    return character
+end
+
+# The character with the next digits as its number, or the letter itself when they are not all there.
+function read_hexadecimal!₈₆₀₆(reader::PatternReader, character::Int, count::Int)::Int
+    number = 0
+    for offset in 0:(count - 1)
+        byte = peek_byte(reader, offset)
+        if is_digit_byte(byte)
+            number = 16 * number + byte - 48
+        elseif byte >= 97 && byte <= 102
+            number = 16 * number + byte - 87
+        elseif byte >= 65 && byte <= 70
+            number = 16 * number + byte - 55
+        else
+            return character
+        end
+    end
+    reader.place = reader.place + count
+    if number >= 55296 && number <= 57343
+        throw_pattern_error("disallowed Unicode code point (>= 0xd800 && <= 0xdfff)",
+                            reader.place - 1)
+    end
+    return number
+end
+
+function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
+    next = find_named_set(reader)[2]
+    if next > 0
+        if peek_byte(reader) == 58
+            throw_pattern_error("POSIX named classes are supported only within a class", next - 1)
+        end
+        throw_pattern_error("POSIX collating elements are not supported", next - 1)
+    end
+    maker = make_set_maker()
+    is_negated = peek_byte(reader) == 94
+    if is_negated
+        reader.place = reader.place + 1
+    end
+    is_first = true
+    while true
+        if is_at_end(reader)
+            throw_pattern_error("missing terminating ] for character class", reader.place - 1)
+        end
+        character = take_character!(reader)
+        if character == 93 && !is_first
+            break
+        end
+        is_first = false
+        if character == 91 && read_named_set!(reader, maker)
+            continue
+        elseif character == 92
+            if has_next(reader, "Q") || has_next(reader, "E")
+                throw_missing_form("[\\Q")
+            end
+            character = read_set_escape!(reader)
+            if character < 0
+                add_kinds!(maker, -character)
+                if starts_range(reader)
+                    throw_pattern_error("invalid range in character class", reader.place)
+                end
+                continue
+            end
+        end
+        last = character
+        if starts_range(reader)
+            reader.place = reader.place + 1
+            last = take_character!(reader)
+            if last == 92
+                last = read_set_escape!(reader)
+                if last < 0
+                    throw_pattern_error("invalid range in character class", reader.place - 1)
+                end
+            elseif last == 91 && find_named_set(reader)[2] > 0
+                throw_pattern_error("invalid range in character class",
+                                    find_named_set(reader)[2] - 1)
+            end
+            if last < character
+                throw_pattern_error("range out of order in character class", reader.place - 1)
+            end
+        end
+        add_range!(maker, character, last, reader.is_caseless)
+    end
+    return add_set!(reader, maker, is_negated)
+end
+
+# Whether a `-` stands here that makes a range with the character behind it.
+function starts_range₈₅₆₇(reader::PatternReader)::Bool
+    return peek_byte(reader) == 45 && peek_byte(reader, 1) != 93 &&
+           reader.place < ncodeunits(reader.text)
+end
+
+# The character of an escape in a set, or the kinds of a class such as `\w` with a minus before them.
+function read_set_escape!₈₅₉₁(reader::PatternReader)::Int
+    if is_at_end(reader)
+        throw_pattern_error("\\ at end of pattern", reader.place - 1)
+    end
+    character = take_character!(reader)
+    kinds = find_escaped_kinds(character)
+    if kinds != 0
+        return -kinds
+    elseif character == 98
+        return 8
+    elseif character >= 49 && character <= 55
+        reader.place = reader.place - 1
+        return read_octal!(reader, 3)
+    elseif character == 56 || character == 57
+        return character
+    elseif character == 65 || character == 66 || character == 82 || character == 88 ||
+           character == 90 || character == 122
+        throw_pattern_error("escape sequence is invalid in character class", reader.place - 1)
+    end
+    return read_escaped_character!(reader, character)
+end
+
+# A set by its name, such as `[:alpha:]`. The place is behind the first `[`.
+function read_named_set!₈₇₃₅(reader::PatternReader, maker::SetMaker)::Bool
+    kinds, next = find_named_set(reader)
+    if next == 0
+        return false
+    elseif peek_byte(reader) != 58
+        throw_pattern_error("POSIX collating elements are not supported", next - 1)
+    elseif kinds == -1
+        throw_pattern_error("unknown POSIX class name", next - 1)
+    elseif kinds == 0
+        throw_missing_form(string("[", SubString(reader.text, reader.place, next - 1)))
+    end
+    add_kinds!(maker, kinds)
+    reader.place = next
+    return true
+end
+
+# The kinds of the set whose name starts here, and the place after it. The place is 0 when no name starts here, and the kinds are those of `find_named_kinds`.
+function find_named_set₈₇₂₅(reader::PatternReader)::Tuple{Int,Int}
+    sign = peek_byte(reader)
+    if sign != 58 && sign != 46 && sign != 61
+        return (0, 0)
+    end
+    text = reader.text
+    size = ncodeunits(text)
+    place = reader.place + 1
+    while place < size &&
+          (Int(codeunit(text, place)) != sign || codeunit(text, place + 1) != UInt8(93))
+        byte = Int(codeunit(text, place))
+        following = Int(codeunit(text, place + 1))
+        if byte == 93 || byte == 91 && following == sign
+            return (0, 0)
+        elseif byte == 92 && (following == 93 || following == 92)
+            place = place + 1
+        end
+        place = place + 1
+    end
+    if place >= size
+        return (0, 0)
+    end
+    next = place + 2
+    if sign != 58
+        return (0, next)
+    end
+    start = reader.place + 1
+    is_negated = codeunit(text, start) == UInt8(94)
+    if is_negated
+        start = start + 1
+    end
+    kinds = find_named_kinds(String(SubString(text, start, prevind(text, place))))
+    if is_negated && kinds > 0
+        kinds = 511 - kinds
+    end
+    return (kinds, next)
+end
+
+# The kinds of the characters in a set such as `[:alpha:]`. The result is 0 for a set that Giulia does not have, and -1 for one that does not exist.
+function find_named_kinds₈₆₅₇(name::String)::Int
+    if name == "alpha"
+        return 14
+    elseif name == "digit"
+        return 32
+    elseif name == "alnum"
+        return 110
+    elseif name == "upper"
+        return 2
+    elseif name == "lower"
+        return 4
+    elseif name == "space"
+        return 256
+    elseif name == "word"
+        return 254
+    elseif name in ("ascii", "blank", "cntrl", "graph", "print", "punct", "xdigit")
+        return 0
+    end
+    return -1
+end
+
+function add_character!₈₆₇₇(maker::SetMaker, character::Int)::Nothing
+    if character < 64
+        maker.low = maker.low | (UInt64(1) << character)
+    elseif character < 128
+        maker.high = maker.high | (UInt64(1) << (character - 64))
+    else
+        push!(maker.ranges, character)
+        push!(maker.ranges, character)
+    end
+    return nothing
+end
+
+function add_range!₈₆₇₂(maker::SetMaker, first::Int, last::Int, is_caseless::Bool)::Nothing
+    for character in first:min(last, 127)
+        add_character!(maker, character)
+    end
+    if last >= 128
+        push!(maker.ranges, max(first, 128))
+        push!(maker.ranges, last)
+    end
+    if is_caseless
+        for character in first:last
+            for other in list_cases(character)
+                add_character!(maker, other)
+            end
+        end
+    end
+    return nothing
+end
+
+function add_kinds!₈₆₀₄(maker::SetMaker, kinds::Int)::Nothing
+    for character in 0:127
+        if ((kinds >> find_character_kind(character)) & 1) == 1
+            add_character!(maker, character)
+        end
+    end
+    maker.kinds = maker.kinds | kinds
+    return nothing
+end
+
+# The kind of a character: a number from 0 to 8, as in `CharacterSet`.
+function find_character_kind₈₇₃₃(character::Int)::Int
+    if character < 128
+        return find_simple_kind(character)
+    end
+    entry = read_table_number(CHARACTER_KINDS,
+                              5 * find_table_entry(CHARACTER_KINDS, 5, 16 * character + 15) - 4)
+    kind = entry % 16
+    if kind == 9
+        # Uppercase and lowercase letters stand here in turns, and the first one is an uppercase one.
+        return 1 + (character - entry ÷ 16) % 2
+    end
+    return kind
+end
+
+# The same for a character of ASCII, or for -1.
+function find_simple_kind₈₆₄₉(character::Int)::Int
+    if character >= 97 && character <= 122
+        return 2
+    elseif character >= 65 && character <= 90
+        return 1
+    elseif is_digit_byte(character)
+        return 5
+    elseif character == 95
+        return 7
+    elseif character == 32 || character >= 9 && character <= 13
+        return 8
+    end
+    return 0
+end
+
+# The other characters that are equal to a character when the case has no meaning.
+function list_cases₈₇₅₀(character::Int)::Vector{Int}
+    cases = Int[]
+    if character < 128 &&
+       !(character >= 65 && character <= 90 || character >= 97 && character <= 122)
+        return cases
+    end
+    entry = find_table_entry(OTHER_CASES, 10, character)
+    if entry == 0 || read_table_number(OTHER_CASES, 10 * entry - 9) != character
+        lower = Int(change_case(LOWERCASE_RANGES, character))
+        upper = Int(change_case(UPPERCASE_RANGES, character))
+        if lower != character
+            push!(cases, lower)
+        elseif upper != character
+            push!(cases, upper)
+        end
+        return cases
+    end
+    while entry > 0 && read_table_number(OTHER_CASES, 10 * entry - 9) == character
+        other = read_table_number(OTHER_CASES, 10 * entry - 4)
+        if other != character
+            push!(cases, other)
+        end
+        entry = entry - 1
+    end
+    return cases
+end
+
+function has_wide_kind₈₆₂₆(set::CharacterSet)::Bool
+    return set.is_negated || length(set.ranges) > 0 || set.kinds != 0
+end
+
+# Whether each match starts at the start of the text.
+function starts_at_text_start₈₅₈₄(node::PatternNode)::Bool
+    if node.kind == NODE_PLACE
+        return node.number == PLACE_TEXT_START
+    elseif node.kind == NODE_CHOICE
+        for part in node.parts
+            if !starts_at_text_start(part)
+                return false
+            end
+        end
+        return true
+    elseif node.kind == NODE_SEQUENCE || node.kind == NODE_GROUP || node.kind == NODE_ATOMIC
+        return length(node.parts) > 0 && starts_at_text_start(node.parts[1])
+    end
+    return false
+end
+
+function add_first_byte!₈₇₁₇(bytes::Vector{UInt64}, byte::Int)::Nothing
+    index = (byte >> 6) + 1
+    bytes[index] = bytes[index] | (UInt64(1) << (byte & 63))
+    return nothing
+end
+
+# Adds each byte that a match of the node can start with. The result says that the node can match an empty text.
+function add_first_bytes!₈₅₇₁(bytes::Vector{UInt64}, sets::Vector{CharacterSet},
+                              node::PatternNode)::Bool
+    if node.kind == NODE_CHARACTER
+        add_first_byte!(bytes, Int(codeunit(string(Char(node.number)), 1)))
+        return false
+    elseif node.kind == NODE_SET
+        set = sets[node.number]
+        bytes[1] = bytes[1] | set.low
+        bytes[2] = bytes[2] | set.high
+        if has_wide_kind(set)
+            bytes[3] = invert_bits(UInt64(0))
+            bytes[4] = bytes[3]
+        end
+        return false
+    elseif node.kind == NODE_LINE_END
+        for byte in 10:13
+            add_first_byte!(bytes, byte)
+        end
+        bytes[4] = invert_bits(UInt64(0))
+        return false
+    elseif node.kind == NODE_CHOICE
+        can_be_empty = false
+        for part in node.parts
+            if add_first_bytes!(bytes, sets, part)
+                can_be_empty = true
+            end
+        end
+        return can_be_empty
+    elseif node.kind == NODE_REPEAT
+        return add_first_bytes!(bytes, sets, node.parts[1]) || node.least == 0
+    elseif node.kind == NODE_SEQUENCE || node.kind == NODE_GROUP || node.kind == NODE_ATOMIC
+        for part in node.parts
+            if !add_first_bytes!(bytes, sets, part)
+                return false
+            end
+        end
+        return true
+    end
+    return true
+end
+
+# The only byte of the set when it is below 128, or -1.
+function find_only_byte₈₇₂₁(bytes::Vector{UInt64})::Int
+    found = -1
+    for byte in 0:255
+        if ((bytes[(byte >> 6) + 1] >> (byte & 63)) & UInt64(1)) == UInt64(1)
+            if found != -1 || byte >= 128
+                return -1
+            end
+            found = byte
+        end
+    end
+    return found
+end
+
+# The longest row of characters that each match contains.
+function find_needed_text₈₆₈₉(tree::PatternNode)::String
+    rows = [IOBuffer()]
+    add_needed_rows!(rows, tree)
+    longest = ""
+    for row in rows
+        text = String(take!(row))
+        if ncodeunits(text) > ncodeunits(longest)
+            longest = text
+        end
+    end
+    return longest
+end
+
+function add_needed_rows!₈₆₆₅(rows::Vector{IOBuffer}, node::PatternNode)::Nothing
+    if node.kind == NODE_CHARACTER
+        print(rows[end], Char(node.number))
+    elseif node.kind == NODE_SEQUENCE || node.kind == NODE_GROUP
+        for part in node.parts
+            add_needed_rows!(rows, part)
+        end
+    else
+        push!(rows, IOBuffer())
+    end
+    return nothing
+end
+
+function write_steps!₈₇₃₂(writer::StepWriter, node::PatternNode)::Nothing
+    steps = writer.steps
+    if node.kind == NODE_CHARACTER
+        add_step!(steps, STEP_CHARACTER, node.number)
+    elseif node.kind == NODE_SET
+        add_step!(steps, STEP_SET, node.number)
+    elseif node.kind == NODE_PLACE
+        add_step!(steps, STEP_PLACE, node.number)
+    elseif node.kind == NODE_LINE_END
+        push!(steps, STEP_LINE_END)
+    elseif node.kind == NODE_REFERENCE
+        add_step!(steps, STEP_REFERENCE, node.number)
+        push!(steps, node.mode)
+    elseif node.kind == NODE_SEQUENCE
+        for part in node.parts
+            write_steps!(writer, part)
+        end
+    elseif node.kind == NODE_GROUP
+        add_step!(steps, STEP_GROUP_START, node.number)
+        write_steps!(writer, node.parts[1])
+        add_step!(steps, STEP_GROUP_END, node.number)
+    elseif node.kind == NODE_CHOICE
+        write_choice!(writer, node)
+    elseif node.kind == NODE_LOOK
+        add_step!(steps, STEP_LOOK, node.number)
+        push!(steps, compute_look_width(node))
+        write_part!(writer, node.parts[1])
+    elseif node.kind == NODE_ATOMIC
+        push!(steps, STEP_ATOMIC)
+        write_part!(writer, node.parts[1])
+    else
+        write_repeat!(writer, node)
+    end
+    return nothing
+end
+
+function add_step!₈₆₃₁(steps::Vector{Int}, step::Int, value::Int)::Nothing
+    push!(steps, step)
+    push!(steps, value)
+    return nothing
+end
+
+# The step after a part, and then the steps of the part.
+function write_part!₈₆₄₅(writer::StepWriter, part::PatternNode)::Nothing
+    push!(writer.steps, 0)
+    after = length(writer.steps)
+    write_steps!(writer, part)
+    push!(writer.steps, STEP_PART_END)
+    writer.steps[after] = length(writer.steps) + 1
+    return nothing
+end
+
+function write_choice!₈₉₅₅(writer::StepWriter, node::PatternNode)::Nothing
+    steps = writer.steps
+    jumps = Int[]
+    for (index, part) in enumerate(node.parts)
+        if index == length(node.parts)
+            write_steps!(writer, part)
+        else
+            add_step!(steps, STEP_CHOICE, 0)
+            second = length(steps)
+            write_steps!(writer, part)
+            add_step!(steps, STEP_JUMP, 0)
+            push!(jumps, length(steps))
+            steps[second] = length(steps) + 1
+        end
+    end
+    for jump in jumps
+        steps[jump] = length(steps) + 1
+    end
+    return nothing
+end
+
+function write_repeat!₈₉₆₁(writer::StepWriter, node::PatternNode)::Nothing
+    steps = writer.steps
+    item = node.parts[1]
+    if item.kind == NODE_CHARACTER || item.kind == NODE_SET
+        number = item.number
+        if item.kind == NODE_CHARACTER
+            number = -1 - number
+        end
+        add_step!(steps, STEP_REPEAT, number)
+        add_step!(steps, node.least, node.most)
+        push!(steps, node.mode)
+        return nothing
+    elseif node.mode == REPEAT_KEPT
+        write_steps!(writer,
+                     PatternNode(NODE_ATOMIC, 0, 0, 0, 0,
+                                 [PatternNode(NODE_REPEAT, 0, node.least, node.most, REPEAT_LONG,
+                                              node.parts)]))
+        return nothing
+    end
+    choice = STEP_CHOICE
+    if node.mode == REPEAT_SHORT
+        choice = STEP_SHORT_CHOICE
+    end
+    count = node.least
+    if node.most == -1 && count > 0
+        # The last pass that must be there is the first one of the loop.
+        count = count - 1
+    end
+    for index in 1:count
+        write_steps!(writer, item)
+        check_step_count(steps)
+    end
+    if node.most == -1
+        ways = length(steps) + 2
+        if node.least == 0
+            add_step!(steps, choice, 0)
+        end
+        writer.slot_count = writer.slot_count + 1
+        slot = writer.slot_count
+        start = length(steps) + 1
+        add_step!(steps, STEP_NOTE, slot)
+        write_steps!(writer, item)
+        add_step!(steps, STEP_LOOP, slot)
+        add_step!(steps, start, node.mode)
+        if node.least == 0
+            steps[ways] = length(steps) + 1
+        end
+    else
+        ends = Int[]
+        for index in 1:(node.most - node.least)
+            add_step!(steps, choice, 0)
+            push!(ends, length(steps))
+            write_steps!(writer, item)
+            check_step_count(steps)
+        end
+        for place in ends
+            steps[place] = length(steps) + 1
+        end
+    end
+    return nothing
+end
+
+# A repeat such as `((ab){1000}){1000}` would need more memory than each pattern has in Julia.
+function check_step_count₈₆₇₁(steps::Vector{Int})::Nothing
+    if length(steps) > 1000000
+        error("PCRE compilation error: regular expression is too large at offset 0")
+    end
+    return nothing
+end
+
+# The count of the characters before the place of a look, which is the same for each way of it.
+function compute_look_width₈₆₈₄(node::PatternNode)::Int
+    if node.number < 3
+        return 0
+    end
+    part = node.parts[1]
+    if part.kind == NODE_CHOICE
+        return compute_width(part.parts[1])
+    end
+    return compute_width(part)
+end
+
+function Base.:(==)(pattern::Regex, other::Regex)::Bool
+    return pattern.pattern == other.pattern && pattern.flags == other.flags
+end
+
+function Base.isequal(pattern::Regex, other::Regex)::Bool
+    return pattern == other
+end
+
+function Base.hash(pattern::Regex, seed::UInt64)::UInt64
+    return hash(pattern.pattern, hash(pattern.flags, seed))
+end
+
+function Base.show(io::IO, pattern::Regex)
+    print(io, "r\"")
+    write_raw_text(io, pattern.pattern)
+    print(io, "\"", pattern.flags)
+end
+
+# Writes a text as it stands between the quotes of `r"…"`: a quote gets a `\` before it, and each `\` directly before a quote or before the end stands two times.
+function write_raw_text₈₅₇₇(io::IO, text::String)
+    count = 0
+    for character in text
+        if character == '"'
+            print(io, repeat("\\", count + 1))
+        end
+        print(io, character)
+        if character == '\\'
+            count = count + 1
+        else
+            count = 0
+        end
+    end
+    print(io, repeat("\\", count))
+end

@@ -7,6 +7,8 @@
 > ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is built: the owner approved its design on 2026-12-23,
 > and its parts came to `main` from 2026-12-24 on ([section 21](#21-the-deterministic-tests-step-3)). The last one is the second half of part 2, the files that stay open. The owner approved its land on 2026-12-24.
 > The owner approved the design of step 6 for one thread on 2026-12-25, and this step now comes before step 5 ([section 23](#23-tasks-between-the-requests-step-6-on-one-thread)). It is the last of five language plans for the port of the projectured editor.
+>
+> **The order with the other plans (the owner, 2026-12-27):** step 5 takes what a thread owns from the design of [the memory with threads](../../documentation/design/memory-with-threads.md) and makes no other. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 
@@ -1517,7 +1519,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A function that a test of Giulia calls in a copy of the run process has an empty standard input. The input of this process is the request.
     - Tests: `test/OutsideTest.jl` has the wait with pipes, the environment and the texts of both outputs in a run, an instance, a report and an executable.
   - [x] **The library:** the streams, `ENV`, `homedir` and `getpid` ([library.md](../../documentation/package/library/library.md#the-standard-streams)). `withenv` and a loop over `ENV` need the type `Pair`, which part 3 of the plan
-    of the memory brings. So these two come after it. The facts of the build:
+    of the memory brings. So these two came after it. The facts of the build:
     - **One read for each kind of input.** The group `library/stream.gl` has the abstract type `InputStream` above `IOStream` and `StandardInput`. A type gives `has_byte!`, `move_bytes!` and `read_up_to!`, and `read`, `readline`,
       `readlines`, `readuntil` and `eof` are methods with a type parameter on top of these three. The pipes and the sockets of parts 2 and 4 use them too.
     - `eachline(stdin)` gives each line when the loop asks for it, and `eachline` of a file still gives an array.
@@ -1528,9 +1530,24 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - The comparisons `files` (48,000 actions) and `library` (1,360,000 calls) show no difference.
     - Of 38 random faults in `Constant.gl`, `StructConstantTest` finds 29 and `ReaderComparisonTest` 2 more. The faults that both missed gave two new cases and one new text for the readers. Six others change nothing that a program sees.
     - A test that reads `ENV` or `stdin` or asks `getpid()` without the statement has an error at this step. A test that only writes to `stdout`, `stderr` or `devnull` needs no statement.
-  - [ ] **`withenv` and the loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks them now.
+  - [x] **`withenv`, and four small functions beside it** (branch `environment-functions`, 2026-12-27): `addenv` and `setenv` with pairs or a dictionary, `path_separator`, `which` and `isexecutable`. The facts of the build:
+    - Giulia has no modules, so `Sys.which` is `which` and `Base.Filesystem.path_separator` is `path_separator`. The converter will write the short name.
+    - A call can not select a method by the types inside a tuple. So `setenv` takes each tuple and checks its values one by one.
+    - Stock Julia takes `addenv(command, texts)` for an array of `SubString` and then throws a `MethodError`. Here the array must be a `Vector{String}`.
+    - `addenv` works on a `Dict`, which keeps the first order of the names. Before, it searched the whole list for each name.
+    - `withenv` gives back only the variables of its pairs, also after an exception. When a change of a variable itself throws, the changes before it stay, as in Julia.
+    - **`showerror` of a `SystemError` gives the text of Julia.** Before, it printed the fields. The user said yes to this part on 2026-12-27. The words are a table of 134 texts in the library, beside that for an `IOError`. A call of `strerror` would be an effect of C:
+      a test that shows an exception of an open type could then need `declares(outside_effect)`. `test/FileTest.jl` compares each number from -3 to 140, three other numbers and a value in the third field with stock Julia.
+    - Tests: three new functions in `test/ProcessTest.jl` compare 32 commands with a changed environment, 38 results with `withenv`, and 74 searches for a program with stock Julia. The short comparisons `library` (235,000 calls) and `files` (48,000 actions) show no difference.
+  - [x] **`username()`** (branch `user-name`, 2026-12-27), which Julia has as `Sys.username`. The editor calls it at one place, when a person saves a version of a document. The user said yes to this part on 2026-12-27. The facts of the build:
+    - It calls `getpwuid_r` of C with the number of the effective user, as the library libuv does for Julia. The memory for the texts starts with 2,000 bytes and doubles when they need more.
+    - The texts are in memory that C gives, and not in an array. Nothing keeps an array alive while the program copies the name.
+    - A user that is not in the list of the system gives the `IOError` of Julia, `getpw: no such file or directory (ENOENT)`.
+    - `test/LibraryOutsideTest.jl` compares this user, each user of `/etc/passwd` and a number without a user with stock Julia. There the memory starts with 1 byte. A test that fails shows no name of a user.
+    - `homedir()` without `HOME` still throws. Julia reads the folder from the same list, so `find_user_name` is the place for it when a program needs this case.
+  - [ ] **The loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks it now. The whole editor does not use it.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
-    Four small things lack: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`.
+    Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
   It has four pieces. The facts of the build stand at each one, and each choice there is one of the assistant:
@@ -1543,7 +1560,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - The new name `:lseek` is not in the design: a program and an open `IOStream` share one place in the file, so the stream must move there before the start of the program and ask for it afterwards. The design had `:read`, and `:pread` with a place below 0 does it.
     - `vfork` and `execvp` start a program, and not a function of a C library.
     - A program that writes to file 1 or 2 in a run of the server gets a pipe, and its text goes to the output of the run ([runtime.md](../../documentation/package/runtime/runtime.md#the-programs-that-a-program-starts)). This is not in the design.
-  - [x] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair waits for the type `Pair`. These parts of Julia stay out, because the editor
+  - [x] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair came with `withenv` in part 1. These parts of Julia stay out, because the editor
     does not use them: `&`, `cpus`, `uid`, `gid`, and `kill` with a number of a process. The facts of the build:
     - `EachLine` has a type parameter for its stream, so `eachline` of a command gives each line when the loop asks for it.
     - A program goes on at the place of an `IOStream`, also when the stream holds bytes. In stock Julia the program needs a `flush`, and a stream with a used line gives it nothing.

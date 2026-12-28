@@ -1,7 +1,7 @@
 # A call without a meaning in the language asks the library
 
-> **Status (2026-12-27):** the steps 1 to 3 are done on the local branch `call-without-a-meaning`. Step 4 and the land are open. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
-> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The owner approved the build of the steps 1 and 2 on 2026-12-26 ("Yes, start to build steps 1 and 2"), and step 3 on 2026-12-27 ("Yes"), on the local branch, without a land and without a push. The land needs a word of the owner. The facts come from the code of `main`
+> **Status (2026-12-27):** all steps are done and on `main` (10a525f4c). **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
+> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The owner approved the build of the steps 1 and 2 on 2026-12-26 ("Yes, start to build steps 1 and 2"), and step 3 on 2026-12-27 ("Yes"), on the local branch, without a land and without a push. The owner approved the land on 2026-12-27 ("Yes"). The facts come from the code of `main`
 > 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
 
 ## 1. The problem
@@ -133,7 +133,7 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
     counts the items of these lists too.
   - **The branch needs a new seed.** The seed in git starts a clone of 36cedecda, but the clone then compiles the changed compiler again, and `CloneTest` needs 529 G instructions, with a limit of 490 G. The seed comes after the last merge with `main`.
   - **Not in this step:** `max`, `min`, `maximum` and `minimum` of texts and tuples end with a `MethodError`, as before. `isless` makes one general method possible. `isless` of two tuples with the same names is missing too.
-- [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
+- [x] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
   - The documents are done: [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation), [library.md](../../documentation/package/library/library.md#the-order-of-values) and
     [decision 264](../../documentation/design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method).
   - `main` 99f4183c4 is merged. The new seed (95b739f0d) has 5,392 functions in 5,218,997 bytes, and a second clone writes the same bytes. `CloneTest` passes with 90 % of its limit, and `SeedTest` passes. The exact rows with this seed are those of step 3.
@@ -144,7 +144,9 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
   - **The land has the word of the owner** (2026-12-27, "yes to all questions, including the lands and the push"), with 3.76 % more instructions for the compile of the compiler and 1.70 % more memory for it. The seed of the repair
     (5159c99bf) has 5,392 functions in 5,218,933 bytes. Its exact rows: 3.77 % more instructions (15,959 million) and 1.81 % more memory (502,572 kB). The memory moves between 502,060 and 502,572 kB with the same code,
     which is 1.70 to 1.81 % more than `main`.
-  - Five records have their new values. The one of "the compiler as a file compiles its source, instructions" has the word of the owner. Open: the land.
+  - Five records have their new values. The one of "the compiler as a file compiles its source, instructions" has the word of the owner.
+  - **The land:** the first run at GitHub was red in one test only, line 212 of `TestRunTest.jl`: 20 tests with a limit of 0.15 s each all ended as too late. The limit now comes from the speed of the machine (8895d8df2). The second run was green, with
+    the repair of `HolderTest` (5f14ec62e) in the same land, and `main` moved to 10a525f4c on 2026-12-27.
 
 ## 7. The decisions
 

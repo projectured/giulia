@@ -1463,6 +1463,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     if target.kind == NODE_FIELD
         add_field_steps!(facts, checker, target)
     end
+    given = value
     value = place_value!(facts, checker, value, type, target.type, source)
     if target.kind == NODE_FIELD && find_field_struct(checker.program, target.children[1].type) == 0
         # The run process gets the value in a box, and writes it into the field.
@@ -1473,6 +1474,15 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_index_throws!(facts, checker, target)
     end
     add_placed_throws!(facts, checker, type, target.type, node)
+    changed = 0
+    if converts_by_method(checker.program, type, target.type)
+        # A part of a tuple, as in `disc.count, disc.radius = 1, value`, has no call of `%placed` in the tree. The code calls the method when the run process asks for it.
+        given = place_value!(facts, checker, given, type, NAME_ANY, source)
+        changed = add_call_step!(facts, checker, target, get_change_slot(checker.program.names), [0, given])
+    end
+    if changed != 0 && object != 0
+        add_step!(facts, STEP_STORE, object, changed, node)
+    end
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
         # The compiler does not know the field of an open use, so the whole object changes.
@@ -1482,6 +1492,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     if target.kind == NODE_FIELD && target.children[1].type != 0 && find_field_struct(checker.program, target.children[1].type) == 0
         # The run process changes the value into the type of the field, which can be each type of numbers.
+        add_change_call!(facts, checker, type, value, node)
         for exception in [NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
             add_throw!(facts, checker, exception, node)
         end
@@ -1793,6 +1804,7 @@ function add_found_write_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     add_open_step!(facts, STEP_OPEN_USE, slot, node.number)
     placed = place_value!(facts, checker, value, value_type, NAME_ANY, source)
+    add_change_call!(facts, checker, value_type, placed, node)
     struct_type = find_field_struct(program, type)
     if struct_type != 0
         field_types = get_layout!(checker, struct_type).field_types
@@ -2333,6 +2345,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = add_value_steps!(facts, checker, node.children[1])
         if node.name == CHANGED_VALUE
             value = place_value!(facts, checker, value, node.children[1].type, NAME_ANY, node)
+            add_change_call!(facts, checker, node.children[1].type, value, node)
             add_run_change!(facts, checker, node)
             add_make!(facts, checker, node.type, node)
             return value
@@ -2360,12 +2373,25 @@ function add_run_change!(facts::LocalFacts, checker::FunctionChecker, node::Node
     add_open_step!(facts, STEP_OPEN_USE, get_number!(checker.program.names, "convert"), node.number)
 end
 
+# The code calls a method of `convert` for a value of the type `found` in a place whose type only the run knows (`find_change_slot`).
+function add_change_call!(facts::LocalFacts, checker::FunctionChecker, found::Int, value::Int, node::Node)
+    slot = find_change_slot(checker.program, found)
+    if slot != 0
+        start_step!(facts, STEP_CALL, 0, 0, slot, node.number)
+        push!(facts.call_values, 0)
+        push!(facts.call_values, value)
+    end
+end
+
 # The code makes an array or a struct of a type that only the run knows. The run process changes each value into the type of its place.
 function add_run_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     add_make!(facts, checker, node.type, node)
     value = add_new_value!(facts, 0, node)
     for child in node.children
         add_held_value!(facts, checker, get_argument(child), value, NAME_ANY, node)
+        if node.kind != NODE_ARRAY
+            add_change_call!(facts, checker, get_argument(child).type, 0, node)
+        end
     end
     if length(node.children) > 0
         add_run_change!(facts, checker, node)
@@ -2813,6 +2839,16 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return add_joined_text_steps!(facts, checker, node)
     elseif name == NAME_SHOWN || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
         return add_shown_steps!(facts, checker, node)
+    elseif name == NAME_NEEDED_TYPE
+        add_shown_steps!(facts, checker, node)
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
+    elseif name == NAME_CHANGE
+        add_value_steps!(facts, checker, node.children[1])
+        value = place_value!(facts, checker, add_value_steps!(facts, checker, node.children[2]), node.children[2].type, NAME_ANY, node)
+        add_run_change!(facts, checker, node)
+        add_make!(facts, checker, NAME_CONVERT, node)
+        return value
     elseif name == NAME_DROP
         add_value_steps!(facts, checker, node.children[1])
         return 0
@@ -4841,7 +4877,7 @@ function check_declared_end!(checker::FunctionChecker)
     if place != 0
         word = get_text(names, find_declaration(names, body, FACT_ENDS).children[1].name)
         add_declaration_warning!(checker, body, FACT_ENDS, combine_texts(["the ", word, " does not show that the method ends: ",
-            get_text(names, members[place]), " is in a cycle of calls without a measure or a depth"]))
+            get_text(names, get_shown_convert(names, members[place])), " is in a cycle of calls without a measure or a depth"]))
     end
 end
 
@@ -4867,7 +4903,7 @@ function check_number_calls!(checker::FunctionChecker, statement::Node, expressi
     for step in 1:length(steps.kinds)
         if steps.kinds[step] == STEP_CALL && has_number(members, steps.slots[step])
             insert_check_error!(checker, find_node(statement, steps.nodes[step]), combine_texts([user, " can not call ",
-                get_text(names, steps.slots[step]), ", which is in the cycle of calls of the method"]))
+                get_text(names, get_shown_convert(names, steps.slots[step])), ", which is in the cycle of calls of the method"]))
         end
     end
 end
@@ -5039,7 +5075,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         end
     elseif kind == STEP_CALL && summaries[facts.places[step]].is_known
         summary = summaries[facts.places[step]]
-        method = get_text(names, facts.slots[step])
+        method = get_text(names, get_shown_convert(names, facts.slots[step]))
         outside = compute_changed_objects(solution, facts, step, summary.array_changed) & kept
         if !is_each_field_in(summary.fields, facts.declared_fields)
             outside = outside | (compute_changed_objects(solution, facts, step, summary.changed) & kept)
@@ -5070,7 +5106,7 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     if step >= 1 && step <= length(facts.kinds)
         node = find_node(tree, facts.nodes[step])
         if has_method_step(facts.kinds[step])
-            cause = combine_texts([get_text(names, get_shown_slot(names, facts.slots[step])), describe_no(fact, true)])
+            cause = combine_texts([get_text(names, get_shown_convert(names, get_shown_slot(names, facts.slots[step]))), describe_no(fact, true)])
         elseif is_make_step(facts.kinds[step])
             name = get_number!(names, facts.fields[step])
             cause = describe_make(names, facts.kinds[step], name)

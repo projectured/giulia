@@ -65,6 +65,7 @@ static const char *made_type_refusal = "a type that no text of the program names
 void allow_made_types(void) { made_type_refusal = NULL; }
 void refuse_made_types(const char *reason) { made_type_refusal = reason; }
 bool has_made_types(void) { return made_count > 0; }
+static bool is_program_fixed(void) { return !made_type_refusal; }
 
 // What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
 enum { KEY_BRACES = 1, KEY_UNION, KEY_TUPLE, KEY_NAMED_TUPLE, KEY_OPEN_TUPLE };
@@ -1051,7 +1052,7 @@ static KeptTypes *kept_types;
 // are not the same value for `===`. `method` is the word after the entry of the method.
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count) {
     TypeSet found[PARAMETER_LIMIT] = {0};
-    fits_method(table, method, types, count, NULL, found);
+    fits_method(table, method, types, count, NULL, found, NULL);
     int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
         if (found[index].count == 1 && is_part_value(found[index].types[0])) {
@@ -1118,13 +1119,22 @@ static char *find_first_value(char **table, int64_t type, char *nothing) {
     return is_type_below(table, get_type(nothing), type, NULL) ? nothing : NULL;
 }
 
+// A value of a list needs a method of `convert`. The code changes this value in the list and calls the function again.
+static void *ask_for_value(char **table, int64_t index) {
+    get_machine(table)->needed_value = index;
+    return NULL;
+}
+
 // A struct of a type from the values of its first fields, which it converts as `new` of Julia does. When a field has no value, `nothing` stands behind the values.
 static char *make_struct(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     char *converted[part->count + 1];
     mark_type(table, type);
-    for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
+    for (int64_t index = 0; index < count; index++) {
+        converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
+        if (!converted[index]) return ask_for_value(table, index);
+    }
     char *object = make_object(table, type, description->size);
     memset(object, 0, description->size);
     for (int64_t index = 0; index < part->count; index++) {
@@ -1209,7 +1219,10 @@ static Array *collect_values(char **table, int64_t type, char *const *values, in
     int64_t element = find_julia_part(description)->count;
     char *converted[count + 1];
     mark_type(table, type);
-    for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, element, values[index], types);
+    for (int64_t index = 0; index < count; index++) {
+        converted[index] = convert_value(table, element, values[index], types);
+        if (!converted[index]) return ask_for_value(table, index);
+    }
     Array *array = make_undefined_array(table, type, count, description->size, NULL);
     for (int64_t index = 0; index < count; index++) write_open_value(table, element, array->elements + index * description->size, converted[index]);
     return array;
@@ -1220,6 +1233,19 @@ static char *take_source_part(char **table, const SourceWalk *walk) {
     if (walk->inline_type) return make_open_value(table, walk->inline_type, walk->value);
     if (is_address_kind(find_julia_part((const TypeDescription *)table[walk->type])->kind)) return (char *)walk->value;
     return make_open_value(table, walk->type, walk->value);
+}
+
+// A part of a list in a place of a type. The code can not change a value inside of the list.
+static char *convert_part(char **table, int64_t type, char *part, const int64_t *types) {
+    char *converted = convert_value(table, type, part, types);
+    if (converted) return converted;
+    get_machine(table)->needed_type = NULL;
+    char name[TYPE_NAME_ROOM];
+    Operand operand = read_operand(table, part);
+    write_type_name(table, name, &operand);
+    snprintf(fault_text, sizeof fault_text, "a method of `convert` changes no part of a list such as `rest...` in an array yet, and a value of `%s` needs one to be `%s`; push each part into the array",
+             name, name_type(table, type));
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
 // An array of a type with the parts that the lists give, or with the type that these values give. The first walk reads each part, so a list without a value for an
@@ -1243,7 +1269,7 @@ static Array *collect_list(char **table, int64_t type, int64_t empty, int64_t co
     char *place = array->elements;
     for (SourceWalk walk = start; find_next_source_part(table, &walk); place += description->size) {
         if (walk.type == element && !walk.inline_type && !holds_objects) memcpy(place, walk.value, description->size);
-        else write_open_value(table, element, place, convert_value(table, element, take_source_part(table, &walk), types));
+        else write_open_value(table, element, place, convert_part(table, element, take_source_part(table, &walk), types));
     }
     return array;
 }

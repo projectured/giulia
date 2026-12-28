@@ -5,7 +5,7 @@
 // `compiler/TypeQuestion.gl` has the same numbers.
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
                     TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
-                    TYPE_QUESTION_WITHOUT_BRACES };
+                    TYPE_QUESTION_WITHOUT_BRACES, TYPE_QUESTION_NUMBER, TYPE_QUESTION_NEEDED };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -129,6 +129,23 @@ static int64_t find_type_name(char **table, int64_t type) {
     return find_name_symbol(table, name, (int64_t)strlen(name));
 }
 
+// The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself. The run makes a union that the program does not have.
+static int64_t find_type_without_nothing(char **table, int64_t type) {
+    int64_t needed = find_needed_type(table, type);
+    if (needed || is_any_type(table, type)) return needed ? needed : type;
+    const int64_t *list = get_type_list((const TypeDescription *)table[type]);
+    FormTypes members = {0};
+    for (int64_t index = 1; index <= list[0]; index++)
+        if (find_julia_part((const TypeDescription *)table[list[index]])->kind != VALUE_NOTHING) add_union_member(table, &members, list[index]);
+    if (members.count == list[0]) {
+        free(members.items);
+        return type;
+    }
+    needed = find_union(table, &members);
+    if (ready_count < made_count) complete_new_types(table);
+    return needed;
+}
+
 // `nameof(f)` for the type of a function: the name in `typeof(f)`.
 static int64_t find_function_name(char **table, int64_t type) {
     static const char START[] = "typeof(";
@@ -164,6 +181,8 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         check_type_value(table, part->type);
         return (int64_t)asked;
     case TYPE_QUESTION_WITHOUT_BRACES: return find_type_without_braces(table, part->type, other_type);
+    case TYPE_QUESTION_NUMBER: return part->type;
+    case TYPE_QUESTION_NEEDED: return (int64_t)table[find_type_without_nothing(table, part->type)];
     default: fail("the code asks an unknown question about a type");
     }
 }

@@ -73,7 +73,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
 | [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
 | [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slots of an exact code and of a general code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
-| [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter |
+| [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter; and the second check of a function with a blocked call, which decides which of its errors stay |
 | [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, those where a general code stops because it names a type parameter, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Val.gl](../../../compiler/Val.gl) | `Val(x)` and `Val{K}`: the type of such a call, the value that a type parameter stands for, and the 8 bytes of a `Val` |
@@ -107,6 +107,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [FieldNumber.gl](../../../compiler/FieldNumber.gl) | the field with a number, as in `getfield(label, 1)`: its check and its code |
 | [TypeQuestion.gl](../../../compiler/TypeQuestion.gl) | the questions about a type, such as `nameof`, `supertype`, `<:` and `subtypes`: their check, the answers of the compiler, their code, and the lists of types that only the run process reads |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
+| [PlacedValue.gl](../../../compiler/PlacedValue.gl) | the value of a place that a method of `convert` changes: the call that the check puts around the value, and the code of this call at the place |
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |

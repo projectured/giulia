@@ -31,7 +31,8 @@ commands in `~/shop`.
 | `store.sqlite-wal`, `store.sqlite-shm` | the most recent changes to the database, not yet written to `store.sqlite` |
 | `code-1`, `code-2`, … | the compiled machine code of your program; only the newest file is in use |
 | `server/` | the compiled server of this store |
-| `giulia` | the command for this store |
+| `giulia` | the command for this store, which also runs its server |
+| `tools/` | the tools for instances |
 
 Everything else in the folder is run-time state, such as locks and sockets, which the server recreates when it needs it. Do not edit or delete files in the
 store. In particular, never delete `store.sqlite-wal`: it can hold most of your program. [store.md](../package/server/store.md) describes every
@@ -262,8 +263,8 @@ safe, and so is every edit that is already a commit in git. Run `store/giulia sh
 
 ## Moving to a new version of Giulia
 
-A store keeps the server that it was created with, even after you update the clone. To move to a new version, create a new store and load your
-branches from git: see [setup-guide.md](setup-guide.md#a-store-of-another-version).
+A store keeps the server and the `giulia` that it was created with, even after you update the clone. To move to a new version, create a new store and
+load your branches from git: see [setup-guide.md](setup-guide.md#a-store-of-another-version).
 
 ## See also
 

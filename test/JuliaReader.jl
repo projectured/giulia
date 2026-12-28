@@ -377,9 +377,13 @@ function describe_type(type)
     return isempty(parts) ? describe_name(type.args[1]) : string(describe_name(type.args[1]), "{", join(parts, ","), "}")
 end
 
-"What stands in the braces of a type: a type, a limit such as `<:Item`, or a value such as the symbol of `Val{:dark}`."
+"What stands in the braces of a type: a type, a limit such as `<:Item`, or a value such as the symbol of `Val{:dark}` and of `Val{Symbol(\"a+b\")}`."
 function describe_type_part(part)
     (part isa Union{Int,Bool} || is_symbol(part)) && return describe_value(part)
+    if Meta.isexpr(part, :call, 2) && part.args[1] === :Symbol && part.args[2] isa String
+        check(!Base.isidentifier(part.args[2]))
+        return string("Symbol(", repr(part.args[2]), ")")
+    end
     return Meta.isexpr(part, :(<:), 1) ? "<:" * describe_type(only(part.args)) : describe_type(part)
 end
 

@@ -119,7 +119,7 @@ This plan does not plan these again. It names them, because the converter needs 
 | calls with open values, a type as a function, a type with a part from a variable (10 definitions) | [plan B](a-call-selects-its-method-when-the-program-runs.md), its step 4.5 is open |
 | a list or a set from a rule, `zip`, `pairs`, `@view`, `strip`, `replace`, `unique!` and the other functions of its table (42 definitions) | [plan A](the-language-gets-the-values-of-julia.md), parts 4.2, 4.3, 5.2 and 5.3 |
 | matrices: `Array` and `undef` in the refused list are one struct with a matrix (15 definitions) | plan A, part 4.5 |
-| **regular expressions** (14 definitions). They are no simple form: they need the library PCRE2, a value for a pattern, one for a match, and a rule for the facts of a call of C | plan A, part 4.5 |
+| **regular expressions** (14 definitions). They are no simple form: they need an engine in the library, a value for a pattern, one for a match, and the literal `r"…"` | plan A, part 4.5 |
 | `a ? b : c`, a block as a value, a function without `return` | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 4 steps |
 | the same answer for each order of the methods | [the compiler names all](the-compiler-names-all-and-never-picks-one.md) |
 | `stdout` | [the tasks, files and processes](a-program-has-tasks-files-and-processes.md) |
@@ -326,19 +326,21 @@ The trial is the branch `computed-constants-trial` (2026-12-27): this branch wit
 - **The copy of a constant uses no memory of C.** An end by the time limit in the middle of `malloc` could damage it. The copies have their places in the memory that a search uses for its open work.
 - **The constants can take a quarter of the memory of a run,** 1 GB of 4 GB.
 
-**The size of an executable.** The numbers are those of the run process with `--small`, without a program:
+**The size of an executable,** measured on 2026-12-27 after the merge of `main` with `commands` (`main` is 9d828cfd2, this branch is d75e0e3d1). The file only gives a number, as in the measure tool:
 
-| Runtime | Bytes | Against `main` | Code over the last page limit |
+| | `main` | This branch | The branch with `-z noseparate-code` |
 |---|---:|---:|---:|
-| `main` (80c05cd08) | 284,944 | | |
-| `commands` | 289,040 | + 1 page | |
-| this branch | 289,040 | + 1 page | |
-| the trial | 297,232 | + 3 pages | 393 bytes |
+| the file with `--small`, bytes | 290,907 | 299,099 (+2.8 %) | 295,003 (+1.4 %) |
+| the file without `--small`, bytes | 331,867 | 340,059 (+2.5 %) | 335,963 (+1.2 %) |
+| `giulia`, bytes | 861,624 | 879,152 (+2.0 %) | 875,056 (+1.6 %) |
+| from the start to the end, the middle one of 1,200 runs | 0.225 ms | 0.245 ms | 0.225 ms |
+| the same, instructions | 234,900 | 235,249 (+0.15 %) | 235,068 |
+| page faults of one run | 100 | 102 | 97 |
 
-- The parts add up, and the read-only data also passes a page limit. So after `commands`, this branch costs two pages: 8 kB, 2.8 % of the row "the size of a file that only gives a number, with `--small`". Its limit is 1 %.
-- The code of the constants became 1.5 kB smaller with the new copy and the mark `RARE`. This did not reach the page limit.
-- *Two options can give more back.* Both belong to no step of this plan. The linker option `-z noseparate-code` puts the parts into the file without the space between them: 289,040 bytes for the trial, two pages less. The option `-fno-asynchronous-unwind-tables` leaves out the tables that
-  only a debugger reads: 260,368 bytes, 12 % less.
+- The branch costs two pages of 4 kB in each file. The code is 1,449 bytes over a page limit, and the read-only data 528 bytes. The code of the constants became 1.5 kB smaller with the new copy and the mark `RARE`, and this did not reach the limit.
+- Four rows of `measure/record.tsv` get more than their limit of 1 %: the two files, `giulia`, and the small run process in `giulia`.
+- *Two options can give more back.* Both belong to no step of this plan, and the owner decides. The linker option `-z noseparate-code` puts the parts into the file without the space between them. The code and the read-only data then share a page that can run, and the start and the memory stay the same.
+  The option `-fno-asynchronous-unwind-tables` leaves out the tables that only a debugger reads: 12 % less, but a fault in the C code then has no list of its calls.
 
 **`NewServerTest` failed one time under load** (2026-12-27, `all(>(0), values(hits))` at line 4003, with 3, 0 and 3 hits). The check sends `SIGKILL` to a `collect` at random times, and each of three moments must get a hit in 40 tries. The moment without a hit was the short write into the store. The
 file passed two times alone and one time in the trial. If it fails again, it gets a number and a repair.
@@ -567,11 +569,212 @@ I checked each form at 3e5588f5c. *List* is the count of the 209 definitions of 
 
 - *The other way:* all rules of Julia. Then `a == b` with open values can give a `Bool` or `missing`, so each open comparison of each program gets an open result. It can still come later, because only an end of the run changes.
 
-**P12. An own method of `convert` works at each place where a number changes its type today:** a field, an element, a written result type.
+**P12. An own method of `convert` works at each place where a number changes its type today:** a field, an element, a written result type. *Decided on 2026-12-27:* it follows both rules of Julia, so a written `convert(T, x)` uses it too.
 
-- *The other way:* only the written call `convert(T, x)`. It is smaller, but it gives two rules for one thing.
-- A method whose value fits the type already, such as `convert(::Type{Shape}, ::Circle)`, is refused. Else each place with a `Shape` must ask for it.
-- *Edits:* today each place that needs a conversion without a method has an error. So a new method changes only places with an error, and the record of their question finds them.
+- **At a place,** Julia does `x isa T ? x : convert(T, x)`. So a value that fits asks for no method, and a value that does not fit asks for one. A list then also changes its type there: with the field `values::Vector{Float64}`, `Row([1])` makes
+  `[1.0]`. Giulia refuses this today.
+- **A written `convert(T, x)`** selects its method as each other call does. A value that fits comes back as it is, a number changes, a list becomes a new list of the type, and for the others an own method decides. `T` can be a written type, a type
+  parameter or a type that only the run knows. `with(SCOPED => x)` always asks for the method, as in Julia.
+- **No method is refused because its value fits the type already,** such as `convert(::Type{Shape}, ::Circle)`. A place with a `Shape` does not ask for it, and the written call selects it. *Rejected on 2026-12-27:* the refusal, whose reason was that each such
+  place must ask.
+- *The other way:* only the written call `convert(T, x)`. It is smaller, but it gives two rules for one thing. *Rejected on 2026-12-27.*
+- **No own method between two types of the language,** such as `convert(::Type{Int}, ::String)`, with the answer of `has_language_meaning` in `compiler/OpenOperation.gl` (branch `call-without-a-meaning`).
+- *Edits:* a place whose types the compiler knows has an error today when it needs a conversion without a method. So a new method changes only places with an error, and the record of their question finds them. A value of an open type is different: its place compiles, and
+  throws a `MethodError` in the run. So the run must find the new method, and the record of a test must have this question. A new method that wins a written call compiles the callers of this call again, as each method does.
+
+#### How step 5 is built
+
+Written on 2026-12-27, before the code. These points are proposals of the assistant, inside P12. The facts come from the code of `main` 10a525f4c, and no program ran for them.
+
+**What happens today.** `find_placed_type` in [Subtype.gl](../../compiler/Subtype.gl) knows one conversion: a number, a `Bool` or a `Char` becomes another one. `fits_place` refuses each other value of an exact type, as an error of the edit. For a value of an
+open type, `convert_value` in [OpenOperation.h](../../runtime/OpenOperation.h) does the same in the run. It throws a `MethodError`, or it ends the run when Julia has a conversion that Giulia lacks.
+
+**The idea: a place that needs a conversion is a call.** The compiler writes `placed(Vector{Float64}, items)` for such a place. This is a method of the language with a tree, as `isless(a, b)` is the tree of `a < b`:
+
+```julia
+function placed(::Type{T}, value)::T where {T}      # a made method; no program can call it
+    if value isa T
+        return value
+    end
+    return convert(T, value)::T
+end
+```
+
+- **Each analysis of the compiler sees a call:** the effects, the exceptions, the record of a test, the methods that an executable needs, and the callers. A conversion that only the code writer knows would need a special case in each of them.
+- **`convert` is a function of the language** with one meaning: a value that fits comes back, and a number changes. Each other call asks for a method ([decision 264](../../documentation/design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method)).
+- **The library has the methods of Julia** for a list, a dictionary, a set, a pair, a tuple and a text, such as `convert(::Type{Vector{T}}, items::AbstractVector) where {T}`. So the compiler learns no list.
+- **For a place with `nothing`,** such as `Union{Nothing,Radius}`, the call asks for `Radius`, as Julia does. A place with another union asks for the union itself: `convert(::Type{CollectionDocument}, items::AbstractVector)` of the editor is such a method.
+- **A place of today keeps its code.** A value that fits, and a number, need no call. So the machine code of a program without an own conversion does not change, and the exact measures show it.
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | **A made method for the type of the place** | one rule for all places; exact and open values have the same tree | one function more for each pair of a place and a value that does not fit |
+| B | The code writer adds the call at each place | no made function | about ten places write a value, and each analysis must learn the hidden call |
+| C | The reader writes `convert(T, x)` at each place | the tree shows it | the reader does not know the types, so each place of each program gets a call |
+
+**The parts.** Each one is a commit with its tests, and the step lands as a whole.
+
+- [x] **5.1: the written call `convert(T, x)`,** and methods of `convert` in a program. `T` is a type in the text, a type parameter, or a type that only the run knows. A method between two types of the language is refused when the language computes a call that it takes.
+- [x] **5.2: the places whose type the compiler knows:** a field, an element, `push!`, an assignment of both, a written result type, and `new`. For `with(SCOPED => x)`, the call is `convert` itself, because Julia always asks there.
+- [x] **5.3: the places that only the run finds:** `items[1] = x`, `push!(items, x)` and `object.name = x` for an open `items` or `object`, and a struct or a list whose type the run makes. The run process writes nothing for a value that needs a
+  method: it names the type of the place and returns. The code then calls the slot `language %placed(Type, Any)` with this type and the value, and asks the run process again with the result.
+  - *Decided on 2026-12-27:* a call from the run process to the code of the program is rejected. The walk of the calls that wait goes from code to code ([WaitingCalls.c](../../runtime/WaitingCalls.c)), so it can not pass a function of the run process
+    in the middle. A stop, an exception or a search for free memory in the method of the program would then see a wrong chain.
+  - The question and the second try cost code only at a place whose type the run finds. A place whose type the compiler knows calls `%placed` directly.
+  - A part of a list such as `Item[first, rest...]` that needs a method ends the run with a limit of the language. The run process puts these parts together itself.
+- [x] **5.4: the methods of the library,** with random values of 12 types beside stock Julia, at places and in written calls.
+- [x] **5.5: the documents and a decision** ([decision 281](../../documentation/design/architecture-decisions.md#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). The two sessions of the converter get the word with the land, so that `convert_value` of the converter goes.
+
+**The land:** the branch lands as a pair with `computed-constants`, with one seed. **The owner** approved this rule for the waiting branches of the compiler on 2026-12-27. The coordinator put the corrections of the faults 177 and 237 (`hidden-errors`) into the same seed. The pair needs its own word for the land.
+
+**What the code of 5.1 and 5.2 decided.** These points are decisions of the assistant, on 2026-12-27:
+
+- **`convert(T, x)` of the language is a listed method,** `language convert(T, X)`, and no operation of the run process. So the selection of a method in the run chooses between it and the methods of the program, as for each other call.
+- **A method such as `convert(::Type{Radius}, value)` takes also a `Radius`,** and so does the method of Julia for a value that has the type. None of the two accepts fewer types, so `convert(Radius, Radius(1.0))` is an error in Julia and here. A
+  second listed method, `language convert(Type{#1}, #1)`, stands for that method of Julia. The selection never calls it alone.
+- **`convert(Union{Nothing,Radius}, 1)` calls `convert(Radius, 1)`,** and the function `%needed_type` gives the type without `Nothing` for a type that only the run knows.
+- **The check puts the call around the value.** The place `disc.radius = 1` becomes `disc.radius = %placed(Radius, 1)`. Each pass of the check takes the call away and decides again, because the type of the value can grow.
+- **The code writes the value first and the call at the place.** Julia computes all values of an array and of a struct before it changes the first one. `new(a, b)`, `push!` and `return` change each value where it is.
+- **A scoped value has its own function,** `%converted`, without the test whether the value fits, because `with` of Julia asks `convert` for each value.
+- **A part of a tuple has no node for its value,** as in `disc.radius, count = (1, 2)`. So its code asks the run process, as a place does whose type only the run finds, and calls `%placed` when the run process names the type.
+
+**What the code of 5.3 decided.** These points are decisions of the assistant, on 2026-12-27:
+
+- **The question is a loop.** The code asks the run process to write the value. When the run process names a type, the code calls `%placed` with this type and the value, and asks again with the result. A struct whose type the run makes can name a type for each field, one after the other.
+- **The loop is in the code only when a method of `convert` can run at a place,** and the call of `%placed` is a caller of the selection. So a new method of `convert` compiles the open places again. After 5.4 the library has such methods, so each open place has the loop.
+- **The widest type of `Type{Box{T}}` is `Type{<:Box}`,** and that of `Type{Tuple{A,B}}` is `Type{<:Tuple}`. The type `Type` was too wide: `convert(Type{Float64}, Real)` then counted `convert(::Type{Box{T}}, value)` as a method that can run, although no `Box` is a `Float64`.
+- **`convert(T, value)` with a type parameter `T` needs the type of the run,** so a general code of a function with this call gets the type parameter as a value, as for `T[]`.
+
+**What 5.4 decided.** These points are decisions of the assistant, on 2026-12-27:
+
+- **Each method has a second one for the exact type,** such as `convert(::Type{Vector{T}}, items::Vector{T})`, which gives the value back. Without it, the written call `convert(Vector{Int}, items)` makes a copy of an array that has the type.
+  Julia has one method with the test `value isa T` for both.
+- **The types of a place are those that the code of the editor and of the tests have:** arrays, ranges, dictionaries, sets, pairs, `Some`, tuples of two and three parts, and the two kinds of texts. A tuple with more parts waits for a method that
+  takes each number of parts.
+- **The method for a tuple takes `Tuple` and tests the count of the parts itself.** The run selects no method by the parts of a tuple that only the run knows. So one method of the library with the argument `Tuple{A,B}` refused each call
+  `convert(T, value)` with an open value, in each program with the library.
+- **`convert(Vector, 1:3)`,** with a type that has a free part, has no method. No code of the editor writes it.
+- **A tuple with open parts goes to the call of its place as a value of an open type.** Five methods of the graph of the editor give a `Tuple{Any,Any}` to a `Tuple{Float64,Float64}[…]`. The selection refused such a value, because the
+  method that stands for `convert(::Type{T}, ::T)` needs the types of the parts. Small versions of the five methods give the results of stock Julia. The complete methods wait for the next trial of the whole editor.
+- **An abstract type of numbers changes nothing yet,** such as `convert(Integer, 2.0)`. In a comparison of 17 types and 10 values, these were the only calls with a hidden type or value that differ from stock Julia.
+
+**What the merge of the pair decided,** on 2026-12-27:
+
+- **A constant with a type needed no code here.** `const FIRST_RADIUS::Radius = 2` is a method with a written result type, so it calls a method of `convert` as each `return` does. `ConvertPlaceTest` has the test.
+- **An error of a constant that nothing reads stays in the list of the errors.** The repair of fault 177 lists the error of a slot without a definition only when the program needs this slot. The method that gives the value of a constant is such a
+  slot, so the program now needs the method of each constant that it has.
+- **An error in a method of `convert` also stops each function whose place only the run finds** (fault 243). No question of such a function names the method, so the server looks for these functions in the whole program.
+- **A `convert` that stops for the type of a place is no error of the edit** (fault 244). The call around the value then never comes back, and the check of the place compared this mark as if it were a type. Now the check takes the type of the
+  place, and the code of the place stays behind the call. So an array and a struct still compute all their values before the first change, as in Julia.
+- **A message names `convert(Type{Radius}, Int)`** and not the call `%placed`, which nobody writes. The list of the calls of a run that stopped, `explain` and `profile` still show `language %placed(Type{Radius}, Int)`, because both servers show each call there
+  as the run has it.
+- **A constant with a type also needs a name** (fault 250). `const ::Int = 1` stopped the reader, because the definition had the number 0 as its name. It gets the message about the form of a constant. The random texts of the comparison `reader` found it.
+- **`orders` compares more codes now.** With the repair of fault 177, an edit also writes the code of slots without a definition into the store, so the four branches have more answers in common. Two of them needed a rule in the comparison: the block
+  `methods f(T)` has its methods in the order of the long numbers, and `field x` with a number and with only a name are two questions. The compiler did not change.
+- **A check asks for fewer codes** ([decision 174](../../documentation/design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
+  The first repair of fault 177 asked for the code of each slot without a definition at each edit. The first check of the whole ProjecturEd then had 577,366 states in place of the 448,786 of `main`, and
+  the `load` of the pair took 327 s in place of 251 s. No exact measure had a row for this. Now a check asks for the code of types, of `called f(Any)`, of `forms Box` and of constructors, and for the result type of
+  `select f(T)`. The first check of a JSON editor of 3.4 MB has 93,306 states: `main` has 89,799, and the first repair had 104,556.
+  - **How it was checked that no error is missing:** for some runs, a temporary check stood in `write_states!`. After the small walk of each edit, it made the complete walk of `find_needed_slots!`, and
+    stopped the request when this walk gave a new answer with an error or a warning. The check is not in the source.
+  - It ran in 32 small programs, each one whole and with its last method as a later edit, in 14 test files with 21,772 checks (the server tests of type parameters, instances, field names, holders, the store,
+    own properties, operations, computed constants, list calls, scoped values and types, and `ConvertPlaceTest`, `NewServerTest` and `GeneralCodeTest`), and in `servers`, `store` and `histories` with
+    6 rounds each and `own-errors` with 4 rounds.
+  - It found one gap: `push!` and `setindex!` with values of open types can reach an own `convert`. Two other gaps were found by reading: a struct with a method of its call that comes out of a method which
+    the run selects, and such a method that a later edit adds. `TypeParameterServerTest` has these forms in both servers.
+  - It also ran in 36 cases with closures and in 104 other cases, and missed nothing. `TypeParameterServerTest` has the forms of the closures too.
+  - The first land was red: `forms` gave "the store has no text 0" in 2 of 8 rounds. After a start with tables of another version, no program has a check. The walk then also visited questions that only
+    a record of a newer program names, and it read their answers, which are not there. Now it follows only valid answers, and it starts again until no answer changes. `StoreFormTest` has the case.
+    The walk of such a start needs 2 rounds for programs of 100, 1,000 and 10,000 functions, with functions that call each other and with a chain of open calls, so the number of rounds does not
+    grow with the program.
+  - The four programs of fault 249 give their normal errors, and no fault of the server, when this walk and the repair of fault 249 are together in one tree.
+  - The row "answers that the first edit writes, a program where the run selects much" of the exact measures guards the count. The program has 2,031 answers with the walk of `main`, 2,667 with the first
+    repair, and 2,452 now.
+  - **What the first check of the whole ProjecturEd costs now:** 493,460 states, 10.0 % more than `main`, and 465 MB of text (`main` 410 MB, the first repair 572 MB). The user accepted the 10 %.
+    34,276 of the 44,674 states above `main` have a closure in their name: the walk follows the type of each closure to its code, and each exact code of a function has closures of its own. The others are
+    mostly the code of types, of `forms Box` and of constructors, and these are necessary. For example, in `value = Holder(Counter(1))` with a method `(counter::Counter)(size::T) where {T}`, only the code of
+    `type Counter` names this method.
+  - **The walk does not stop at a closure, although this would save most of these states.** The answer about a method already names what the bodies of its closures call, but it does not name each type that such
+    a body puts into an open place. A walk that stopped at closures missed errors for this reason. Before a walk can stop there, the answer about a method must also name:
+    - the type of the result of a closure, as in `() -> Counter(1)`;
+    - the type of an item, as in `() -> push!(items, Counter(1))` with `items = Any[]`;
+    - the type of a value for a captured variable with an open type, as in `held = Counter(1)` inside the closure;
+    - the type of a default value, as in `(x, y = Counter(1)) -> y`.
+
+    The local branch `closure-walk` has an unfinished start with the first of the four. With it, the three other forms still miss their error. These types can not go into `value_slots`, because
+    `find_obstacles` in `src/Program.jl` then blocks functions that can run.
+- **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
+
+**What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
+After the repairs it refuses none, also with 15 more types that leave a part open or have others below them, 26,890 programs together. `main` refuses 3,112 programs that the pair takes.
+The library has methods of `convert` for `Vector`, `Dict` and `Tuple`, so each place of these types is concerned. The four causes and their repairs:
+
+- **Of a union, only the types that do not fit the place need a method.** `sizes.items = value` with a `Union{Nothing,Vector{Int}}` asked for a method for `Nothing` and for `Vector{Int}`. When no method takes `nothing`, the run throws the `MethodError`, as in Julia.
+- **A tuple with open parts in a union goes to the call as a value of an open type,** as such a tuple alone does.
+- **A part of a tuple asks the run process at each place that a method can fill.** `names[1], lists[1] = 4, items` was refused.
+- **For a type that leaves a part open, the signature of a method decides.** The search for the methods that can run compares a type in braces by its name. So the method for `Type{AbstractVector{T}}` counted for `AbstractVector`, which Julia does not give to it, and
+  each value of an open type at such a place was refused. 21 types without their parameters are as in stock Julia now, at a result, a field, a field that changes and `push!`.
+
+The method of the library for a tuple tests the type of each part now (fault 264). An own method of `convert` that gives a value of another type let it call itself without an end, and Julia throws a `TypeError`.
+
+What stays:
+
+- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused (fault 266), because this type is no value of the language yet.
+  The editor has this method for its `CellVector`, and one such field, `vector` of `DataFrameColumnEdit`. The place can ask the run process, as a part of a tuple does: `%placed(Type, Any)` takes `AbstractVector` as a value that the run makes. This
+  repair changes the compiler, so it waits for a later seed.
+
+  ```julia
+  struct Cells
+      items::Vector{Int}
+  end
+  function Base.convert(::Type{V}, list::Cells)::V where {V<:AbstractVector}
+      return convert(V, list.items)
+  end
+  function get_list(value)::AbstractVector      # refused: `value` is `Any`
+      return value
+  end
+  ```
+
+- `convert(Vector, 1:3)` has no method, so a range at a place of the type `Vector` throws, as on `main`.
+- One own method with the types of a tuple, such as `convert(::Type{Point}, value::Tuple{Int,Int})`, stops each place whose type or value only the run finds, also a place of the type `String`. The call that selects between all methods of `convert` has an
+  error then, because a call selects no method by the types in a tuple yet (part 6.2 of [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples)). A place whose type and value the compiler knows takes the method. No method of the
+  editor has such an argument, and `main` refuses the method. `value::Tuple` with a test of the parts in the method works.
+- A variable that gets a `Vector` and then a `Union{Nothing,Vector{Int}}` is refused (fault 259). The cause is the rule for the types of variables, and `main` refuses it too.
+- When two methods of a block `methods f(T)` have their codes in exchange, the comparison `orders` does not see it, because it compares the numbers of the block as one sorted list. The name of each slot in the place of its number would show it.
+
+**The checks of the pair** (2ca692c49, 2026-12-28), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
+
+- All test files and all kinds of comparisons, with `own-errors` and `orders`, passed at GitHub in an early run of a71b85850. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
+- The exact measures against the record of `main`, the rows with more than 2 %. The user accepted each of them on 2026-12-27 or 2026-12-28:
+
+| Measure | More than `main` |
+|---|---:|
+| `DictionaryCopies`: the size of its file | 9.4 % |
+| the compiler as a file compiles its source, largest memory | 8.6 % |
+| `CompilerRounds`: memory of the work | 5.6 % |
+| `CompilerRounds`: instructions of a round | 5.4 % |
+| a new method of a function with 300 methods that have an error | 4.5 % |
+| the size of the small run process that `giulia` carries | 3.0 % |
+| the size of a small file | 2.4 to 2.8 % |
+| `load` into an empty store | 2.5 % |
+| the size of the compiler as a file, and of its machine code | 2.1 % and 2.0 % |
+
+- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.4 %. The longer source is about 1.4 %. The rest is not examined.
+- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.1 % more
+  instructions than `main`.
+- **An edit beside an error that stops 2,000 functions** needs 0.4 % fewer instructions than `main`. The search for the callers makes the text of the slot `language %placed(Type, Any)` only for a slot of the language.
+- **The memory of the work of a small program has steps of 256 kB:** for the same code, `Bodies` needs 21,760 or 22,016 kB, and its record is 21,452 kB. `Fannkuch` needs 2,816 or 3,072 kB, and its record is 3,072 kB. Both records stay.
+- **The row "from the edit to its results … all others reach `wrap`" jumps** by about 6 million instructions from edit to edit, on `main` too. The middle of five edits was 10 % more in some runs and equal in others. 60 edits on each side gave a mean of 58.7 million here and 60.1 million
+  on `main`. So the row keeps the record of `main`. The cause of the jump is not examined.
+
+**What can go wrong:**
+
+| Risk | What shows it | What then |
+|---|---|---|
+| An open value at a place, such as `x::Vector{Int}` for `x::Any`, now selects a method of the library, so each such place gets more code | the size of the executable of the JSON editor, before and after 5.4 | the call of `placed` stands once for each type, outside of the usual way |
+| The result of an own method does not fit the place | a test for each place | Julia throws a `TypeError`, and so does the `::T` of the tree |
+| A new method of `convert` changes an old answer | the edit tests of `OperationServerTest` | the record has the question about `convert`, as each call of a method |
+| The check runs more than one time over one tree, and the type of the value grows | a loop that first gives an `Int` and then a `Vector` to a place | the check decides again in each pass, from the value and not from the call of the last pass |
 
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
@@ -610,7 +813,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] The random programs of `orders` with constants, lists, tables, a write and circles of constants: 400 programs, no difference.
   - [x] The key press program with its constants as constants: 71 in the text of 2026-12-26, which had 73 in the text before. A draw needs no longer than with the form of the converter.
   - [x] A trial merge with the branches `call-without-a-meaning` and `commands` on a branch of its own, and the repair of what it found ("What the trial merge found" in section 4).
-  - [ ] The merge of `main`, one time, after the branches of three other sessions, then the new seed.
+  - [x] The merge of `main` 9d828cfd2 with `commands`: 1,047 checks of the seven near test files pass.
+  - [ ] The merge of the four lands that come before this branch, then the new seed and the exact measures.
   - [ ] The exact measures with this seed, at a time that the coordinator gives, and the tests on GitHub.
   - [ ] The land, with a new word of the owner. The question names the change of GAR-NO-GLOBAL-STATE and each row that is worse.
 - [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
@@ -728,7 +932,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     `TOML.print` 2 each. One definition each waits for `cbrt`, `log`, `abs2`, `iszero`, `isprint`, `symdiff`, `allequal`, `escape_string`, `escape_raw_string`, `deepcopy`, `Iterators.countfrom`, `Iterators.drop` and `Iterators.product`. 41 methods wait only for regular expressions.
     The support files of the converter have `codeunits`, `eachsplit`, `isidentifier`, `Base.shell_split`, `chomp`, `isvalid`, `Iterators.take`, `Iterators.flatten`, and `parse` and `tryparse` with a base. The converter drops each one when the library has it.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
-- [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
+- [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, a written `convert(T, x)` follows the rules of Julia, a list changes its type at a place, and a new method of `convert` compiles no
+  function whose places had no error, except the callers of a written call that it wins. *Needs* nothing.
 - [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, a circle that changes by random edits has the types of a new store after each one, and the limit for a circle of 100 methods holds. It has
   [the comparison by rounds](#an-edit-in-a-circle-the-comparison-by-rounds) from its start, as the assistant recommends. *Needs* step 2 of
   [the compiler names all](the-compiler-names-all-and-never-picks-one.md).
@@ -788,7 +993,7 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 
 **What got larger, for the question about the land:**
 
-- *The smallest executable of the measure tool* by 1.4 % (287,256 to 291,352 bytes, one page). It has a row in `measure/record.tsv`: "the size of a file that only gives a number, with `--small`", with the record 286,811 bytes and a limit of 1 %. After `commands`, the cost is two pages (section 4).
+- *The smallest executable of the measure tool* by 2.8 % (290,907 to 299,099 bytes, two pages), and three more rows of `measure/record.tsv` with the size of a file (section 4, "The size of an executable"). Their limit is 1 %.
 - *The load of the library into a new store* by 2.1 % (5.33 G to 5.44 G instructions). `measure/record.tsv` has no row for it. Only the measure tool of the converter has one.
 
 The exact measures with the real seed decide both numbers.

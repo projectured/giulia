@@ -9,8 +9,12 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
-# `MissingLibraryTest` has `missing` and its functions. `PowerTest` has `^`, `log10` and `exp10`: these are functions of Julia that the comparison would replace.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/missing.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl")
+# `MissingLibraryTest` has `missing` and its functions.
+# `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `FlagListTest`, `IteratorFunctionTest`,
+# `DeepCopyTest`, `EncodingFunctionTest` and `ClockTest` have the groups that their names say.
+# `PatternTest` has the regular expressions.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/missing.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
+                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -110,21 +114,24 @@ const LIBRARY_CALLS = [
     LibraryCall("nextind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
     LibraryCall("nextind", ["String", "Int", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text), rand(random) < 0.9 ? rand(random, -1:9) : draw_number(random)))),
     LibraryCall("prevind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
+    LibraryCall("isvalid", ["String", "Int"], "Bool", with_text((random, text) -> (text, draw_place(random, text)))),
+    LibraryCall("isvalid", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : draw_pattern(random),)),
+    LibraryCall("sizeof", ["String"], "Int", random -> (draw_text(random),)),
     LibraryCall("startswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, true)))),
     LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
     LibraryCall("endswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, false)))),
     LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
-    (LibraryCall(name, ["String"], "Char", random -> (draw_pattern(random),)) for name in ("first", "last"))...,
+    (LibraryCall(name, ["String"], "Char", random -> (draw_pattern(random),)) for name in ("first", "last", "only"))...,
     (LibraryCall(name, ["String", "Int"], "String", with_text((random, text) -> (text, rand(random) < 0.9 ? rand(random, -1:9) : draw_number(random)))) for name in ("first", "last"))...,
     LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
     LibraryCall("isletter", ["Char"], "Bool", random -> (draw_any_character(random),)),
     LibraryCall("isspace", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, "\t\n\v\r \u85\ua0\u1680\u180e\u2000\u200a\u200b\u2028\u2029\u202f\u205f\u3000") : draw_any_character(random),)),
+    LibraryCall("isprint", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, "\t\n\v\r \u85\ua0\u1680\u180e\u2000\u200a\u200b\u2028\u2029\u202f\u205f\u3000") : draw_any_character(random),)),
     LibraryCall("titlecase", ["Char"], "Char", random -> (rand(random, Bool) ? Char(rand(random, 0x1c0:0x200)) : draw_any_character(random),)),
     LibraryCall("uppercasefirst", ["String"], "String", random -> (draw_cased_text(random),)),
     LibraryCall("codepoint", ["Char"], "UInt32", random -> (draw_any_character(random),)),
     # In Julia the result is a `SubString`, so no random program makes this call.
-    LibraryCall("chomp", ["String"], "String", random -> (draw_text(random) * rand(random, ("", "\n", "\r\n", "\n\n", "\r")),); is_short = false),
     (LibraryCall("textwidth", [type], "Int", random -> (draw(random),)) for (type, draw) in (("Char", draw_any_character), ("String", draw_text)))...,
     (LibraryCall(name, [type], type, random -> (draw(random),)) for name in ("lowercase", "uppercase") for (type, draw) in (("Char", draw_any_character), ("String", draw_cased_text)))...,
     (LibraryCall(name, ["String", "Int"], "String", random -> (draw_text(random), rand(random, -2:30)); is_short = false) for name in ("lpad", "rpad"))...,
@@ -155,6 +162,12 @@ const LIBRARY_CALLS = [
     (LibraryCall(name, types, "Float64", draw) for name in ("max", "min") for (types, draw) in ((["Int", "Float64"], random -> (draw_number(random), draw_quiet_float(random))), (["Float64", "Int"], random -> (draw_quiet_float(random), draw_number(random)))))...,
     LibraryCall("divrem", ["Int", "Int"], "Tuple{Int,Int}", draw_numbers(2)),
     LibraryCall("ndigits", ["Int"], "Int", random -> (rand(random, Bool) ? draw_number(random) : rand(random, (1, -1)) * (10^rand(random, 0:18) - rand(random, 0:1)),)),
+    LibraryCall("clamp", ["Float64", "Int", "Int"], "Float64", random -> (draw_float(random), draw_number(random), draw_number(random))),
+    LibraryCall("mod", ["Float64", "Int"], "Float64", random -> (draw_float(random), draw_number(random))),
+    LibraryCall("mod", ["Int", "Float64"], "Float64", random -> (draw_number(random), draw_float(random))),
+    make_float_call("copysign", 2),
+    make_float_call("eps", 1),
+    (LibraryCall(name, [type], "Bool", random -> (draw(random),)) for name in ("signbit",) for (type, draw) in (("Int", draw_number), ("Float64", draw_float)))...,
     LibraryCall("isapprox", ["Float64", "Float64"], "Bool", draw_near_floats),
     LibraryCall("isapprox", ["Int", "Int"], "Bool", draw_near_numbers),
     LibraryCall("isapprox", ["Int", "Float64"], "Bool", random -> (number = draw_number(random); (number, Float64(number) * (1 + randn(random) * 10.0^rand(random, -17:-6))))),
@@ -377,7 +390,7 @@ const DRIVER_TEXT = DRIVER_FUNCTIONS * join((make_driver(number, call) for (numb
 const get_library_program = OncePerProcess{CompiledProgram}(() -> compile_program(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
 "The drivers in stock Julia, with the code of the library or with the functions of Julia."
 const get_own_module = OncePerProcess{Module}(() -> define_in_julia(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
-const get_base_module = OncePerProcess{Module}(() -> define_in_julia("chomp(text::String) = String(Base.chomp(text))\n" * DRIVER_TEXT))
+const get_base_module = OncePerProcess{Module}(() -> define_in_julia(DRIVER_TEXT))
 
 write_argument(io, value::Int) = write(io, hton(value))
 write_argument(io, value::Float64) = write(io, hton(reinterpret(UInt64, value)))

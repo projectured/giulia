@@ -51,6 +51,7 @@ compiler/TypeQuestion.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
+compiler/PlacedValue.gl
 compiler/Command.gl
 compiler/Description.gl
 compiler/SelectionCode.gl

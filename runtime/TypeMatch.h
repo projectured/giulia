@@ -44,6 +44,7 @@ typedef struct {
     int64_t upper_count, upper_places[CHOICE_LIMIT];    // the type parameters that must be below a type, because they stand in a union in braces
     TypeSet uppers[CHOICE_LIMIT];       // and this type
     int64_t choice_place;               // how many unions the match met until now
+    bool *needs_parts;                  // gets `true` when only the types in the value of a tuple say whether the method fits; NULL when the run then ends
 } TypeMatch;
 
 // The member that each union of a method takes now, and how many ways the union has. A search tries the ways one after the other.
@@ -65,7 +66,14 @@ static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (typ
 
 static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : get_stored_type(type), match->reads); }
 
-_Noreturn static RARE void stop_tuple_match(TypeMatch *match) { stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple"); }
+_Noreturn static RARE void stop_tuple_match(char **table) { stop_match(table, "a call that selects a method with type parameters by the types in a tuple"); }
+
+// Gives `false` for a match that only the types in the value of a tuple decide. The caller of the match looks whether it needs the answer.
+static RARE bool miss_tuple_parts(TypeMatch *match) {
+    if (!match->needs_parts) stop_tuple_match(match->table);
+    *match->needs_parts = true;
+    return false;
+}
 
 static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     for (int64_t index = 0; index < set->count; index++)
@@ -108,8 +116,7 @@ static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
     if (type > 0 && other > 0) return is_type_below(match->table, type, other, match->reads);
     const TypeDescription *description = read_member(match, other);
     if (type > 0) {
-        if (holds_parts(read_member(match, type))) stop_tuple_match(match);
-        return false;
+        return holds_parts(read_member(match, type)) && miss_tuple_parts(match);
     }
     if (description->kind == DESCRIPTION_UNION) {
         const int64_t *members = description->places + description->place_count;
@@ -118,8 +125,7 @@ static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
             if (is_member_below(match, type, members[index])) return true;
         return false;
     }
-    if (description->kind != DESCRIPTION_TUPLE && holds_parts(description)) stop_tuple_match(match);
-    return false;
+    return description->kind != DESCRIPTION_TUPLE && holds_parts(description) && miss_tuple_parts(match);
 }
 
 static bool is_set_below(TypeMatch *match, const TypeSet *set, const TypeSet *other) {
@@ -325,7 +331,7 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) {
         if (type->types[0] < 0) {
             if (has_part_names(find_julia_part(read_member(match, type->types[0]))) != (*form == TYPE_FORM_NAMED_TUPLE)) return false;
-            stop_tuple_match(match);
+            return miss_tuple_parts(match);
         }
         return match_tuple(match, choices, type->types[0], form, false);
     }
@@ -457,7 +463,7 @@ static bool is_exact_type(TypeMatch *match, int64_t type) {
 
 static bool is_exact(TypeMatch *match, const TypeSet *type) {
     if (type->count != 1) return false;
-    if (type->types[0] < 0) stop_tuple_match(match);
+    if (type->types[0] < 0) return miss_tuple_parts(match);
     return is_exact_type(match, type->types[0]);
 }
 
@@ -492,15 +498,16 @@ static const int64_t *skip_method(const int64_t *method, int64_t place_count) {
 }
 
 // Whether a call with some types fits a method of a block with forms. A union of the method can fit in more than one way, so the search tries them one after the other.
-// Unless it is NULL, `found` gets the type of each type parameter: the members of a union, one type, or nothing.
-static bool fits_method(char **table, const int64_t *method, const int64_t *types, int64_t count, TypeReads *reads, TypeSet *found) {
+// Unless it is NULL, `found` gets the type of each type parameter: the members of a union, one type, or nothing. When only the types in the value of a tuple say whether
+// the method fits, `needs_parts` gets `true`. The run ends there when it is NULL.
+static bool fits_method(char **table, const int64_t *method, const int64_t *types, int64_t count, TypeReads *reads, TypeSet *found, bool *needs_parts) {
     int64_t parameter_count = *method++;
     const int64_t *parameters[PARAMETER_LIMIT];
     if (parameter_count > PARAMETER_LIMIT) stop_match(table, "a call that selects a method with more than 8 type parameters in the run");
     for (int64_t index = 0; index < parameter_count; index++, method = skip_form(method + 1)) parameters[index] = method;
     TypeChoices choices = {0};
     while (true) {
-        TypeMatch match = {.table = table, .reads = reads, .parameter_count = parameter_count};
+        TypeMatch match = {.table = table, .reads = reads, .parameter_count = parameter_count, .needs_parts = needs_parts};
         const int64_t *form = method;
         bool fits = true;
         for (int64_t place = 0; place < count && fits; place++, form = skip_form(form)) {

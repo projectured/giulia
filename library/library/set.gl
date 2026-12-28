@@ -754,3 +754,34 @@ function summary₈₃₃₈(io::IO, set::S)::Nothing where {S<:AbstractSet}
     print(io, typeof(set), " with ", length(set), ending)
     return nothing
 end
+
+# The keys that stand in only one of the two.
+function symdiff₈₈₅₉(first::U, items::I) where {U<:IndexedSet, I}
+    result = copy_keys(first)
+    # An item can stand in the other collection two times.
+    others = union!(empty!(copy_keys(first)), items)
+    for item in others
+        if item in first
+            delete!(result, item)
+        else
+            push!(result, item)
+        end
+    end
+    return result
+end
+
+function Base.convert(::Type{Set{T}}, items::S)::Set{T} where {T, S<:AbstractSet}
+    return Set{T}(items)
+end
+
+function Base.convert(::Type{Set{T}}, items::Set{T})::Set{T} where {T}
+    return items
+end
+
+function Base.convert(::Type{IdSet{T}}, items::S)::IdSet{T} where {T, S<:AbstractSet}
+    return IdSet{T}(items)
+end
+
+function Base.convert(::Type{IdSet{T}}, items::IdSet{T})::IdSet{T} where {T}
+    return items
+end

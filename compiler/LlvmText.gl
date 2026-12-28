@@ -69,6 +69,7 @@ mutable struct LlvmWriter
     literal_boxes::Vector{String}            # and the numbers of the text whose box is one: the type and the value in LLVM
     has_exception_types::Bool                # the constant with the types that `take_exception` needs is in the text
     has_language_types::Bool                 # and the one with the types that an operation on values of open types needs
+    has_change_types::Bool                   # and the same one for a call whose code changes a value by a method of `convert`
     has_task_types::Bool                     # and the one with the types that the functions of the tasks need
     made_types::Vector{Int}                  # the types with a type parameter of a general code whose form is in the text
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
@@ -118,7 +119,7 @@ function list_call_nodes(checker::FunctionChecker)
 end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
-    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], "", "",
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, false, Int[], "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
                       String[], Int[], String[])
 end
@@ -1165,6 +1166,10 @@ end
 # The value of a type in a field, in an element or as a result, where a number changes into the type of the place. `node` is the one that throws when the
 # number does not fit.
 function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int, to::Int)::String
+    if from == NAME_NOTHING
+        # The call of a `convert` that never comes back gives no value, and the code behind it never runs.
+        return "zeroinitializer"
+    end
     program = writer.checker.program
     type = find_placed_type(program, from, to)
     if needs_run_change(program, from, to)
@@ -1479,6 +1484,7 @@ function write_assignment!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     target = node.children[1]
     source = node.children[2]
+    unplaced = get_unplaced_value(source)
     value = ""
     if target.kind == NODE_NAME
         value = write_value!(writer, source)
@@ -1492,8 +1498,8 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         return write_taken_apart!(writer, node)
     elseif target.kind == NODE_FIELD
         object = write_value!(writer, target.children[1])
-        value = write_value!(writer, source)
-        write_field_store!(writer, node, target, object, value, source.type)
+        value = write_value!(writer, unplaced)
+        write_field_store!(writer, node, target, object, value, source)
     elseif is_property_place(target)
         object = write_value!(writer, target.children[1])
         value = write_value!(writer, source)
@@ -1503,14 +1509,15 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         if target.name != 0
             array = write_indexed!(writer, target)
         end
-        value = write_value!(writer, source)
-        write_place!(writer, target, array, value, source.type)
+        value = write_value!(writer, unplaced)
+        write_place!(writer, target, array, value, source)
     end
     return value
 end
 
-# Give a field or an element a value of a type, after the code computed the value. `array` is the array of an index whose code stands before that of the value, or "".
-function write_place!(writer::LlvmWriter, place::Node, array::String, value::String, type::Int)
+# Give a field or an element the value of `source`, after the code computed it. `array` is the array of an index whose code stands before that of the value, or "".
+function write_place!(writer::LlvmWriter, place::Node, array::String, value::String, source::Node)
+    type = source.type
     if is_property_place(place)
         write_property_store!(writer, place, write_value!(writer, place.children[1]), value, type)
         return
@@ -1519,7 +1526,7 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
         return
     end
     if place.kind == NODE_FIELD
-        write_field_store!(writer, place, place, write_value!(writer, place.children[1]), value, type)
+        write_field_store!(writer, place, place, write_value!(writer, place.children[1]), value, source)
         return
     end
     owner = array
@@ -1528,40 +1535,41 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
     end
     number = write_index!(writer, place.children[2])
     # Julia changes the value into the type of the elements before it looks at the index.
-    placed = write_placed!(writer, place, value, type, place.type)
+    placed = write_changed!(writer, place, source, value, place.type)
     address = write_element_address!(writer, place, owner, number)
     add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, ELEMENT_KIND])
     note_write!(writer, place.children[1].type, owner, number)
 end
 
-# Give the field of an object a value of a type, where a number changes into the type of the field. As in Julia, the search for the field comes before this
+# Give the field of an object the value of `source`, where a number changes into the type of the field. As in Julia, the search for the field comes before this
 # change. `node` is the one that throws when the number does not fit. The run process finds the field of an open use, when the field has no fixed place. Return the value that the field then has.
-function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object::String, value::String, type::Int)
+function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object::String, value::String, source::Node)
     program = writer.checker.program
+    type = source.type
     struct_type = find_field_struct(program, place.children[1].type)
     fixed_place = find_fixed_place(writer.checker, place)
     if fixed_place.type == place.type && fixed_place.type != 0
-        placed = write_placed!(writer, node, value, type, place.type)
+        placed = write_changed!(writer, node, source, value, place.type)
         write_field_touch!(writer, place, object, 0)
         address = write_place_address!(writer, object, get_filled_type(program, place), fixed_place.place)
         add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
         note_open_write!(writer, object, make_number_text(fixed_place.place))
         return placed
     elseif struct_type == 0
-        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type)
+        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || is_placed_call(source)
             write_field_search!(writer, HELPER_FIND_FIELD, place, object)
         end
         # A tuple with names gets the written types of the place here too.
-        placed = write_placed!(writer, node, value, type, place.type)
+        placed = write_changed!(writer, node, source, value, place.type)
         write_field_touch!(writer, place, object, 0)
-        written = write_open_field_store!(writer, place, object, write_converted!(writer, placed, place.type, NAME_ANY))
+        written = write_open_field_store!(writer, place, object, write_converted!(writer, placed, place.type, NAME_ANY), find_change_slot(program, type))
         if node.kind == NODE_CALL && !is_exact_type(program, place.type)
             return write_converted!(writer, written, NAME_ANY, place.type)
         end
         return placed
     end
     address = write_field_address!(writer, place, object, struct_type)
-    placed = write_placed!(writer, node, value, type, place.type)
+    placed = write_changed!(writer, node, source, value, place.type)
     write_field_touch!(writer, place, object, 0)
     add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
     note_write!(writer, struct_type, object, make_number_text(place.target))
@@ -2538,11 +2546,19 @@ function write_open_field_check!(writer::LlvmWriter, node::Node, object::String,
     add_label!(writer, "full", number)
 end
 
-# Let the run process write a value of an open type into the field that it finds. Return the value that the field then has.
-function write_open_field_store!(writer::LlvmWriter, node::Node, object::String, value::String)
+# Let the run process write a value of an open type into the field that it finds. Return the value that the field then has. `change` is the slot of `find_change_slot`.
+function write_open_field_store!(writer::LlvmWriter, node::Node, object::String, value::String, change::Int)
     note_node!(writer, node)
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_WRITE_FIELD), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object,
-        ", ptr ", value, ", ptr ", write_language_types!(writer), ")"])
+    slot = get_field_slot_number!(writer, node)
+    if change == 0
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_WRITE_FIELD), "(ptr %table, i64 ", slot, ", ptr ", object, ", ptr ", value, ", ptr ",
+            write_language_types!(writer), ")"])
+    end
+    number = write_change_start!(writer, value)
+    written = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_WRITE_FIELD), "(ptr %table, i64 ", slot, ", ptr ", object, ", ptr %given", number, ", ptr ",
+        write_change_types!(writer), ")"])
+    write_change_end!(writer, change, number, written)
+    return written
 end
 
 function write_field_search!(writer::LlvmWriter, helper::Int, node::Node, object::String)
@@ -2702,13 +2718,13 @@ function write_array!(writer::LlvmWriter, node::Node)
     end
     values = String[]
     for element in node.children
-        push!(values, write_value!(writer, element))
+        push!(values, write_value!(writer, get_unplaced_value(element)))
     end
     element_type = get_element_type(writer.checker.program.names, node.type)
     note_node!(writer, node)
     for index in 1:length(values)
         # The functions and the numbers of an array can have different types, and the values of `Item[a, b]` get the written type.
-        values[index] = write_placed!(writer, node, values[index], node.children[index].type, element_type)
+        values[index] = write_changed!(writer, node, node.children[index], values[index], element_type)
     end
     type = get_llvm_type!(writer.checker, element_type)
     count = make_number_text(length(values))
@@ -2758,15 +2774,27 @@ function write_call!(writer::LlvmWriter, node::Node)
     else
         types = get_called_types(checker, checker.called_slots[node.target])
     end
+    if is_placed_call(node)
+        return write_placed_call!(writer, node, write_value!(writer, node.children[2]))
+    end
     arguments = String[]
     if node.target == 0
-        # As in Julia, the code computes all values, and then changes each number into the type of its field.
+        # As in Julia, the code computes all values, and then changes each one into the type of its field. A `new` changes each value before it computes the next one.
         values = String[]
-        for child in node.children
-            push!(values, write_value!(writer, get_argument(child)))
+        for index in 1:length(node.children)
+            source = get_argument(node.children[index])
+            value = write_value!(writer, get_unplaced_value(source))
+            if is_name_of_new(checker.program.names, node.name) && is_placed_call(source)
+                value = write_changed!(writer, node, source, value, types[index])
+            end
+            push!(values, value)
         end
         for index in 1:length(values)
-            value = write_placed!(writer, node, values[index], get_argument(node.children[index]).type, types[index])
+            source = get_argument(node.children[index])
+            value = values[index]
+            if !is_name_of_new(checker.program.names, node.name) || !is_placed_call(source)
+                value = write_changed!(writer, node, source, value, types[index])
+            end
             push!(arguments, combine_texts([get_llvm_type!(checker, types[index]), " ", value]))
         end
         return write_struct!(writer, node, arguments)
@@ -2915,7 +2943,7 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
     value = write_value!(writer, node.children[1])
     if node.name == CHANGED_VALUE
         note_node!(writer, node)
-        return write_run_conversion!(writer, value, node)
+        return write_run_conversion!(writer, value, node.children[1].type, write_type_number!(writer, node.children[2].name), node.type)
     elseif node.name != PLACED_VALUE && !is_subtype(writer.checker.program, type, test)
         note_node!(writer, node)
         write_type_check!(writer, value, type, test)
@@ -3029,7 +3057,9 @@ function write_caller(checker::FunctionChecker, body::Node, index::Int)
     number = combine_texts(["\$", make_number_text(index)])
     entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
     if node.kind == NODE_NONE
-        if !has_made_check(checker, checker.called_slots[index])
+        if checker.called_slots[index] == get_change_slot(checker.program.names)
+            return write_caller_function("ptr", number, ["ptr", "ptr"], entry, "ptr %f(ptr %table, ptr %a1, ptr %a2)")
+        elseif !has_made_check(checker, checker.called_slots[index])
             return ""
         end
         type = get_llvm_type!(checker, get_slot_types(checker.program.names, checker.called_slots[index])[1])

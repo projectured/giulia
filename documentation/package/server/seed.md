@@ -35,17 +35,33 @@ An old compiler can make other code than a new one, also when both are correct. 
 2. The folder of the program has `server/groups`. A copy of the server gives the branch `server` the files that this list names. It writes the code of
    this branch into the folder `server` of the store (`server/Seed.gl`). One write stores the program and gives it to the branch, so a start that ends early leaves no
    part of the branch, and the next start is a first start again.
-3. The server starts again with this code. When the compiler that made the code has another hash than the new compiler, the new one compiles the branch again.
+3. The server starts again with this code, and from now on it runs the file `giulia` in the folder of the store ([below](#the-program-giulia-of-a-store)). It writes the version of `giulia` that the source of the clone makes
+   into `server/runtime-version`. When the compiler that made the code has another hash than the new compiler, the new one compiles the branch again.
 4. When the result has the bytes of the code before it, the server is ready. Else it starts one more time, and the third result must have the bytes of the second one.
 
 The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl` and
 `CallTable.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
+
+A new function of the server can give other numbers to the functions of the compiler. The compiler then has another hash, so the second round makes the code once more and compares it, until git
+has a new seed. On 2026-12-27, a change with four new functions did this: a first start needed 414 G instructions in place of 354 G, and 355 G with a new seed.
 
 - **The time:** a first start needs 57 s of processor time. It took 13.0 to 13.6 s with 32 processors, and 20 to 27 s on 4 cores, while other programs used the same computer. These are three
   starts each, on 2026-12-26 with the commit `368c0354`. A store that has its own server does not read the seed, and starts in 0.12 s.
 - **An error in the source** stops the start, and the answer names the error.
 - **An empty branch `server`** can be in a store, for example when the first start of an older server ended early. The server does not start with an empty program, so no command can
   delete the branch. The start then gives the branch the files of the clone, and writes a line that says so.
+
+## The program `giulia` of a store
+
+The code of a server calls functions of the program `giulia`, and it reads the requests that the client in `giulia` sends. So it needs the `giulia` of its own version. A store keeps this file, and
+[Server.c](../../../runtime/Server.c) uses it ([decision 278](../../design/architecture-decisions.md#278-a-store-runs-its-own-giulia)):
+
+- **Each start of a store with a folder `server` goes on in the file `giulia` of the store,** whichever `giulia` the person started. So a person can compile the one of the clone again while the server runs.
+- **When the two files differ,** the start runs the one of the store, and says so. Only a program with exactly the version in `server/runtime-version` replaces it.
+- **The first start copies `tools/` from the clone into the store,** because the first instance reads the tools of an agent beside the program that runs. A start from a clone also does this for an older store without them.
+- **The server writes a warning** when it runs with another version than the one in `server/runtime-version`. This happens when `giulia` is older than the source of the clone at the first start. After a new compile, the next start puts the right
+  program into the store.
+- **An older store has no `server/runtime-version`.** Its server can not know which version it needs, because the line `maker` in `server/source` changes when another version runs it. The start then uses the file of the store, which is the one that ran last.
 
 ## What a seed holds
 

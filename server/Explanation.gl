@@ -392,11 +392,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             end
             normal_use = use_code!(program.bound.program, list_slot_names(program, normal_slots), [TEST_SIGNATURE])
             if normal_use.fault != ""
-                error(normal_use.fault)
+                error(show_names(program.bound, normal_use.fault))
             end
             traced_use = use_code_of_kind!(program.bound.program, ASK_TRACED_CODE, list_slot_names(program, traced), String[])
             if traced_use.fault != ""
-                error(traced_use.fault)
+                error(show_names(program.bound, traced_use.fault))
             end
             if index == 1
                 first_caller = normal_use.callers[1]

@@ -34,13 +34,13 @@ digraph plan_map_progress {
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
   PF [label="Profile of\na program\n2 of 6 done", group=PF];
-  CP [label="Check on all\nprocessors\n1 of 5 done", group=CP];
+  CP [label="Check on all\nprocessors\n2 of 5 done", group=CP];
   JT [label="Tests of Julia\nmeasure the language\n2 of 4 done", group=JT];
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
   HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
   SF [label="Simple forms\nof Julia\n0 of 4 done", group=SF];
   LO [label="Loop over an array\n1 of 4 done", group=LO];
-  MJ [label="More code of Julia\nas it is\n0 of 9 done", group=MJ];
+  MJ [label="More code of Julia\nas it is\n3 of 9 done", group=MJ];
   SA [label="The processors share\nthe answers of a check\n2 of 5 done", group=SA];
   MO [label="A task has a memory\nof its own\n1 of 7 done", group=MO];
   SX [label="Smaller\nexecutables\n2 of 3 done", group=SX];
@@ -49,6 +49,10 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  MJ5 [label="5 · own convert", group=MJ];
+  MJ2 [label="2 · constants with\na computed value", group=MJ];
+  MJ1 [label="1 · comparison,\nnumbers before", group=MJ];
+  CP4 [label="4 · one list for\nthe compile", group=CP];
   P4 [label="4 · JSON editor\nin a real window", group=P];
   MO1 [label="1 · probe of\nthe rules, times", group=MO];
   SA5 [label="5 · sorted rows", group=SA];
@@ -144,18 +148,16 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  MJ2 [label="2 · constants with\na computed value\n(done on a branch)", group=MJ];
-  MJ1 [label="1 · comparison,\nnumbers before\n(done on a branch)", group=MJ];
+  M2 [label="2 · syntax\n(done on a branch)", group=M];
+  MJ4 [label="4 · missing,\nUnion{}\n(done on a branch)", group=MJ];
   L3 [label="3 · list\n(done on a branch)", group=L];
   CP2 [label="2 · probe of the\ndivided check\n(done on a branch)", group=CP];
   S1 [label="1 · probe\n(done on a branch)", group=S];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  MJ4 [label="4 · missing,\nUnion{}\n(in work)", group=MJ];
-  M2 [label="2 · syntax\n(part 1 of 5 built,\nin work)", group=M];
-  CP4 [label="4 · one list for\nthe compile\n(one measure open)", group=CP];
-  P5 [label="5 · whole editor,\n21 of 28 gestures\nequal (in work)", group=P];
+  MJ7 [label="7 · places with\ntwo types\n(in work)", group=MJ];
+  P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
   B5 [label="5 · exact codes\n1 of 4 parts done\n(in work)", group=B];
   MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
@@ -185,26 +187,24 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  CP3 [label="3 · divided\ncheck\n(waits for the owner)", group=CP];
   GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
   HO1 [label="1 · probe\n(waits for the owner)", group=HO];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  CP3 [label="3 · divided\ncheck, with\nthreads", group=CP];
+  MO2 [label="2 · open arena,\none thread", group=MO];
   MO7 [label="7 · each task\nby itself", group=MO];
   MO6 [label="6 · proof", group=MO];
   MO5 [label="5 · loan to\nother tasks", group=MO];
   MO4 [label="4 · closed\narenas", group=MO];
   MO3 [label="3 · beside\nthreads", group=MO];
-  MO2 [label="2 · open arena,\none thread", group=MO];
   SA4 [label="4 · write while\nLLVM works", group=SA];
   SA3 [label="3 · helpers for\nthe check", group=SA];
   SA2 [label="2 · each order,\none store", group=SA];
   MJ9 [label="9 · proof", group=MJ];
   MJ8 [label="8 · more local\nfunctions", group=MJ];
-  MJ7 [label="7 · places with\ntwo types", group=MJ];
   MJ6 [label="6 · methods that\ncall themselves\n(the probe is done)", group=MJ];
-  MJ5 [label="5 · own convert", group=MJ];
   WH7 [label="7 · open arenas\n(the probe\nis done)", group=WH];
   I2 [label="2 · server with\nnewer data\n(later)", group=I];
   A4 [label="4 · texts, print\n2 of 5 parts done\n(ranges done too)", group=A];

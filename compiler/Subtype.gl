@@ -119,6 +119,15 @@ function find_placed_type(program::Program, found::Int, type::Int)
     return 0
 end
 
+# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself.
+function get_needed_type(names::TextTable, type::Int)
+    members = get_member_types(names, type)
+    if length(members) < 2 || !has_number(members, NAME_NOTHING_TYPE)
+        return type
+    end
+    return make_union_type(names, remove_member(members, NAME_NOTHING_TYPE))
+end
+
 # Whether a place of a type takes a value of the type `found`, which can change there.
 function fits_place(program::Program, found::Int, type::Int)
     return can_take(program, type, found) || find_placed_type(program, found, type) != 0 || needs_run_change(program, found, type)
@@ -146,7 +155,7 @@ function fits_places(program::Program, types::Vector{Int}, field_types::Vector{I
         return false
     end
     for index in 1:length(types)
-        if !fits_place(program, types[index], field_types[index])
+        if !fits_place(program, types[index], field_types[index]) && !converts_by_method(program, types[index], field_types[index])
             return false
         end
     end
