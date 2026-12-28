@@ -53,7 +53,7 @@ giulia merge giulia-parser main --only parse_code --with-used
   The file [parser/groups](../../../parser/groups) names them. The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
   A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
-- **The program gets 1,330 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
+- **The program gets 1,331 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
   [the number of the thing](../compiler/program.md). When it has none, a text with `struct Node` changes the struct of the parser. So give your struct another name, or give the one of the parser another name with `giulia rename`.
 - **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call adds about 600 KB.
 
