@@ -146,6 +146,17 @@ const ARENA_INSTANCE_PROGRAM = TEXT_FUNCTIONS * """
         end
         return 0
     end
+    function stop_deep(store::Store, way::Int, depth::Int)::Int
+        depth == 0 && return stop_in_arena(store, way)
+        return 0 - stop_deep(store, way, depth - 1)
+    end
+    function catch_error()
+        try
+            error("caught")
+        catch
+            return 1
+        end
+    end
     function change_forever(store::Store)
         number = 0
         while true
@@ -210,8 +221,10 @@ const ARENA_INSTANCE_PROGRAM = TEXT_FUNCTIONS * """
             instance = start_instance(compiled; has_backup, memory_limit = 2^26)
             evaluate!(instance, "store = make_store()\nadd_by_join(store, 9)")
             for (way, outcome, reason) in ((1, Giulia.stopped, "no 2"), (2, Giulia.stack_full, "the stack is full"), (3, Giulia.stopped, "the run used"), (4, Giulia.time_over, ""), (5, Giulia.stopped, "beside "))
-                answer = evaluate!(instance, "stop_in_arena(store, $way)"; time_limit = outcome == Giulia.time_over ? 0.1 : 5.0)
+                answer = evaluate!(instance, "stop_deep(store, $way, 100)"; time_limit = outcome == Giulia.time_over ? 0.1 : 5.0)
                 @test (way, answer.outcome, startswith(answer.text, reason), answer.changed) == (way, outcome, true, [])
+                # No block of the request is open any more. Else the exception of the next request, which has its `try` further out in the stack, would free the value.
+                @test evaluate!(instance, "item = make_item($way)\ncatch_error()\nmake_garbage(5000)\nitem.name").text == "\"item-$way\""
                 @test evaluate!(instance, "make_garbage(5000)\nis_whole(store)").text == "true"
             end
             @test evaluate!(instance, "(length(store.items), length(store.names))").text == (has_backup ? "(1, 0)" : "(6, 5)")
@@ -255,6 +268,22 @@ const ARENA_INSTANCE_PROGRAM = TEXT_FUNCTIONS * """
             @test evaluate!(instance, "make_garbage(5000)\n(length(store.tasks), length(store.names), is_whole(store))").text == (has_backup ? "(0, 0, true)" : "(1, 1, true)")
             @test evaluate!(instance, "add_by_join(store, 3)").text == "1"
             stop_instance(instance)
+        end
+    end
+
+    @testset "a copy and an update directly after a request that stopped in its blocks" begin
+        for (code, count) in (("stop_deep(store, 4, 100)", 1), ("leave_waiting(store)", 0), ("leave_waiting(store)\nstop_deep(store, 1, 100)", 1), ("own = current_task()\npush!(store.tasks, own)\nstop_deep(store, 5, 100)", 1))
+            instance = start_instance(compiled; has_backup = false)
+            evaluate!(instance, "store = make_store()")
+            @test evaluate!(instance, code; time_limit = 0.1).outcome != Giulia.passed
+            _, copy = copy_instance!(instance, "copy")
+            connect_again!(instance)
+            @test first(update!(instance, 5; old = ["Missing"])) == 0
+            for process in (copy, instance)
+                @test evaluate!(process, "make_garbage(5000)\n(length(store.items), is_whole(store))").text == "($count, true)"
+                @test evaluate!(process, "add_by_join(store, 3)").text == string(count + 1)
+                stop_instance(process)
+            end
         end
     end
 end

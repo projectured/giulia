@@ -21,7 +21,7 @@ const RANDOM_SOURCE = joinpath(RUNTIME_FOLDER, "Random.c")
 const FILE_SOURCE = joinpath(RUNTIME_FOLDER, "File.c")
 const COMMAND_SOURCE = joinpath(RUNTIME_FOLDER, "Command.c")
 foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE,
-                             joinpath.(RUNTIME_FOLDER, ("Machine.c", "MadeType.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h"))...))
+                             joinpath.(RUNTIME_FOLDER, ("Arena.h", "ArenaValue.h", "Machine.c", "MadeType.h", "OldValue.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h", "TypeQuestion.h"))...))
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
     run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE $FILE_SOURCE $COMMAND_SOURCE`)
