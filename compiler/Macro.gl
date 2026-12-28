@@ -16,6 +16,7 @@ const VALUE_IN_TEXT_FORM = "the code in a text of a `quote` holds no value of th
 const TEXT_ABOVE_FORM = "Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment"
 const DEFINITION_IN_CALL_FORM = "a definition in the call of a macro is one of the program, so this call stands between the definitions and not in one of them"
 const LANGUAGE_NAME_OF_VALUE = "write the whole name as one value of the `quote`, as `function \$name(value)`, where `name` has the value `:(Base.length)`"
+const QUOTED_CALL_FORM = "write the code of a macro call as `:(@name value)`, with parentheses behind the `:`"
 const SYMBOL_OF_VALUE_FORM = "Julia gives this `\$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `\$`"
 
 # ---------------------------------------------------------------------------------------------------------------------------- names

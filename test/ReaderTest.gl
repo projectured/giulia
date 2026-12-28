@@ -73,6 +73,14 @@ function test_reader_refuses_a_bad_top_level_with_its_message()
         RefusedText("# only a comment", 1, "no definition")])
 end
 
+# After an error, the reader goes to the end of the text. A bracket there has no partner.
+function test_reader_refuses_a_signature_with_an_error_and_a_bracket_at_the_end_of_the_text()
+    return are_refused([
+        RefusedText("function f(a b)\n}", 1, "`,` or `)` is missing"),
+        RefusedText("function f(a b) where {T}\n return 1\n}", 1, "`,` or `)` is missing"),
+        RefusedText("macro m(a b)\n}", 1, "`,` or `)` is missing")])
+end
+
 function test_reader_refuses_a_definition_two_times()
     return are_refused([
         RefusedText("struct A\nend\nstruct A\nend", 3, "two times"),

@@ -1829,6 +1829,8 @@ function parse_symbol!(parser::Parser, start::Token)::Node
         return finish_node(parser, start, NODE_SYMBOL, token.name, Node[])
     elseif token.kind == TOKEN_END_OF_TEXT || is_sign && is_end
         return make_node(NODE_NONE, 0, Node[])
+    elseif is_sign && token.name == NAME_AT
+        return fail!(parser, QUOTED_CALL_FORM)
     elseif token.kind == TOKEN_KEYWORD || is_sign && !is_open
         take_token!(parser)
     elseif has_only_sign(parser, token)
@@ -2765,14 +2767,18 @@ function parse_signature!(parser::Parser, has_name::Bool)::Vector{Node}
     if is_sign(get_token(parser), NAME_WHERE)
         push!(signature, parse_where!(parser))
     end
-    # A parenthesis in the same line continues the signature in Julia, and so does an index. A list can start the block only behind the arguments of a function
-    # without a name, and behind the braces of a `where`.
+    # A parenthesis in the same line continues the signature in Julia, and so does an index.
     next = get_token(parser)
-    can_have_list = !has_name && length(signature) == 2 && result_type.kind == NODE_NONE || is_behind_where_braces(parser)
-    if is_sign(next, NAME_DECLARE) || is_sign(next, NAME_LEFT_PARENTHESIS) || is_sign(next, NAME_LEFT_BRACKET) && (is_adjacent(parser) || !can_have_list)
+    if is_sign(next, NAME_DECLARE) || is_sign(next, NAME_LEFT_PARENTHESIS) || is_sign(next, NAME_LEFT_BRACKET) && !is_list_behind_signature(parser, signature, has_name)
         return Node[]
     end
     return signature
+end
+
+# Whether the `[` here starts the block of a function, as in `function (x) [x] end`: it stands with a space behind the arguments of a function without a
+# name, or behind the braces of a `where`.
+function is_list_behind_signature(parser::Parser, signature::Vector{Node}, has_name::Bool)
+    return !is_adjacent(parser) && (!has_name && length(signature) == 2 && signature[2].kind == NODE_NONE || is_behind_where_braces(parser))
 end
 
 # Whether the token before this one ends the braces of a `where`, as in `where {T}`.

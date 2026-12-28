@@ -255,6 +255,11 @@ function test_quote_names_the_way_to_a_function_of_the_language()
            are_rejected(make_quote_texts([":(f(:\$a))"]), 2, SYMBOL_OF_VALUE_FORM)
 end
 
+function test_quote_of_a_macro_call_has_parentheses()
+    return are_rejected(["macro m(a)\n return :@log a\nend", "macro m(a)\n return f(:@log(a), 1)\nend", "macro m(a)\n return [:@log]\nend", "macro m(a)\n b =:@log(a)\n return b\nend"], 2, QUOTED_CALL_FORM) &&
+           are_rejected(["const CALL = :@log(1)"], 1, QUOTED_CALL_FORM) && are_read(["macro m(a)\n return :(@log(1))\nend"])
+end
+
 function test_quote_refuses_a_dollar_outside_of_it()
     return are_rejected(["function f(a)\n return \$a\nend"], 2, DOLLAR_FORM) && are_unread(["@m \$a", "macro m(a)\n return \$a\nend"])
 end

@@ -758,6 +758,12 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
 - **A definition in the call of a macro has no slot,** and the search for the code of a constant now knows this. Before, `giulia collect` stopped with a fault for a store with such a constant.
 - **A list in the line of a head is no start of a block.** The random programs of the comparison of the readers found `function f(x) [1]` in a `quote`, which Julia refuses. Outside of a `quote` another rule refused it: nothing uses the
   value. A check of 2,584 texts, each kind of head with each start of a block, found the same for the variable of a `catch`, and `catch return 1` in each program (fault 274). The three are errors now, and a small form of this check is a test.
+- **The question about the braces of a `where` has a bound.** The rule above looks back from a `}` to its `{`. After an error the parser is at the end of the text, where a `}` can stand without a `{`, as in `function f(a b)` with a `}`
+  behind it, and the compiler stopped with a fault. Now the parser asks only when a list follows. A random program found this. A check of 45,962 texts, each definition of the test programs cut or changed at each token with a bracket at its
+  end, finds nothing more.
+- **A program without a macro does not pay for the macros.** The first exact run had 2.5 to 3.8 % more instructions for `list`, `show`, `load` and `set --whole` of 10,000 functions. The causes: a search through all names of Julia for each
+  definition, which is a binary search now, and walks through each definition for what only a call of a macro has. After the repair, the compiler needs 0.8 % fewer instructions for the same source than the compiler without the macros.
+- **The compiler with its own source needs 7.1 % more,** because the source is 3 % longer and starts an 11th search for free memory, where the shorter source has 10. Without any search it needs 2.4 % more. The search needs the rest.
 - **The seed has 5,594,498 bytes,** 2.27 % more than the seed without the macros. The parser for a program has 1,331 definitions, and an executable that calls it gets 612,864 bytes larger.
 
 ### The parts
