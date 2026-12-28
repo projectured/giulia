@@ -113,6 +113,11 @@ function make_node(kind::Int, name::Int, children::Vector{Node})
     return Node(kind, name, children, 0, 0, 0, 0, 0, 0)
 end
 
+# The use of a variable, of a function or of a type by its name.
+function make_name_node(name::Int)
+    return make_node(NODE_NAME, name, Node[])
+end
+
 # The number of the nodes of a tree.
 function count_nodes(node::Node)::Int
     count = 1

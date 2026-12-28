@@ -517,7 +517,7 @@ function make_closure_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     value = get_number!(names, CLOSURE_VALUE)
-    arguments = [make_node(NODE_TYPED_NAME, value, [make_node(NODE_NAME, type, Node[])])]
+    arguments = [make_node(NODE_TYPED_NAME, value, [make_name_node(type)])]
     defaults = Node[]
     values = Node[]
     for argument in placed
@@ -528,20 +528,20 @@ function make_closure_tree(program::Program, slot::Int)
         else
             push!(defaults, make_placed_default(name, argument))
         end
-        push!(values, make_node(NODE_NAME, name, Node[]))
+        push!(values, make_name_node(name))
     end
     statements = Node[]
     for index in 1:length(use.names)
         name = use.names[index]
-        children = [make_node(NODE_NAME, name, Node[]), make_node(NODE_FIELD, name, [make_node(NODE_NAME, value, Node[])])]
+        children = [make_name_node(name), make_node(NODE_FIELD, name, [make_name_node(value)])]
         shown_type = scan.types[use.variables[index]]
         if shown_type.kind != NODE_NONE && scan.shared[use.variables[index]]
-            push!(children, make_node(NODE_NAME, shown_type.name, Node[]))
+            push!(children, make_name_node(shown_type.name))
         end
         push!(statements, make_node(NODE_ASSIGNMENT, 0, children))
     end
     if use.uses_itself
-        push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, closure.name, Node[]), make_node(NODE_NAME, value, Node[])]))
+        push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_name_node(closure.name), make_name_node(value)]))
     end
     for assignment in defaults
         push!(statements, assignment)
@@ -564,7 +564,7 @@ end
 # The assignment of the default value of an argument or a keyword. The variable has the type of the argument, so each code of the closure has the same types.
 function make_placed_default(name::Int, argument::Node)
     typed = make_node(NODE_TYPED_VALUE, PLACED_VALUE, [argument.children[2], argument.children[1]])
-    return make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), typed])
+    return make_node(NODE_ASSIGNMENT, 0, [make_name_node(name), typed])
 end
 
 # Whether a closure of the text takes the keywords of a slot with the types there.
@@ -606,13 +606,13 @@ function add_closure_keywords!(program::Program, slot::Int, closure::Node, argum
         name = given[index]
         if name == NAME_DOTS
             name = get_given_name(names, NAME_DOTS)
-            other_names = make_node(NODE_NAME, name, Node[])
+            other_names = make_name_node(name)
         elseif find_keyword(keywords, name).kind == NODE_NONE
             name = get_given_name(names, name)
-            push!(others, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
+            push!(others, make_node(NODE_KEYWORD, given[index], [make_name_node(name)]))
         end
         if !is_opened
-            push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[index], Node[])]))
+            push!(arguments, make_node(NODE_TYPED_NAME, name, [make_name_node(types[index])]))
         end
     end
     for index in 1:length(keywords)

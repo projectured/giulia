@@ -657,18 +657,8 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
         return write_slot_module(program, slot, checker, writer, "void", String[], [""], is_traced)
     end
     llvm_types = String[]
-    arguments = UInt8[]
-    pointers = String[]
-    append_text!(arguments, "(ptr %table")
-    for index in 1:length(types)
-        llvm_type = get_llvm_type!(checker, types[index])
-        value = write_unbox!(writer, combine_texts(["%a", make_number_text(index)]), types[index])
-        push!(llvm_types, llvm_type)
-        push!(pointers, "ptr")
-        append_text!(arguments, combine_texts([", ", llvm_type, " ", value]))
-    end
-    append_text!(arguments, ")")
-    call = combine_texts([" @f\$", target, make_text(arguments)])
+    pointers = make_pointer_types(length(types))
+    call = combine_texts([" @f\$", target, write_unboxed_arguments!(writer, list_pointer_names(1, length(types)), types, llvm_types)])
     method_result = get_result_type(checker, result)
     entry_result = method_result
     if is_boxed
@@ -690,6 +680,32 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     end
     callers = [write_method_caller(method_result, target, llvm_types)]
     return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
+end
+
+# The arguments in the call of a slot whose values come as pointers, `(ptr %table, i64 %v1)`: a value of an open type or of a pointer type is itself, and each other one comes out of its
+# box. The types of the arguments in LLVM go into `llvm_types`.
+function write_unboxed_arguments!(writer::LlvmWriter, pointers::Vector{String}, types::Vector{Int}, llvm_types::Vector{String})
+    arguments = UInt8[]
+    append_text!(arguments, "(ptr %table")
+    for index in 1:length(types)
+        llvm_type = get_llvm_type!(writer.checker, types[index])
+        value = write_unbox!(writer, pointers[index], types[index])
+        push!(llvm_types, llvm_type)
+        append_text!(arguments, combine_texts([", ", llvm_type, " ", value]))
+    end
+    append_text!(arguments, ")")
+    return make_text(arguments)
+end
+
+# Whether each value fits its type, as a value in LLVM. The values come as pointers.
+function write_type_tests!(writer::LlvmWriter, pointers::Vector{String}, types::Vector{Int})
+    fits = "true"
+    for index in 1:length(types)
+        if types[index] != NAME_ANY
+            fits = add_value!(writer, ["and i1 ", fits, ", ", write_type_test!(writer, pointers[index], types[index])])
+        end
+    end
+    return fits
 end
 
 # The result of a call that gives no bytes, as a pointer: a null address for a function without a value, and else the value of its type. A tuple without bytes, such as
@@ -877,28 +893,21 @@ function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is
         add_line!(writer, ["br i1 ", is_good, ", label %counts", number, ", label %other", number])
         add_label!(writer, "counts", number)
         values = String[]
-        is_good = "true"
         for place in 1:count
             address = add_value!(writer, ["getelementptr ptr, ptr %a1, i64 ", make_number_text(place - 1)])
             push!(values, add_value!(writer, ["load ptr, ptr ", address]))
-            if place > 1 && types[place] != NAME_ANY
-                is_good = add_value!(writer, ["and i1 ", is_good, ", ", write_type_test!(writer, values[place], types[place])])
-            end
         end
-        add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %other", number])
-        add_label!(writer, "fits", number)
         push!(values, "%a3")
+        # The run process found this entry in the closure, and the tuple has names.
+        tested_types = copy(types)
+        tested_types[1] = NAME_ANY
+        tested_types[count + 1] = NAME_ANY
+        add_line!(writer, ["br i1 ", write_type_tests!(writer, values, tested_types), ", label %fits", number, ", label %other", number])
+        add_label!(writer, "fits", number)
         if can_have_call(checker, types, results[index])
             llvm_types = String[]
-            arguments = UInt8[]
-            append_text!(arguments, "(ptr %table")
-            for place in 1:length(types)
-                llvm_type = get_llvm_type!(checker, types[place])
-                push!(llvm_types, llvm_type)
-                append_text!(arguments, combine_texts([", ", llvm_type, " ", write_unbox!(writer, values[place], types[place])]))
-            end
-            append_text!(arguments, ")")
-            push!(callers, write_called_result!(writer, target, results[index], make_text(arguments), llvm_types))
+            arguments = write_unboxed_arguments!(writer, values, types, llvm_types)
+            push!(callers, write_called_result!(writer, target, results[index], arguments, llvm_types))
         else
             # As in `compute_entry_code`.
             add_line!(writer, ["unreachable"])
@@ -1077,14 +1086,11 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
         return write_slot_module(program, slot, checker, writer, "ptr", pointers, [""], is_traced)
     end
     number = make_label_number!(writer)
-    is_good = "true"
+    tested_types = Int[]
     for index in 1:count
-        type = written[index + called_count]
-        if type != NAME_ANY
-            test = write_type_test!(writer, combine_texts(["%a", make_number_text(index + 1)]), type)
-            is_good = add_value!(writer, ["and i1 ", is_good, ", ", test])
-        end
+        push!(tested_types, written[index + called_count])
     end
+    is_good = write_type_tests!(writer, list_pointer_names(2, count + 1), tested_types)
     if is_good != "true"
         add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
         add_label!(writer, "wrong", number)
@@ -1092,18 +1098,9 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
         add_label!(writer, "fits", number)
     end
     llvm_types = String[]
-    arguments = UInt8[]
-    append_text!(arguments, "(ptr %table")
     # A method of a function with a name gets the arguments without the called value.
-    skipped = count + 1 - length(types)
-    for index in 1:length(types)
-        llvm_type = get_llvm_type!(checker, types[index])
-        value = write_unbox!(writer, combine_texts(["%a", make_number_text(index + skipped)]), types[index])
-        push!(llvm_types, llvm_type)
-        append_text!(arguments, combine_texts([", ", llvm_type, " ", value]))
-    end
-    append_text!(arguments, ")")
-    caller = write_called_result!(writer, target, result, make_text(arguments), llvm_types)
+    arguments = write_unboxed_arguments!(writer, list_pointer_names(count + 2 - length(types), count + 1), types, llvm_types)
+    caller = write_called_result!(writer, target, result, arguments, llvm_types)
     return write_slot_module(program, slot, checker, writer, "ptr", pointers, [caller], is_traced)
 end
 

@@ -237,24 +237,24 @@ end
 
 # The test in a made tree whether the list of the keywords is empty, with the block for an empty one.
 function make_empty_names_test(names::TextTable, block::Node)
-    count = make_node(NODE_CALL, NAME_LENGTH, [make_node(NODE_NAME, get_given_name(names, NAME_DOTS), Node[])])
+    count = make_node(NODE_CALL, NAME_LENGTH, [make_name_node(get_given_name(names, NAME_DOTS))])
     return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_EQUAL, [count, make_node(NODE_INTEGER, 0, Node[])]), block, make_node(NODE_BLOCK, 0, Node[])])
 end
 
 # The arguments of a made tree: the tuple, and the keywords of the call.
 function make_spread_arguments(names::TextTable, call::Int, tuple_type::Int)
-    arguments = [make_node(NODE_TYPED_NAME, make_tuple_name(names).name, [make_node(NODE_NAME, tuple_type, Node[])])]
+    arguments = [make_node(NODE_TYPED_NAME, make_tuple_name(names).name, [make_name_node(tuple_type)])]
     given = list_keyword_names(names, call)
     types = list_keyword_types(names, call)
     for index in 1:length(given)
-        push!(arguments, make_node(NODE_TYPED_NAME, get_given_name(names, given[index]), [make_node(NODE_NAME, types[index], Node[])]))
+        push!(arguments, make_node(NODE_TYPED_NAME, get_given_name(names, given[index]), [make_name_node(types[index])]))
     end
     return arguments
 end
 
 # The variable of the tuple in a made tree.
 function make_tuple_name(names::TextTable)
-    return make_node(NODE_NAME, get_number!(names, combine_texts([ARGUMENT_NAME_START, "1"])), Node[])
+    return make_name_node(get_number!(names, combine_texts([ARGUMENT_NAME_START, "1"])))
 end
 
 # The first parts of the tuple: `t[1], t[2]`.
@@ -274,10 +274,10 @@ function add_given_keywords!(names::TextTable, values::Vector{Node}, call::Int)
         name = get_given_name(names, given[index])
         if given[index] == NAME_DOTS && types[index] != NAME_NAMED_TUPLE
             for part in get_part_names(names, types[index])
-                push!(values, make_node(NODE_KEYWORD, part, [make_node(NODE_FIELD, part, [make_node(NODE_NAME, name, Node[])])]))
+                push!(values, make_node(NODE_KEYWORD, part, [make_node(NODE_FIELD, part, [make_name_node(name)])]))
             end
         else
-            push!(values, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
+            push!(values, make_node(NODE_KEYWORD, given[index], [make_name_node(name)]))
         end
     end
 end
@@ -417,7 +417,7 @@ end
 # The test whether the tuple fits a method: `t isa Tuple{Int,Vararg{String}}`.
 function make_list_test(program::Program, method::Int)
     names = program.names
-    return make_node(NODE_CALL, NAME_ISA, [make_tuple_name(names), make_node(NODE_NAME, make_tuple_type(names, get_method_types(program, method)), Node[])])
+    return make_node(NODE_CALL, NAME_ISA, [make_tuple_name(names), make_name_node(make_tuple_type(names, get_method_types(program, method)))])
 end
 
 # The end of the run for values that fit two methods, where none wins, as for a call with values of open types.
@@ -598,11 +598,11 @@ end
 function make_given_list(names::TextTable, call::Int)
     given = list_keyword_names(names, call)
     if has_number(given, NAME_DOTS)
-        return make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAME, get_given_name(names, NAME_DOTS), Node[])])
+        return make_node(NODE_KEYWORD, NAME_DOTS, [make_name_node(get_given_name(names, NAME_DOTS))])
     end
     parts = Node[]
     for keyword in given
-        push!(parts, make_node(NODE_KEYWORD, keyword, [make_node(NODE_NAME, get_given_name(names, keyword), Node[])]))
+        push!(parts, make_node(NODE_KEYWORD, keyword, [make_name_node(get_given_name(names, keyword))]))
     end
     return make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAMED_TUPLE, 0, parts)])
 end
