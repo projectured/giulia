@@ -30,6 +30,7 @@ Places 4 and 5 can change: the one that is ready first goes first.
 | --- | --- | --- |
 | `functions-and-keywords` | the first build of the compiler | 2.12 %, and a question above 2.22 % |
 | `functions-and-keywords` | the `set` of one edit | 2.02 %, and a question above 2.12 % |
+| `functions-and-keywords` | the memory limit of `SelfCompileTest` | 5,000 MB in place of 4,500 MB |
 | `macro-forms-next` | the compiler as a file compiles its source | about 7 % |
 | `macro-forms-next` | the measures of the compile | 4 % |
 | `macro-forms-next` | the size of the seed | 3 % |
@@ -77,6 +78,7 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 - **The repairs of the open faults** below. None starts without a word.
 - **One run of the programs of the Adversary.** The branch `adversarial-faults-tuples` has 114 programs, and each one shows one fault. Nobody ran them on the `main` of today, so a fault in the
   list below can be gone. One run makes the list exact.
+- **The memory of the tests that hold the whole compiler.** It grows with each feature: `KeptBoundTest` needs 4,700 of its 5,000 MB. The next raise is no repair, so the cause needs a look.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 
 ## The open faults
