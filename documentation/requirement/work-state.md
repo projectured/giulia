@@ -21,7 +21,7 @@ it and gives the sign.
 | 3 | `lists-in-brackets` with `names-of-function-types`, `library-log` and `memory-profile` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, and `giulia profile --memory` | the joined commit of place 2 |
 | 4 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 2 |
 
-Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. Of the places 3 and 4, the one that is ready first goes first.
+Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. Of the places 3 and 4, the one that is ready first goes first. The owner approved on 2026-12-28 that the two branches of place 4 land as one, when all tests pass and no measure is more than 2 % worse.
 
 **Losses that the owner accepted for these lands,** against the record on `main`. A larger one is a new question.
 
