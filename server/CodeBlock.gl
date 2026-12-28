@@ -2,8 +2,9 @@
 # constants and jump tables into sections beside the code. The block holds these sections too, and the distances between them are fixed. A block that needs
 # something outside it, or an address, is refused.
 #
-# The code file of a store has more for each function: before the block a number of 8 bytes, which is the size of the block, and behind it the table of its
-# calls, which `CallTable.gl` describes.
+# The code file of a store has more for each function. Before the block stand two numbers of 4 bytes: the size of the block, and the size of the next part. This
+# part follows the block: the sizes of its frames for an executable, which `FrameSizes.gl` describes. The last part is the table of its calls, which
+# `CallTable.gl` describes.
 
 # The end of each text for LLVM, which the text of the compiler does not have: it is the same for all functions, so only LLVM reads it. The number of a block
 # in a store comes from the text of the compiler and from the bytes of this file, so another end gives other blocks.
@@ -51,7 +52,7 @@ const SYMBOL_GLOBAL = 1
 const RELOCATION_PC32 = 2                    # both kinds hold a distance from their own place
 const RELOCATION_PLT32 = 4
 const BLOCK_ALIGNMENT = 64
-const BLOCK_START_SIZE = 8                   # the bytes before a block in the code file, which have its size
+const BLOCK_START_SIZE = 8                   # the bytes before a block in the code file
 const FRAME_SECTION = ".eh_frame"
 const LINE_SECTION = ".debug_line"
 
@@ -115,10 +116,14 @@ end
 function make_stored_block(object::Vector{UInt8}, chains::Vector{Int})
     sections = read_sections(object)
     code = join_sections!(object, sections)
+    starts = Int[]
+    frames = drop_pop_rows(drop_equal_rows(read_frame_rows!(starts, object, sections), false))
+    sizes = make_frame_sizes(frames, starts, code)
     block = UInt8[]
-    append_word!(block, length(code))
+    append_word!(block, length(code) | length(sizes) << 32)
     append_bytes!(block, code)
-    append_call_table!(block, object, sections, chains)
+    append_bytes!(block, sizes)
+    append_call_table!(block, object, sections, frames, starts, chains)
     return block
 end
 

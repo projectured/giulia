@@ -133,7 +133,9 @@ end
 # The numbers of the chain of the call at a place of a block, without the number of the copies, or no number. `table` is the table of the calls of the block.
 function find_call_chain(table::Vector{UInt8}, place::Int)
     reader = DebugReader(table, 0)
-    take_table_rows!(reader)
+    for index in 1:2 * take_packed_number!(reader)
+        take_packed_number!(reader)
+    end
     chain = Int[]
     row_place = 0
     for index in 1:take_packed_number!(reader)

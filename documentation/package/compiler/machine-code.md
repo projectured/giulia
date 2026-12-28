@@ -15,8 +15,9 @@ Each function gets the address of the **program table** as a hidden first argume
   `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
-A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
-[the table of its calls](#the-table-of-the-calls) follows the code. Other programs reach a function through a small
+A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code and the size of the next part.
+This part follows the code: the sizes of its frames, which an executable gets ([FrameSizes.gl](../../../server/FrameSizes.gl)). Then
+[the table of its calls](#the-table-of-the-calls) follows. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
 The code holds no address. Each address that it needs comes from the table: of another function, of a description, of a C function, and of the
@@ -938,7 +939,7 @@ instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md)
 
 ## The table of the calls
 
-Behind the code of a block lies a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
+The last part of a block in the code file is a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
 The code itself does nothing for this. The table answers two questions about a place in the code ([CallTable.gl](../../../server/CallTable.gl) has its form):
 
 - **How many words lie between the stack pointer and the return address of the function.** LLVM writes it into the section `.eh_frame` of the object file.

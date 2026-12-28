@@ -14,8 +14,8 @@ end
 
 "The table of a block: the place of each row with one more than the words between the stack pointer and the return address, and the place of each call with its chain."
 function read_call_table(block)
-    size = only(reinterpret(Int, block[1:8]))
-    table = IOBuffer(block[9+size:end])
+    size, frame_size = Int.(reinterpret(UInt32, block[1:8]))
+    table = IOBuffer(block[9+size+frame_size:end])
     read_rows(read_value) = (place = 0; [(place += read_packed_number(table), read_value()) for _ in 1:read_packed_number(table)])
     read_chain() = (copies = [(read_packed_number(table), read_packed_number(table)) for _ in 1:read_packed_number(table)]; (read_packed_number(table), copies))
     frames, calls = read_rows(() -> read_packed_number(table)), read_rows(read_chain)
@@ -80,7 +80,7 @@ function compare_frame_sizes(path, folder)
     drop_zeros(code) = code[1:something(findlast(!iszero, code), 0)]
     bytes = read(get_code_path(folder))
     blocks = [bytes[place-7:place+size] for (place, size) in run_store_query(folder, "SELECT place, size FROM code")]
-    stored = Dict(drop_zeros(block[9:8+only(reinterpret(Int, block[1:8]))]) => block for block in blocks)
+    stored = Dict(drop_zeros(get_block_code(block)) => block for block in blocks)
     count, faults = 0, String[]
     for (number, (; code, sizes)) in enumerate(read_frame_sizes(path))
         rows = read_call_table(stored[drop_zeros(code)]).frames

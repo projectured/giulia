@@ -50,6 +50,8 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 - **The push of an argument needs a size too.** Only few functions have more arguments than registers, but they push up to 70 of them for one call. When the stack gets full at such an instruction, a list needs the size there. So each push has its byte.
 - **The fault of a constant makes its list before the fault is written.** A write into the value of a computed constant ends the run in the handler of a signal, where the stack pointer of the last call of the machine is old. So
   `write_fault` makes no list for this kind, as for an exception. `FaultPlaceTest` has an exception in the computation of a constant, a write by the code and a write by a function of the machine.
+- **The compile makes the sizes, and a build copies them.** The first form made them at each build from the tables of the calls. For the 3,358 blocks of the compiler, this needed 69 million instructions: a build without an edit needed 5.7 % more than on `main`, and the limit is 2 %.
+  Now the sizes of a block are a part of its bytes in the store, between the code and the table. The same build needs 7 million more, which is 0.6 %. The start of a block had 8 bytes for the size of the code. Now 4 of them have the size of the new part, so the store needs only the 2 to 3 bytes of the sizes.
 - **The small run process has little room.** The code of the walk is a part of `Executable.c`, because each separate C function costs 50 to 70 bytes in the read-only pages, and a new page costs 4,096 bytes in each file.
 
 ## An open fault of `main`

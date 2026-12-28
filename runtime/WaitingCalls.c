@@ -1,6 +1,6 @@
 // The list of the calls that wait for a place in the code.
 //
-// The code of a program does nothing for this list. Behind each block of code lies a table, which `server/CallTable.gl` writes and describes. It says for
+// The code of a program does nothing for this list. The last part of each block of the code file is a table, which `server/CallTable.gl` writes and describes. It says for
 // each place in the code how many words lie between the stack pointer and the return address of the function, and for each call which one it is. So the
 // walk starts with a place in the code and the stack pointer there, and goes from each function to the one that called it. A sample of a run is such a walk too.
 //
@@ -55,19 +55,20 @@ static const char *find_block(const char *place, int64_t *slot) {
             *slot = index;
         }
     }
-    int64_t size;
-    if (!block) return NULL;
-    memcpy(&size, block - sizeof size, sizeof size);
-    return place - block < size ? block : NULL;
+    return block && place - block < read_block_sizes(block).code_size ? block : NULL;
+}
+
+static const unsigned char *get_call_table(const char *block) {
+    BlockSizes sizes = read_block_sizes(block);
+    return (const unsigned char *)block + sizes.code_size + sizes.frame_size;
 }
 
 static Frame read_frame(const char *instruction) {
     Frame frame = {.instruction = instruction, .distance = -1};
     const char *block = find_block(instruction, &frame.slot);
     if (!block) return frame;
-    int64_t offset = instruction - block, size;
-    memcpy(&size, block - sizeof size, sizeof size);
-    const unsigned char *table = (const unsigned char *)block + size;
+    int64_t offset = instruction - block;
+    const unsigned char *table = get_call_table(block);
     int64_t row_place = 0;
     for (int64_t count = read_packed_number(&table); count > 0; count--) {
         row_place += read_packed_number(&table);
@@ -148,9 +149,8 @@ static Frame find_running_frame(const char *instruction) {
     Frame frame = {.instruction = instruction, .distance = -1};
     const char *block = find_block(instruction, &frame.slot);
     if (!block) return frame;
-    int64_t offset = instruction - block, size;
-    memcpy(&size, block - sizeof size, sizeof size);
-    const unsigned char *table = (const unsigned char *)block + size;
+    int64_t offset = instruction - block;
+    const unsigned char *table = get_call_table(block);
     int64_t row_place = 0;
     bool is_behind = false;
     for (int64_t count = read_packed_number(&table); count > 0; count--) {

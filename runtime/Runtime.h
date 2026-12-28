@@ -41,11 +41,23 @@ typedef struct {
                                         // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes,
                                         // and for a slot `field X` the name of the field
     struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
-    // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
-    // table of its calls behind it. An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.h`).
+    // The code that reads the tables of the calls, or NULL without tables. The code file of a store has the table of the calls of each block
+    // behind its code (`BlockSizes`). An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.h`).
     AddWaitingCalls *add_waiting_calls;
     bool lists_each_fault;              // the end of a run also has the calls that waited when no exception was the cause
 } Program;
+
+// The two numbers before each block in the code file of a store: the size of its code, and the size of the sizes of its frames for an executable, which lie
+// behind the code. The table of its calls lies behind them. `server/CodeBlock.gl` writes these parts.
+typedef struct {
+    uint32_t code_size, frame_size;
+} BlockSizes;
+
+static inline BlockSizes read_block_sizes(const char *block) {
+    BlockSizes sizes;
+    memcpy(&sizes, block - sizeof sizes, sizeof sizes);
+    return sizes;
+}
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
 // the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold

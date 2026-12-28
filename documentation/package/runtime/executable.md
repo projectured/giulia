@@ -192,7 +192,8 @@ $ giulia explain-fault editor < errors.txt
 - **The file has the size of each frame and no other table** ([FrameSizes.gl](../../../server/FrameSizes.gl)). The run process goes from a return address to the next one with it ([FrameSizes.h](../../../runtime/FrameSizes.h)), so the list has only calls that wait. A size is the count of the words
   between the stack pointer and the return address. The first size of a block lies in unused bits of its entry in the list, so a function with only one size needs no byte. Each other size needs one or two bytes: behind an instruction that pushes an argument, behind the call that
   takes such arguments, and at a small function that LLVM puts behind the function of the block. In the instructions at the start of a function that push registers, the run process counts the pushes. So the size is exact at each instruction, also when the stack gets full between two
-  pushes. The run process reads the sizes at the first fault, so a start does not pay for them.
+  pushes. The run process reads the sizes at the first fault, so a start does not pay for them. The server makes the sizes of a block when it compiles the block, and the store keeps them behind the code
+  ([CodeBlock.gl](../../../server/CodeBlock.gl)). So a build only copies them.
 - **The command compares the code.** `explain-fault` opens the program of the file and gets the code of each function in the line. When the code in the file has other bytes, it gives no names ([FaultPlace.gl](../../../server/FaultPlace.gl)). This comes when another
   store built the file, or another version of Giulia.
 - **A throw that a `catch` takes keeps only the first four words of the stack,** because a program can throw often. When the `catch` throws the exception again and the run ends, these words give the first call, and the second one when the first frame is small. Then two points stand for the calls that nobody

@@ -140,13 +140,13 @@ function find_code_file(store::Store, number::Int)
     error("the request does not hold the code file")
 end
 
-# Put the block at a place of a code file at the end of some code, at a place that a block can have. The code gets no size and no table. Return the place.
+# Put the block at a place of a code file at the end of some code, at a place that a block can have. The code gets no other part of the block. Return the place.
 function add_block!(code::Vector{UInt8}, file::Int, place::Int)
     offset = BLOCK_ALIGNMENT * div(length(code) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
     while length(code) < offset
         push!(code, UInt8(0))
     end
-    append_bytes!(code, read_at(file, place, read_number(read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE), 0, BLOCK_START_SIZE)))
+    append_bytes!(code, read_at(file, place, read_number(read_at(file, place - BLOCK_START_SIZE, 4), 0, 4)))
     return offset
 end
 
@@ -237,7 +237,7 @@ end
 # The hash of the groups that make a block of machine code. A block in the store holds only for their version.
 function compute_blocks_hash(bound::BoundProgram)
     texts = String[]
-    for name in ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl"]
+    for name in ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl", "server/FrameSizes.gl"]
         group = find_group_by_name(bound, name)
         if group == 0
             error(combine_texts(["the server has no group ", name]))

@@ -103,6 +103,7 @@ server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
 server/CallTable.gl
+server/FrameSizes.gl
 server/Code.gl
 server/WaitingCalls.gl
 server/ProgramOutput.gl
@@ -125,7 +126,6 @@ server/LoadAnswer.gl
 server/Collect.gl
 server/ComputedTables.gl
 server/Seed.gl
-server/FrameSizes.gl
 server/ExecutableSlots.gl
 server/Build.gl
 server/FaultPlace.gl
