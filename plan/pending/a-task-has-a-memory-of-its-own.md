@@ -739,6 +739,7 @@ What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`,
 ## 12. Step 2 in detail: the open arena on one thread
 
 > **Status (2026-12-28):** approved by the owner on 2026-12-28 with *"Yes, let's go"*: the design, the differences D1 to D5, part 7, and the build of all seven parts. Each land needs a word of the owner of its own. The choices in it are proposals of the assistant.
+> Parts 1 to 4 are built on the branch `open-arenas`. [Section 12.15](#1215-what-the-build-changed-in-this-design) has each place where the code differs from the text of sections 12.1 to 12.8. It is [decision 294](../../documentation/design/architecture-decisions.md#294-a-block-can-have-a-memory-of-its-own).
 
 [The design](../../documentation/design/memory-with-threads.md) has the rules, and [the model](#91-the-model-of-the-rules) attacked them with random programs. This section says where each rule goes in the code, in which order the parts come, and what shows that each part is right.
 
@@ -749,6 +750,7 @@ What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`,
 | `run_in_arena() do … end` | runs the block with a memory of its own, and gives its result | calls the block |
 | `run_in_arena(search_after = bytes) do … end` | the same, with an own limit for the search of this arena | calls the block |
 | `make_beside(owner) do … end` | runs the block, whose new values lie in the memory of `owner` | calls the block |
+| `place_beside(owner, value)` | the same as `make_beside` for one value | gives the value |
 | `search_arena()` | a search of the innermost arena | nothing |
 | `set_search_limit!(bytes)` | the limit of the common memory | nothing |
 
@@ -820,7 +822,7 @@ The table of the copied texts belongs to the task. A search and each end of a bl
 
 **After a join,** the block takes its memory from the memory that its arena joined, until it took as many bytes as the join gave away, and at least 1 MB. Then the run asks for a check (`ask_for_check`), and `arrive_at_check` opens a new arena for the same block. This place is safe, because no value is half made there.
 
-**The report.** With `GIULIA_SEARCH_REPORT`, the line of the process also has the number of the blocks and of the joins, and the bytes that joined. A line for each place follows, with the function and the line of the write that caused the join. So a test of a program can fail when the number grows.
+**The report.** With `GIULIA_SEARCH_REPORT`, the line of the process also has the number of the blocks and of the joins, and the bytes that joined. So a test of a program can fail when the number grows. The report does not name the place of the write ([section 12.15](#1215-what-the-build-changed-in-this-design)).
 
 ### 12.5 The search of one memory, and the limits
 
@@ -870,7 +872,7 @@ The run process has a list of the open blocks of each task: each `run_in_arena` 
 
 ### 12.8 The library and the other parts
 
-- **A dictionary and a set** make a new list of places when they grow (`index.places` in `set.gl`), and a stream makes a new list of bytes. These lists must lie beside their owner. The library does not write `make_beside` there, because a call of a block would change the machine code of each program. It uses two inner functions of the language, `enter_memory(owner)` and `leave_memory(before)`. In a program without arenas, they write no code.
+- **A dictionary and a set** make a new list of places when they grow (`index.places` in `set.gl`), and a stream makes a new list of bytes. These lists must lie beside their owner. The library writes `place_beside(owner, value)` there. In a program without arenas, it writes only the code of its two values.
 - **An array that grows** takes its new block in the memory of the array. Only the C code changes.
 - **A traced run and the C test of a region** have no pages, so a block is a plain call there.
 - **An update of a running program,** the search for old values and the copy of the process walk over all pages. They see the arenas without a change, after the ended pages are marked as free.
@@ -883,8 +885,9 @@ The run process has a list of the open blocks of each task: each `run_in_arena` 
 | D1 | The check stands in all code that can run while a block is open. | It stands in all code of a program that uses the word. | An edit changes less machine code. |
 | D2 | A search of an arena reads only this arena, and a value of an inner block counts. | It covers the inner arenas too, and frees their garbage. | One search for all memories, and no special rule for the inner ones. |
 | D3 | The result of a block is copied out. | A large one joins. | Less memory at the end of a block. |
-| D4 | The library uses `make_beside`. | It uses two inner functions. | Measure 1: a program without the word keeps its machine code. |
+| D4 | The library uses `make_beside`. | It uses `place_beside`, the form for one value. | Measure 1: a program without the word keeps its machine code. |
 | D5 | The check of the touched values runs before the end of the block. | When one still waits for it, the arena joins. | The run process can not run the code of a condition while an exception leaves the block. |
+| D6 | The first values of a new value inside `make_beside` have a check. | The end of the block looks at each new value one time. This difference is a proposal of the build. | The code that makes a value stays the same, in the compiler and in C. |
 
 No result of a program changes by them. The model gets D2 and D3 before part 2 starts. D1 and D4 are rules of the compiler, and D5 is a join, which the model has already.
 
@@ -892,10 +895,10 @@ No result of a program changes by them. The model gets D2 and D3 before part 2 s
 
 The number of the parts is fixed. Each one ends with its tests green, its documents and its commits.
 
-- [ ] **Part 1: the records.** The common memory gets a record, the pages get their numbers and chains, and the walks use them. No arena exists yet. *Done when* all results are as before, and no exact measure is more than 0.5 % worse.
-- [ ] **Part 2: the search of one memory.** First the random programs of [the model](../../probe/own-memory-rules.jl) run with D2 and D3. Then the search, with the limits of section 12.5, in the C code only. *Done when* a test program in C, as [SearchThreads.c](../../test/SearchThreads.c), opens arenas over random values and finds each value again after each search, with 1 and 3 threads.
-- [ ] **Part 3: the check, the join, the copies and the end of a block,** also in C. *Done when* the random programs of the model run on the C code too, with the same result as the machine of Julia.
-- [ ] **Part 4: the language.** The five words, the input of the compiler, the check at each write, `make_beside`, the library, and the functions for stock Julia. *Done when* each row of the table in section 12.3 has a test with a write that is right, one that copies and one that joins.
+- [x] **Part 1: the records.** The common memory gets a record, the pages get their numbers and chains, and the walks use them. No arena exists yet. *Done when* all results are as before, and no exact measure is more than 0.5 % worse.
+- [x] **Part 2: the search of one memory.** First the random programs of [the model](../../probe/own-memory-rules.jl) run with D2 and D3. Then the search, with the limits of section 12.5, in the C code only. *Done when* a test program in C, as [SearchThreads.c](../../test/SearchThreads.c), opens arenas over random values and finds each value again after each search, with 1 and 3 threads.
+- [x] **Part 3: the check, the join, the copies and the end of a block,** also in C. *Done when* the random programs of the model run on the C code too, with the same result as the machine of Julia.
+- [x] **Part 4: the language.** The six words, the input of the compiler, the check at each write, `make_beside`, the library, and the functions for stock Julia. The words for the sources of the compiler in `src/` come with part 7, which uses them first. *Done when* each row of the table in section 12.3 has a test with a write that is right, one that copies and one that joins.
 - [ ] **Part 5: the tasks and the instances.** *Done when* section 12.7 has a test for each point, and an instance keeps its variables after a request that ended in a block.
 - [ ] **Part 6: the proof and the measures 1 to 3.** 10,000 random programs with arenas and tasks give the result of stock Julia. Then comes the land, with a new seed.
 - [ ] **Part 7: the first use.** The five kinds of questions that have 96 % of the bytes that become free run in arenas, and the places that write into the tables of the program use `make_beside`. The probe found 7 of them. It needs the seed of part 6, because the compiler compiles itself. *Done when* the table of section 12.12 has its numbers.
@@ -912,7 +915,18 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 
 **The limits of the measures** are in [section 6](#6-the-measures): the same machine code without the word, 30 ns for an empty block, 2 ns for a check, and 1 µs for the end of a block with 1 GB.
 
-**The size.** Parts 2 to 4 add code to each executable, because the run process has it also when the program has no arena. Nobody measured how much. Part 3 gives the number, and more than 2 % needs a word of the owner.
+**The size.** Parts 2 to 4 add code to each executable, because the run process has it also when the program has no arena. Each number compares the branch `open-arenas` at d93efadfa with the branch `time-limit-sets-a-mark`, which it contains:
+
+| | Before | With the arenas | |
+| --- | --- | --- | --- |
+| the smallest executable | 344,155 bytes | 368,731 bytes | +7.1 % |
+| the smallest executable with `--small` | 303,195 bytes | 323,675 bytes | +6.8 % |
+| the start of an executable | 203,155 instructions | 204,738 instructions | +0.8 % |
+| the compiler as a file compiles the source of 2bb1785 | 3,496.9 M instructions | 3,529.3 M instructions, at 6431e19e5 | +0.9 % |
+
+About 13 kB of the 24.6 kB are machine code, and 3 kB are the tables for a walk of the stack. The rest fills pages. More than 2 % needs a word of the owner before the land.
+
+**A way to make each executable smaller than today:** the tables for a walk of the stack need about 37 kB, and no code of Giulia reads them. Without them, a debugger or a profiler can lose the callers of a C function. Decision 171 gives up this help only for `--small`, so the owner must choose.
 
 **What the first use can give** for the first check of the whole editor. Two numbers are measured: 81.1 % of the new bytes become free at the end of a question, and all searches need 6.6 s with 8 processors and 20 s with one thread. The rest is calculated from them:
 
@@ -935,3 +949,24 @@ A limit between the two gives a part of both. **Part 7 measures the whole editor
 The assistant asked on 2026-12-28 if the design is approved with the differences D1 to D5, and if part 7 belongs to this step. The owner answered both with *"Yes, let's go"*.
 
 **Still open:** the size of an executable when it grows by more than 2 % (part 3), the limit of the common memory (part 7), and each land.
+
+### 12.15 What the build changed in this design
+
+No result of a program changes by these points. Each one is a proposal of the build.
+
+- **The first values of a new value have no check** (D6). Inside `make_beside`, a new value can refer to a value of an inner arena, so its references are *loose*. The end of the block looks at each new value one time, and copies or joins as a write does. Until then, a search of an arena around the block waits. A search of all memories, and a switch of the task, first join the arenas that a loose reference can lead to.
+- **`place_beside(owner, value)`** is a word for each program, and not two inner functions of the library.
+- **Only a call of `run_in_arena` counts,** not the word in a comment or in a text. The sources of the compiler have the word in both.
+- **The report has only counts.** An executable has no table of its calls and no names of the functions of the language, so it can not name the place of a write.
+- **The records of the blocks lie in a pool of the run process.** Each one keeps the place of its frame, and this place decides if an exception leaves the block.
+- **The check of a write and the copies start no search.** When no page is free, the arena joins.
+- **The result of a block is copied into the memory that takes the new values around it.** Around the block, this can be the memory of a `make_beside`.
+- **An open arena under 1 MB has no search of its own.** Many small arenas, one inside the other, can hold up to 1 MB each.
+
+**Rules that the random programs found.** Each one has a planted fault in the test:
+
+- When the memory of a loose block joins, the arenas that its loose values can refer to join too.
+- Only pages that the block took can hold loose values.
+- A number of a memory that C keeps while it takes memory can name a record that is free again. So C reads the number again.
+- A function that takes a new record joins the loose blocks before it makes the chains again.
+- An array must not grow in its place when its elements end where an open `make_beside` started.
