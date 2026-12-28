@@ -181,10 +181,10 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 | Kind | Next free |
 | --- | --- |
 | fault | 283 |
-| decision | 303 |
+| decision | 305 |
 | kind of a question | 61 |
 | kind of a node | 73 |
 | entry of the machine | 188 |
 | helper | 151 |
 
-Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298. Decision 300 belongs to `compiler-says-what-it-needs`, 301 to the six gaps of "Giulia operation functions", and 302 to the repair of "Giulia memory profiler". The question kinds have owners too: 55 is on `main`, 56 is `open-arenas`, 57 is that repair, and 58 to 60 are `exact-codes-for-each-method`. The node kinds 70 and 71 are `lists-in-brackets`, and 72 is `simple-spellings`.
+Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298. Decision 300 belongs to `compiler-says-what-it-needs`, 301 to the six gaps of "Giulia operation functions", 302 to the repair of "Giulia memory profiler", and 304 to its `--live`. 303 is a second number for the six gaps. The question kinds have owners too: 55 is on `main`, 56 is `open-arenas`, 57 is that repair, and 58 to 60 are `exact-codes-for-each-method`. The node kinds 70 and 71 are `lists-in-brackets`, and 72 is `simple-spellings`.
