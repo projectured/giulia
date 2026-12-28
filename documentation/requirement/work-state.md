@@ -42,7 +42,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | --- | --- | --- | --- |
 | `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 5 |
 | no branch yet | Giulia memory profiler | two things: the types of a method stay for the next call (`check_tuple_selection!`), which can make the first check of the whole editor up to 16 % faster; and `giulia profile --live`, the values that stay alive and what holds them | started on 2026-12-28 |
-| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. |
+| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. The words are in the source. One price is open: a compile of the compiler needs 40.1 billion instructions in place of 17.0, because `keeps` asks for the summary of each method. The session compares the ways, and the owner decides. |
 | no branch yet | Giulia operation functions | six gaps that stop test sets of ProjecturEd: `atexit`, `deepcopy` of a struct of the program, `invoke` with a `Val` type, a method with `items::Doc...` against one with two arguments, `intersect` of tuples, and `supertype(UnionAll)` | started on 2026-12-28 |
 | no branch yet | Giulia optimization | step 1 of a design: a request `test` gives its answers to the next holder, so that the same test again needs about 1 s in place of 10 to 16 s. The step measures the memory. | started on 2026-12-28; the build needs a new word |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | a key press needs 8 to 14 % fewer instructions, but 6 of 7 small edits need 3 to 11 % more. It looks for the cause, merges `main`, and measures the rows of the repository. All this starts on 2026-12-29. |
@@ -181,10 +181,10 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 | Kind | Next free |
 | --- | --- |
 | fault | 283 |
-| decision | 300 |
+| decision | 302 |
 | kind of a question | 55 |
 | kind of a node | 70 |
 | entry of the machine | 188 |
 | helper | 139 |
 
-Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298.
+Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298. Decision 300 belongs to `compiler-says-what-it-needs`, and 301 to the six gaps of "Giulia operation functions".
