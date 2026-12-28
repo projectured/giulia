@@ -1169,7 +1169,8 @@ end
 - **The result type** is the type of all values that the closure gives, and `Any` when no exact type joins them. As in Julia, a closure can not write it:
   `function (x)::Int` is an error. `return value::Type` gives one value a type.
 - **A closure and the function around it share a variable** that can get another value after the closure is made: behind the closure, in it, or in
-  the next pass of a loop around both. Each of them sees the new value, as in Julia. A closure copies each other variable when it is made.
+  the next pass of a loop around both. Each of them sees the new value. A closure copies each other variable when it is made.
+- **The closures of all passes of a loop share a variable of the function,** so each of them sees its last value. Julia gives another value in some forms, such as an argument that only the loop writes.
 - **A variable that belongs to a pass of a loop** is a new one in each pass, and so is the variable of the loop. The closures of one pass share it.
 - **A shared variable keeps the type of all its values**, also behind a test with `isa`, because each call can change it. Copy it into another
   variable and test this one: `found = box`, then `if found !== nothing`. A shared variable has a value on each path to the closure. Julia also takes
@@ -2025,7 +2026,7 @@ end
   - more than one place of the text gives it a value, such as `x = 1` and later `x = 2`. The value that a call gives an argument does not count;
   - the only place is in a branch or in a loop, and the closure is outside of it;
   - it is a local function that uses its own name. This function is a field of itself.
-- **A variable from outside of a loop that gets its value in the loop** ends the run too, when a closure in the loop uses it. The closures of all passes [share it](#closures-and-functions-as-values) here, and Julia 1.14 copies it into each closure.
+- **A read of a variable that the closures of all passes of a loop [share](#closures-and-functions-as-values)** ends the run too, also where Julia has no box.
 - **`fieldtype` takes no closure,** because the type of a field in Julia is that of the value, and here it is that of the variable. No `catch` takes the end of such a run.
 - **No program can write a variable of a closure from outside.** In Julia, `setfield!` throws an `ErrorException`. Here the run ends.
 

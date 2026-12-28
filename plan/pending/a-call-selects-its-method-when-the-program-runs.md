@@ -3475,7 +3475,11 @@ fieldnames(typeof(closure))          # Julia: (:size, :title); Giulia before: th
 - *Stays a stop:* `item.size` and `getfield(item, :size)` with a closure in `item` that only the run knows. The type of the use comes from the structs with a field `size`, and the variable can have another type. A name that is a value works.
 - *Stays a stop:* `fieldtype`, and `setfield!`, which throws an `ErrorException` in Julia.
 
-**Checked against Julia 1.14.0-beta2.37:** the calls of [ClosureFieldTest.jl](../../test/ClosureFieldTest.jl) with three settings, and by hand 59 written functions and 960 random ones in an executable. All are equal but one written function and two random ones, which have the same cause:
+**Checked against Julia 1.14.0-beta2.37:** the calls of [ClosureFieldTest.jl](../../test/ClosureFieldTest.jl) with three settings, and by hand 59 written functions and 960 random ones in an executable. All are equal but one written function and two random ones. These three have the cause that the next section names.
+
+**The cost.** An executable of a program with four closures and without a question about fields has the same code for the program. The C runtime in it has 696 more bytes of code, and the file is one page of 4,096 bytes larger.
+
+### A fault of Julia: closures in a loop
 
 ```julia
 function loop_values(z)
@@ -3484,14 +3488,28 @@ function loop_values(z)
         z = i
         push!(out, () -> z)
     end
-    return [closure() for closure in out]     # Julia 1.14: [1, 2]; Giulia: [2, 2]
+    return [closure() for closure in out]
 end
 ```
 
-Each pass of the loop writes `z`, which belongs to the function around the loop. In Giulia the closures share it, so its field is a stop here. Julia 1.14 copies the value into each closure. **This is an older difference, and it is open:** the calls of the closures give other
-values too, without a question about a field. Julia 1.12.7 gives `[1, 2]` for an argument `z`, and `[2, 2]` for a variable with `local z`.
+`z` is one variable for the whole function, and its value after the loop is 2. So `[2, 2]` is right, and Giulia gives it for the argument and for `z = 0` before the loop. Julia gives `[1, 2]` in some forms. Measured on 2026-12-28 with the official 1.12.7 and with the build
+1.14.0-beta2.37 of this project (62c0006b64):
 
-**The cost.** An executable of a program with four closures and without a question about fields has the same code for the program. The C runtime in it has 696 more bytes of code, and the file is one page of 4,096 bytes larger.
+| The form of `z` | Julia 1.12.7 | Julia 1.14 |
+| --- | --- | --- |
+| an argument | `[1, 2]` | `[1, 2]` |
+| an argument, with `z = 0` before the loop | `[2, 2]` | `[2, 2]` |
+| `z = 0` before the loop | `[2, 2]` | `[2, 2]` |
+| `local z` before the loop | `[2, 2]` | `[1, 2]` |
+| `local z`, and `last = z` after the loop | `[2, 2]` | `[2, 2]` |
+
+Where Julia gives `[1, 2]`, the field of the closure is an `Int64`, and else a `Core.Box`.
+
+**The cause, read in the source and not tested:** `_analyze_lambda_vars!` in `JuliaLowering/src/binding_analysis.jl` of Julia 1.14 leaves the box out when nothing writes the variable after a closure takes it. A variable that is declared outside of a loop, and written and then used by a
+closure in the loop, passes this check, and the next pass writes it again. `lambda-optimize-vars!` in `src/julia-syntax.scm` is the older form of the same analysis.
+
+**Giulia stays as it is, and this gets no fault number.** The session that coordinates the work chose this on 2026-12-28 on a proposal of the assistant, and the owner can change it. The reason is the table: a read after the loop, or a first value before it, changes what the
+closures give, so a person can know no rule. A test of Giulia alone holds `[2, 2]`. No report went to Julia: that needs a word of the owner.
 
 ### Not in step 4
 

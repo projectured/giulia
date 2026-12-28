@@ -459,6 +459,48 @@ end
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
+# This test has no comparison with stock Julia, which gives `1;2;` for `call_argument`: it copies the variable into each closure, but not when `z = 0` stands before the loop.
+@testset "the closures of all passes of a loop share a variable of the function" begin
+    program = CLOSURE_FIELD_PROGRAM * """
+        function call_all(closures::Vector{Any})::String
+            text = ""
+            for closure in closures
+                text = string(text, closure(), ";")
+            end
+            return text
+        end
+        function make_argument(z)
+            out = Any[]
+            for i in 1:2
+                z = i
+                push!(out, () -> z)
+            end
+            return out
+        end
+        function make_first_value()
+            z = 0
+            out = Any[]
+            for i in 1:2
+                z = i
+                push!(out, () -> z)
+            end
+            return out
+        end
+        function run_shared(text::String)
+            if text == "argument"
+                return call_all(make_argument(5))
+            elseif text == "first value"
+                return call_all(make_first_value())
+            end
+            return tell_values(make_argument(5)[1])
+        end
+        """
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        results = run_calls(compile_program(program; settings...), ["run_shared" => "argument", "run_shared" => "first value", "run_shared" => "the field"])
+        @test [result.text for result in results] == ["2;2;", "2;2;", "the language does not have the field z of closure 1 of make_argument(Any)"]
+    end
+end
+
 @testset "the checker of the fields of a closure" begin
     find_messages(body) = last.(find_errors(ask_about(CLOSURE_FIELD_PROGRAM * "function read()\n$body\nend\n")))
     @test find_messages("return make_step(3, \"a\").size") == []
