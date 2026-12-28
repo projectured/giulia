@@ -6334,3 +6334,35 @@ as that editor keeps many values of open types, and the run process found the sa
   comes over the end of a page.
 - **Shown by:** "a walk over a long tuple continues where the last one stopped" in [OpenTupleTest.jl](../../test/OpenTupleTest.jl), also with a search at each allocation that moves all values, and the run of `run_refused` in
   [MadeTypeTest.jl](../../test/MadeTypeTest.jl).
+
+## 282. A search fetches the next values before it follows them
+
+**Built** (`take_work` in [Machine.c](../../runtime/Machine.c)). **The owner** agreed on 2026-12-27 that this change of the search comes first, after
+[a measurement with the whole editor](../../plan/pending/a-task-has-a-memory-of-its-own.md#104-the-results). **The form: a proposal.** When a search follows a value, it needs the bytes of this value, and in a large program they are mostly not in the cache
+of the processor. The processor then waits for the memory. So the search holds the next 32 values of its work, and the processor fetches the first 128 bytes of each one. The search follows the value that waited for the longest time, and its bytes are then in the cache.
+
+- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. Both sides ran at the same time, each on a processor of its own, and then again with the processors exchanged. The computer had much other work, and
+  its processors ran at about 2.2 GHz in place of up to 5.2 GHz. So the seconds are longer than on a quiet computer, and the last column is the result:
+
+  | | Before | After | Less |
+  | --- | --- | --- | --- |
+  | the marks | 44.0 s and 44.2 s | 17.8 s and 17.8 s | 60 % |
+  | all 124 searches | 67.5 s and 67.2 s | 40.5 s and 40.2 s | 40 % |
+  | the longest search | 0.88 s and 0.93 s | 0.49 s and 0.57 s | 39 to 44 % |
+  | the check | 191 s and 176 s | 167 s and 145 s | 13 and 17 % |
+  | the largest memory of the process | 2.24 GB | 2.26 GB | |
+
+  At a low clock, a wait for the memory costs fewer steps of the processor, so the gain at the full clock can be larger. This is not measured with a pair. Two runs before the clock fell, one after the other, needed 102 s and 85 s, which is 16 % less.
+
+  The instructions become fewer too, by 0.9 % for a `load` of 10,000 functions and for the compiler that compiles its source.
+- **Why a value waits after its mark:** an array with a million values puts all of them into the work at once. With a wait before the mark, the fetch comes too early for them, and their bytes leave the cache again before the search follows them. With 4 million values that
+  an array names in a random order, that form needed 225 ms, as long as the search without a fetch, and a form with the wait after the mark 40 ms. The marks need no fetch: they are 1/64 of the memory, and mostly in the cache.
+- **Why 32 values and 128 bytes:** the marks at the largest search of the editor, 0.85 GB in 5.98 million values, were 1.9 to 2.0 times as fast as without a fetch with 16 values and 64 bytes, 2.4 times with 16 and 128, 2.6 times with 32 and 128, and 2.8 times with 32 and 192.
+  A value of the editor has 143 bytes on average. The last step gives little, and it reads more memory for a program with small values.
+- **Why a value takes the place of the oldest one:** the usual way through the loop then has no count and no test for a full list. A list with a count of both ends needed 36 instructions more for each value, and the exact measures of a `load` and of the compiler became up to 3.3 % worse.
+  The search also looks up the description of a value one time now, and not a second time for its size.
+- **The result of a search does not change.** The order in which it follows the values is another one, but it marks the same values. The values that move get the same addresses, because the moves walk over the pages.
+- **Rejected:** a wait before the mark, and a wait before and after it, which was not faster than the wait after it alone.
+- **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
+  about the same for an array.
+- **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.

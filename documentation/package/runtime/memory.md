@@ -96,6 +96,9 @@ old address there would keep a dead value alive.
    address, because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
    later element of its block, and the search finds the start of the block from the number before this element
    ([An array that drops its first elements](#an-array-that-drops-its-first-elements)).
+   The bytes of a value are mostly not in the cache of the processor. So the search asks for the first 128 bytes of the next 32 values, and follows the
+   one that waited for the longest time (`take_work`,
+   [decision 282](../../design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them)).
 3. It puts `nothing` into each marked weak reference whose value has no mark ([Weak references](#weak-references)).
 4. It frees each page without a marked value. A large value frees all its pages.
 5. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
@@ -122,6 +125,12 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+
+The time limit of a run does not stop a search in the middle. An instance without a backup keeps its memory after a stop, and a half search leaves marks without their values and pointers to old addresses. So the signal of the limit waits until the search ends
+([the run of a function](runtime.md#the-run-of-a-function)).
+
+A search clears the stack below its first function, because an old address there would keep a dead value alive. The frame of that function itself is not clear. So it holds only words that the function fills: no struct that the system
+fills in part, such as a set of signals, and no single byte. [MemorySearchTest.jl](../../../test/MemorySearchTest.jl) leaves old addresses on the stack and counts the values that live after a search.
 
 ### The last search
 

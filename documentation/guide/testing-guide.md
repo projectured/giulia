@@ -281,6 +281,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `CallDepths.jl` | the check in stock Julia that no more calls wait inside a call than the depth that the compiler finds, and random programs with cycles of calls and declared depths |
 | `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, random programs of objects for it, and the check that the machine code of a method takes memory only where the fact "makes nothing" says so, and no more bytes than the facts of the method say |
 | `StepProcess.jl`, `StepSamples.c` | the run process that stops after each instruction, and compares the list of a sample with the calls and the returns that ran |
+| `MemorySearch.c` | a process without a program that leaves the addresses of dead values on the stack and searches. `MemorySearchTest.jl` compiles it with `build_test_process` of `StepProcess.jl` |
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomTypeParameter.jl` | the structs and methods with type parameters of `RandomLanguageProgram.jl` |
@@ -684,6 +685,18 @@ compiler, the server, the run process or the library.
 The group `instances` measures the limits of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
 a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100 definitions by code against `set`. The group
 `queries` measures its queries.
+
+### A time on a busy computer
+
+Other work on the computer makes a run slower, and it changes from minute to minute. It can also use so much power that the clock of all processors falls, and then a run needs about twice the time. So two runs one after the other do not show a small gain. Compare the two sides in this way:
+
+1. Look at `grep MHz /proc/cpuinfo` before a measure of time, and again while the program runs. Write the clock beside the seconds. A processor without work can show a low clock too, so the clock of the processor that runs the program counts.
+2. Start the program of both sides at the same time, each one on a processor of its own (`taskset -c <processor>`).
+3. Do it again with the processors exchanged, because one of them can share its core with other work.
+4. Compare only the two runs of one pair, and give the gain in percent. The seconds say nothing about a quiet computer.
+5. Check that both sides give the same result, such as the same states of the store.
+
+On 2026-12-27, a check of the whole ProjecturEd took 102 s, 173 s, 176 s and 191 s with the same code. The first run was before the clock fell from up to 5.2 GHz to about 2.2 GHz, and the other three were after it. Two such pairs gave 13 % and 17 % for [decision 282](../design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them).
 
 ## The tasks for agents
 

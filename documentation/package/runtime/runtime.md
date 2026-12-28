@@ -86,7 +86,8 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 
 - The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
   page without access ([A full stack](#a-full-stack)).
-- The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it.
+- The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it. Its signal ends the call at any instruction. Three kinds of work do not stop half done, so the signal waits for
+  their end (`hold_time_limit`): a search for free memory, the exchange of a question with the server, and a line of the answer. So a call can use the time of one search more than its limit.
 - A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
 - A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run. What it reads from other files is [an input of its result](#the-inputs-of-a-test).
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
