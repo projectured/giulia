@@ -78,6 +78,8 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 - **One run of the programs of the Adversary.** The branch `adversarial-faults-tuples` has 114 programs, and each one shows one fault. Nobody ran them on the `main` of today, so a fault in the
   list below can be gone. One run makes the list exact.
 - **The memory of the tests that hold the whole compiler.** It grows with each feature: `KeptBoundTest` needs 4,700 of its 5,000 MB. The next raise is no repair, so the cause needs a look.
+- **The speedup for real commits.** The owner, 2026-12-28: a test in the repository of ProjecturEd that compares the time after real past commits in Giulia and in Julia, "Not right now, but this
+  should be noted". A small plan is written there, on the branch `real-commits-plan`. It starts when the whole program and its tests run in Giulia.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 
 ## The open faults
