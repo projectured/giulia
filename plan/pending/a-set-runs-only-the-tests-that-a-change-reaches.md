@@ -1,0 +1,99 @@
+# A `set` runs only the tests that a change reaches
+
+> **Status (2026-12-28): pending.** The owner agreed on 2026-12-28 to the two rules of [section 3](#3-the-rules) and asked for this plan. The steps, the limits and the names of
+> commands and fields are proposals of the assistant. No code is written.
+
+## 1. The goal
+
+A `set` in a store with all platform tests of the editor needs 60 to 71 s, also when no test reaches the new function. An open session of Julia needs 3 to 5 s for one part of these
+tests. After this plan, such a `set` needs at most 3 s with 4 processors, and a `set` of a function that some tests reach runs only these tests.
+
+A change that almost all tests reach still runs almost all tests. [Step 3](#4-the-steps) makes this run cheaper.
+
+## 2. The cause
+
+Measured on 2026-12-28 with Giulia 26679f6fe, 54,946 definitions, 4 processors and 10 GB. Each `set` ran all 1,395 tests again.
+
+| A part of a `set` of 71 s | Time |
+| --- | --- |
+| the server stores the change and plans the tests | 2.5 s |
+| the tests run, 4 at a time | 42 s |
+| one long test runs alone at the end | 12 s |
+| the server reads the results, most of it in `read_selections` | 12 s |
+
+The store keeps no result of these tests, for more than one reason. A test can have several of them:
+
+| The reason | Tests |
+| --- | --- |
+| the test made a type that no text of the program names | 1,392 |
+| the test declares `outside_effect` | 1,387 |
+| the test stopped with an error | 100 |
+| a search made a `WeakRef` of the test empty | 28 |
+| a symbol without a plain name selected a method | 1 |
+
+- **The made type is the first reason.** In all 1,392 tests, a made type also selects a method, such as `Vector{Dict{Symbol,Symbol}}`. The record of a selection has the number of a type,
+  and the server has no number for a made type. So the run leaves the selection out, and a later method for this type would not start the test again.
+- **Most tests with `outside_effect` need it not.** In their run, 766 of the 1,387 tests call no C function without the pure declaration, read no clock and no file, and wait for nothing.
+
+These are the times of a `set` that no test reaches, calculated from the time of each test:
+
+| What the store keeps | Tests that run | Time |
+| --- | --- | --- |
+| as today | 1,395 | 57 s |
+| rule 1 alone | 1,392 | 57 s |
+| rule 1, and the tests that touched nothing outside | 674 | 46 s |
+| rule 1, and each test that passed or failed | 125 | 34 s |
+| rules 1 and 2 | 1 | 2.5 s |
+
+**The 2.5 s have a gap.** They do not have the time to find 1,395 kept results. A test can reach thousands of names, and `find_run_codes!` asks for the key of each one. Step 2 measures it.
+
+## 3. The rules
+
+**Rule 1. The record of a test names each made type.** The run already has a key for each made type (`write_made_key`): its kind, the type before the braces, and the parts. The record gets these
+parts, and the server makes the name from them, as `read_type_slot` does for `Type{T}`. The record also says that the test read this type, so a change of its struct starts the test again.
+
+**Rule 2. A test runs again only when a name of its record changed.** This also holds for a test with `outside_effect`, for one that stopped with an error of the program, and for one in which a
+search made a `WeakRef` empty.
+
+- The run notes if the test touched the outside: a C function without the pure declaration, a file or another program, a clock of the system or a wait for it, or the random numbers of the system.
+  A result with this note, or with an emptied `WeakRef`, **can be old**. The answer has the number of these kept results in `can_be_old_count`. For the platform tests, it is at most 649.
+- `giulia test <branch> --again-outside` runs exactly these tests again.
+- A limit of time or memory, a full stack and a crash never count as a result, as now. The one test with the symbol without a plain name runs each time, as now.
+- The note costs nothing in a program that is no test: the code reaches the clock, the system and the C functions through the table of the machine, and only the run process of a test puts
+  functions with the note there.
+- **The price:** a test that stopped because the machine was busy, for example at the end of a `timedwait`, keeps this result until its code changes or somebody runs it again.
+
+**The sentences that change** in [architecture-decisions.md](../../documentation/design/architecture-decisions.md):
+
+| Now | New |
+| --- | --- |
+| Decision 180: "**A test that declares `outside_effect` has the clocks of the system, and it runs each time.**" | "**A test that declares `outside_effect` has the clocks of the system. Its result stays until a name of its record changes, and it can be old when the run touched the outside.**" |
+| Decision 49: "**The store keeps no result of a test** in which a search made a `WeakRef` empty." | "**A result of a test in which a search made a `WeakRef` empty can be old.**" |
+
+**Rejected: only the tests that touched nothing outside keep their result.** 674 tests still run, and a `set` needs 46 s.
+
+## 4. The steps
+
+Each step is a commit with its tests, on one branch. The land needs the word of the owner.
+
+- [ ] **Step 1: the record names a made type.** First the proof: a probe asks `ASK_SELECTION` for each of the 469 made types that selected a method in the measured run.
+  **Stop:** when the server can not answer for a kind of type, the plan stops here, and the owner gets the facts. Then rule 1, with a random comparison: programs whose tests make types, a change, and
+  each kept result against a new run.
+  *Done when* the answers of the probe are the methods that the run took, 469 of 469; a new method for a made type and a change of its struct each start the test again; and the random comparison has
+  no difference in 200 programs.
+- [ ] **Step 2: each result stays.** Rule 2, with the columns for the note and for the error of a stopped test, `can_be_old_count`, `--again-outside`, the help text and the sentences above. The step also
+  measures the search for 1,395 kept results. When it needs more than 0.5 s, a `set` looks only at the tests with a name whose key changed.
+  *Done when* a second `set` that no test reaches needs at most 3 s in the store with all platform tests, with 4 processors; `--again-outside` runs exactly the counted tests; and each kind of touch and
+  each end without a result has a test.
+- [ ] **Step 3: `read_selections` makes each name one time.** The server keeps the name of a row that it already read in the same answer.
+  *Done when* the read of the 1,395 results needs at most 3 s in place of 12 s, with the same names, and the exact measures have a row for a `set` that no test reaches, in a program with 200 tests that make
+  types and touch the outside.
+
+**Before the land:** the near tests, the random comparisons, the exact measures, and a new seed that is equal in two rounds. The computed tables change, so each store computes its answers again at the
+first start.
+
+## 5. Not in this plan
+
+- The two tests in `AssistantWakeTest` that wait 30 s each and then stop, and the word `outside_effect` that the converter writes.
+- `test_task_group_table()`, which needs 12 s. Julia needs about 10 s for it without the time of its compiler, so the test itself is slow.
+- The first `set` after a start with cold files, which needs about 15 s more for the load of the program.
