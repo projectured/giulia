@@ -2053,7 +2053,7 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
     name = find_listed_name(value, hidden)
     if name != 0
         text = get_text(reading.names, name)
-        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, arguments[index].name), " names ", text,
+        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, get_argument(arguments[index]).name), " names ", text,
             ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
     end
 end
