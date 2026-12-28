@@ -384,6 +384,17 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | step 3 | the variables such as `temporary_1` in front of a statement (`keep_value!`, `write_in_order!`, `write_block_value!`); the closure around a `try` (`write_try_value!`); the names such as `x_2` for a `let` (`write_let!`); `while true` with a `break` for a condition with lines (`write_while!`); `write_chain!` |
 | step 4 | the converter drops the `const` of a field |
 
+**What can go away after step 1,** read in the source of the converter on 2026-12-28. Nothing in the converter is changed:
+
+| The form | The code of the converter | After step 1 |
+|---|---|---|
+| `f(x) = value` | `write_method!` writes `function` … `return value` … `end` | It can write the form of the source when the method has one line. |
+| `x += value` | `COMPOUND_OPERATORS`, `make_simple_place!`, `is_simple_index` | All three can go. A `+=` whose value is used, as in `y = (x += 1)`, keeps its line in front until step 3. |
+| `a < b < c` | `write_comparison!`, with its two variables | It can go. |
+| `for x in a, y in b` | `write_loop_part!`, which calls itself for each list | It stays for one case: a block that gives the variable of an outer list a new value, because Giulia refuses this text. |
+| a `break` in such a loop | the reason `break_of_two_loops`, which refuses the method | The reason can go, so these methods get accepted. |
+| `0x1f`, `2x`, `≤`, `@inbounds` and a text above a definition | none, because the converter reads the values and the calls that Julia makes of them | nothing |
+
 **How often the converter writes the `return` of step 2.** The count is of 2026-12-27, over the 1,065 files of `source/` and `package/` of the editor. It reads the lines and their indents and not the tree, so it is no exact number. It has the 8,231
 functions with `function` and the 682 closures with more than one line, and each branch of a last `if` or `try` counts alone. 415 places end with a `return` of the author, and 79 with a `throw`. The converter writes the end of the others:
 
