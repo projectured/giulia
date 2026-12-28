@@ -6300,7 +6300,7 @@ end
 - **A value of a `$` is a name with a number in the tree,** such as `$11`, and its code stands behind the code of the `quote`. So a `$` can stand in a type or in the head of a function, and no other kind of node changes.
 - **`parse_code` is the parser of the compiler, on a branch that a store makes when a merge asks for it**
   ([the parser as a function for a program](../package/parser/parser.md#why-it-works-in-this-way)). **Rejected: a second parser in the library.**
-- **Cost:** a program that takes the parser gets 1,321 definitions, and its executable 596,736 bytes when it calls the parser. A program without it has no cost.
+- **Cost:** a program that takes the parser gets 1,330 definitions, and its executable gets 612,096 bytes larger when it calls the parser. A program without it has no cost.
 - **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), and random programs with
   macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
 

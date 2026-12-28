@@ -4,7 +4,7 @@
 > rule that did not work, because ordinary code of the editor uses fields that only a macro makes. The owner agreed to a new
 > rule and to seven smaller ones on the same day, and [section 15](#15-what-step-1-gave) has the reasons. The plan stands on
 > [the bound database](../done/the-program-is-a-bound-database.md). The two conditions for the other steps hold: the server and the store
-> are programs of Giulia, and the JSON editor runs. **Step 2 is done on 2026-12-27,** on the word of the owner. It is on the local branch `macro-forms` and not on `main` yet.
+> are programs of Giulia, and the JSON editor runs. **Step 2 is done on 2026-12-27,** on the word of the owner.
 > [Section 16](#16-the-design-of-step-2) has its design and its parts. The order of the plans is in
 > [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
@@ -756,6 +756,7 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
 - **`name::Type = value` is an assignment with a type.** So a field with a default value reads its type from there.
 - **The random programs found a third effect:** a comment in a macro call that is the value of a constant moved, because the new tree of a constant has a block of its own.
 - **A definition in the call of a macro has no slot,** and the search for the code of a constant now knows this. Before, `giulia collect` stopped with a fault for a store with such a constant.
+- **The seed has 5,593,676 bytes,** 2.26 % more than the seed without the macros. The parser for a program has 1,330 definitions, and an executable that calls it gets 612,096 bytes larger.
 
 ### The parts
 
