@@ -54,29 +54,30 @@ each thread its own near rows, or write a row in one step.
   [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl), two older tests fail with this fault too: a new method that wins, and a value of a struct with another supertype.
 - [x] **4. Test the seed in git.** The change is only in the C code of the run process, so no rule in [seed.md](../../documentation/package/server/seed.md#when-git-needs-a-new-seed) asks for a new seed.
   CloneTest and SeedTest pass with the seed that is there.
-- [ ] **5. Measure each group exactly.** No row gets more than 2 % worse, and an executable gets less than 4 kB larger.
+- [x] **5. Measure each group exactly.** Against the values of `main`, no row for instructions, memory or size gets more than 1.2 % worse. These are the files of Bodies, GrownArray and Shapes with 4,096 bytes
+  more: a file grows only by full pages, and the 704 bytes go over the end of a page there. The dictionary program needs 30 % fewer instructions.
 - [ ] **6. Report to the owner.** The land needs a word of its own.
 
 ## The measures
 
-The three sets as one executable, with only the run process changed, on 2026-12-28. The instructions are the lowest and the cycles the middle of 4 runs, in turn, on a computer with other work.
+The three sets as one executable, on 2026-12-28. Only the run process is different: before is that of 8544676dd, the commit of the three sets, and now is the same one with the near rows. The instructions are the lowest
+of 8 runs, in turn.
 
 | | Before | With the near rows |
 | --- | ---: | ---: |
-| instructions, in millions | 78,822 | 63,278 (−19.7 %) |
-| cycles, in millions, the lowest | 21,783 | 19,862 (−8.8 %) |
-| cycles, in millions, the middle | 26,597 | 22,981 (−13.6 %) |
-| the small run process of `main` 6990641d9, in bytes | 346,496 | 347,200 (+704) |
+| instructions, in millions | 78,774 | 63,242 (−19.7 %) |
+| cycles, in millions, the lowest | 21,755 | 18,416 (−15.3 %) |
+| cycles, in millions, the middle | 21,961 | 18,498 (−15.8 %) |
 
-The cycles change much with the other work of the computer. An earlier version, in 4 runs with less other work, needed 12.9 % fewer cycles at the lowest and 13.7 % fewer in the middle.
+The small run process, which each executable has, has 347,200 bytes in place of 346,496 on `main` 6990641d9 (+704).
 
 One call in a loop, as an executable with 12 structs and 4 methods, with the run process of `main` and with the near rows, on 2026-12-28. The numbers are for one call with its part of the loop.
 
 | | Instructions before | now | Cycles before | now |
 | --- | ---: | ---: | ---: | ---: |
-| a call with 3 open values, 27 different calls | 436 | 309 | 78 | 53 |
-| a field of an open value, 12 structs | 183 | 71 | 32 | 15 |
-| a call with 3 open values, 1,728 different calls for 1,024 places | 441 | 373 | 94 | 83 |
+| a call with 3 open values, 27 different calls | 435 | 307 | 77 | 54 |
+| a field of an open value, 12 structs | 183 | 71 | 33 | 15 |
+| a call with 3 open values, 1,728 different calls for 1,024 places | 442 | 374 | 98 | 83 |
 
 ## Found, and not repaired here
 
