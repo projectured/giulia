@@ -554,6 +554,36 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 - [ ] **Step 7: places with two types** (P8, P9). *Done when* each row of the first table of section 5 is accepted or has its message with the form to write. *Needs* nothing.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
+- [ ] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
+  - *Why:* 25 methods of the editor have such a call, and 18 of them stop only for it. An example is `apply(; text = …, regex = …)` in the widget of the filter bar. No limit of the machine forbids it: [decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)
+    left it out. The other way was a form of the converter for each such function, which changes the text of the program.
+  - [x] *Part 1, the call.* When the compiler knows the function, `f(x; size = 1)` is the call by the name, with the same code and the same time. When only the run knows it, the call makes one tuple with names of its keywords. The description of the type has one more entry for a function with a keyword,
+    `called f(Vararg{Any}; ...::NamedTuple)`, with the mark -2 in the place of the count. The entry makes a tuple of the values and calls `spread f(Tuple; ...::NamedTuple)`, the code of `f(values...; options...)`. So the choice of the method, the default values and the errors are those that exist.
+    A function without a keyword has no such entry, and the run throws the `MethodError` of Julia. A call without keywords does not change.
+  - [x] *Part 2, the closure.* A closure and a local function take keywords. The call of a known closure goes to a code with the keywords that it gives, `Closure {1, f(Int)}(Any; size::Int)`, which gives each other keyword its default value, as the shorter codes of a closure do for the values before the `;`. The entry for the run
+    is `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`.
+  - *What the work found:*
+    - A call of a known function in a variable with `options...` first got the rules of an open call, so a needed keyword was no error of the check. The compiler now asks the question with the name of the function (`get_named_call`).
+    - A call of an open function with a list and without a keyword, `draw(items...)`, where each method needs a keyword, stopped with a `MethodError`. Julia throws an `UndefKeywordError`, and Giulia now does too.
+    - The `MethodError` for an unknown keyword now has the names and the types of the keywords of the call, as in Julia. This is also better for a call by the name with a list of keywords.
+    - A struct that is a function takes keywords in the same way, and its methods with keywords have the same entry.
+  - *Tests:* [KeywordValueTest.jl](../../test/KeywordValueTest.jl) runs each form in both languages, with a known function and with one that only the run knows. The random comparison `keyword-lists` now also calls values, structs and local functions with keywords: 5,985 calls in 16 rounds, with no difference.
+  - *Times of a call,* where only the run knows the function (in both languages the function comes from a `Vector{Any}`; the machine had other work, so the numbers are not exact):
+
+    | The call | Giulia | Julia |
+    |---|---:|---:|
+    | without keywords, to a function without keywords | 69 ns | 14 ns |
+    | without keywords, to a function with keywords | 72 ns | 14 ns |
+    | with one keyword | 612 ns | 18 ns |
+    | with two keywords | 662 ns | 18 ns |
+    | with one keyword, to a closure | 473 ns | 17 ns |
+    | with a list of one keyword | 643 ns | 18 ns |
+    | *for comparison:* a call by the name with a list of one keyword, which exists on `main` | 407 ns | 1 ns |
+    | *for comparison:* a known function with one keyword | 1.6 ns | 0.5 ns |
+
+    Most of the time is that of the code for a list of keywords, which looks for each name in the tuple. A faster way for this code helps both calls. No step does it yet.
+  - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
+  - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
 
 ## 10. The tests
 

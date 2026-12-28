@@ -1139,9 +1139,10 @@ end
   a closure whose variable gets its first value later.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
   type, as each method does: `function walk(part::Part)::Int`.
-- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword. Without a type it is `Any`.
+- **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`.
 - **A default value** stands after a named argument, as in `(text, place = Any) -> place`, and a call can leave this argument out. The value is computed at each call that does.
   It sees the variables around the closure and the arguments before it. It names no other argument, and no closure is in it.
+- **A keyword** stands behind a `;`, as in `(text; size = 1) -> size` and `draw(text; size::Int, options...) = …`. It has the rules of a keyword of a method, and its default value has the rules of the line above.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
   `name(x) = value` or `function name(x)` … `end` by the same rule.
@@ -1176,10 +1177,12 @@ type of a closure: `Held(value -> value < limit)` holds the variables of the clo
 | --- | --- |
 | the value is no function, and no struct with a method of its call | `MethodError` |
 | the function takes another number of values, or values of other types | `MethodError` |
-| the value is a function of a method with a keyword that has no default value | `UndefKeywordError` |
+| the function has a keyword without a default value, and the call does not give it | `UndefKeywordError` |
+| the call gives a keyword that the function does not have | `MethodError` |
+| the call gives a keyword a value of another type | `TypeError` |
 | the program uses the result, and the function gave none | none: the run ends, and no `catch` takes it. In Julia the result is `nothing` or the value of the last statement |
 
-**Not in the language yet:** a type as a function, as in `map(Label, texts)`, for which a program writes `text -> Label(text)`; keywords in a call of a value; and as a value, `getindex`,
+**Not in the language yet:** a type as a function, as in `map(Label, texts)`, for which a program writes `text -> Label(text)`; and as a value, `getindex`,
 `setindex!` and each function of the language that takes no own method, such as `string`, for which it writes `item::Int -> string(item)`. A call of `+` as a value with three numbers ends the
 run, and Julia adds them.
 
@@ -1204,7 +1207,6 @@ end
 - **The type is one struct or one abstract type of the program,** also with braces. `(shape::Shape)(factor)` holds for each struct below `Shape`. `Any`, `Function`, `Vector{Int}`
   and a union are refused.
 - **The rest is a method as each other one:** default values, keywords, conditions, `declares`, `@noinline`, the selection of the method with the fewest types, and an error for two methods without a winner.
-  A call of a value takes no keyword, so a keyword of such a method has its default value.
 - **`struct AtLeast <: Function`** is allowed. Only such a struct fits an argument `test::Function`. Each struct with a method of its call fits an argument without a type.
 - **The result.** When the compiler knows that the value is a struct, or a value of an abstract type of the program, the result has the type of the methods, and the check refuses a call that no method can take. A
   value that can also be a closure or a function with a name, such as one of the type `Any` or `Function`, gives a result of the type `Any`.
@@ -1447,7 +1449,7 @@ end
   run throws when the method that fits does not have the keyword.
 - **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. The language has no such type, so each other use
   is an error. `(; options...)` gives the tuple with names.
-- **Not in the language yet:** a list of pairs or a dictionary behind the `;`, `name => value` there, a list of keywords in a call of a value or of a function of the language, and `options...` in a closure.
+- **Not in the language yet:** a list of pairs or a dictionary behind the `;`, `name => value` there, and a list of keywords in a call of a function of the language.
 
 ## Scoped values
 
@@ -2498,10 +2500,12 @@ end
 | ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function |
 | ``a function with a name is a statement; …`` | a local function in the place of a value |
 | ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |
-| ``an argument of a closure is no keyword`` | `(x; y) -> x` |
 | ``the default value of the argument y names y, which is no argument before it; …`` | `(x, y = y) -> x`, `(x, y = z, z = 1) -> x`. In Julia, the name is the variable around the closure |
 | ``a closure in the default value of an argument of a closure is not in the language yet`` | `(x, y = z -> z) -> x` |
-| ``a call of a value takes no keyword`` | `cell.compute(x; size = 1)` |
+| ``the call of `length` as a value takes no keyword in the language yet`` | `count = length` and then `count(items; deep = true)` |
+| ``closure 1 of f(Int) has no keyword size`` | a call of a closure that the compiler knows, with a keyword that it does not have |
+| ``closure 1 of f(Int) needs the keyword size`` | a call of such a closure without a keyword that has no default value |
+| ``the keyword size of closure 1 of f(Int) needs Int, the call gives String`` | a call of such a closure with a value whose type never fits |
 | ``a local function has one method, and g has one before this one`` | a second method of a local function |
 | ``g is a local function here, so it gets no other value`` | an assignment to the name of a local function |
 | ``a has a value before this place, so a local function needs another name`` | a local function with the name of a variable that has a value |
