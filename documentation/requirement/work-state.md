@@ -16,21 +16,17 @@ it and gives the sign.
 
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
-| 1 | `functions-and-keywords` | Giulia operation functions | `typeof(f)` at each place of a type, keywords in a call of a function that is a value, and the repair of fault 281 | its last checks |
-| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | place 1 |
-| 3 | `lists-in-brackets` with `names-of-function-types` and `library-log` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, and the log of Julia | place 2 |
-| 4 | `store-without-order` | Giulia compiler parallelism | a store that does not depend on the order of the work | place 3 |
-| 5 | `time-limit-sets-a-mark` | Giulia memory management | the search for free memory on many threads, and the repair of fault 262 | place 3; it has conflicts with `main` |
+| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | its exact run and all 54 kinds; the near tests pass |
+| 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | the joined commit of place 2 |
+| 4 | `lists-in-brackets` with `names-of-function-types`, `library-log` and `memory-profile` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, and `giulia profile --memory` | the joined commit of place 3 |
+| 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the joined commit of place 3 |
 
-Places 4 and 5 can change: the one that is ready first goes first.
+`functions-and-keywords` was place 1, and it landed on 2026-12-28. Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. Of the places 4 and 5, the one that is ready first goes first. The owner approved on 2026-12-28 that the two branches of place 5 land as one, when all tests pass and no measure is more than 2 % worse.
 
 **Losses that the owner accepted for these lands,** against the record on `main`. A larger one is a new question.
 
 | Branch | Row | Loss |
 | --- | --- | --- |
-| `functions-and-keywords` | the first build of the compiler | 2.12 %, and a question above 2.22 % |
-| `functions-and-keywords` | the `set` of one edit | 2.02 %, and a question above 2.12 % |
-| `functions-and-keywords` | the memory limit of `SelfCompileTest` | 5,000 MB in place of 4,500 MB |
 | `macro-forms-next` | the compiler as a file compiles its source | about 7 % |
 | `macro-forms-next` | the measures of the compile | 4 % |
 | `macro-forms-next` | the size of the seed | 3 % |
@@ -43,10 +39,10 @@ The owner approved the work on these branches. Each land still needs its own wor
 
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
-| `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
-| `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
-| `memory-profile` | Giulia memory profiler | steps 3 and 4 of [the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md): the memory of a function and of the server. Then a design without code: which values stay alive, and what holds them. | the memory of a function is built; the server is in work |
-| `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
+| `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 5 |
+| no branch yet | Giulia memory profiler | two things: the types of a method stay for the next call (`check_tuple_selection!`), which can make the first check of the whole editor up to 16 % faster; and `giulia profile --live`, the values that stay alive and what holds them | started on 2026-12-28 |
+| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | started on 2026-12-28. It touches about 114 methods, so it lands after place 5. |
+| `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges `main`, and the question for its land comes after place 5 |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
 | `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
 | `argument-keys` | Giulia cells test | types of an argument that select a method by its key | built; no place yet |
@@ -80,6 +76,7 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
   list below can be gone. One run makes the list exact.
 - **The memory of the tests that hold the whole compiler.** It grows with each feature: `KeptBoundTest` needs 4,700 of its 5,000 MB. The next raise is no repair, so the cause needs a look.
 - **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
+- **A `test` request keeps its answers.** One test of the editor needs 12 to 16 s each time, and 91 % of it is the plan of the test, which goes away with the copy of the server. The design is not written yet.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 
 ## The open faults
@@ -91,7 +88,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Faults | The repair is on | It comes with |
 | --- | --- | --- |
-| 113, 192, 281 | `functions-and-keywords` | place 1 |
 | 238, 248, 274, 277 | `macro-forms-next` | place 2 |
 | 282 | `selection-rows` | place 2 |
 | 262 | `time-limit-sets-a-mark` | place 5 |
