@@ -1080,12 +1080,9 @@ function update_program!(program::Program)
             push!(numbers, get_question!(program, ASK_CODE, slot))
         end
     end
-    for number in numbers
-        push!(program.asked, number)
-    end
     mix_order!(program, numbers)
     for number in numbers
-        search_answer!(program, number)
+        find_answer!(program, number)
     end
     program.changed_slots = Int[]
 end

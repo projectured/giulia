@@ -6372,11 +6372,13 @@ of the processor. The processor then waits for the memory. So the search holds t
 **Built** ([StateOrder.gl](../../server/StateOrder.gl)). **The owner** agreed on 2026-12-27 that this step of [the check on many processors](../../plan/pending/the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory) comes first. **The form: a proposal.**
 When many threads check a program, the answers come in another order each time. The store must be the same each time, because the numbers in it choose the numbers of the slots and the bytes of the code file.
 
-- **The rule:** a check writes its states in the order of a walk. The walk starts at the questions that the request asked, in the order in which it asked them, and goes to all that they read, in the order of their records. Both orders come from the program alone. For example, the result types of
-  `draw_button` and `draw_window` get their numbers from the order of the two methods in the program, also when the type of `draw_window` was ready first.
+- **The rule:** a check writes its states in the order of a walk. The walk starts at the questions that the store must have, in the order of the hashes of their names. From each one it goes to all that it reads, in the order of the records. Both orders come from the program alone.
+- **Three kinds of questions must be in the store:** each one that the request asked, each input with a text, and each one that has a state in the store before the edit. Without a new state for the last kind, the next request would read the answer from before the edit.
 - **An answer that nobody reads gets no state.** A computation that stops at a missing answer can ask a question that its last run does not ask. Which questions these are depends on the order of the work. In a program of about 5,500 functions, 17 and 29 of 122,800 states differed for this reason
   in two mixed orders. The next request that needs such an answer computes it.
-- **A question that has a state in the store always gets its new one,** also when nobody reads it any more. Without it, the next request would read the answer from before the edit.
-- **What stays outside of the walk,** the inputs with a text that nobody reads and the old states, comes in the order of the hashes of the names. The numbers of the names can not give the order, because a name that the compiler makes gets its number in the order of the work.
+- **The memory of a holder keeps an answer without a state,** and the next write looks at its question again. A record of this write can name the question. Without its state, a new process would not see that a change reaches the reader through this question, and it would keep an old answer.
+- **The order in which the request asks has no effect.** After an edit, the server asks for the callers of a function in the order of a list of readers, and this list comes from the order of the work. The numbers of the names can not give the order either, because a name that the compiler makes gets its number
+  in the order of the work.
 - **Rejected:** a sort of all states by their names. It needs the texts of all names, and the walk needs only the records.
-- **Shown by:** the random comparison `orders` ([OrderComparison.jl](../../test/OrderComparison.jl)). The variable `GIULIA_ORDER_SEED` mixes the order in which a request finds its answers.
+- **Shown by:** the random comparison `orders` ([OrderComparison.jl](../../test/OrderComparison.jl)). The variable `GIULIA_ORDER_SEED` mixes the order in which a request finds its answers. After each command, the
+  comparison also looks for a record that reads a question without a state.
