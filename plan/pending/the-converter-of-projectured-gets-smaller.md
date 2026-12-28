@@ -44,6 +44,46 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
   *Who:* "Giulia executable".
 - [ ] **Step 3:** the array and the variable. P8 stays: `limit = 1` and then `limit = "none"` is an error that names the form `limit::Any = 1`. New is only the case where the type of the later value contains the type of the first one, as
   `Vector{Int}` and then `Union{Nothing,Vector{Int}}`: the variable gets the wider type, as in Julia. *Who:* "Giulia plain tuples", after the land of `own-convert`.
+  *Work:* the branch `places-with-two-types`. Its parts:
+  - [x] **The array:** `[a, b]` has the type of stock Julia for values with known and with open types
+    ([decision 285](../../documentation/design/architecture-decisions.md#285-the-array-and-the-variable-whose-values-have-two-types)). 2,800 random groups of two and three values, 1,056 groups with a written open type and 150 arrays with the
+    parts of a list are equal to Julia. Found on the way: Julia joins the types from the first value to the last one, and the order counts: `[Any[1], Shape[...], [1]]` is a `Vector{Vector{Any}}`.
+  - [x] **The variable** (fault 259), and the form `limit::Any = 1`
+    ([decision 285](../../documentation/design/architecture-decisions.md#the-variable)). The cause of fault 259 was a first value whose type only the run knows in part: `[first[1]]` and then a
+    `Union{Nothing,Vector{Int}}`. 3,200 random programs with a written type are equal to Julia.
+  - [x] **The list of the forms of the converter that can go away,** in the table below. The converter does not change in this step.
+  - [x] **The measures** with the first seed (454725a00) against `main` 80511b4f9, all 20 groups. No row is more than 2 % worse by a cause of the branch. The land needs a second seed, because another branch lands first.
+
+  | What | Worse than `main` |
+  | --- | ---: |
+  | the instructions of a run, for each of the 14 small programs of the measures | 0.0 % |
+  | the instructions of a run of the compiler, `CompilerRounds` | 0.13 % |
+  | the instructions of a build after an edit of one function | 0.45 % |
+  | the instructions of the first build of the compiler, which has 29 functions more | 0.77 % |
+  | the size of `giulia` | 0.98 % |
+  | the size of the file of a small program: one page of 4,096 bytes, for the code that joins two types in the run | 1.2 % |
+  | the memory of `CompilerRounds` | 1.6 % |
+
+  The row "Bodies: memory of the work" was 2.6 % over its record. On `main` it jumps between the same two values, 21,504 and 22,016 kB.
+
+  The new forms bring 8 test sets of the kernel and 12 of the platform past their first cause, the array. No test set stops at the variable as its first cause, only one method of the editor does. This count comes from the runs of the
+  converter with Giulia 046972585 and 41dedcc6d. A test set can stop at a later cause.
+
+  I counted the uses in the text that the converter made of the whole platform with its tests, 27,018 functions, on 2026-12-28 at 02:15. The lines are those of `tool/converter` at 7819ce177, with their comments.
+
+  | Form of the converter | Uses | Lines | What takes its place |
+  | --- | ---: | ---: | --- |
+  | `list_values` and `make_value_list`, for `[a, b]` with variables | 48 | 28 | `[a, b]`, as in the source |
+  | `has_two_structs` and `find_made_struct`, which write `collect_shared((a, b))` | 34 | 19 | `[a, b]`. Its type is now that of Julia also for two types of one family, which `collect_shared` does not give |
+  | four branches of `write_list!`, and the form `:open_list` with its two messages and its reason | | 8 | nothing |
+  | `x = open_value(first)`, for a variable whose later value has another type | 670 | 0 | `x::Any = first`. The lines of the converter change their form and stay |
+  | **Together** | **752** | **55** | |
+
+  - **`open_name!`, `write_first_value!` and the set `opened_names` stay,** because P8 keeps the case: Giulia refuses the variable first, and the converter writes the type then. Only the first line gets the type, also when the first value comes
+    from two branches: a second `x::Any = value` is an error in Julia and in Giulia. The function `open_value` stays too, because a part, an argument and a target of an index use it.
+  - **The converter drops the type of `x::Type = value` in the source** and has the reason `:type_assertion` for it. It can write the form as it stands now. No function of the editor has such a variable today, so this frees no definition.
+  - **The 607 calls of `narrow_list` and `narrow_filled_list` stay after this step.** They are lists from a comprehension, and these get the type of Julia with the branch `ranges-and-lists`. After its land, these two functions,
+    `narrow_to_first`, `collect_shared` and `find_shared_type` can go, 66 lines more.
 
 ### Part 3: functions of the library with the results of Julia
 

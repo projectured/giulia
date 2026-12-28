@@ -673,7 +673,6 @@ const FOUND_TYPES = [
     "return (1, 2)::Tuple" => "Tuple{Int,Int}"]
 
 const FOUND_ERRORS = [
-    "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
     "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",

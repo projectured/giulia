@@ -703,6 +703,19 @@ function test_printer_keeps_the_default_values_of_a_closure()
            "function f()\n    each(function (a, b = 2)\n        c = a\n        return c\n    end, 1)\nend\n"
 end
 
+function test_printer_keeps_the_type_of_a_variable()
+    text = make_lines([
+        "function f(size::Int)",
+        "    limit::Any = 1                           # or a text",
+        "    if size > 1",
+        "        found::Union{Nothing,Vector{Int}} = nothing",
+        "    end",
+        "    return limit",
+        "end"])
+    return print_text(text) == text && print_text("function f()\n limit :: Any=1; g( () -> ( size::Int=2 ) )\nend") ==
+           "function f()\n    limit::Any = 1\n    g(() -> (size::Int = 2))\nend\n"
+end
+
 function test_printer_keeps_each_form_of_a_tuple()
     return print_text(make_tuple_program()) == make_tuple_program()
 end
