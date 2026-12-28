@@ -411,7 +411,7 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
     number = open.number
     question = program.questions[number]
     if is_input(question.kind)
-        set_answer!(program, number, Int[], get_answer_number!(program, find_input(program, question.kind, question.name)), false)
+        set_answer!(program, number, place_beside(program, Int[]), get_answer_number!(program, find_input(program, question.kind, question.name)), false)
         return 0
     end
     if get_question_state(program, number) == STATE_MARKED && !question.is_in_circle

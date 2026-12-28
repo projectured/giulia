@@ -901,7 +901,7 @@ The number of the parts is fixed. Each one ends with its tests green, its docume
 - [x] **Part 4: the language.** The six words, the input of the compiler, the check at each write, `make_beside`, the library, and the functions for stock Julia. The words for the sources of the compiler in `src/` come with part 7, which uses them first. *Done when* each row of the table in section 12.3 has a test with a write that is right, one that copies and one that joins.
 - [x] **Part 5: the tasks and the instances.** ([ArenaInstanceTest.jl](../../test/ArenaInstanceTest.jl), and the tests of the tasks with an arena for each method.) *Done when* section 12.7 has a test for each point, and an instance keeps its variables after a request that ended in a block.
 - [ ] **Part 6: the proof and the measures 1 to 3.** 10,000 random programs with arenas and tasks give the result of stock Julia. Then comes the land, with a new seed.
-- [ ] **Part 7: the first use.** The five kinds of questions that have 96 % of the bytes that become free run in arenas, and the places that write into the tables of the program use `make_beside`. The probe found 7 of them. It needs the seed of part 6, because the compiler compiles itself. *Done when* the table of section 12.12 has its numbers.
+- [x] **Part 7: the first use.** The five kinds of questions that have 96 % of the bytes that become free run in arenas, and the places that write into the tables of the program use `make_beside`. The probe found 7 of them. It needs the seed of part 6, because the compiler compiles itself. *Done when* the table of section 12.12 has its numbers. **Built,** and measured with the server that the tests build from the source. The owner chooses the limit.
 
 **Part 7 is new in this step.** Section 4 names only parts 2 and 3 of the older plan, and the first use was its part 4. Without part 7, no program gains anything after step 2.
 
@@ -937,6 +937,20 @@ About 13 kB of the 24.6 kB are machine code, and 3 kB are the tables for a walk 
 
 A limit between the two gives a part of both. **Part 7 measures the whole editor with 100, 50, 38 and 25 % of the limit of today, and then the owner chooses.** An edit of one function gains nothing, because it starts no search today.
 
+**What the first use gives.** The first check of the whole editor on 4 processors of a computer with other work, on 2026-12-28. Each row is one run of the same server, and the first row has the setting `GIULIA_ARENAS=0`. All rows give the
+same 448,787 states. The check ran 240,822 blocks, and no arena joined.
+
+| The limit of the common memory | Time | Processor time | Searches of all memories | Searches of arenas | Largest memory of a process |
+| --- | --- | --- | --- | --- | --- |
+| as today, without arenas | 71.7 s | 86.8 s | 124 in 6.6 s | none | 2.20 GB |
+| as today | 66.6 s | 70.8 s | 24 in 1.8 s | 374 in 0.1 s | 2.19 GB |
+| 50 % | 72.7 s | 80.3 s | 48 in 3.3 s | 1,315 in 0.3 s | 1.68 GB |
+| 38 % | 72.0 s | 81.2 s | 64 in 4.3 s | 1,900 in 0.4 s | 1.57 GB |
+| 25 % | 75.6 s | 89.7 s | 98 in 5.7 s | 4,255 in 0.7 s | 1.43 GB |
+
+The times have the noise of the other work. The counts of the searches and the memory do not depend on it as much. The percent holds for each limit of the common memory: the 256 MB, the bytes that live, and the 1 GB of a process that delays its
+searches. The 24 searches that stay come from the read of the program before its first question, from the write of the answers at the end, and from what the machinery of the questions makes in the common memory.
+
 ### 12.13 The risks of this step
 
 - **Part 1 changes the code of each search.** A fault there breaks each program. So it comes alone, and before any arena exists.
@@ -965,7 +979,16 @@ No result of a program changes by these points. Each one is a proposal of the bu
 - **The number of the open arenas has a limit:** one for each 8 pages of the memory limit. Each one can hold a page of 64 KB for one small value, and a recursion with 60,000 arenas passed the limit of 1 GB. A block beyond the number runs as a plain call.
 - **The time of a block does not grow with the blocks around it.** Each block knows the innermost arena and the innermost `make_beside` from it outwards. Before, 16,000 nested arenas needed 646 ms, and now 28 ms.
 
-**The test files as a proof:** with the variable `GIULIA_TEST_ARENAS`, each test that compiles a program gives nearly each of its methods an arena of its own ([ArenaUse.jl](../../test/ArenaUse.jl)): `f(x)` calls `run_in_arena(() -> f_in_arena1(x))`. The results must stay the same. This found the time and the memory of a deep recursion, and the last of the rules below.
+**The test files as a proof:** on 2026-12-28, 94 test files with 836 programs ran with 59,700 arenas around their methods. No result of a program was wrong. With the variable `GIULIA_TEST_ARENAS`, each test that compiles a program gives nearly each of its methods an arena of its own ([ArenaUse.jl](../../test/ArenaUse.jl)): `f(x)` calls `run_in_arena(() -> f_in_arena1(x))`. The results must stay the same. This found the time and the memory of a deep recursion, and the last of the rules below.
+
+**What part 7 changed:**
+
+- The compiler uses `place_beside` at each place where it stores a new value in its tables: a new question, the lists of the reads and of the open questions, the first record, the places of a table of texts, and the lists of a table of numbers.
+  A text needs none, because the write copies it.
+- **One missing `place_beside` is a large loss without a wrong answer.** The empty list of the reads of an input lay in the arena. So 23,000 of 161,000 arenas joined, and 10 GB waited for a search. A new row of the measures counts the arenas
+  that join while the compiler as a file compiles a fixed source, and its limit is 0.
+- After a join, a long computation gets a new arena, and its older values then refer to newer ones. So one first join often gives later ones: 5,800 here.
+- The source of the compiler had no closure before. The build from Julia now gives the closures of the compiler a place in the table of the functions (`number_slots` in [CompilerCode.jl](../../src/CompilerCode.jl)).
 
 **Rules that the random programs found.** Each one has a planted fault in the test:
 

@@ -967,6 +967,12 @@ function measure_executables()
         write(fixed_input, read_compiler_source(FIXED_COMMIT))
         fixed_counts = last(count_command(`$compiler $fixed_input`; has_fixed_addresses = IS_EXACT))
         push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, instructions", fixed_counts["instructions"]))
+        # A value that the compiler keeps, and that does not lie beside its tables, makes the arena of a computation join the common memory. The answers stay right, so only this number shows it.
+        report = joinpath(folder, "report")
+        read(addenv(`$compiler $fixed_input`, "GIULIA_SEARCH_REPORT" => report))
+        blocks, joins = parse.(Int, match(r" blocks (\d+) joins (\d+) ", read(report, String)).captures)
+        blocks > 1000 || push!(CHECK_FAILURES, "the compiler as a file ran $blocks blocks with an arena, and not one for each large computation")
+        push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, arenas that join", joins))
         # The comparison `compiler` of the folder `comparison` and the program `CompilerRounds` compare the compiler as an executable with stock Julia. So an
         # exact run leaves out this check, whose compile takes 12 s in this process and stops the other parts.
         if !IS_EXACT

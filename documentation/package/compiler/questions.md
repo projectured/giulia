@@ -174,7 +174,7 @@ A computation makes many values, and only its text stays. So the computations of
 this right and fast:
 
 - **A value that stays in the tables of the program** lies beside them: `place_beside(program, …)` makes a new question, a list of reads or a list of open questions there. Without it, the program still gives
-  the same answers, but the arena joins the common memory at this write, and its values wait for a search.
+  the same answers, but the arena joins the common memory at this write, and its values wait for a search. With `GIULIA_SEARCH_REPORT`, a check of the compiler as a file says how many arenas joined.
 - **A text needs no `place_beside`.** The write copies it out of the arena.
 
 Such an arena can hold others inside it, because `find_inside!` finds a missing answer in the middle of a computation. The compiler in Julia has no arenas: there, `run_in_arena(f)` is `f()`
