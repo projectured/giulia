@@ -91,6 +91,65 @@ function make_tuple_edit(random)
     return make_tuple_method(name, rand(random) < 0.2 ? "Any" : type, rand(random, ("1", "1", "2", "error(\"no\")"))), ["set", "values"]
 end
 
+# Functions of the third branch that get a value of a type that the test makes: no text of the program names it before an edit adds a method for it. The name, the value, and the types
+# of the methods that an edit adds or deletes.
+const MADE_VALUES = [
+    ("box", "wrap(get_open(2.5))", ["Box{Float64}", "Box{Int}", "Box{<:Real}", "Box{<:Union{Int,Float64}}", "Box", "Figure"]),
+    ("list", "[wrap(get_open(2.5))]", ["Vector{Box{Float64}}", "Vector{Box{Int}}", "Vector{<:Box}", "Vector{<:Figure}", "AbstractVector{Box{Float64}}", "Vector"]),
+    ("parts", "wrap((get_open(2.5), 1))", ["Box{Tuple{Float64,Int}}", "Box{Tuple{Int,Int}}", "Box{<:Tuple}", "Box{<:Tuple{Real,Int}}", "Box"]),
+    ("names", "wrap((a = get_open(2.5),))", ["Box{@NamedTuple{a::Float64}}", "Box{@NamedTuple{b::Float64}}", "Box{<:NamedTuple}", "Box"]),
+    ("nest", "wrap(wrap(get_open(\"a\")))", ["Box{Box{String}}", "Box{Box{Int}}", "Box{<:Box}", "Box{<:Figure}", "Box"]),
+    ("places", "make_places(get_open(\"a\"))", ["Vector{Union{Nothing,Box{String}}}", "Vector{Box{String}}", "Vector", "AbstractVector"]),
+    ("held", "hold(get_open([2.5]), get_open([2.5]))", ["Held{Float64}", "Held{Int}", "Held{<:Real}", "Held"])]
+const MADE_TESTS = ["test_made_$name()" for (name, _, _) in MADE_VALUES]
+make_box(start) = "struct Box{T}$start\n    value::T\nend\n"
+make_holder(type) = "function Held{T}(value$type) where {T}\n    return Held{T}($(type == "" ? 1 : 2), T[])\nend\n"
+const MADE_PROGRAM = make_box("") * """
+    struct Held{T}
+        size::Int
+        items::Vector{T}
+    end
+    """ * make_holder("") * """
+    function get_open(value)::Any
+        return value
+    end
+    function wrap(value::T) where {T}
+        return Box{T}(value)
+    end
+    function make_places(value::T) where {T}
+        return Union{Nothing,Box{T}}[nothing]
+    end
+    function hold(items::Vector{T}, value) where {T}
+        return Held{T}(value)
+    end
+    function get_size(value)
+        return 1
+    end
+    function get_size(value::Held)
+        return value.size
+    end
+    """ * join("""
+    $(make_tuple_method(name, "Any", 1))function test_made_$name()
+        value::Any = $value
+        return count_$name(value) == get_size(value)
+    end
+    """ for (name, value, _) in MADE_VALUES)
+
+"An edit of a method that takes a made type, of the struct of these types, or of a constructor that gets the types in its braces from the run."
+function make_made_edit(random)
+    chance = rand(random)
+    chance < 0.1 && return make_box(rand(random, ("", " <: Figure"))), ["set", "values"]
+    if chance < 0.25
+        type = rand(random, ("::Vector{T}", "::Vector{Int}", "::Vector"))
+        rand(random) < 0.4 && return "", ["delete", "values", "Held{T}($(type[3:end])) where {T}"]
+        return make_holder(type), ["set", "values"]
+    end
+    name, _, types = rand(random, MADE_VALUES)
+    type = rand(random, types)
+    rand(random) < 0.3 && return "", ["delete", "values", "count_$name($type)"]
+    return make_tuple_method(name, rand(random) < 0.2 ? "Any" : type, rand(random, ("1", "1", "2", "error(\"no\")"))), ["set", "values"]
+end
+
 "An edit of the third branch: a new or another method for a type of a figure, which gives a number, throws or has an error, or a deleted method."
 function make_value_edit(random)
     name, type = rand(random, VALUE_FUNCTIONS), rand(random, FIGURE_TYPES)
@@ -126,14 +185,14 @@ function compare_again(random, edit_count)
         first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.3) * "\n" * OUTSIDE_PROGRAM)) == 0 || error("the first program was refused")
         send("branch", "other", "main")
         send("branch", "values", "main")
-        first(send("set", "values", "--whole"; input = "# group main.gl\n" * VALUE_PROGRAM * TUPLE_PROGRAM)) == 0 || error("the program with the values was refused")
+        first(send("set", "values", "--whole"; input = "# group main.gl\n" * VALUE_PROGRAM * TUPLE_PROGRAM * MADE_PROGRAM)) == 0 || error("the program with the values was refused")
         while counts[:edits] < edit_count && counts[:different] == 0
-            if rand(random) < 0.3
-                input, arguments = rand(random, Bool) ? make_value_edit(random) : make_tuple_edit(random)
+            if rand(random) < 0.4
+                input, arguments = rand(random, (make_value_edit, make_tuple_edit, make_made_edit))(random)
                 send(arguments...; input)
                 counts[:edits] += 1
                 counts[:value_edits] += 1
-                check_new_run!(counts, random, folder, send, "values", [VALUE_TESTS; TUPLE_TESTS], check)
+                check_new_run!(counts, random, folder, send, "values", [VALUE_TESTS; TUPLE_TESTS; MADE_TESTS], check)
                 continue
             end
             branch = rand(random, ("main", "other"))

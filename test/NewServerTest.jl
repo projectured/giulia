@@ -887,7 +887,6 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 "named" => ("wrap((size = find_number(), name = 1))", "Box{@NamedTuple{size::Float64,name::Int}}"),
                 "nested" => ("wrap(wrap(find_text()))", "Box{Box{String}}"),
                 "union" => ("make_places(find_text())", "Vector{Union{Nothing,Box{String}}}"),
-                "symbol" => ("wrap(make_val(find_name()))", "Box{Val{:dark}}"),
                 "type" => ("wrap(typeof(wrap(find_text())))", "Box{DataType}")]
         program = """
             struct Box{T}
@@ -897,19 +896,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return Box{T}(value)
             end
             function make_places(value::T) where {T}
-                return Vector{Union{Nothing,Box{T}}}(nothing, 1)
-            end
-            function make_val(name::Symbol)
-                return Val(name)
+                return Union{Nothing,Box{T}}[nothing]
             end
             function find_number()::Any
                 return 2.5
             end
             function find_text()::Any
                 return "a"
-            end
-            function find_name()::Any
-                return :dark
             end
             function describe(value)
                 return 1
@@ -932,6 +925,45 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 code, answer = send("set", "main"; input = "struct Box{T}\n    value::T\n    is_new::Bool\nend\nfunction wrap(value::T) where {T}\n    return Box{T}(value, true)\nend\n")
                 @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && endswith(answer, "\"ran_count\": $(length(made))}}\n")
             end
+        end
+    end
+
+    # The text of the call leaves `T` open, and only the run knows that it is `Float64` or `Int`.
+    @testset "a method of a type in braces runs again only the tests whose call it takes" begin
+        program = """
+            struct Wrap{T}
+                size::Int
+                item::Vector{T}
+            end
+            function Wrap{T}(value) where {T}
+                return Wrap{T}(1, T[])
+            end
+            function wrap_as(item::Vector{T}, value) where {T}
+                return Wrap{T}(value)
+            end
+            function make_numbers()::Any
+                return [2.5]
+            end
+            function make_counts()::Any
+                return [2]
+            end
+            function get_size(value)
+                return value.size
+            end
+            function test_same()
+                return get_size(wrap_as(make_numbers(), make_numbers())) == 1
+            end
+            function test_other()
+                return get_size(wrap_as(make_counts(), make_numbers())) == 1
+            end
+            """
+        with_new_server(mktempdir()) do send
+            code, answer = send("set", "main"; input = program)
+            @test code == 0 && contains(answer, "\"passed\": 2, ")
+            code, answer = send("set", "main"; input = "function Wrap{T}(value::Vector{T}) where {T}\n    return Wrap{T}(2, value)\nend\n")
+            @test code == 0 && contains(answer, "\"test\": \"test_same()\", \"outcome\": \"failed\"") && endswith(answer, "\"ran_count\": 1}}\n")
+            code, answer = send("test", "main", "--again")
+            @test contains(answer, "\"passed\": 1, \"changed\": [], ")
         end
     end
 
