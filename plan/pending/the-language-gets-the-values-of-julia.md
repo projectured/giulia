@@ -12,6 +12,8 @@
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
 > Part 4.2 is on `main`, except a real `view`. Part 4.3 is not on `main`: the form with brackets is in work on the branch `lists-in-brackets` ([its steps](#the-form-with-brackets-alone)), and the form without
 > brackets waits ([the design](#the-design-of-parts-42-and-43)).
+> **The reason for the form with brackets:** in the converted program of the whole editor, 601 of the 607 calls of `narrow_list` and `narrow_filled_list` are a list from a rule that the converter wrote as a loop. Up to 1,461 more loops of
+> the converter can become a list from a rule too.
 > The regular expressions of part 4.5 have a design since 2026-12-27. The owner decided on this day: an own engine, with machine code for the literals. The owner also answered [the three questions](#the-answers-of-the-owner) of the design on this day, so nothing is open.
 
 ## 1. The goal
@@ -2250,11 +2252,14 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
 
 ### The form with brackets alone
 
+**The reason, in two numbers:** 601 of the 607 calls of `narrow_list` and `narrow_filled_list` in the converted editor can go away, and up to 1,461 more loops of the converter can become one list from a rule each
+([the counts](#what-the-converter-can-drop)).
+
 Written on 2026-12-28, before the merge. The user asked for more code of Julia in Giulia as it is, so that the converter of ProjecturEd gets smaller. A list from a rule is the form that the converter rewrites most often. The user approved
 this work on a branch. **A land needs its own word of the user.**
 
-**The decision about an empty list.** The user said "Yes to all" on 2026-12-28 to a list of points, and one of them was the difference `[x + 0.5 for x in Any[]]`. So an empty list from a rule takes the type that the compiler of Giulia
-knows for the element.
+**The decision about an empty list, number 288.** The user said "Yes to all" on 2026-12-28 to a list of points, and one of them was the difference `[x + 0.5 for x in Any[]]`. So an empty list from a rule takes the type that the compiler of Giulia
+knows for the element. Decision 288 comes into the architecture decisions together with the code.
 
 - *When it applies:* only when the list has no element and the compiler of Giulia does not know one exact type. A list with an element has the type of stock Julia.
 - *The reason, from the assistant:* the type of stock Julia comes from its type analysis, and Julia itself does not promise it. A copy of that analysis needs all methods of `+` and of each other function, with the rules of Julia for their results.
@@ -2273,7 +2278,9 @@ knows for the element.
 | `[Label(x) for x in items]` | `Vector{Label}` | |
 | `[keep_large(x) for x in Int[]]`, where `keep_large` gives an `Int` or `nothing` | `Vector{Union{Nothing, Int64}}` | |
 
-**What the converter can drop.** These are counts in the converted program of the whole editor of 2026-12-28, 02:55. The converter does not change in this plan.
+#### What the converter can drop
+
+These are counts in the converted program of the whole editor of 2026-12-28, 02:55. The converter does not change in this plan.
 
 | What | Count | After the form with brackets |
 | --- | --- | --- |
@@ -2285,19 +2292,47 @@ knows for the element.
 
 - *The 601 loops need these forms:* one `for` (424), one `for` with an `if` (140), two `for` (25), two `for` with an `if` (10); for 2 the count found no loop. The variable of the first loop is a name (555) or parts such as `(i, x)` (44). 9 have a
   closure in the element. No loop has a `try`, a `return` or a `break`.
-- *A limit to look at in step B4:* 7 of the loops make a list of pairs. When two pairs have one equal type in their braces, stock Julia has the type `Pair{Int}` for them. The language does not have this type, and the run ends with a message.
+- *9 of the 601 loops make a list of pairs* (an earlier count said 7). When the pairs have one equal type in their braces and one different type, such as `Pair{String,Int}` and `Pair{String,Bool}`, stock Julia gives the list the type
+  `Pair{String}`. The language has this type as a value, but the run process does not make it from two pairs (`join_braces` of `runtime/JoinedType.h`), and the run ends with a message. This plan does not change that. The converter keeps a
+  loop at a place where the pairs can differ:
+
+  | The place in ProjecturEd | The pairs |
+  | --- | --- |
+  | `source/platform/reflection/DocumentReflection.jl:119`, `:138`, `:139` and `:140` (`reflect_child_pairs`) | a `String` and the value of a field, of a place or of a key |
+  | `source/kernel/editor/EditorLoop.jl:348` (`_make_mcp_server`) | a `Symbol` and an option |
+  | `source/platform/roster/RosterSource.jl:94` (`pred_arguments`) | a `Symbol` and a function or a value |
+  | `source/platform/style/Palette.jl:56` (`TablePalette`) | a `Symbol` and a tuple of 12 colors |
+  | `source/platform/widget/WidgetValueSlot.jl:118` (`make_object_field_widget_dispatch`) | a type and a projection |
+  | `test/platform/task/ProgramTaskTest.jl:87` | a label and a value |
+
 - *A rule without brackets as an argument,* as in `sum(x for x in items)`, is a loop in the converted program too. The converter can write it with brackets, so it does not need step 4.3.2.
 - *The 6 calls in `ListFunctions.gl`:* `narrow_filled_list` (1) goes away with its 6 callers. `make_value_list` (1) is `[a, b]` with open values, which the branch `places-with-two-types` brings. `make_open_dictionary` (2) and
   `make_filled_dictionary` (2) are `Dict(k => v for …)`. They stay until step 4.3.2.
 - *A difference for the editor:* `narrow_list` gives an empty list the type that stock Julia found, and `narrow_filled_list` ends the run for an empty list. The form with brackets gives the type of Giulia in both cases.
 
-**The steps.** The number is fixed.
+#### The steps of the form with brackets
+
+The number is fixed.
 
 - [x] **B1: this text,** and the test with the cases of the table and of the 601 loops. Before the land of `places-with-two-types`, no code changes.
 - [ ] **B2: the merge.** After that land, `main` comes into this branch, and then the difference `c8d6fd4a5..191d086b3`: the parser, the checker, the printer, the reader and the run process. It has no file of the library. The form without
   brackets (ea71c391e) stays outside, because four of its checks fail. A trial merge on 2026-12-28 had conflicts in 13 files.
-  - *A rule of the old code goes away.* The checker did not use the test of an `if` for the type of the element (`WHOLE_TYPES_TEST`), because a comment said that Julia does not use it. Stock Julia 1.12.7 and 1.14.0-beta2 use it for one loop:
-    `[x for x in items if x isa Int]` is a `Vector{Int64}` for an empty `Any[]`. So the compiler takes the type behind the test, as for each other `if`. Such a list then has an exact type, and it needs no `Any[]` and no search for its type.
+  - *A rule of the old code goes away.* The checker did not use the test of an `if` for the type of the element (`WHOLE_TYPES_TEST`), because a comment said that Julia does not use it. Stock Julia uses it for one loop. So the compiler takes
+    the type behind the test, as for each other `if`. Such a list then has an exact type, and it needs no `Any[]` and no search for its type. The program, with equal results in stock Julia 1.12.7 and 1.14.0-beta2:
+
+    ```julia
+    struct Label
+        text::String
+    end
+    list_numbers(items) = [x for x in items if x isa Int]
+    list_texts(items) = [x.text for x in items if x isa Label]
+    list_values(items) = [x for x in items if x !== nothing]
+    list_twice(items) = [x for x in items for y in 1:2 if x isa Int]
+    typeof(list_numbers(Any[]))                 # Vector{Int64}
+    typeof(list_texts(Any[]))                   # Vector{String}
+    typeof(list_values(Union{Nothing,Int}[]))   # Vector{Int64}
+    typeof(list_twice(Any[]))                   # Vector{Any}: with a second loop, Julia does not use the test, and Giulia does
+    ```
 - [ ] **B3: one function for the type of a list.** `places-with-two-types` brings `runtime/JoinedType.h` with `join_types`, and `find_element_type` for `[a, b]` with open values. A list from a rule widens its type with `promote_typejoin`, and
   `[a, b]` promotes its values. So `widen_element_type` and `collect_rule` come beside them, and `join_types` stands one time.
 - [ ] **B4: the comparison.** `ListRuleTest.jl` with stock Julia, with exact and with open types; the empty lists with the type of Giulia written in the test; and random lists from a rule in `RandomLanguageProgram.jl`.
