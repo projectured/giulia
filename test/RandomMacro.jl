@@ -33,7 +33,7 @@ make_name(place, names = ("name", "size", "x", "y")) = place.is_in_quote && is_c
 function make_macro_type(place)
     place.is_in_quote && is_chosen(place, 0.25) || return choose(place, TYPE_NAMES)
     value = make_dollar(place, 1)
-    return replace(choose(place, ("@", "Vector{@}", "Union{@,Nothing}", "Union{Vector{@},Int}", "Box{Int,@}", "Tuple{@,Int}", "Val{@}")), "@" => value)
+    return replace(choose(place, ("@", "Vector{@}", "Union{@,Nothing}", "Union{Vector{@},Int}", "Box{Int,@}", "Tuple{@,Int}", "Val{@}", "typeof(@)", "Vector{typeof(@)}")), "@" => value)
 end
 
 "The values of a call, an array or a tuple. A list with `...` can be one of them."
@@ -49,6 +49,7 @@ function make_macro_value(place, depth)
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
     choice = choose(place, 1:(place.is_in_code ? 17 : 15))
+    choice == 3 && is_chosen(place, 0.2) && return string("f(x)(", make_values(place, depth, choose(place, 0:2)), "; size = ", make(0), choose(place, ("", ", options...")), ")")
     choice <= 3 && return string("f", choose(place, 1:3), "(", make_values(place, depth, choose(place, 0:3)), ")")
     choice == 4 && is_chosen(place, 0.2) && return string("(", choose(place, ("+", "-", "*", "==", "<=", "!")), ")(", choose(place, VARIABLES), "..., ", make_values(place, depth, 1), ")")
     choice == 4 && return string("(", make(), ")", choose(place, (" + ", " * ", " == ", " && ", " - ", " | ")), "(", make(), ")")
@@ -58,7 +59,7 @@ function make_macro_value(place, depth)
     choice == 7 && return string(choose(place, VARIABLES), "[", make_macro_value(MacroPlace(place.random, false, place.is_in_quote, false), 0), "]")
     choice == 8 && return string("[", make_values(place, depth, choose(place, 1:3)), "]")
     choice == 9 && return string("(", make_values(place, depth, choose(place, 2:3)), ")")
-    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()")), " -> ", make(), ")")
+    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()", "(x; size)", "(x; size::Int = 2)", "(x, y; size = 2, options...)", "(; size = 2)")), " -> ", make(), ")")
     choice == 11 && return string("f(", choose(place, VARIABLES), ") do x\n", make_macro_block(place, depth - 1), "\nend")
     choice in (12, 13) && return make_enclosed_call(place, depth - 1)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)

@@ -14,7 +14,8 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "try\n a()\ncatch b\n rethrow()\nfinally\n c()\nend", "return", "return a", "begin\n a\n\n b\nend", "@async f(x)", "@m a b", "@m(a, b)", "@m begin\n struct A end\nend", ":(a + \$b)", "quote\n \$a\n \$(f(b)...)\nend",
     "const LIMIT = 100", "const DEPTH = ScopedValue{Int}(0)", "const DEPTH = ScopedValue(f(x))", "const NAMES = list_names(1)", "const LIMIT::Int = 100", "const LIMIT::Union{Nothing,Int} = f(x)", "struct Point end", "struct Point{T} <: Shape\n x::T\n y\nend", "mutable struct Point{T<:Any}\n x::Int\nend", "abstract type Shape{T} <: Any end", "function wrap end",
     "function wrap(x::T, y = 1; z::Int = 2)::Int where {T<:Shape,S}\n return x\nend", "function Base.length(x::A)\n return 1\nend", "function (x::A)(y)\n return y\nend", "@noinline function f(x)\n return x\nend",
-    "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)"]
+    "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)",
+    "(x; size) -> x", "(x; size::Int = 2) -> x", "(x, y = 1; size = 2, options...) -> x", "(; size = 2) -> size", "function (x; size = 2)\n return x\nend", "f(1)(2; b = 3, c...)", "point.draw(x; size = 2)", "x::typeof(f)", "function g(x::Vector{typeof(+)})\n return x\nend"]
 
 "The text of each definition of a program, with the comment above it."
 function split_expressions(program)

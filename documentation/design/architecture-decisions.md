@@ -1222,6 +1222,11 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
 - **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
 - **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
+  - **From 64 MB on,** it does this at once, and makes the log empty with `wal_checkpoint(TRUNCATE)` after `wal_checkpoint(PASSIVE)`. **A proposal** of the assistant. With `PASSIVE` alone, the log has no limit while
+    edits come without a pause: 110 to 476 MB in 30 s, because a newer edit is always there when the work ends.
+  - **Rejected:** only `TRUNCATE`. It keeps the writers out while it copies the whole log. After `PASSIVE`, only a few pages are left.
+  - **Rejected:** `TRUNCATE` with the wait of the requests, 10 minutes. One request with a long test then stops each edit until its end. The keeper waits 0.1 s and tries again after 64 MB more: beside such
+    a request, one edit waits 0.12 s for each 64 MB of the log, and the count of the edits in 30 s stays the same.
 - **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
   copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
 - **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
@@ -3351,8 +3356,9 @@ end
   an entry `called …`, which gets each argument as a pointer. The code of `read` is the same for each function in the field.
 - **A direct call when the compiler knows the function:** `add = x -> x + 1` and then `add(2)` calls the code of the closure, and a small closure is copied into its caller.
 - **The result has the type `Any`,** and `value::Type` makes it exact again. A value of another type throws the `TypeError` of Julia.
-- **A call of a value gives no keyword.** So each keyword of the method gets its default value, or the method throws an `UndefKeywordError`
-  ([decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs)).
+- **A call without keywords** gives each keyword of the method its default value, or the method throws an `UndefKeywordError`
+  ([decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs)). A call with keywords has an entry of its own
+  ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)).
 - **A function without a value** gives its caller the address 0. The caller stops the run only when it uses the result. No `catch` takes this stop, because no program of Julia has it.
 - **Why:** a new closure adds one description and changes no list, so an edit of one function compiles nothing in the functions that call values.
 - **Rejected:** the table of the selections, with one row for each type of a closure. [closure-costs.c](../../probe/closure-costs.c) shows the same time for a call, 2.5 ns against
@@ -3568,7 +3574,8 @@ needed a new folder.
   only when each use is a bound from above, and at most one use is the type of an argument itself.
 - **A definition that the checker does not know yet blocks what could use it.** A call with as many values as a refused method has this method as its obstacle, unless another method has exactly the
   types of the call. So a call never runs another method than stock Julia does because one is refused.
-- **A type that only the compiler makes has a space before its brace,** as `Shared {Int}`, `Closure {1, f(Int)}` and `Typeof {width}`. The text of a type of a program never has this space. So a
+- **A type that no text names as it is has a space before its brace,** as `Shared {Int}`, `Closure {1, f(Int)}` and `Typeof {width}`. Only the last one has a written form, which is `typeof(width)`
+  ([decision 269](#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type)). The name of a type of a program never has this space. So a
   struct `Shared{T}` of a program is another type than the box of a shared variable, and the program can have each name that it has in Julia.
 - **The rule for an own method of an operation** ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)) reads the name before the braces, and the
   limit of a type parameter. So `Base.length(x::Box{T}) where {T}` is right, and `Base.length(x::T) where {T}` is an error, because it takes each value.
@@ -5740,6 +5747,22 @@ The constructor of a document of the editor checks each field against its declar
 - **Cost:** a task for each program, with its stack of 4 MB in the addresses. Only the pages that it uses need memory.
 - **Shown by:** [ProcessTest.jl](../../test/ProcessTest.jl), against stock Julia.
 
+## 248. A merge without a conflict refuses a decision
+
+**Built** in [MergeAnswer.gl](../../server/MergeAnswer.gl) and [Merge.jl](../../src/Merge.jl). **The owner** chose it on 2026-12-25. An agent sends a text, or the names of things that go away, to decide
+the conflicts of a merge. Another agent can decide them first, with a merge in the other direction. Then one branch has all edits of the other one, and the merge has nothing to compare. `giulia merge`
+refuses such a decision and changes nothing.
+
+- **Why:** the server in the language made the merge and left the decision away without a word, so the agent believed that its text holds. The server in Julia did the same when the target had all edits. When the
+  source had all edits, its text replaced what the other agent decided.
+- **The answer names the branch that has all edits, and what the agent can do:** a merge without the decision, or an edit with `giulia set` or `giulia delete`. An edit names the program that the agent read, so it can not replace
+  the work of another agent by accident.
+- **Also for single definitions:** the merge refuses a decision when the target has all edits of the named definitions.
+- **An empty text is no decision.** So a command with `-` and an empty input makes the merge.
+- **Rejected:** the text as an edit after the merge. The agent gets its version, and nobody sees that it replaced the decision of another agent.
+- **Not here:** a merge of two branches that both have edits of their own uses the whole text, also for a definition without a conflict. An agent needs this for a new definition that its decision calls.
+- **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [ServerTest.jl](../../test/ServerTest.jl). The random comparison `servers` sends such decisions to both servers.
+
 ## 250. A closure has one code for each count of values that a call can give
 
 **Built** in [Closure.gl](../../compiler/Closure.gl) and [ClosureCheck.gl](../../compiler/ClosureCheck.gl) by [five forms for the JSON editor](../../plan/done/five-forms-for-the-json-editor.md). **The owner** ordered
@@ -6100,22 +6123,25 @@ end
 precompile(peek, (Cell{Any},))
 ```
 
-- **Today the compiler only checks the line.** The code for the types comes with step 2 of the plan. The line says for which types it is worth a code: no text of a caller names them, because only the run knows them.
+- **The line says for which types a method is worth a code.** No text of a caller names these types, because only the run knows them. A call then takes this code
+  ([decision 268](#268-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
 - **The same text gives the same program.** **Rejected: the types that came in the tests.** Then each test must run before a build, and a test does not run the codes that the program has.
 - **The line is a method of a function `precompile` of the language,** as [`maintains(List)`](#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls) is one of `maintains`. Its arguments are the function and each type of
   the list, so its name is `precompile(peek, Cell{Any})`. The store, the merge, the load and the history need no new form, and two branches can add lines for one function without a conflict.
   **Rejected: a part of the line of the function,** as `keeps(area, Algorithm)` is one. Then two branches that add a list have a conflict. A list can also name a type that the text defines after the function, and Julia stops
   at such a line. **Rejected: a new kind of definition.** 167 lines of the compiler and the server ask for the kind of a method, and each one needs a second look then.
-- **The answer about the line has no code and no calls.** It names the function and the types, so an edit that takes one of them away gives the line an error, and a new name changes the line.
+- **The answer about the line has no code.** It names the function and the types, so an edit that takes one of them away gives the line an error, and a new name changes the line.
 - **Each type is one that a value has itself,** and not `Any`, an abstract type, a union or `Cell`. The method can have such an argument, as `value` in `put(cell::Cell{T}, value)`. The line needs a type for it too, and
   two lines that differ only there mean one code. Julia gives `false` without a message for a list that leaves more than one type open. **Rejected: the rule of Julia,** which first cuts the list with the types
   of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. Then two different lines can mean one code, and a line does not say which code it asks for. The error names the type to
   write when only one fits, here `Int`.
 - **A line for a method without type parameters is right,** although it changes nothing: such a method has its code before the run. An edit that takes the type parameter of a method away then gives no error in another place.
-- **A list can not name the type of a function,** `typeof(f)`, because no text names this type today.
+- **`typeof(name)` in a list is the type of a function,** as in Julia. **The owner** agreed to this form on 2026-12-27. Its name is that of a function that is a value, so `typeof(string)` is an error here and right in Julia.
+  It is the form of [decision 269](#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type). A command names the line as a person reads it: `precompile(apply, typeof(increase), Cell{Int})`. **Rejected: `Function` in the list.**
+  Julia compiles a method for it only when the method does not call the function, and says nothing in the other case. The error for `Function` names the form with `typeof`. The type of a closure has no text.
 - **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
   [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
-  compares 3,991 lines, and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
+  compares 4,042 lines, "a line `precompile` that names a function" in [BinderTest.jl](../../test/BinderTest.jl), and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
 
 ## 264. A call without a meaning in the language asks for a method
 
@@ -6214,6 +6240,64 @@ const NAMES::Vector{String} = String[]
 - **Rejected: a region as large as the memory of the machine,** as in an executable. A request that runs away then takes all memory of the machine before it stops.
 - **Cost:** a request that runs away takes 8 GB before it stops, and a process reserves 12.2 GB of addresses in place of 6.1 GB.
 - **Shown by:** "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" in [HolderTest.jl](../../test/HolderTest.jl).
+
+## 268. A call that selects its method in the run takes the exact code of a line
+
+**The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the codes come from the lines
+[`precompile`](#263-a-line-of-the-text-names-the-types-for-which-a-method-has-a-code-of-its-own), at most 256 lines give one method a code, and an edit compiles the new codes at once. The other points are choices of the assistant.
+
+- **The block of a call names the exact codes.** The run selects the method as before. Then it compares the types that it found for the type parameters with the lists in the block, and it keeps the entry of the code in the
+  table for the types of the values. So the lists cost time only at the first call with some types. **Rejected: a method of its own for each list,** as `peek(cell::Cell{Any})`. Then the lists take part in the
+  selection, and a call without a winner could get one.
+- **The compiler asks the lines of one method, and not the codes of the program.** `ASK_LINE_CALLS` gives the calls that the lines name for a method. So a new line for `peek` changes only the calls that can select
+  `peek`. **Rejected: each exact code that the program has.** The callers of all methods decide this, so an edit in another place would change the code of a call.
+- **Only the types of the type parameters choose the code,** because the code depends on nothing else. So a line with `DataType` for an argument `::Type` also serves a call with a `Union` there. **Rejected: each type of the
+  list must fit.** Then the JSON editor needs a line for each kind of type that one method gets, all for one code.
+- **A tuple has one code for all tuples, when the method does not use its type.** The selection in the run knows a tuple only as `Tuple` or `NamedTuple`. So a line with `Tuple{Int,Int}` in the place of `T` also gives the code
+  for `Tuple`, when the trees of both codes are equal except in the types of the arguments. This code is that of a method with the argument `::Tuple`. When the method uses `T`, the general code runs and the line has a
+  warning. **Rejected: the code for `Tuple` in each method.** Its `string(T)` gives `Tuple`, and Julia gives `Tuple{Int64, Int64}`. **Rejected: an error.** Julia compiles a method for this line, and a call that knows the
+  type of the tuple before the run, and not the type of another value, takes the code.
+- **A line with `Val` is an error.** No value has the type `Val` itself, and the type `Val{1}` is not in the language yet.
+- **The limit counts the lines, in the order of their names.** The lines behind the first 256 give no code and have a warning. The owner chose this in place of a limit for all exact codes of a method: a new caller
+  in another place takes the code of no line away.
+- **A line calls the exact code of its types.** So an error of the method blocks the line, as it blocks each other caller.
+- **A call takes no exact code that has a step which stops the run for its types.** For `cell.value + 1` with a `Vector`, the general code throws a `MethodError`, which a `catch` takes, and the exact code ends the run. For a
+  `for` over a number, the general code even goes on. So with such a code, a line could stop a program that runs without it. The line has a warning. **Rejected: only the steps that no `catch` takes.** The answer about a
+  code does not say which kind a step has, and a code that stops needs no speed. **What stays open:** a method that the exact code calls with known types can have such a step, and then the run stops there, as after each
+  other call with known types. The warning stands at the code of this method.
+- **All entries of a block give a result in one form.** An exact code can give an `Int` where the general code gives a value of an open type. Then each entry of the block gives its result in a box.
+- **Shown by:** "a call takes the exact code of a line precompile", "the exact codes that the lines give", "a type parameter as a value in the exact code of a line", "a line that names a function", "a line for a tuple", "a line and the errors of its method" and "at most 256 lines give a method an exact code" in
+  [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), and the random programs of [LanguageComparison.jl](../../test/LanguageComparison.jl), [ExecutableComparison.jl](../../test/ExecutableComparison.jl) and
+  [InstanceComparison.jl](../../test/InstanceComparison.jl), which have such lines.
+
+## 269. `typeof(f)` is the type of a function at each place of a type
+
+**Built** ([Reader.gl](../../compiler/Reader.gl), [Type.gl](../../compiler/Type.gl), [ClosureCheck.gl](../../compiler/ClosureCheck.gl)). **The owner** decided on 2026-12-27, in
+[the plan of the forms of Julia](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md#14-a-method-that-selects-by-a-function), that Giulia takes `::typeof(f)`, and that a delete of the function leaves the method with an error. The other points
+came with this way as proposals of the assistant.
+
+```julia
+function change(::typeof(insert), items::Vector{Int}, value::Int)
+    return insert(items, value)
+end
+change(insert, [1, 2], 3)
+```
+
+- **No rule for the selection is new.** A function as a value had the type `Typeof {insert}` before, below `Function`, and the selection, the layout and the run process know it. Only the text of a program could not name it.
+- **The type is one name at each place,** as each type with braces is. So a slot is `change(Typeof {n}, Vector{Int}, Int)` with the number `n` of the function, and a rename changes no text in the store. A person and a command write
+  `change(typeof(insert), Vector{Int}, Int)`. **Rejected: `change(insert, …)`,** which reads as a type with this name.
+- **It stands where each type stands.** A type parameter puts the type of a function at each of these places already. **Rejected: only in the head of a method,** as `Type{Label}`. This saves no code, and needs a message for each other place.
+- **The name is a use of the function,** as `Point` in `f(point::Point)` is one of the struct. After a delete, the method has the error "`insert` was deleted", and `bind` repairs it. **Rejected: the delete takes the methods away too.** Then
+  an edit deletes code that nobody named.
+- **The check of the type asks whether the function exists, and not for its methods.** So a new method of `insert` checks no method with `typeof(insert)` again. A function without a method has a type too, as in Julia.
+- **The name is that of a function that is a value.** `typeof(Point)` of a struct is `DataType` in Julia, and `typeof(LIMIT)` of a constant is the type of its value. The error names the type to write. **Rejected: the type of Julia.** The text of a type then
+  hides which type it is, and an edit that makes a struct from a function changes the meaning of the method without an error.
+- **`typeof(x)` of a variable keeps its three places,** the braces of `new` and the `Tuple{…}` of `hasmethod` and `invoke`. There, a name without a variable is a function.
+- **In an own method of an operation, the type counts as `Function` does,** because no call with a function has a meaning in the language. The second argument of `Base.show` stays without it.
+- **Rejected: another text for the same thing.** `Val{:insert}` works without this form, but a symbol is no use of the function, so a rename and a delete do not reach it. A function of its own for each selected function, as `change_insert(…)`, needs a call that
+  names it, so a function that only the run knows has no way. One method with a test for each function puts methods of many files into one text.
+- **Shown by:** [FunctionTypeTest.jl](../../test/FunctionTypeTest.jl), which compares each place, the order of the selection and random methods (`compare_function_selections`) with stock Julia, [FunctionTypeServerTest.jl](../../test/FunctionTypeServerTest.jl), "the type of a function names the function" in
+  [BinderTest.jl](../../test/BinderTest.jl), "a method that selects by a function" in [MergeTest.jl](../../test/MergeTest.jl), and the comparison of the readers.
 
 ## 270. Regular expressions have an own engine, and a literal has machine code of its own
 
@@ -6592,3 +6676,45 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 - **Cost:** in instructions for each call, before and after: 11.5 and 11.7 for `write(io, byte)`, 52 and 54 for `write(io, text)`, and 292 and 294 for `print(io, number, ", ")`. The time is the same. The run
   process is 5 kB larger, and so is each executable. A buffer needs 24 bytes more.
 - **Shown by:** [ByteTextTest.jl](../../test/ByteTextTest.jl), [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl) and [NumberTextTest.jl](../../test/NumberTextTest.jl), which compare each rule with stock Julia.
+
+## 287. The call of a value with keywords gives them as one tuple with names
+
+**Built** in step 10 of [the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md). **The owner** agreed on 2026-12-28 that the language takes keywords in the call of a value and in a closure, in place of a form of the converter. **The form: a proposal.**
+
+```julia
+function paint(draw::Function, x)
+    return draw(x; size = 2)
+end
+paint((x; size, name = "box") -> string(name, " ", x, " ", size), 1)
+```
+
+- **When the compiler knows the function,** the call is the call by the name, or the call of the code of the closure. It has the same code and the same time.
+- **When only the run knows it,** the call makes one tuple with names of its keywords, `(size = 2,)`. The description of the type of the function has one entry for all these calls, `called draw(Vararg{Any}; ...::NamedTuple)`, with the mark `CALL_WITH_NAMES` in the place of
+  the count of values ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). The entry makes a tuple of the values and goes the way of `draw(values...; options...)`. So the choice of the method, the default values and the exceptions are those of a call by the name.
+- **Only a function with a keyword has the entry.** For each other one, the run throws the `MethodError` of Julia, which names the keywords and their types.
+- **A closure has a code for each set of keywords** that a known call gives, `Closure {1, f(Int)}(Any; size::Int)`, beside its codes for the values that a call leaves out. A keyword has its written type there. The code gives each other keyword its default value before the block of the closure, in the order
+  of the text. For the entry, the code `Closure {1, f(Int)}(Any; ...::NamedTuple)` looks for each keyword of the closure in the tuple.
+- **`options...` as the last keyword of a closure** has the rules of a method: the block gives it to a call, or counts it with `length(options)`.
+- **Why:** a caller does not know the names of the keywords of an open function, so an entry for each set of names has no end. One tuple needs one entry, and its type already carries the names and the types of the values.
+- **Rejected:** a function of its own for each closure with keywords, which the converter writes. It changes the text of the program, and it can not help a call whose function only the run knows.
+- **A later possibility:** an entry of its own for each set of names that the calls of the program give. Such a call would need no tuple, but a new set of names in one call changes the description of each function with keywords.
+- **Cost:** a call without keywords runs the same instructions as before, 65 for a small function that only the run knows, and 86 for one with keywords. A call with one keyword runs about 3,700 instructions, or 0.6 µs, and with two about 4,000. A call by the name with a list of keywords takes about two
+  thirds of this time. In an executable whose code has a call with keywords of a function that only the run knows, each function with keywords that is a value adds about 2.6 kB, and the first one adds 47 kB, the code for lists of keywords. An executable without such a call has no entry for it
+  ([which methods an executable has](../package/runtime/executable.md)). The run process has 1.3 kB more code, which makes each file one or two pages of 4 kB larger.
+- **Shown by:** [KeywordValueTest.jl](../../test/KeywordValueTest.jl), "an edit of a closure with keywords reaches the calls of the closure" in [ListCallServerTest.jl](../../test/ListCallServerTest.jl), "an executable has the code for calls with keywords of a function that is a value only when its program has such a call" in
+  [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl), and the random comparison `keyword-lists`.
+
+## 292. A build keeps its answers as records
+
+**Built** ([Build.gl](../../server/Build.gl), [StoreWrite.gl](../../server/StoreWrite.gl)). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. A build needs answers that the check of a program does not ask for:
+the code of each selection for a file (`ASK_DIRECT_CODE`), and the code and the trees of slots that only the compiler makes. The whole editor has about 148,000 of them, and each build made them again, also when nothing changed. Now the build
+writes each new answer into the table `records`, with what it read. The next build finds the record and takes its answer when all reads are equal.
+
+- **A record of a build has no state.** So no check has these answers, and `readers` has no row for them. An edit that changes what a selection read does nothing for it, and the next build makes the new code.
+- **What it gives,** for the text of the editor with 132,206 functions in the file: a build after a small change needs 8.0 s and 64 G instructions in place of 22.0 s and 228 G. The times of the edits are the same as before.
+- **Cost:** 36 MB more in the database of this program, 2.8 %. The first build writes the records in one change of the store.
+- **A build with another safety level than the process writes no record.** Its answers read the level as a setting of the request.
+- **`collect` deletes these records,** because no state names them. The next build makes them again, one time.
+- **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
+  with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
+- **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.

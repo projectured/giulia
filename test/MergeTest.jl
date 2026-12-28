@@ -71,6 +71,20 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a merge without a conflict refuses a decision" begin
+        with_branches() do store
+            edit!(store, "a", :f => 2)
+            for (source, target, reason) in (("a", "main", "a has all edits of main"), ("main", "a", "a has all edits of main"))
+                for resolutions in (Resolutions(make_function("f", 5), []), Resolutions("", ["f()"]))
+                    number = get_program_number(store, target)
+                    exception = try merge_branch!(store, source, target; resolutions) catch exception exception end
+                    @test exception isa Giulia.RequestException && startswith(exception.message, "$reason already, so there is no conflict to decide; ")
+                    @test get_program_number(store, target) == number
+                end
+            end
+        end
+    end
+
     @testset "an edit that a branch undoes is no edit" begin
         with_branches() do store
             edit!(store, "a", :f => 2)
@@ -491,6 +505,24 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a method that selects by a function" begin
+        with_program("function insert(value)\n    return value\nend\nfunction change(::typeof(insert), value)\n    return insert(value)\nend\n") do store, edit
+            # One branch renames the function, and the other one adds uses of its type.
+            edit("a", "rename", "insert", "add")
+            edit("b", "set"; input = "struct Held\n    verb::Union{Nothing,typeof(insert)}\nend\nfunction change(::typeof(insert), value::Int, count::Int)\n    return value\nend")
+            @test describe(() -> merge_branch!(store, "b", "a")) == [] && find_errors(store, "a") == []
+            text = show(store, "a")
+            @test count("typeof(add)", text) == 3 && !contains(text, "insert")
+            # One branch deletes the function, and the other one adds a method with its type.
+            edit("a", "delete", "add")
+            edit("b", "set"; input = "function change(::typeof(insert), value::String)\n    return value\nend")
+            merge_branch!(store, "b", "a")
+            @test unique(find_errors(store, "a")) == ["addₙ was deleted"] && count("::typeof(add", show(store, "a")) == 3
+            merge_branch!(store, "a", "b")
+            @test show(store, "a") == show(store, "b")
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")
@@ -843,7 +875,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(64), 200)
+    counts = compare_merges(MersenneTwister(70), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3 && counts[:field_conflicts] > 0
 end
 

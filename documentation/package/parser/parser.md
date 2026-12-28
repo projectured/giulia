@@ -31,6 +31,7 @@ line and the message of the compiler. `parse_code` checks the forms of the text,
 | Text | The one tree |
 | --- | --- |
 | `x -> x`, `(x,) -> x`, `function (x) x end` | the head `:->` and a tuple with the arguments |
+| `(x; size = 2) -> x` | the tuple of the closure starts with a part `Code(:parameters, …)`, as for `(x, y; size = 2) -> x` |
 | `map(list) do x … end` | the call with this closure as its first value |
 | `f(x) = x` and `function f(x) x end` | the head `:function` |
 | `elseif` | an `:if` in the block of the `else`; an empty block of an `else` is not there |

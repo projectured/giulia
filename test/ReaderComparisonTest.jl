@@ -11,6 +11,11 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "a guard as the last part of a macro call" begin
+        calls = ["push!(list, x)", "error(x)", "throw(x)", "print(x)", "println(io, x)", "show(io, x)", "showerror(io, x)", "unsafe_store!(p, x)", "GC.gc()", "f(x)", "return x", "(a.b = x)"]
+        texts = ["macro m(x)\n return quote\n @log y a $sign $call\n end\nend" for call in calls for sign in ("&&", "||")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    end
     @testset "each start of a block in the line of its head, in the code for a macro" begin
         heads = ["function f(x)", "function f(x)::Vector{Int}", "function f(x::T) where {T}", "function f(x::T) where T<:Vector{Int}", "function (x::A)(y)", "function \$f(x)", "function f()", "g(function (x)",
                  "g(function h(x)", "map(b) do x", "map(b) do", "if x", "while f(x)", "for a in b", "struct A", "struct A{T}", "begin", "try", "try\n 1\ncatch e", "try\n 1\ncatch", "try\n 1\nfinally"]

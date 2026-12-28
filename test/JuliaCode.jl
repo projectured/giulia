@@ -1,7 +1,7 @@
 # The code of a text with the parser of Julia, in the forms of `parse_code` of `parser/Code.gl`. A `Code` is an `Expr` here.
 
 """
-A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, a function with
+A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, the keywords of a closure, a function with
 a `=`, an `elseif`, `a + b + c`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
 """
 change_code(value) = value
@@ -20,8 +20,7 @@ function change_code(value::Expr)
         place = Meta.isexpr(get(call.args, 2, nothing), :parameters) ? 3 : 2
         return change_code(Expr(:call, call.args[1:(place - 1)]..., closure, call.args[place:end]...))
     elseif head === :-> || head === :function && Meta.isexpr(args[1], :tuple)
-        arguments = Meta.isexpr(args[1], :tuple) ? args[1].args : args[1:1]
-        return Expr(:->, Expr(:tuple, map(change_argument, arguments)...), change_code(args[2]))
+        return Expr(:->, Expr(:tuple, map(change_argument, list_closure_arguments(args[1]))...), change_code(args[2]))
     elseif head in (:function, :macro) && length(args) == 2 || head === :(=) && is_signature(args[1])
         return Expr(head === :macro ? :macro : :function, change_signature(args[1]), change_code(args[2]))
     elseif head in (:if, :elseif) && Meta.isexpr(args[2], :block)
@@ -64,6 +63,14 @@ function change_keyword(keyword)
     Meta.isexpr(keyword, :.) && return Expr(:kw, keyword.args[2].value, change_code(keyword))
     Meta.isexpr(keyword, (:kw, :(=))) && return Expr(:kw, change_codes(keyword.args)...)
     return change_code(keyword)
+end
+
+"The arguments of a closure. The parser of Julia gives `(x; size = 2)` as a block with two statements, and `(x, y; size = 2)` as a tuple with keywords."
+function list_closure_arguments(arguments)
+    Meta.isexpr(arguments, :tuple) && return arguments.args
+    Meta.isexpr(arguments, :block) || return [arguments]
+    argument, keywords... = filter(!is_line, arguments.args)
+    return [Expr(:parameters, [Meta.isexpr(keyword, :(=)) ? Expr(:kw, keyword.args...) : keyword for keyword in keywords]...), argument]
 end
 
 change_argument(argument) = Meta.isexpr(argument, :(=)) ? Expr(:kw, change_codes(argument.args)...) : change_code(argument)

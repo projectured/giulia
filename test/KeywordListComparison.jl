@@ -1,5 +1,6 @@
 # Compares calls with keywords from a value, as `f(1; a = 2, options...)`, with stock Julia. The functions have random keywords, and some of them take each other keyword. The names in a
-# list are known to the compiler, or only the run knows them, or they are values in the code. A method gives its number and all its values.
+# list are known to the compiler, or only the run knows them, or they are values in the code. A method gives its number and all its values. Some calls are those of a value: the function in
+# a variable, which the compiler or only the run knows, a struct with the same methods, or a local function with keywords.
 
 using Random
 
@@ -100,15 +101,43 @@ function make_keyword_call(random, name)
     return "$name($(join(values, ", ")); $(join(keywords, ", ")))"
 end
 
+"A local function with random keywords, which uses a variable around it."
+function make_local_function(random)
+    while true
+        text = only(make_keyword_methods(random, "draw", 1))
+        contains(text, "rest...") || return " kept = \"kept \"\n $(replace(text, "return string(" => "return string(kept, "))"
+    end
+end
+
+"""
+The statements before a call, and the call. In four of ten calls, the function is a value, which the compiler or only the run knows: a function with a name, a struct with the same methods, or a
+local function. Only the call of a known struct takes a list whose count only the run knows.
+"""
+function make_value_call(random, call)
+    choice = rand(random)
+    name = match(r"^f\d+", call).match
+    0.35 < choice < 0.38 && return "", replace(call, name => "$(uppercase(name))()"; count = 1)
+    (choice > 0.42 || contains(call, "Any[")) && return "", call
+    choice > 0.35 && return "", replace(call, name => "hide($(uppercase(name))())"; count = 1)
+    choice < 0.15 && return "", replace(call, name => "hide($name)"; count = 1)
+    choice < 0.2 && return " draw = $name\n", replace(call, name => "draw"; count = 1)
+    return make_local_function(random), replace(call, name => choice < 0.28 ? "draw" : "hide(draw)"; count = 1)
+end
+
+"The struct `F1` whose call has the methods of the function `f1`."
+write_called_struct(name, methods) = "struct $(uppercase(name))\nend\n" * replace(join(methods), "function $name(" => "function (::$(uppercase(name)))(")
+
 """
 The calls of `count` random functions whose result or exception is another one than in stock Julia. A call that always throws is an error of the checker when it knows the names.
 """
 function compare_keyword_lists(random, count)
     functions = Dict("f$index" => make_keyword_methods(random, "f$index", rand(random, 1:4)) for index in 1:count)
-    calls = unique(make_keyword_call(random, "f$index") for index in 1:count for _ in 1:10)
-    get_function(index) = functions[match(r"^f\d+", calls[index]).match]
-    write_run(index) = "function run_$index(text::String)::String\n try\n  return string($(calls[index]))\n catch exception\n  return name_error(exception)\n end\nend\n"
-    write_program(indexes) = KEYWORD_LIST_DEFINITIONS * join(join(functions["f$index"]) for index in 1:count) * join(write_run(index) for index in indexes)
+    named_calls = unique(make_keyword_call(random, "f$index") for index in 1:count for _ in 1:10)
+    calls = [make_value_call(random, call) for call in named_calls]
+    called_structs = Set(parse(Int, found[1]) for (_, call) in calls for found in (match(r"^(?:hide\()?F(\d+)\(\)", call),) if found !== nothing)
+    get_function(index) = functions[match(r"^f\d+", named_calls[index]).match]
+    write_run(index) = "function run_$index(text::String)::String\n$(calls[index][1]) try\n  return string($(calls[index][2]))\n catch exception\n  return name_error(exception)\n end\nend\n"
+    write_program(indexes) = KEYWORD_LIST_DEFINITIONS * join(join(functions["f$index"]) * (index in called_structs ? write_called_struct("f$index", functions["f$index"]) : "") for index in 1:count) * join(write_run(index) for index in indexes)
     refused = Dict{Int,String}()
     differences = String[]
     for (slot, _, message) in find_errors(ask_about(write_program(eachindex(calls))))
@@ -116,10 +145,10 @@ function compare_keyword_lists(random, count)
         found === nothing ? push!(differences, "$slot: $message") : (refused[parse(Int, found[1])] = message)
     end
     expected = define_in_julia(write_program(eachindex(calls)))
-    show_difference(index, found) = push!(differences, "$(join(get_function(index)))$(calls[index]): Julia gives $(run_in_julia(expected, "run_$index", "")[2]), and Giulia $found")
+    show_difference(index, found) = push!(differences, "$(join(get_function(index)))$(join(calls[index])): Julia gives $(run_in_julia(expected, "run_$index", "")[2]), and Giulia $found")
     stopped = 0
     for (index, message) in refused
-        is_expected = contains(message, r"there is no |has no keyword|needs the keyword|the keyword \w+ of .* needs") && startswith(run_in_julia(expected, "run_$index", "")[2], "stopped: ")
+        is_expected = contains(message, r"there is no |has no keyword|needs the keyword|the keyword \w+ of .* needs|closure 1 of .* takes|the value \d+ of closure") && startswith(run_in_julia(expected, "run_$index", "")[2], "stopped: ")
         is_expected ? (stopped += 1) : show_difference(index, message)
     end
     kept = filter(index -> !haskey(refused, index), eachindex(calls))

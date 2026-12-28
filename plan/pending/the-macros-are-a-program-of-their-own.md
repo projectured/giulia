@@ -758,6 +758,8 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
 - **A definition in the call of a macro has no slot,** and the search for the code of a constant now knows this. Before, `giulia collect` stopped with a fault for a store with such a constant.
 - **A list in the line of a head is no start of a block.** The random programs of the comparison of the readers found `function f(x) [1]` in a `quote`, which Julia refuses. Outside of a `quote` another rule refused it: nothing uses the
   value. A check of 2,584 texts, each kind of head with each start of a block, found the same for the variable of a `catch`, and `catch return 1` in each program (fault 274). The three are errors now, and a small form of this check is a test.
+- **The code for a macro has the keywords of a closure and the types of functions,** as in `(x; size = $a) -> x`, `f(1)(2; b = 3)` and `x::typeof($f)`. Where Julia gives `(x; size = 2) -> x` as a block of two statements, `parse_code` gives the
+  tuple with keywords that `(x, y; size = 2) -> x` has.
 - **The question about the braces of a `where` has a bound.** The rule above looks back from a `}` to its `{`. After an error the parser is at the end of the text, where a `}` can stand without a `{`, as in `function f(a b)` with a `}`
   behind it, and the compiler stopped with a fault. Now the parser asks only when a list follows. A random program found this. A check of 45,962 texts, each definition of the test programs cut or changed at each token with a bracket at its
   end, finds nothing more.

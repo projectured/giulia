@@ -99,10 +99,10 @@ function copy_keywords(names::TextTable, slot::Int, method::Int)
     return make_keyword_slot(names, method, list_keyword_names(names, slot), list_keyword_types(names, slot))
 end
 
-# The keywords of a method: the typed names after the `;` of its tree, each with its default value as a second child or without one. `options...` has the name `...`.
+# The keywords of a method or of a closure: the typed names after the `;` of its tree, each with its default value as a second child or without one. `options...` has the name `...`.
 function list_keywords(tree::Node)
     keywords = Node[]
-    if tree.kind != NODE_FUNCTION
+    if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
         return keywords
     end
     for argument in tree.children[1].children
@@ -116,7 +116,7 @@ function list_keywords(tree::Node)
 end
 
 function has_keywords(tree::Node)
-    if tree.kind != NODE_FUNCTION
+    if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
         return false
     end
     for argument in tree.children[1].children
@@ -481,7 +481,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         if argument.kind != NODE_KEYWORD
             name = get_argument_name(names, argument, length(values) + 1)
             push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
-            push!(values, make_node(NODE_NAME, name, Node[]))
+            push!(values, make_name_node(name))
         end
     end
     if has_number(given, NAME_DOTS)
@@ -494,16 +494,16 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         name = given[index]
         if find_keyword(keywords, name).kind == NODE_NONE
             name = get_given_name(names, name)
-            push!(others, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
+            push!(others, make_node(NODE_KEYWORD, given[index], [make_name_node(name)]))
         end
-        push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[index], Node[])]))
+        push!(arguments, make_node(NODE_TYPED_NAME, name, [make_name_node(types[index])]))
     end
     takes_others = find_keyword(keywords, NAME_DOTS).kind != NODE_NONE
     if takes_others
         keywords = copy_nodes(keywords, 1, length(keywords) - 1)
     end
     for keyword in keywords
-        variable = make_node(NODE_NAME, keyword.name, Node[])
+        variable = make_name_node(keyword.name)
         declared = keyword.children[1].name
         place = find_number_place(given, keyword.name)
         if place == 0 && length(keyword.children) == 2 && is_exact_slot(names, slot)
@@ -520,7 +520,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         elseif !is_subtype(program, types[place], declared)
             push!(statements, make_keyword_test(keyword, make_keyword_type_error(program, keyword)))
         end
-        push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
+        push!(values, make_node(NODE_KEYWORD, keyword.name, [make_name_node(keyword.name)]))
     end
     if takes_others
         push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAMED_TUPLE, 0, others)]))
@@ -531,13 +531,24 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
     return finish_small_code(program, slot, tree, arguments, statements, values, untested)
 end
 
-# The throw for a keyword that the method does not have: the `MethodError` of the values before the `;`.
+# The throw for a keyword that the method does not have: the `MethodError` of the values before the `;`. When only the run knows the names of the keywords, the exception gets the values
+# as one tuple, and the list of the keywords for its text.
 function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{Node})
     call = get_general_slot(names, slot)
     if has_slot_start(names, call, NEW_SLOT_START)
         call = copy_keywords(names, call, get_inner_slot(names, get_positional_slot(names, call)))
     end
-    return make_throw(make_node(NODE_CALL, make_refused_block(names, call), values))
+    block = make_refused_block(names, call)
+    if !has_number(list_keyword_names(names, call), NAME_DOTS)
+        return make_throw(make_node(NODE_CALL, block, values))
+    end
+    parts = make_node(NODE_TUPLE, 0, copy(values))
+    types = get_selecting_types(names, call)
+    if length(types) > 0 && length(types) == length(values) && is_repeated_part(names, types[length(types)])
+        parts.kind = NODE_SPLAT_TUPLE
+        parts.children[length(values)] = make_node(NODE_SPLAT, 0, [values[length(values)]])
+    end
+    return make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [parts]), make_given_list(names, call)]))
 end
 
 # The end of a small code: the tests of the default values in `untested`, and the call of the body with all values.
@@ -575,70 +586,89 @@ end
 function make_list_code_tree(program::Program, slot::Int, tree::Node, arguments::Vector{Node}, values::Vector{Node})
     names = program.names
     keywords = list_keywords(tree)
-    statements = Node[]
-    list = get_given_name(names, NAME_DOTS)
-    push!(arguments, make_node(NODE_TYPED_NAME, list, [make_node(NODE_NAME, NAME_NAMED_TUPLE, Node[])]))
+    push!(arguments, make_names_argument(names))
     if length(keywords) == 0
         return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, slot, values)])
     end
-    takes_others = keywords[length(keywords)].name == NAME_DOTS
-    if takes_others
-        keywords = copy_nodes(keywords, 1, length(keywords) - 1)
-    end
-    positional_count = length(values)
-    mark = get_number!(names, "mark of a keyword")
-    known = get_number!(names, "known keywords")
-    parts = Node[]
-    for keyword in keywords
-        push!(parts, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, mark, Node[])]))
-    end
-    push!(parts, make_node(NODE_KEYWORD, 0, [make_node(NODE_SPLAT, 0, [make_node(NODE_NAME, list, Node[])])]))
-    push!(statements, make_assignment(mark, make_node(NODE_EMPTY_ARRAY, 0, [make_node(NODE_NAME, NAME_ANY, Node[])])))
-    push!(statements, make_assignment(known, make_node(NODE_SPLAT_NAMED_TUPLE, 0, parts)))
-    for index in 1:length(keywords)
-        keyword = keywords[index]
-        given = get_given_name(names, keyword.name)
-        push!(statements, make_assignment(given, make_node(NODE_INDEX, 0, [make_node(NODE_NAME, known, Node[]), make_node(NODE_INTEGER, index, Node[])])))
-        given_keyword = make_node(NODE_TYPED_NAME, given, [keyword.children[1]])
-        given_block = Node[]
-        if keyword.children[1].name != NAME_ANY
-            push!(given_block, make_keyword_test(given_keyword, make_given_type_error(program, keyword, given)))
-        end
-        push!(given_block, make_assignment(keyword.name, make_node(NODE_NAME, given, Node[])))
-        default_block = make_throw(make_node(NODE_CALL, NAME_UNDEF_KEYWORD_ERROR, [make_node(NODE_SYMBOL, keyword.name, Node[])]))
-        if length(keyword.children) == 2
-            default_block = make_assignment(keyword.name, keyword.children[2])
-        end
-        test = make_node(NODE_CALL, NAME_NOT_IDENTICAL, [make_node(NODE_NAME, given, Node[]), make_node(NODE_NAME, mark, Node[])])
-        push!(statements, make_node(NODE_IF, 0, [test, make_node(NODE_BLOCK, 0, given_block), make_node(NODE_BLOCK, 0, [default_block])]))
-        push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
-    end
-    if takes_others
-        others = make_node(NODE_SPLAT, length(keywords), [make_node(NODE_NAME, known, Node[])])
-        push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_SPLAT_NAMED_TUPLE, 0, [make_node(NODE_KEYWORD, 0, [others])])]))
-    else
-        count = make_node(NODE_CALL, NAME_LENGTH, [make_node(NODE_NAME, known, Node[])])
-        block = make_node(NODE_BLOCK, 0, [make_unknown_keyword_throw(names, slot, copy_nodes(values, 1, positional_count))])
-        push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_GREATER, [count, make_node(NODE_INTEGER, length(keywords), Node[])]), block, make_node(NODE_BLOCK, 0, Node[])]))
-    end
+    statements = make_opened_keywords(program, slot, keywords, values)
     untested = Node[]
-    if is_exact_slot(names, slot)
-        for keyword in keywords
-            if length(keyword.children) == 2
-                push!(untested, keyword)
+    for index in 1:length(keywords)
+        if keywords[index].name == NAME_DOTS
+            push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_other_names(names, index - 1)]))
+        else
+            push!(values, make_node(NODE_KEYWORD, keywords[index].name, [make_name_node(keywords[index].name)]))
+            if is_exact_slot(names, slot) && length(keywords[index].children) == 2
+                push!(untested, keywords[index])
             end
         end
     end
     return finish_small_code(program, slot, tree, arguments, statements, values, untested)
 end
 
+# The argument of a made tree with all keywords of a call.
+function make_names_argument(names::TextTable)
+    return make_node(NODE_TYPED_NAME, get_given_name(names, NAME_DOTS), [make_name_node(NAME_NAMED_TUPLE)])
+end
+
+# The names of the tuple `known` in the code above, which no text can have.
+const KNOWN_KEYWORDS = "known keywords"
+
+# The keywords in `known` behind the first `count` ones, as a tuple with names: the value of `options...` in the definition.
+function make_other_names(names::TextTable, count::Int)
+    others = make_node(NODE_SPLAT, count, [make_name_node(get_number!(names, KNOWN_KEYWORDS))])
+    return make_node(NODE_SPLAT_NAMED_TUPLE, 0, [make_node(NODE_KEYWORD, 0, [others])])
+end
+
+# The statements above that give each keyword its value. `values` are those before the `;`, for the exception.
+function make_opened_keywords(program::Program, slot::Int, keywords::Vector{Node}, values::Vector{Node})
+    names = program.names
+    statements = Node[]
+    list = get_given_name(names, NAME_DOTS)
+    takes_others = keywords[length(keywords)].name == NAME_DOTS
+    if takes_others
+        keywords = copy_nodes(keywords, 1, length(keywords) - 1)
+    end
+    mark = get_number!(names, "mark of a keyword")
+    known = get_number!(names, KNOWN_KEYWORDS)
+    parts = Node[]
+    for keyword in keywords
+        push!(parts, make_node(NODE_KEYWORD, keyword.name, [make_name_node(mark)]))
+    end
+    push!(parts, make_node(NODE_KEYWORD, 0, [make_node(NODE_SPLAT, 0, [make_name_node(list)])]))
+    push!(statements, make_assignment(mark, make_node(NODE_EMPTY_ARRAY, 0, [make_name_node(NAME_ANY)])))
+    push!(statements, make_assignment(known, make_node(NODE_SPLAT_NAMED_TUPLE, 0, parts)))
+    for index in 1:length(keywords)
+        keyword = keywords[index]
+        given = get_given_name(names, keyword.name)
+        push!(statements, make_assignment(given, make_node(NODE_INDEX, 0, [make_name_node(known), make_node(NODE_INTEGER, index, Node[])])))
+        given_keyword = make_node(NODE_TYPED_NAME, given, [keyword.children[1]])
+        given_block = Node[]
+        if keyword.children[1].name != NAME_ANY
+            push!(given_block, make_keyword_test(given_keyword, make_given_type_error(program, keyword, given)))
+        end
+        push!(given_block, make_assignment(keyword.name, make_name_node(given)))
+        default_block = make_throw(make_node(NODE_CALL, NAME_UNDEF_KEYWORD_ERROR, [make_node(NODE_SYMBOL, keyword.name, Node[])]))
+        if length(keyword.children) == 2
+            default_block = make_assignment(keyword.name, keyword.children[2])
+        end
+        test = make_node(NODE_CALL, NAME_NOT_IDENTICAL, [make_name_node(given), make_name_node(mark)])
+        push!(statements, make_node(NODE_IF, 0, [test, make_node(NODE_BLOCK, 0, given_block), make_node(NODE_BLOCK, 0, [default_block])]))
+    end
+    if !takes_others
+        count = make_node(NODE_CALL, NAME_LENGTH, [make_name_node(known)])
+        block = make_node(NODE_BLOCK, 0, [make_unknown_keyword_throw(names, slot, copy(values))])
+        push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_GREATER, [count, make_node(NODE_INTEGER, length(keywords), Node[])]), block, make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    return statements
+end
+
 function make_assignment(name::Int, value::Node)
-    return make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), value])
+    return make_node(NODE_ASSIGNMENT, 0, [make_name_node(name), value])
 end
 
 # The test that ends the run with an exception when the value of a keyword does not fit.
 function make_keyword_test(keyword::Node, exception::Node)
-    test = make_node(NODE_CALL, NAME_ISA, [make_node(NODE_NAME, keyword.name, Node[]), make_node(NODE_NAME, keyword.children[1].name, Node[])])
+    test = make_node(NODE_CALL, NAME_ISA, [make_name_node(keyword.name), make_name_node(keyword.children[1].name)])
     throw_block = make_node(NODE_BLOCK, 0, [make_throw(exception)])
     return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_NOT, [test]), throw_block, make_node(NODE_BLOCK, 0, Node[])])
 end
@@ -651,7 +681,7 @@ function make_default_error(program::Program, slot::Int, values::Vector{Node})
     given = Node[]
     types = Int[]
     for value in values
-        push!(given, make_node(NODE_NAME, value.name, Node[]))
+        push!(given, make_name_node(value.name))
         push!(types, NAME_ANY)
     end
     call = get_slot!(names, find_function_name(program, get_positional_slot(names, get_general_slot(names, slot))), types)
@@ -672,7 +702,7 @@ end
 function make_given_type_error(program::Program, keyword::Node, given::Int)
     names = program.names
     values = [make_node(NODE_SYMBOL, get_number!(names, "keyword argument"), Node[]), make_node(NODE_SYMBOL, keyword.name, Node[]),
-              make_node(NODE_NAME, keyword.children[1].name, Node[]), make_node(NODE_NAME, given, Node[])]
+              make_name_node(keyword.children[1].name), make_name_node(given)]
     return make_node(NODE_CALL, find_default_constructor(program, NAME_TYPE_ERROR), values)
 end
 
