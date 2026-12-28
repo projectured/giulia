@@ -766,6 +766,12 @@ The branch got the changes of the branches that land before it (2026-12-28). Two
 - **The value of a `return` ends with its line, also in parentheses.** In `a || (return b` with `+ c)` in the next line, Julia returns `b`, and Giulia returned `b + c`, in each program (fault 277). A random program of the comparison of the
   printer found this in a `quote`. The text is an error now, whose message says the rule. A check of 7,920 texts, each jump in each kind of brackets with each start of the next line, found 1,463 differences before the repair and none after
   it. A small form of this check is a test. No source of the compiler, of the server, of the library, of the tests or of the converted editor has such a text.
+- **All 55 kinds of random comparisons before the land found three faults of this work,** which the test files did not find:
+  - **A struct with methods inside its text.** A definition with an empty line inside is one part of a file. A load took such a part with the old text as only the struct, and the methods that
+    call `new` inside it kept their old places and their old long numbers. The load reads the text of such a struct again. `LoadTest` exchanges the long numbers of such methods, and the kind
+    `loads` compares their places.
+  - **An operator alone as a part of a line.** The printer wrote `@m ! (a, b)` for `@m (!) (a, b)`, which both readers refuse. Each operator alone now stands in parentheses, as `(+)` did.
+  - **A name that starts like a keyword,** such as `importé`. No name of a program has the letter `é`, but the error was about a missing value before `import`. It is about the letter now.
 - **A program without a macro does not pay for the macros.** The first exact run had 2.5 to 3.8 % more instructions for `list`, `show`, `load` and `set --whole` of 10,000 functions. The causes: a search through all names of Julia for each
   definition, which is a binary search now, and walks through each definition for what only a call of a macro has. After the repair, the compiler needs 0.8 % fewer instructions for the same source than the compiler without the macros.
   With the other branches of the land, `set --whole` still needed 2.1 % more. Three more questions ran for each node or each definition: whether a node defines a thing, which compared more than one time, whether a block
