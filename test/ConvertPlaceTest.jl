@@ -442,6 +442,82 @@ const FAULT_PROGRAM = PLACE_PROGRAM * """
     @test find_call_differences(FAULT_PROGRAM, [calls; "grow(3)"]) == []
 end
 
+# The owner of a place, or its value, is a variable that a closure also gives a value of an open type. So the first check of a method finds the type of the variable, and a later check only `Any`. `value` is
+# the text of the value from `count`, and a method of `convert` changes it.
+make_growing_program(value) = """
+    struct Radius
+        size::Int
+    end
+    mutable struct Disc
+        radius::Radius
+    end
+    mutable struct Shelf
+        first::Any
+    end
+    function Base.convert(::Type{Radius}, value::$(value == "count" ? "Int" : "Tuple"))
+        return Radius($(value == "count" ? "value" : "10 * value[1] + value[2]"))
+    end
+    function Disc(text::String)
+        return Disc(Radius(length(text)))
+    end
+    function hide(value)::Any
+        return value
+    end
+    $(join(["""
+    function build_$name(count::Int)
+        item = nothing
+        function change()
+            item = hide($first)
+            return nothing
+        end
+        item = $first
+        $(replace(change, "VALUE" => value))
+        return (item, change)
+    end
+    function show_$name()
+        return string(build_$name(3)[1])
+    end
+    """ for (name, first, change) in [("push", "Radius[]", "push!(item, VALUE)"), ("two_pushes", "Radius[]", "push!(item, VALUE)\npush!(item, VALUE)"), ("element", "[Radius(0)]", "item[1] = VALUE"),
+                                      ("field", "Disc(Radius(0))", "item.radius = VALUE"), ("setproperty", "Disc(Radius(0))", "setproperty!(item, :radius, VALUE)"),
+                                      ("part_of_element", "[Radius(0)]", "item[1], other = VALUE, 1"), ("part_of_field", "Disc(Radius(0))", "item.radius, other = VALUE, 1")]]))
+    $(join(["""
+    function build_$name(count::Int)
+        item = nothing
+        function change()
+            item = hide($value)
+            return nothing
+        end
+        item = $value
+        return ($result, change)
+    end
+    function show_$name()
+        return string(build_$name(3)[1])
+    end
+    """ for (name, result) in [("struct", "Disc(item)"), ("array", "Radius[item, item]"), ("typed", "Radius[item][1]")]]))
+    """
+
+const OWN_PLACE_METHODS = """
+    function Base.push!(shelf::Shelf, value)
+        shelf.first = value
+        return shelf
+    end
+    function Base.setindex!(shelf::Shelf, value, index::Int)
+        shelf.first = value
+        return shelf
+    end
+    function Base.setproperty!(shelf::Shelf, name::Symbol, value)
+        setfield!(shelf, name, value)
+        return value
+    end
+    """
+
+@testset "a place whose owner or value gets an open type in a later check: $value$(isempty(methods) ? "" : ", with own methods")" for value in ["count", "(count, count + 1)"],
+                                                                                                                                      methods in ["", OWN_PLACE_METHODS]
+    owners = ["push", "two_pushes", "element", "field", "setproperty", "part_of_element", "part_of_field"]
+    values = ["struct", "array", "typed"]
+    @test find_call_differences(make_growing_program(value) * methods, ["show_$name()" for name in [owners; values]]) == []
+end
+
 @testset "the errors of a place" begin
     check(text) = [message for (_, _, message) in find_errors(ask_about(PLACE_PROGRAM * text))]
     @test only(check("function find(disc::Disc)\n disc.radius = \"text\"\n return 0\nend")) |> contains("is Radius")
