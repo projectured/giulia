@@ -1,0 +1,303 @@
+# The value of a place that a method of `convert` changes.
+#
+# A place is a field, an element of an array, a scoped value, or the result of a method with a written type. A value that has not the type of its place changes there, as `convert` of
+# Julia does. A number and a character need no call: the code changes them itself (`find_placed_type`), and the run process does so for a value whose type only the run knows. For each other
+# value, a method of the program or of the library can win the call of `convert`. The check then puts a call around the value in the tree, so each other part of the compiler sees a call. For
+# the field `size::Union{Nothing,Radius}` and the value `1`, it is `%placed(Union{Nothing,Radius}, 1)`, which calls the slot `language %placed(Type{Union{Nothing,Radius}}, Int)` with the tree
+#
+#     function %placed(type::Type{Union{Nothing,Radius}}, value::Int)
+#         if value isa Union{Nothing,Radius}
+#             return value
+#         end
+#         return convert(Radius, value)::Union{Nothing,Radius}
+#     end
+#
+# The type without `Nothing` stands in the call of `convert`, as in Julia. A scoped value asks `convert` for each value, also for one that fits. Its slot has the name `%converted`, and the tree no test.
+#
+# The check runs more than one time over a tree, and the type of a value can grow. So each check takes the call away and decides again.
+#
+# Julia computes all the values of an array and of a struct before it changes the first one. So the writer writes the value alone (`get_unplaced_value`), and the call with it at the place
+# (`write_changed!`). `new(a, b)`, `push!` and a `return` change each value where it is.
+
+# ------------------------------------------------------------------------------------------------------------------------------- the check
+
+# Whether a method of the program or of the library can change a value of the type `found` into the type of its place. The value has not surely this type, and it is no number that the code changes.
+# Of a union, only the types that do not fit the place need a method: for a `Vector{Int}`, that is `Nothing` of `Union{Nothing,Vector{Int}}`. When no method takes one of them, the run throws.
+function converts_by_method(program::Program, found::Int, type::Int)
+    names = program.names
+    if found <= 0 || type == 0 || names_unknown_type(names, found) || names_unknown_type(names, type) || can_take(program, type, found) || find_placed_type(program, found, type) != 0
+        return false
+    end
+    needed = get_needed_type(names, type)
+    for member in get_member_types(names, found)
+        if !can_take(program, type, member) && (has_convert_to(program, needed, member) || needed != type && has_convert_to(program, type, member))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of the program or of the library can win `convert(type, value)` for a value of the type `found`. `find_possible_methods` compares a type in braces only by its name. So for a type
+# that leaves a part open, such as `Vector` or `AbstractVector`, the signature of each method decides: a method for `Type{AbstractVector{T}}` does not take `AbstractVector`, as in Julia.
+function has_convert_to(program::Program, type::Int, found::Int)
+    names = program.names
+    slot = make_convert_slot(names, NAME_CONVERT, type, found)
+    if !leaves_part_open(program, type)
+        return has_own_convert(program, slot)
+    end
+    types = [get_slot_types(names, slot)[1]]
+    for method in find_possible_methods(program, slot)
+        if !has_slot_start(names, method, LANGUAGE_SLOT_START) && fits_signature(program, types, cut_signature(names, ask_signature(program, method), 1, 0), Int[], false)
+            return true
+        end
+    end
+    return false
+end
+
+# The slot of a call with a type and a value of the type `found`, such as `convert(Type{Radius}, Int)`.
+function make_convert_slot(names::TextTable, name::Int, type::Int, found::Int)
+    return get_slot!(names, name, [make_braces_type(names, NAME_TYPE_TYPE, [type]), found])
+end
+
+# Whether a node is the call that the check puts around the value of a place.
+function is_placed_call(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_PLACED || node.name == NAME_CONVERTED)
+end
+
+# The value of a place without the call around it.
+function get_unplaced_value(node::Node)
+    if is_placed_call(node)
+        return node.children[2]
+    end
+    return node
+end
+
+# Put the call around the child `index` of a node, whose value has the type `found`, when its place of the type `type` needs one. Return the type of the value that the place gets.
+function place_child!(checker::FunctionChecker, node::Node, index::Int, found::Int, type::Int)::Int
+    value = get_unplaced_value(node.children[index])
+    node.children[index] = value
+    if !converts_by_method(checker.program, found, type)
+        return found
+    end
+    return put_convert!(checker, node, index, NAME_PLACED, type, found)
+end
+
+# The same for a scoped value.
+function place_scoped_child!(checker::FunctionChecker, node::Node, index::Int, found::Int, type::Int)::Int
+    names = checker.program.names
+    value = get_unplaced_value(node.children[index])
+    node.children[index] = value
+    if found <= 0 || type == 0 || names_unknown_type(names, found) || !has_convert_to(checker.program, type, found)
+        return place_child!(checker, node, index, found, type)
+    end
+    return put_convert!(checker, node, index, NAME_CONVERTED, type, found)
+end
+
+function put_convert!(checker::FunctionChecker, node::Node, index::Int, name::Int, type::Int, found::Int)::Int
+    program = checker.program
+    names = program.names
+    # Only the run knows the types of the parts of such a tuple, so the call takes it as a value of an open type.
+    for member in get_member_types(names, found)
+        if names_tuple(names, member) && !is_open_type(program, member) && !is_exact_type(program, member)
+            found = NAME_ANY
+        end
+    end
+    value = node.children[index]
+    written = make_node(NODE_NAME, type, Node[])
+    written.type = NAME_DATA_TYPE
+    call = Node(NODE_CALL, name, [written, value], value.first, value.last, value.line, value.number, 0, 0)
+    node.children[index] = call
+    result = keep_call_type!(call, find_method_result_type!(checker, call, make_selection_slot(names, LANGUAGE_SLOT_START, make_convert_slot(names, name, type, found))))
+    if result == NEVER
+        # The run stops in the `convert`. The code of the place stays behind the call, because the code computes the other values of an array or of a struct before the call.
+        return type
+    end
+    return result
+end
+
+# Whether a slot is that of the call around the value of a place, such as `language %placed(Type{Radius}, Int)`.
+function is_placed_slot(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, "language %placed(") || has_slot_start(names, slot, "language %converted(")
+end
+
+# The slot that a message names. For the call around the value of a place it is that of the `convert` in it, because nobody writes `%placed`. Each other slot stays as it is.
+function get_shown_convert(names::TextTable, slot::Int)
+    if !is_placed_slot(names, slot)
+        return slot
+    end
+    types = get_slot_types(names, get_inner_slot(names, slot))
+    if types[1] == NAME_TYPE_TYPE
+        return get_slot!(names, NAME_CONVERT, types)
+    end
+    type = get_type_of_value(names, types[1])
+    if has_slot_start(names, slot, "language %placed(")
+        type = get_needed_type(names, type)
+    end
+    return make_convert_slot(names, NAME_CONVERT, type, types[2])
+end
+
+# The text of the tree of `%placed` or `%converted`, with `Int` in the place of each type.
+function get_placed_body(name::Int)
+    if name == NAME_CONVERTED
+        return "return convert(Int, b)::Int"
+    end
+    return "if b isa Int\nreturn b\nend\nreturn convert(Int, b)::Int"
+end
+
+# Put the types into the tree of a `convert`, a `%placed` or a `%converted`: the type of the place, and the one that the call of `convert` asks for.
+function put_convert_types!(names::TextTable, name::Int, tree::Node, type::Int)
+    statements = tree.children[3].children
+    changed = statements[length(statements)].children[1]
+    if length(statements) > 1
+        statements[1].children[1].children[2].name = type
+    end
+    if changed.kind == NODE_TYPED_VALUE
+        changed.children[2].name = type
+        changed = changed.children[1]
+    end
+    if changed.kind == NODE_CALL && name == NAME_CONVERTED
+        changed.children[1].name = type
+    elseif changed.kind == NODE_CALL
+        changed.children[1].name = get_needed_type(names, type)
+    end
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the code
+
+# The call around the value `value`, which the code computed.
+function write_placed_call!(writer::LlvmWriter, call::Node, value::String)
+    checker = writer.checker
+    types = get_called_types(checker, checker.called_slots[call.target])
+    source = call.children[2]
+    # The method does not read the type, because its own tree names it.
+    return write_call_of!(writer, call, [combine_texts([get_llvm_type!(checker, types[1]), " null"]), write_argument!(writer, value, source.type, types[2])])
+end
+
+# The value of a place of the type `to`. `value` is that of `source` without the call around it, and `node` is the one that throws when a number does not fit.
+function write_changed!(writer::LlvmWriter, node::Node, source::Node, value::String, to::Int)
+    if is_placed_call(source)
+        value = write_placed_call!(writer, source, value)
+    elseif source.kind == NODE_NONE && converts_by_method(writer.checker.program, source.type, to)
+        note_node!(writer, node)
+        return write_run_conversion!(writer, value, source.type, get_type_number!(writer, to), to)
+    end
+    return write_placed!(writer, node, value, source.type, to)
+end
+
+# A node with only a type, for a part of a tuple that goes to a place.
+function make_part_source(type::Int)
+    source = make_node(NODE_NONE, 0, Node[])
+    source.type = type
+    return source
+end
+
+# --------------------------------------------------------------------------------------------------------- a place that only the run finds
+#
+# For `items[1] = value` with an `items` of an open type, for `object.name = value`, and for a struct or an array whose type the run makes, the run process writes the value into its place. When a method
+# of `convert` can change the value, the run process changes nothing, gives a null address, and names the type of the place (`needed_type` in `runtime/Runtime.h`). The code then calls
+# `language %placed(Type, Any)` and asks the run process again:
+#
+#     again:   given = the value, or what the last round changed
+#              result = write_field(table, slot, object, given, types)
+#              when result is no null address: go to kept
+#     needs:   type = needed_type, and needed_type = null
+#              when type is a null address: go to kept      (the run process asks for a method of the operation)
+#     change:  changed = %placed(the type as a value, given), and go to again
+#     kept:
+#
+# For a list of values, the changed value goes to the place `needed_value` of the list.
+
+const NEEDED_TYPE_PLACE = 142
+const NEEDED_VALUE_PLACE = 147
+
+# The slot of `%placed` for a value of the type `found` in a place whose type only the run knows, or 0 when no method of the program or of the library can change it.
+function find_change_slot(program::Program, found::Int)
+    names = program.names
+    if found <= 0 || names_unknown_type(names, found) || !has_own_convert(program, get_slot!(names, NAME_CONVERT, [NAME_TYPE_TYPE, found]))
+        return 0
+    end
+    return get_change_slot(names)
+end
+
+# `language %placed(Type, Any)`. The code calls it, and no node of the tree stands for this call.
+function get_change_slot(names::TextTable)
+    return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, NAME_PLACED, [NAME_TYPE_TYPE, NAME_ANY]))
+end
+
+# The same for the value of `setindex!(items, value, index)` or `push!(items, value)` with values of open types, or 0 for another call.
+function find_open_change(program::Program, call::Int)
+    operation = find_call_operation(program, call)
+    if operation != OPERATION_WRITE && operation != OPERATION_PUSH
+        return 0
+    end
+    types = get_selecting_types(program.names, call)
+    if !can_be_array(program.names, types[1])
+        return 0
+    end
+    return find_change_slot(program, types[2])
+end
+
+# The slot of `%placed` for the first of some values that needs one, or 0.
+function find_list_change(program::Program, values::Vector{Node})
+    for value in values
+        slot = find_change_slot(program, get_argument(value).type)
+        if slot != 0
+            return slot
+        end
+    end
+    return 0
+end
+
+# Start the round of a call of the run process with the value `value`, and return the number of the round. The call gets the value `%given` with this number.
+function write_change_start!(writer::LlvmWriter, value::String)::String
+    number = make_label_number!(writer)
+    start = writer.label
+    add_line!(writer, ["br label %again", number])
+    add_label!(writer, "again", number)
+    add_line!(writer, ["%given", number, " = phi ptr [ ", value, ", %", start, " ], [ %changed", number, ", %change", number, " ]"])
+    return number
+end
+
+# End the round of a call with the result `result`: change the value and start the next round, or go on.
+function write_change_end!(writer::LlvmWriter, slot::Int, number::String, result::String)
+    type = write_needed_type!(writer, number, result)
+    add_line!(writer, ["%changed", number, " = call ptr @f\$", make_number_text(add_slot!(writer.checker, slot)), "(ptr %table, ptr ", type, ", ptr %given", number, ")"])
+    add_line!(writer, ["br label %again", number])
+    add_label!(writer, "kept", number)
+end
+
+# The same two for a call that gets the list `values` of values.
+function write_list_start!(writer::LlvmWriter)::String
+    number = make_label_number!(writer)
+    add_line!(writer, ["br label %again", number])
+    add_label!(writer, "again", number)
+    return number
+end
+
+function write_list_end!(writer::LlvmWriter, slot::Int, number::String, values::String, result::String)
+    type = write_needed_type!(writer, number, result)
+    index = add_value!(writer, ["load i64, ptr ", get_machine_entry!(writer, NEEDED_VALUE_PLACE)])
+    place = add_value!(writer, ["getelementptr ptr, ptr ", values, ", i64 ", index])
+    given = add_value!(writer, ["load ptr, ptr ", place])
+    changed = add_value!(writer, ["call ptr @f\$", make_number_text(add_slot!(writer.checker, slot)), "(ptr %table, ptr ", type, ", ptr ", given, ")"])
+    add_line!(writer, ["store ptr ", changed, ", ptr ", place])
+    add_line!(writer, ["br label %again", number])
+    add_label!(writer, "kept", number)
+end
+
+# The type that the run process needs after a call with the result `result`. The code goes on at the label `change`, and at `kept` when the run process needs no type.
+function write_needed_type!(writer::LlvmWriter, number::String, result::String)
+    is_missing = add_value!(writer, ["icmp eq ptr ", result, ", null"])
+    add_line!(writer, ["br i1 ", is_missing, ", label %needs", number, ", label %kept", number])
+    add_label!(writer, "needs", number)
+    entry = get_machine_entry!(writer, NEEDED_TYPE_PLACE)
+    type = add_value!(writer, ["load ptr, ptr ", entry])
+    add_line!(writer, ["store ptr null, ptr ", entry])
+    is_other = add_value!(writer, ["icmp eq ptr ", type, ", null"])
+    add_line!(writer, ["br i1 ", is_other, ", label %kept", number, ", label %change", number])
+    add_label!(writer, "change", number)
+    # `needed_type` is the description of the type, and the method takes the type as a value.
+    value = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_TYPE), "(ptr %table, i64 ", make_number_text(TYPE_QUESTION_VALUE), ", ptr ", type, ", ptr ",
+        write_type_value!(writer, NAME_TYPE_TYPE), ")"])
+    return add_value!(writer, ["inttoptr i64 ", value, " to ptr"])
+end

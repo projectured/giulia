@@ -69,8 +69,8 @@ struct CodeError
 end
 
 make_function_set_slot(name::String) = string("keeps ", name)
-"The slot that a person sees: `wrap` for the slot of the line of `wrap`, and each other slot as it is."
-get_shown_slot(slot::String) = String(chopprefix(slot, "keeps "))
+"The slot that a person sees: `wrap` for the slot of the line of `wrap`, `WHITE` for `value WHITE()`, and each other slot as it is."
+get_shown_slot(slot::String) = startswith(slot, "value ") ? slot[length("value ")+1:end-length("()")] : String(chopprefix(slot, "keeps "))
 get_shown_slot(::Nothing) = nothing
 make_slot(name::String, types) = string(name, "(", join(types, ", "), ")")
 

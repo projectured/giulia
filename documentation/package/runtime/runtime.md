@@ -139,6 +139,9 @@ names the call and the methods. So a call that finds its method pays nothing for
 the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
+For a tuple, a method with type parameters can need the types of the parts, which only the value has. The run goes on when the method that wins accepts fewer types than this one, or when both have the same code. Else it ends with the text
+"not in the language yet" (`check_tuple_selection`).
+
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
 
 ### A test with a type that leaves a part open
@@ -233,6 +236,9 @@ then asks the table of selections. When also no method takes them, the code call
 `convert_value` changes a value of an open type for a field, an element, a variable or a result with a type, as `convert` in Julia. The code asks it only when the value has another type than the
 place. A result can have a type that the code of the caller does not name, so the code gives these functions a list with the numbers of the types of numbers and characters
 ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
+
+A value that `convert_value` can not change can still have a method of `convert` in the program or in the library. An entry that writes a field, an element or a new struct then writes nothing. It puts the type of the place into `needed_type` of the machine and the index of the value into `needed_value`, and returns. The code calls the method
+and asks the entry again with the result ([machine-code.md](../compiler/machine-code.md)). When no method of `convert` can run at a place, the code does not ask, and the entry throws the `MethodError`.
 
 ## The fields that a run finds
 
@@ -515,6 +521,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TypeMatch.h](../../../runtime/TypeMatch.h) | the match of a call with a method with type parameters: a part of `Machine.c` in a file of its own |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
+| [ConstantValue.h](../../../runtime/ConstantValue.h) | the values of the computed constants: the copy into read-only memory, and the report of a write into it ([memory.md](memory.md#the-values-of-the-constants)) |
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [File.c](../../../runtime/File.c) | `call_system`: the functions of Linux for files and folders, with one place for each path and each answer ([language.md](../compiler/language.md#a-call-of-the-system)) |

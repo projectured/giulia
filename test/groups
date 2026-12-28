@@ -52,7 +52,7 @@ compiler/Stop.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
-compiler/Constant.gl
+compiler/PlacedValue.gl
 compiler/Command.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -63,6 +63,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/ComputedConstant.gl
 compiler/Iteration.gl
 compiler/JoinedLoop.gl
 compiler/Task.gl

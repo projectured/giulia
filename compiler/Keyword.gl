@@ -154,7 +154,7 @@ function find_keyword_method(program::Program, slot::Int)
     return slot
 end
 
-# The definition whose text a slot with keywords, an exact code, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
+# The definition whose text a slot with keywords, an exact code, a method of default values, the code of a closure or the value of a computed constant is made from, or 0 for each other slot. The check
 # of the definition covers each default value and the body, but not the call at the end of a method of default values, which can select another method. A slot
 # behind a call with open values has made code and belongs to no single method, also when it has keywords. The slot of a call with a list, such as
 # `spread draw(Tuple{String}; size::Int)`, belongs to no method either, because its code selects one.
@@ -167,6 +167,8 @@ function find_made_method(program::Program, slot::Int)::Int
             return made
         end
         return method
+    elseif has_slot_start(names, slot, CONSTANT_SLOT_START)
+        return get_constant_name(program, slot)
     elseif has_made_code(names, slot) || has_slot_start(names, slot, SPREAD_SLOT_START) ||
            !has_keyword_part(names, slot) && !is_counted_method(names, slot) && !is_exact_slot(names, slot)
         return 0
@@ -441,11 +443,13 @@ function make_keyword_tree(program::Program, slot::Int)
 end
 
 # The definition whose text has each node of the code of a slot: the slot of a method without keywords, and for the slot of the body of a method with
-# keywords, the definition of the method. A closure is in the text of its method. It is 0 when the compiler makes the code, as for a small code.
+# keywords, the definition of the method. A closure is in the text of its method, and the value of a computed constant in that of the constant. It is 0 when the compiler makes the code, as for a small code.
 function find_code_definition(program::Program, slot::Int)::Int
     names = program.names
     if is_closure_slot(names, slot)
         return find_code_definition(program, get_closure_method(names, find_function_name(program, slot)))
+    elseif has_slot_start(names, slot, CONSTANT_SLOT_START)
+        return get_constant_name(program, slot)
     end
     call = get_positional_slot(names, slot)
     definition = get_general_slot(names, call)

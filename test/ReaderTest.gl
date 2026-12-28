@@ -82,15 +82,27 @@ function test_reader_takes_two_methods_with_other_types()
     return is_read("function f(x::Int)\n return 1\nend\nfunction f(y::Bool)\n return 2\nend")
 end
 
-# A constant has a literal value
+# A constant has a literal value, or the program computes its value
 
-function test_reader_refuses_a_constant_without_a_literal_value()
-    for value in ["1 + 1", "[1]", "-B", "Inf", "nothing", "length", "Int(1)", "Box(B)", "Box(value = 1)", "Box(Box(1 + 1))", "Box([1])"]
-        if !is_rejected(combine_texts(["const A = ", value]), 1, "write a constant as")
+# Whether the reader takes `const A = value` without an error, and the program computes the value or not. It computes no literal, and a name is only another name for the same value.
+function has_constant_form(value::String, is_computed::Bool)
+    reading = read_definitions(combine_texts(["const A = ", value]), make_names())
+    return length(reading.error_lines) == 0 && length(reading.definitions) == 1 && is_computed_constant(reading.definitions[1].tree) == is_computed
+end
+
+function test_reader_takes_a_constant_with_a_computed_value()
+    for value in ["1 + 1", "[1]", "-B", "Int(1)", "Box(B)", "Box(value = 1)", "Box(Box(1 + 1))", "Box([1])", "\"\$B\""]
+        if !has_constant_form(value, true)
             return false
         end
     end
-    return is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
+    for value in ["1", "-1", "2.5", "true", "'a'", "\"text\"", ":name", "Inf", "nothing", "B", "Vector{Int}"]
+        if !has_constant_form(value, false)
+            return false
+        end
+    end
+    return are_refused([RefusedText("const A = length", 1, "write a constant as"), RefusedText("const A, B = 1, 2", 1, "write a constant as"), RefusedText("const (A = 1)", 1, "write a constant as"),
+        RefusedText("const ::Int = 1", 1, "write a constant as"), RefusedText("const (::Int) = add(1, 2)", 1, "write a constant as")])
 end
 
 function test_reader_refuses_a_constant_with_a_taken_name()

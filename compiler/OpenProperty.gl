@@ -255,12 +255,24 @@ function compute_property_code(program::Program, slot::Int, is_traced::Bool, is_
     new_value = "null"
     language_types = "null"
     passed = ""
+    change = 0
+    round = ""
     if length(types) == 3
         new_value = "%a3"
-        language_types = write_language_types!(writer)
         passed = ", ptr %a3"
+        change = find_change_slot(program, types[3])
+        if change != 0
+            round = write_change_start!(writer, new_value)
+            new_value = combine_texts(["%given", round])
+            language_types = write_change_types!(writer)
+        else
+            language_types = write_language_types!(writer)
+        end
     end
     field = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_PROPERTY), "(ptr %table, i64 \$", list, ", ptr %a1, ptr ", name, ", ptr ", new_value, ", ptr ", language_types, ")"])
+    if change != 0
+        write_change_end!(writer, change, round, field)
+    end
     method = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, PROPERTY_METHOD_PLACE)])
     number = make_label_number!(writer)
     is_plain = add_value!(writer, ["icmp eq ptr ", method, ", null"])

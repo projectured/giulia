@@ -607,10 +607,24 @@ function bind_open_names!(bound::BoundProgram)
     end
 end
 
-# The answer of the compiler about a method.
+# The slot with the code of a method or of the value of a computed constant, or 0 for another thing.
+function find_thing_code(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind == NODE_FUNCTION
+        return thing.slot
+    elseif thing.kind == NODE_CONSTANT
+        slot = find_code_slot(bound.program, thing.slot)
+        if slot != thing.slot
+            return slot
+        end
+    end
+    return 0
+end
+
+# The answer of the compiler about a method, or about the value of a computed constant.
 function read_method_answer(bound::BoundProgram, index::Int)
     program = bound.program
-    question = program.questions[get_question!(program, ASK_FUNCTION, load_thing!(bound, index).slot)]
+    question = program.questions[get_question!(program, ASK_FUNCTION, find_code_slot(program, load_thing!(bound, index).slot))]
     return read_function_answer(program, get_answer_text!(program, question.answer))
 end
 
@@ -624,9 +638,9 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
     if is_first
         for index in bound.given_things
             thing = load_thing!(bound, index)
-            if length(thing.open_fields) > 0 && thing.kind == NODE_FUNCTION
+            if length(thing.open_fields) > 0 && (thing.kind == NODE_FUNCTION || thing.kind == NODE_CONSTANT)
                 push!(users, index)
-                program.questions[get_question!(program, ASK_FUNCTION, thing.slot)].mark = mark
+                program.questions[get_question!(program, ASK_FUNCTION, find_code_slot(program, thing.slot))].mark = mark
             end
         end
     end
@@ -646,9 +660,11 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
     return users
 end
 
-# The method in a slot, or 0 for a slot without a definition.
+# The method or the computed constant with the code in a slot, or 0 for a slot without a definition.
 function find_slot_method(bound::BoundProgram, slot::Int)
-    if find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
+    if has_slot_start(bound.program.names, slot, CONSTANT_SLOT_START)
+        return find_slot_thing(bound, get_constant_name(bound.program, slot))
+    elseif find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
         return 0
     end
     return find_slot_thing(bound, slot)

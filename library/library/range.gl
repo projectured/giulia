@@ -540,3 +540,12 @@ function collect₇₁₂₅(places::EachStringIndex{S})::Vector{Int} where {S}
     end
     return items
 end
+
+function Base.convert(::Type{UnitRange{Int}}, range::OneTo{Int})::UnitRange{Int}
+    return UnitRange(1, last(range))
+end
+
+function Base.convert(::Type{StepRange{Int,Int}},
+                      range::R)::StepRange{Int,Int} where {R<:AbstractUnitRange{Int}}
+    return StepRange(first(range), 1, last(range))
+end

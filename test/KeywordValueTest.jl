@@ -200,3 +200,17 @@ end
              "list_order(F)"]
     @test find_call_differences(methods, [KEYWORD_FUNCTIONS[[2, 4, 5, 6]]; KEYWORD_CLOSURES[[1, 4, 8]]], calls) == []
 end
+
+@testset "the call of a constant takes keywords" begin
+    methods = KEYWORD_METHODS * """
+        const PAINT = (x; size = 1) -> (x, size)
+        const PAINT_REST = (x; size::Int = 1, options...) -> (x, size, length(options), (; options...))
+        const PAINT_NEEDS = (x; size) -> (x, size)
+        const PAINT_TYPED = (x; options...) -> typed(x; options...)
+        const PAINT_OPEN = Any[sized, PAINT][2]
+        """
+    names = ["PAINT", "PAINT_REST", "PAINT_NEEDS", "PAINT_TYPED", "PAINT_OPEN"]
+    calls = [replace(call, "F" => value) for name in names for value in (name, "hide($name)")
+             for call in ("F(1)", "F(1; size = 2)", "F(1, size = 2)", "F(1; other = 2)", "F(1; size = \"x\")", "F(1; O...)", "F(1; size = 5, E...)", "F(T...; size = 3)")]
+    @test find_call_differences(methods, ["a constant" => "    draw = text"], calls) == []
+end
