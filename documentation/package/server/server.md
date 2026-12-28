@@ -360,6 +360,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
+| `GIULIA_PROFILE`, `GIULIA_MEMORY_PROFILE` | none | the whole path of a new folder for the samples of the time or of the memory of a server from `write-seed --profile` ([profile.md](../runtime/profile.md#the-profile-of-the-server)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
 | `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
