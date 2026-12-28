@@ -224,7 +224,7 @@ end
 ```
 
 - *Stock Julia* and `main` give `true`.
-- *The cause:* `has_only_value` asks if the type of `callback` has only one value. For a function that captures variables, this is an answer about the method that makes it. Here this is the method that the checker checks at the moment, so the question goes in a circle.
+- *The cause:* `has_only_value` asks if the type of `callback` has only one value. This needs the variables that `callback` captures, and they are an answer about the method that makes it. Here this is the method that the checker checks at the moment, so the question goes in a circle.
 - *The repair:* `has_only_value` answers `false` for a local function of the method that is checked. Then `item === callback` tells no type, as on `main`. It changes the compiler, so the branch needs a new seed.
 
 **The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
