@@ -52,7 +52,22 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
     ([decision 285](../../documentation/design/architecture-decisions.md#the-variable)). The cause of fault 259 was a first value whose type only the run knows in part: `[first[1]]` and then a
     `Union{Nothing,Vector{Int}}`. 3,200 random programs with a written type are equal to Julia.
   - [x] **The list of the forms of the converter that can go away,** in the table below. The converter does not change in this step.
-  - [ ] **The measures:** no build and no run gets slower.
+  - [x] **The measures** with the first seed (454725a00) against `main` 80511b4f9, all 20 groups. No row is more than 2 % worse by a cause of the branch. The land needs a second seed, because another branch lands first.
+
+  | What | Worse than `main` |
+  | --- | ---: |
+  | the instructions of a run, for each of the 14 small programs of the measures | 0.0 % |
+  | the instructions of a run of the compiler, `CompilerRounds` | 0.13 % |
+  | the instructions of a build after an edit of one function | 0.45 % |
+  | the instructions of the first build of the compiler, which has 29 functions more | 0.77 % |
+  | the size of `giulia` | 0.98 % |
+  | the size of the file of a small program: one page of 4,096 bytes, for the code that joins two types in the run | 1.2 % |
+  | the memory of `CompilerRounds` | 1.6 % |
+
+  The row "Bodies: memory of the work" was 2.6 % over its record. On `main` it jumps between the same two values, 21,504 and 22,016 kB.
+
+  The new forms bring 8 test sets of the kernel and 12 of the platform past their first cause, the array. No test set stops at the variable as its first cause, only one method of the editor does. This count comes from the runs of the
+  converter with Giulia 046972585 and 41dedcc6d. A test set can stop at a later cause.
 
   I counted the uses in the text that the converter made of the whole platform with its tests, 27,018 functions, on 2026-12-28 at 02:15. The lines are those of `tool/converter` at 7819ce177, with their comments.
 
