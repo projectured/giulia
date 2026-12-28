@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-27, 18:54. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-27, 21:47. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 37 open plans in the pictures have 203 steps: 91 are done and on `main`, and 112 are open. The port of the editor is a
+The 37 open plans in the pictures have 203 steps: 92 are done and on `main`, and 111 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -175,16 +175,20 @@ those of `main`.
 | on `main` | outside of the pictures | Done: before a run stops because its memory is full, a last search makes room, so a run with large arrays needs about 10 % less memory. |
 | on `main` | outside of the pictures | Done: eight repairs of faults with one new seed. One of them lets an abstract type have methods, as in Julia. |
 | on `main` | A5, E4 | Done: `replace`, `split` and `findall` with a regular expression, and `withenv`, `addenv`, `setenv` and `which`. |
+| on `main` | outside of the pictures | Done: a call with values that only the run knows needs less time, so an executable starts faster. The type of a tuple from such values is right too. |
+| on `main` | A5 | Done: `Sys.username()`, as in Julia. |
+| on `main` | All processors 4 | Done: with 32 processors, the longest share of the work is at most 1.24 times the mean. The first `set` of the program for one key press needs the same time as with 16 processors, about 20 s. |
+| on `main` | Own memory 2 | The measurement before the step is done, and the plan compares the ways to spend less time in the search for free memory. The owner decided the order: the search first fetches the next values before their use, which is in work on a branch, and then comes the design of a search on many threads. The open arenas come after both. |
+| on `main` | outside of the pictures | A new plan: [a matrix is a type of the library](../../plan/pending/a-matrix-is-a-type-of-the-library.md), and it works as in Julia. The owner decided the design. No step is started. |
 | on `main` | outside of the pictures | Done: ten more repairs of faults with one new seed, such as a wrong `x ^ 2` near zero, a print of a union, and a store that a new `giulia` makes ready again. |
 | `computed-constants`, `own-convert`, `hidden-errors` | More code of Julia 1, 2, 5 | Built on the branches. A constant can have a value that the program computes at its first use, such as `const NAMES = make_names()`, and nothing can change this value. A type can have its own `convert`, as in Julia. The third branch repairs an error that stayed hidden after an edit. They are the first pair of the roadmap, so they get one new seed together. The owner decides about their land. |
-| `fault-place` | outside of the pictures | Built on the branch: an executable that stops with an error writes the calls that waited, as numbers, and `giulia explain-fault <file>` names them. The smallest file gets 4 kB larger. It comes after the first pair, with a seed of its own. The owner decides about its land. |
+| `fault-place` | outside of the pictures | Built on the branch: an executable that stops with an error writes the calls that waited, as numbers, and `giulia explain-fault <file>` names them. The smallest file gets 4 kB larger. It comes after the first pair, with a seed of its own. The owner approved the land. |
+| `editor-build-speed` | the numbers | Built on the branch: a build of the whole ProjecturEd that needs no new machine code takes 31 s in place of more than 10 minutes, with one processor. The first build with 8 processors is not measured yet. It is in the third pair. |
 | `function-types`, with `line-codes` | B5 | Built on the branch: `typeof(f)` is the type of a function at each place of a type, so a method can select by a function that it gets. It holds the exact codes of B5 too. It is the second pair. |
-| `faster-open-values` | outside of the pictures | Built on the branch: a call with values that only the run knows needs less time, so an executable starts faster. It needs no new seed. The owner decides about its land. |
 | `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, `Union{}` as a type and as a value, and `MethodError(f, args)`. |
-| `macro-forms` | Macros 2 | Built on the branch: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`, and its result is a value of the type `Code`. No macro runs yet. The reader agrees with the parser of Julia for 40,989 random programs. |
-| `matrix-design` | outside of the pictures | A new plan on a branch: a matrix is a type of the library, and it works as in Julia. The owner decided the design. No step is started. |
-| `library-gaps` | A5 | A list on a branch: the functions of the library that the whole editor calls and that `main` does not have. They stop 25 of its 26,772 methods. The owner decides about the build. |
-| on `main` | Shared answers 5 and 1 | Done: the sorted rows of the table that names the readers, and the probe. Copies of the process check the whole editor at most 3.6 times faster with 8 processors, and the limit was 4. The owner dropped them in this form. The same probe runs again when the open arenas work. |
+| `macro-forms` | Macros 2 | Built on the branch: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`, and its result is a value of the type `Code`. No macro runs yet. The reader agrees with the parser of Julia for 40,989 random programs. The owner approved the land. It is in the fourth pair. |
+| `library-gaps` | A5 | Built on the branch: 16 methods of the library that the whole editor calls and that `main` does not have. The owner approved the land. It comes after the first pair. |
+| on `main` | Shared answers 5 and 1 | Done: the sorted rows of the table that names the readers, and the probe. Copies of the process check the whole editor at most 3.6 times faster with 8 processors, and the limit was 4. The owner decided on 2026-12-27 that threads with one memory do this work, and not copies. A probe with limits comes first, and it does not wait for the open arenas. |
 | on `main` | Own memory 1 | Done: a model of the rules, which 1.5 million random programs did not break, and a small C program for the times. There, 8 threads with own memories are 4.7 times as fast as 8 threads with one memory and one search. A search on many threads would take most of this gain away, so the owner decides after the new measurement. |
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
 | on `main` | D7 | Done: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. |
@@ -212,7 +216,7 @@ those of `main`.
 | `instance-tasks` | E6 | The design is approved: an instance keeps its tasks between two requests, all on one thread. It comes before the threads of E5, and the commands that its first part needs are on `main` now. |
 | `store-identifier` | Copy 2 | In work: a store has an identifier, and the small number of a thing counts in its store. |
 | `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. Its near tests pass, and one exact run is open. |
-| `divided-check` | All processors 2 | The probe is done on the branch: copies of the process make the check of a large program at most 2.7 times faster, and the goal was 4 times. One processor must do 37.5 % of the work. The probe also found that a `set` checks a new text two times. The owner decides about steps 3 and 5. |
+| `divided-check` | All processors 2 | The probe is done on the branch: copies of the process make the check of a large program at most 2.7 times faster, and the goal was 4 times. One processor must do 37.5 % of the work. The probe also found that a `set` checks a new text two times. Threads do step 3 now, by the plan "Shared answers". |
 | `simple-code-probe` | outside of the pictures | Built on the branch: step 1 of a new plan, "the code gets shorter and loses nothing". 2,245 short tests have a shorter form, and the machine code of the server is equal. |
 | on `main` | No Julia 4 | Done: the tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia. The folder `comparison/` compares Giulia with stock Julia only by the commands of Giulia, also each night. |
 | on `main` | No Julia 5 | The design is done: the tests of the server become programs of Giulia, in parts. The first part starts after the own `getproperty` is on `main`. After it, each new test is written in Giulia. |

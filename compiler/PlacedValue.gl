@@ -22,13 +22,36 @@
 # ------------------------------------------------------------------------------------------------------------------------------- the check
 
 # Whether a method of the program or of the library can change a value of the type `found` into the type of its place. The value has not surely this type, and it is no number that the code changes.
+# Of a union, only the types that do not fit the place need a method: for a `Vector{Int}`, that is `Nothing` of `Union{Nothing,Vector{Int}}`. When no method takes one of them, the run throws.
 function converts_by_method(program::Program, found::Int, type::Int)
     names = program.names
     if found <= 0 || type == 0 || names_unknown_type(names, found) || names_unknown_type(names, type) || can_take(program, type, found) || find_placed_type(program, found, type) != 0
         return false
     end
     needed = get_needed_type(names, type)
-    return has_own_convert(program, make_convert_slot(names, NAME_CONVERT, needed, found)) || needed != type && has_own_convert(program, make_convert_slot(names, NAME_CONVERT, type, found))
+    for member in get_member_types(names, found)
+        if !can_take(program, type, member) && (has_convert_to(program, needed, member) || needed != type && has_convert_to(program, type, member))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of the program or of the library can win `convert(type, value)` for a value of the type `found`. `find_possible_methods` compares a type in braces only by its name. So for a type
+# that leaves a part open, such as `Vector` or `AbstractVector`, the signature of each method decides: a method for `Type{AbstractVector{T}}` does not take `AbstractVector`, as in Julia.
+function has_convert_to(program::Program, type::Int, found::Int)
+    names = program.names
+    slot = make_convert_slot(names, NAME_CONVERT, type, found)
+    if !leaves_part_open(program, type)
+        return has_own_convert(program, slot)
+    end
+    types = [get_slot_types(names, slot)[1]]
+    for method in find_possible_methods(program, slot)
+        if !has_slot_start(names, method, LANGUAGE_SLOT_START) && fits_signature(program, types, cut_signature(names, ask_signature(program, method), 1, 0), Int[], false)
+            return true
+        end
+    end
+    return false
 end
 
 # The slot of a call with a type and a value of the type `found`, such as `convert(Type{Radius}, Int)`.
@@ -64,7 +87,7 @@ function place_scoped_child!(checker::FunctionChecker, node::Node, index::Int, f
     names = checker.program.names
     value = get_unplaced_value(node.children[index])
     node.children[index] = value
-    if found <= 0 || type == 0 || names_unknown_type(names, found) || !has_own_convert(checker.program, make_convert_slot(names, NAME_CONVERT, type, found))
+    if found <= 0 || type == 0 || names_unknown_type(names, found) || !has_convert_to(checker.program, type, found)
         return place_child!(checker, node, index, found, type)
     end
     return put_convert!(checker, node, index, NAME_CONVERTED, type, found)
@@ -74,8 +97,10 @@ function put_convert!(checker::FunctionChecker, node::Node, index::Int, name::In
     program = checker.program
     names = program.names
     # Only the run knows the types of the parts of such a tuple, so the call takes it as a value of an open type.
-    if names_tuple(names, found) && !is_open_type(program, found) && !is_exact_type(program, found)
-        found = NAME_ANY
+    for member in get_member_types(names, found)
+        if names_tuple(names, member) && !is_open_type(program, member) && !is_exact_type(program, member)
+            found = NAME_ANY
+        end
     end
     value = node.children[index]
     written = make_node(NODE_NAME, type, Node[])
@@ -152,6 +177,9 @@ end
 function write_changed!(writer::LlvmWriter, node::Node, source::Node, value::String, to::Int)
     if is_placed_call(source)
         value = write_placed_call!(writer, source, value)
+    elseif source.kind == NODE_NONE && converts_by_method(writer.checker.program, source.type, to)
+        note_node!(writer, node)
+        return write_run_conversion!(writer, value, source.type, get_type_number!(writer, to), to)
     end
     return write_placed!(writer, node, value, source.type, to)
 end

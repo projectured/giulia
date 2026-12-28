@@ -247,6 +247,145 @@ const ORDER_PROGRAM = PLACE_PROGRAM * """
     @test find_call_differences(ORDER_PROGRAM, ["show_order(order_$name)" for name in names]) == []
 end
 
+# The parts of a tuple go to places. The type of a part is open or exact, and a part can need a method, a change of the language, or no change.
+const PART_PROGRAM = ORDER_PROGRAM * """
+    function set_fields(value)
+        disc = make_disc()
+        disc.count, disc.radius = 7, value
+        return string(disc.count, " ", disc.radius)
+    end
+    function set_limits(value)
+        disc = make_disc()
+        disc.limit, disc.radius = value, value
+        return string(disc.limit, " ", disc.radius)
+    end
+    function set_from_tuple(value)
+        disc = make_disc()
+        pair = (value, 8)
+        disc.shape, disc.count = pair
+        return string(disc.shape, " ", disc.count)
+    end
+    function set_from_list(value)
+        disc = make_disc()
+        disc.radius, disc.count = Any[value, value]
+        return string(disc.radius, " ", disc.count)
+    end
+    function set_elements(::Type{T}, start, value) where {T}
+        items = T[start, start]
+        items[2], items[1] = value, items[2]
+        return string(items[1], " ", items[2])
+    end
+    function set_open_places(disc::Any, items::Any, value)
+        disc.radius, items[1] = value, value
+        return string(disc.radius, " ", items[1])
+    end
+    function set_exact(value::T) where {T}
+        disc = make_disc()
+        disc.count, disc.radius = 7, value
+        return string(disc.count, " ", disc.radius)
+    end
+    function set_number(value::Int)
+        disc = make_disc()
+        disc.radius, disc.shape, disc.limit = value, value, value
+        return string(disc.radius, " ", disc.shape, " ", disc.limit)
+    end
+    function set_circle(value::Circle)
+        disc = make_disc()
+        disc.shape, disc.count = value, value
+        return string(disc.shape, " ", disc.count)
+    end
+    function order_parts(log::Vector{String})
+        items = [Radius(0.5)]
+        get_disc(log).radius, get_items(log, items)[get_index(log, 1)] = note(Raw(log, 1)), note(Raw(log, 2))
+        return items[1].size
+    end
+    function order_open_parts(log::Vector{String})
+        items = [Radius(0.5)]
+        get_disc(log).radius, get_items(log, items)[get_index(log, 1)] = hide(note(Raw(log, 1))), hide(note(Raw(log, 2)))
+        return items[1].size
+    end
+    function order_part_bounds(log::Vector{String})
+        disc = make_disc()
+        try
+            disc.radius, get_items(log, [Radius(0.5)])[get_index(log, 9)] = note(Raw(log, 1)), hide(note(Raw(log, 2)))
+        catch exception
+            push!(log, string(typeof(exception)))
+        end
+        return disc.radius.size
+    end
+    """
+
+const PART_PLACES = ["set_fields(#)", "set_limits(#)", "set_from_tuple(#)", "set_from_list(#)", "set_elements(Radius, Radius(0.5), #)", "set_elements(Union{Nothing,Radius}, nothing, #)",
+                     "set_elements(Shape, Circle(0), #)", "set_elements(Int, 0, #)", "set_open_places(make_disc(), Radius[1], #)", "set_open_places(make_disc(), Any[1], #)"]
+
+@testset "a part of a tuple gets into its place as in stock Julia" begin
+    calls = [replace(place, "#" => "hide($value)") for place in PART_PLACES for value in PLACED_VALUES]
+    exact = ["set_exact(1)", "set_exact(2.5)", "set_exact(Radius(6.0))", "set_number(3)", "set_circle(Circle(4))"]
+    @test find_call_differences(PART_PROGRAM, [calls; exact]) == []
+    @test find_call_differences(PART_PROGRAM, ["show_order(order_$name)" for name in ["parts", "open_parts", "part_bounds"]]) == []
+    @test find_missing_facts(PART_PROGRAM, [replace(place, "#" => "hide(1)") for place in PART_PLACES]) == []
+end
+
+# A value of a union: a method takes some of its types, the place holds others, and none takes `nothing`.
+const UNION_PROGRAM = PLACE_PROGRAM * """
+    function find_radius(kind::Int)::Union{Nothing,Radius}
+        if kind > 1
+            return Radius(kind)
+        end
+        return nothing
+    end
+    function find_number(kind::Int)::Union{Nothing,Int,Radius}
+        if kind > 2
+            return Radius(kind)
+        elseif kind > 1
+            return kind
+        end
+        return nothing
+    end
+    function find_text(kind::Int)::Union{Nothing,String}
+        if kind > 1
+            return "text"
+        end
+        return nothing
+    end
+    function set_union(kind::Int)
+        disc = make_disc()
+        disc.radius = find_radius(kind)
+        disc.limit = find_number(kind)
+        return string(disc.radius, " ", disc.limit)
+    end
+    function set_number_union(kind::Int)
+        disc = make_disc()
+        disc.count, disc.radius = kind, find_number(kind)
+        return string(disc.radius, " ", disc.count)
+    end
+    function push_union(kind::Int)
+        items = Radius[]
+        push!(items, find_number(kind))
+        push!(items, find_radius(kind + 1))
+        return string(items[1], " ", items[2])
+    end
+    function make_union_array(kind::Int)
+        items = Radius[find_radius(kind), find_number(kind)]
+        return string(items[1], " ", items[2])
+    end
+    function make_union_disc(kind::Int)
+        disc = Disc(find_number(kind), nothing, find_number(kind), kind)
+        return string(disc.radius, " ", disc.limit)
+    end
+    function give_union(kind::Int)::Radius
+        return find_number(kind)
+    end
+    function give_empty_union(kind::Int)::Union{Nothing,Radius}
+        return find_text(kind)
+    end
+    """
+
+@testset "a value of a union gets into its place as in stock Julia" begin
+    names = ["set_union(#)", "set_number_union(#)", "push_union(#)", "make_union_array(#)", "make_union_disc(#)", "string(give_union(#))", "string(give_empty_union(#))"]
+    @test find_call_differences(UNION_PROGRAM, [replace(name, "#" => kind) for name in names for kind in 1:3]) == []
+end
+
 # A method of `convert` that gives a value of another type, and a value whose type grows in a loop.
 const FAULT_PROGRAM = PLACE_PROGRAM * """
     mutable struct Box
@@ -255,6 +394,12 @@ const FAULT_PROGRAM = PLACE_PROGRAM * """
     function set_wrong(value)
         box = Box(Wrong(1))
         box.value = value
+        return "set"
+    end
+    function set_wrong_part(value)
+        box = Box(Wrong(1))
+        items = [1]
+        items[1], box.value = 2, value
         return "set"
     end
     function push_wrong(value)
@@ -293,14 +438,14 @@ const FAULT_PROGRAM = PLACE_PROGRAM * """
     """
 
 @testset "a wrong result of a method, and a value whose type grows" begin
-    calls = ["tell_exception($run, $value)" for run in ["set_wrong", "push_wrong", "give_wrong", "make_wrong"] for value in [":name", "hide(:name)", "hide(1)", "Wrong(3)"]]
+    calls = ["tell_exception($run, $value)" for run in ["set_wrong", "set_wrong_part", "push_wrong", "give_wrong", "make_wrong"] for value in [":name", "hide(:name)", "hide(1)", "Wrong(3)"]]
     @test find_call_differences(FAULT_PROGRAM, [calls; "grow(3)"]) == []
 end
 
 @testset "the errors of a place" begin
     check(text) = [message for (_, _, message) in find_errors(ask_about(PLACE_PROGRAM * text))]
     @test only(check("function find(disc::Disc)\n disc.radius = \"text\"\n return 0\nend")) |> contains("is Radius")
-    @test only(check("function find(disc::Disc, items::Vector{Int})\n disc.radius, items[1] = (1, 2)\n return 0\nend")) |> contains("a part of a tuple changes by no method of `convert` yet")
+    @test only(check("function find(disc::Disc, items::Vector{Int})\n disc.radius, items[1] = (\"text\", 2)\n return 0\nend")) |> contains("is Radius")
 end
 
 # The places whose type only the run finds: the object, the array or the type has an open type.
@@ -465,6 +610,7 @@ end
                          printing * "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Radius}, Int)",
                          STOPPING_PROGRAM * "function Base.convert(::Type{Union{Nothing,Radius}}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n" *
                              "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Union{Nothing,Radius}}, Int)",
+                         printing * "function use_it()\n keeps(no_outside_effect)\n items = [Radius(3)]\n items[1], count = 1, 2\n return count\nend\n" => "it selects its method when the program runs",
                          circle => "convert(Type{Radius}, Int)")
         messages = [message for (_, _, message) in find_errors(ask_about(text))]
         @test any(contains(name), messages)

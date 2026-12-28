@@ -1583,11 +1583,10 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
-- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that calls
-  a C function is an answer that only the tests ask for. The code that selects a method for a call, and the block of the methods of a name, are answers of the edit itself
-  ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). In a program with 10,000 functions, where one function has 400
-  methods, an edit that computes these two again takes 414 ms, and one that has them in its memory takes 34 ms. Both are the median on a quiet machine. With 10 methods, both ways take 13 ms.
-  The next edit writes the answers of the search into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
+- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that selects
+  a method for a call, and the block of the methods of a name, are answers that only the tests ask for. In a program with 10,000 functions, where one function has 400
+  methods, each edit computed them again and took 414 ms. With the search in the request, it takes 34 ms. Both are the median on a quiet machine. With 10 methods, both ways take 13 ms.
+  The next edit writes these answers into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
   with 1,000 tests, each edit leaves 2.6 MB in place of 0.4 MB. So this search reads only the start of the tree of each test. In a series of edits without a pause, the program with
   400 methods meets the search for free memory at each 31st edit, which then takes about 215 ms. With a pause of 0.6 s, none does. **The owner** decided on 2026-12-24, after a probe,
   that the request searches. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
@@ -4344,8 +4343,12 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   and such a function has no code. So nothing would ask for the exact codes that only such a function calls. The answer about a function names each slot that it calls, and the server asks for the answers of
   those that the compiler makes a tree for (`answer_made_slots!` in [StoreWrite.gl](../../server/StoreWrite.gl)).
 - **A function as a value needs its general code only when a call can reach it.** The value must get into an open place, such as a field of the type `Any`, also inside another value or as the result of a
-  function that gets there. Then the code of a slot without a tree leads to the general code: `type Holder`, `type Typeof {f}`, `called f(Any)`. So the server also asks for the code of these slots, and the
-  store has it before the first run. `make() = f` alone needs no code of `f`, and an error there blocks nothing.
+  function that gets there. Then the code of a slot without a tree leads to the general code: `type Holder`, `type Typeof {f}`, `called f(Any)`. `make() = f` alone needs no code of `f`, and an
+  error there blocks nothing.
+- **A check asks for the errors behind a call that the run selects, and not for the code of the call.** The server asks for the code of the types, because it names the calls of their values, and for the
+  result type of `select f(T)`, which asks each method that can fit. The code of `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it. **Rejected:** the code
+  of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
+  find more slots than the program needs, but no error of a slot that the program needs can be missing.
 - **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [ShowAnswer.gl](../../server/ShowAnswer.gl)). An edit can leave an older code in the store. The search follows the
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
   names an error.
@@ -5939,6 +5942,7 @@ circle, the computation stops, and the loop around it finds the answer as before
 | 4 | 35.6 s, 588.1 G instructions | 33.0 s, 588.3 G instructions |
 | 1 | – | 65.7 s, 587.0 G instructions |
 
+- **The work is divided evenly,** measured on 2026-12-27. With 32 processes, the longest share of the time of the processor is 1.08 to 1.17 times the mean for the `build` of the compiler, and 1.13 and 1.24 times for this `set`. With 16 processes, it is at most 1.04 times the mean.
 - **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. With 16, it is 1,877 MB in place of 1,674 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
   with such a text, and all of them end at the same moment. Then they have 525 MB of their own together, and with the fixed shares 318 MB at the largest moment.
 - **The bytes are equal.** The code file is the same with 1, 4, 8 and 16 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
@@ -6382,12 +6386,49 @@ method of `convert` follows Julia completely. The points below are proposals of 
 - **`convert(T, value)` of the language is a listed method.** The selection chooses between it and the methods of the program and of the library, as for each other function. A second listed method stands for the method of Julia for a value that has
   the type. It makes a call ambiguous where Julia does.
 - **A place that only the run finds asks the code.** The run process writes nothing, and it names the type of the place. The code calls `%placed` with this type and the value, and asks the run process again with the result.
+- **A part of a tuple goes the same way.** In `disc.radius, count = 1, 2`, the tree has no node for the value of the first part, so the check has no place for its call. The code asks the run process, and calls `%placed` when it names the type.
+- **Of a union, only the types that do not fit the place count.** When no method takes one of them, the place has no call, and the run throws. So a `Vector{Int}` takes a value of the type `Union{Nothing,Vector{Int}}`.
 - **Rejected: a call from the run process to the code of the program.** The walk of the calls that wait goes from code to code, so it can not pass a function of the run process in the middle. A stop, an exception and a search for free memory
   would then see a wrong chain of calls.
 - **Rejected: the code writer adds the call.** About ten places write a value, and each analysis of the compiler would have to learn the hidden call.
-- **Cost:** COST
+- **Cost:** a program whose places have exact types gets no code from it: the file of each small program has the same size with and without it. The file of `DictionaryCopies` gets 33 kB more (6.7 %), because its general code
+  `Dict{K,V}(table)` has places whose types only the run knows. The source of the compiler is 1.3 % longer. So the compiler as a file needs 1.4 % more instructions for its own source, and 4.8 % more memory.
+  Together with the constants that have a computed value and the errors behind a call that the run selects, which land with it, the file of `DictionaryCopies` gets 46 kB more (9.4 %), and the compiler as a file
+  needs 1.6 % more instructions and 8.6 % more memory.
 - **Shown by:** [ConvertPlaceTest.jl](../../test/ConvertPlaceTest.jl) for each kind of place, [ConvertTest.jl](../../test/ConvertTest.jl) for the written call and for the order of the methods, and
   [ConvertLibraryTest.jl](../../test/ConvertLibraryTest.jl) for the methods of the library. All three compare with stock Julia.
+
+## 282. A search fetches the next values before it follows them
+
+**Built** (`take_work` in [Machine.c](../../runtime/Machine.c)). **The owner** agreed on 2026-12-27 that this change of the search comes first, after
+[a measurement with the whole editor](../../plan/pending/a-task-has-a-memory-of-its-own.md#104-the-results). **The form: a proposal.** When a search follows a value, it needs the bytes of this value, and in a large program they are mostly not in the cache
+of the processor. The processor then waits for the memory. So the search holds the next 32 values of its work, and the processor fetches the first 128 bytes of each one. The search follows the value that waited for the longest time, and its bytes are then in the cache.
+
+- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. Both sides ran at the same time, each on a processor of its own, and then again with the processors exchanged. The computer had much other work, and
+  its processors ran at about 2.2 GHz in place of up to 5.2 GHz. So the seconds are longer than on a quiet computer, and the last column is the result:
+
+  | | Before | After | Less |
+  | --- | --- | --- | --- |
+  | the marks | 44.0 s and 44.2 s | 17.8 s and 17.8 s | 60 % |
+  | all 124 searches | 67.5 s and 67.2 s | 40.5 s and 40.2 s | 40 % |
+  | the longest search | 0.88 s and 0.93 s | 0.49 s and 0.57 s | 39 to 44 % |
+  | the check | 191 s and 176 s | 167 s and 145 s | 13 and 17 % |
+  | the largest memory of the process | 2.24 GB | 2.26 GB | |
+
+  At a low clock, a wait for the memory costs fewer steps of the processor, so the gain at the full clock can be larger. This is not measured with a pair. Two runs before the clock fell, one after the other, needed 102 s and 85 s, which is 16 % less.
+
+  The instructions become fewer too, by 0.9 % for a `load` of 10,000 functions and for the compiler that compiles its source.
+- **Why a value waits after its mark:** an array with a million values puts all of them into the work at once. With a wait before the mark, the fetch comes too early for them, and their bytes leave the cache again before the search follows them. With 4 million values that
+  an array names in a random order, that form needed 225 ms, as long as the search without a fetch, and a form with the wait after the mark 40 ms. The marks need no fetch: they are 1/64 of the memory, and mostly in the cache.
+- **Why 32 values and 128 bytes:** the marks at the largest search of the editor, 0.85 GB in 5.98 million values, were 1.9 to 2.0 times as fast as without a fetch with 16 values and 64 bytes, 2.4 times with 16 and 128, 2.6 times with 32 and 128, and 2.8 times with 32 and 192.
+  A value of the editor has 143 bytes on average. The last step gives little, and it reads more memory for a program with small values.
+- **Why a value takes the place of the oldest one:** the usual way through the loop then has no count and no test for a full list. A list with a count of both ends needed 36 instructions more for each value, and the exact measures of a `load` and of the compiler became up to 3.3 % worse.
+  The search also looks up the description of a value one time now, and not a second time for its size.
+- **The result of a search does not change.** The order in which it follows the values is another one, but it marks the same values. The values that move get the same addresses, because the moves walk over the pages.
+- **Rejected:** a wait before the mark, and a wait before and after it, which was not faster than the wait after it alone.
+- **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
+  about the same for an array.
+- **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.
 
 ## 283. The run process gives the exact type of a tuple when the code asks for it
 

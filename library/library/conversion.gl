@@ -14,17 +14,17 @@ function Base.String(characters::Vector{Char})::String
 end
 
 # The parts of a tuple change in their order. The method takes each tuple and looks at the count itself, because a call selects no method by the parts of a tuple that only the run knows.
-# No method changes a value into the union, so a tuple with another count throws the `MethodError` of Julia there.
+# No method changes a value into the union, so a tuple with another count throws the `MethodError` of Julia there. An own method that gives a value of another type ends with a `TypeError`.
 function Base.convert(::Type{Tuple{A,B}}, parts::Tuple)::Tuple{A,B} where {A, B}
     if length(parts) != 2
         convert(Union{Symbol,Tuple{A,B}}, parts)
     end
-    return (convert(A, parts[1]), convert(B, parts[2]))
+    return (convert(A, parts[1])::A, convert(B, parts[2])::B)
 end
 
 function Base.convert(::Type{Tuple{A,B,C}}, parts::Tuple)::Tuple{A,B,C} where {A, B, C}
     if length(parts) != 3
         convert(Union{Symbol,Tuple{A,B,C}}, parts)
     end
-    return (convert(A, parts[1]), convert(B, parts[2]), convert(C, parts[3]))
+    return (convert(A, parts[1])::A, convert(B, parts[2])::B, convert(C, parts[3])::C)
 end

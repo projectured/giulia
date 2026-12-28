@@ -32,10 +32,10 @@ end
 
 const HOOK = r"^  call void %(?:x\d+|n)\(ptr %table, i64 \d+, ptr (?:null|%early), i64 [^\n]*\)\n|^  store volatile [^\n]* zeroinitializer, ptr %early\n"m
 # Those of `open-arenas.patch`.
-const ARENA_HOOK = r"^  call void %x\d+\(ptr %table, (?:ptr %?[\w.]+, i64 [^,\n]+, i64 \$?\d+, i64 \$?\d+, i64 \d+|i64 (?:%a2|0|-\d+), ptr %?[\w.]+)\)\n"m
+const ARENA_HOOK = r"^  call void %x\d+\(ptr %table, (?:ptr %?[\w.]+, i64 [^,\n]+, i64 (?:\$?\d+|%\w+), i64 \$?\d+, i64 \d+|i64 (?:%a2|0|-\d+), ptr %?[\w.]+)\)\n"m
 make_plain_block(llvm_text) = make_stored_block(replace(llvm_text, HOOK => "", ARENA_HOOK => ""))
 
-const ARENA_WRITE = r"^  call void %x\d+\(ptr %table, ptr (%?[\w.]+), i64 ([^,]+), i64 \$?\d+, i64 \$?\d+, i64 \d+\)$"
+const ARENA_WRITE = r"^  call void %x\d+\(ptr %table, ptr (%?[\w.]+), i64 ([^,]+), i64 (?:\$?\d+|%\w+), i64 \$?\d+, i64 \d+\)$"
 const EMPTY_ENTRY = 146                     # the place of an entry of `Machine` that is always `NULL`
 const CHECK_COUNTS = [0, 0]                 # the writes with a check, and all writes
 
@@ -59,7 +59,7 @@ function add_arena_checks(llvm_text, comparison)
             continue
         end
         address = splice!(lines, length(lines)-2:length(lines))
-        occursin("i64 140", address[2]) || error("the lines before a hook changed")
+        occursin("i64 170", address[2]) || error("the lines before a hook changed")
         CHECK_COUNTS[2] += 1
         holds_reference(lines, write[2]) || continue
         CHECK_COUNTS[1] += 1
