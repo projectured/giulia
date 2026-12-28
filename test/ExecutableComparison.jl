@@ -137,8 +137,13 @@ find_call_test(name, argument) = "test_$(name)_$(findfirst(==(argument), CALL_AR
 """
 Whether `giulia explain-fault` gives the calls that the same call has in a test. The outermost call is another function there. Where a `catch` threw the exception again,
 the file does not have the calls in the middle. The first call behind them is then the `rethrow()` in the function with the `catch`, and a test has the call that failed there. Of a long list both have only the first and the last calls, but not the same number of them.
+A test has no calls when the fault is no exception, as at a selection that needs a method that only Julia has. Then the test must have used the function of each call.
 """
 function has_same_fault_calls(answer, problem)
+    if haskey(answer, "calls") && !haskey(problem, "calls")
+        methods = [call["method"] for call in answer["calls"][1:end-1]]
+        return !haskey(problem, "exception") && !isempty(methods) && methods ⊆ problem["used"]
+    end
     haskey(answer, "calls") == haskey(problem, "calls") || return false
     haskey(answer, "calls") || return length(get(answer, "tasks", [])) == length(get(problem, "tasks", []))
     list_calls(entry) = [(call["method"], get(call, "expression", "")) for call in entry["calls"][1:end-1]]
