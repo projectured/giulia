@@ -89,7 +89,9 @@ Step 5 of the plan of the smaller converter, on the local branch `bytes-and-buff
 - [x] **`write` of a character, a symbol, a number, a `Bool`, an array of numbers and several values** into each `IO`.
 - [x] **`round(x; sigdigits)`** and **`parse(Bool, text)`** with `tryparse`.
 - [x] **Found on the way:** the library printed an `EOFError` as `EOFError()`, and Julia prints `EOFError: read end of file`.
-- [ ] **The new seed and the exact measure.** `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
+- [x] **`isuppercase` and `islowercase` of an ASCII character** compare it with two letters and search no table. A program that asks this for each character of a text needed 92 ms, and needs 17 ms now
+  (stock Julia 14 ms). "Giulia converter 2" found the slow test, `test_letter_match` of ProjecturEd.
+- [ ] **The new seed.** It comes after the merge of `main` before the land. `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
 - **What can go away in the converter:** its form `:emptied_list` with `take_text!` for `String(bytes)`, and its forms for a `write` of another value and for a buffer of a text.
 
 ## Outside of this list

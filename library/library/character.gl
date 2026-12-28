@@ -158,6 +158,9 @@ const OTHER_LOWERCASE_BORDERS₈₂₇₂ = "0005:0005;0005J0005K0009H0009I000:9
 
 # Whether a character is a large letter.
 function isuppercase₈₂₇₃(character::Char)::Bool
+    if character <= Char(127)
+        return character >= 'A' && character <= 'Z'
+    end
     code = get_code_point(character)
     if code < 0
         return false
@@ -170,6 +173,9 @@ end
 
 # Whether a character is a small letter.
 function islowercase₈₂₇₄(character::Char)::Bool
+    if character <= Char(127)
+        return character >= 'a' && character <= 'z'
+    end
     code = get_code_point(character)
     if code < 0
         return false
