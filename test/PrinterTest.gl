@@ -881,6 +881,74 @@ function test_printer_breaks_a_range_with_a_long_name()
     return find_far_range_fault(31, 60) == ""
 end
 
+# What is wrong with a call that gets a closure in many lines as its first value, or "". The call is a value of another call, whose line has each length up to the limit and
+# beyond it. In the parts of the text `call`, "|" is the closure, and "~" is a name with each size from `first` to `last`.
+function find_long_do_fault(call::Vector{String}, first::Int, last::Int)::String
+    name = ""
+    for size in 1:last
+        name = combine_texts([name, "n"])
+        if size >= first
+            for arguments in ["", "::Any", "item", "item::Int, ::Any", "(left, right),"]
+                parts = ["function f(items)\n x = "]
+                for part in call
+                    if part == "~"
+                        push!(parts, name)
+                    elseif part == "|"
+                        push!(parts, combine_texts(["function (", arguments, ")\n note(1)\n return 2\nend"]))
+                    else
+                        push!(parts, part)
+                    end
+                end
+                push!(parts, "\n return x\nend")
+                fault = find_printer_fault(combine_texts(parts))
+                if fault != ""
+                    return combine_texts([fault, ": ", print_text(combine_texts(parts))])
+                end
+            end
+        end
+    end
+    return ""
+end
+
+# The arguments of a `do` start in its line at each length of the line.
+function test_printer_keeps_the_arguments_of_a_do_behind_a_text()
+    return find_long_do_fault(["make(\"", "~", "\", keep(", "|", "))"], 45, 85) == ""
+end
+
+function test_printer_keeps_the_arguments_of_a_do_behind_keywords()
+    return find_long_do_fault(["make(\"", "~", "\"; icon = make_icon(1), callback = keep(", "|", "))"], 15, 55) == ""
+end
+
+function test_printer_keeps_the_arguments_of_a_do_behind_a_long_name()
+    return find_long_do_fault(["make(1; callback = ", "~", "(", "|", "))"], 45, 85) == ""
+end
+
+function test_printer_keeps_the_arguments_of_a_do_behind_its_own_values()
+    return find_long_do_fault(["make(1; callback = keep(", "|", ", \"", "~", "\", 1))"], 35, 75) == ""
+end
+
+# The call starts a new line only when the first argument of its `do` does not fit.
+function test_printer_moves_a_call_whose_do_does_not_fit()
+    full = make_lines([
+        "function f(items)",
+        "    make(\"a text that fills the line up to its end, together with the call\", 1234567, keep() do item",
+        "        note(item)",
+        "        return 2",
+        "    end)",
+        "    return 1",
+        "end"])
+    long = make_lines([
+        "function f(items)",
+        "    make(\"a text that fills the line up to its end, together with the call\", 12345679,",
+        "         keep() do item",
+        "             note(item)",
+        "             return 2",
+        "         end)",
+        "    return 1",
+        "end"])
+    return print_text(full) == full && print_text(long) == long
+end
+
 # `=>` is weaker than each operator with a value, and the pair on its right side needs no parentheses.
 function test_printer_keeps_the_parentheses_of_a_pair()
     text = "function f(x, y)\n    z = x => y => 2\n    z = (x => y) => 2\n    z = x == 1 => y + 1\n    z = (x => y) == z\n    z = [x => 1, y => (x -> x + 1)]\n    z = f(x => 1, (x => 2).first)\n    if (x => y)\n        return x => y\n    end\n    return -(x => y)\nend\n"

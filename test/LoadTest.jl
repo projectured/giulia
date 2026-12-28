@@ -356,6 +356,20 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "a `do` block in a line of each length" begin
+        with_stores(2) do folder, ask, (one, other)
+            # The store prints a definition with its long names, so its lines and those of the files get too long for texts of different sizes.
+            head = "function keep(callback::Function)\n return callback\nend\nfunction make(text::String, callback::Function)\n return callback\nend\nfunction note(value)\n return nothing\nend\n"
+            tests = ["function test_$size()\n callback = make(\"$("t"^size)\", keep() do item\n note(item)\n return item\n end)\n return callback(7) == 7\nend\n" for size in 1:90]
+            @test contains(ask(one, "set", "main"; input = head * join(tests)), "\"passed\": 90, \"problems\": []")
+            ask(one, "save", "main", folder), commit_folder(folder)
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # The text of a person can be the shown one.
+            shown = ask(one, "show", "main")
+            @test !contains(shown, r" do *\n") && contains(ask(other, "set", "main"; input = shown), "\"changes\": []")
+        end
+    end
+
     @testset "the condition of a struct" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
