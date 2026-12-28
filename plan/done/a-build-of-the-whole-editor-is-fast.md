@@ -1,21 +1,21 @@
 # A build of the whole editor is fast
 
-> **Status (2026-12-27):** the owner approved the search for the cause and the repair on a branch on 2026-12-27 ("I approve"), as an answer to the new order of the work. The land needs its own word of the owner. Steps 1 and 2 are built on the branch
-> `editor-build-speed`. The targets of section 1 and the steps are proposals of the assistant.
+> **Status (2026-12-28): done.** The owner approved the search for the cause and the repair on 2026-12-27, and the two lands on 2026-12-28: 32ba3d406 and 768e5dd6e. The targets of section 1 and the steps are proposals of the assistant. With 4 processors, the first load and the first
+> build of the whole editor need 4 minutes 22 s together (149 s and 113 s, [section 8](#8-a-build-after-a-small-change)), and a build after a change of one function needs 8.0 s.
 
 ## 1. The goal
 
 The file `projectured` is the whole editor as an executable, with about 130,000 functions. The owner wants its numbers to be those of Julia for the first build and the start, and far below them after a small change.
 
-| What a person waits for | Before this work | The target |
-| --- | --- | --- |
-| the first build, 8 processors | 40 minutes 44 s, with 4 processors | under 5 minutes |
-| a build after a change of one function | 20 minutes for 12 functions | under 10 s |
+| What a person waits for | Before this work | The target | Now, with 4 processors |
+| --- | --- | --- | --- |
+| the first build, 8 processors | 40 minutes 44 s, with 4 processors | under 5 minutes | 4 minutes 22 s |
+| a build after a change of one function | 20 minutes for 12 functions | under 10 s | 8.0 s |
 
 ## 2. The cause
 
 `giulia build` follows the calls from the start function and makes the list of the methods that the file needs. A method behind an open call goes into the file only when the program can make a value for each open place
-([an-executable-has-only-the-methods-that-its-values-can-reach.md](an-executable-has-only-the-methods-that-its-values-can-reach.md)). The builder compared each of these methods with each made type. Both counts grow with the program, so the work grew with
+([an-executable-has-only-the-methods-that-its-values-can-reach.md](../pending/an-executable-has-only-the-methods-that-its-values-can-reach.md)). The builder compared each of these methods with each made type. Both counts grow with the program, so the work grew with
 their product. LLVM needs only about 2.1 ms for each function.
 
 The numbers are from one processor and 4 GB, with all machine code in the store, on 2026-12-27:
@@ -46,7 +46,7 @@ A program with many methods behind open calls shows the growth. These are the in
   - [x] The whole editor: both ways give the same list for 129,774 functions, and the file has the same bytes. The build with both ways needed 62 minutes.
 - [x] **Step 4: the first build** in a new store, with 8 processors and 14 GB. It shows how much time the check, the text for LLVM, LLVM and the list need. A first run with one processor and 8 GB is done
   ([section 4](#4-the-first-build-with-one-processor)).
-- [ ] **Step 5: the check is fast.** 53 % of the check of the bodies is `find_possible_methods`, and 53 % of a build without a change too. The branch `possible-methods-kept` keeps its answer in the store
+- [x] **Step 5: the check is fast.** 53 % of the check of the bodies is `find_possible_methods`, and 53 % of a build without a change too. The branch `possible-methods-kept` keeps its answer in the store
   ([decision 284](../../documentation/design/architecture-decisions.md#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store)).
   - [x] The question `ASK_POSSIBLE_METHODS`, the search for the callers through it, the documents and the tests.
   - [x] A guard: the row "the check of 200 functions with 10 open calls each, 2000 methods" of the exact measures, in the group `open-builds`.
@@ -56,8 +56,8 @@ A program with many methods behind open calls shows the growth. These are the in
     Each check also has 9 questions `ASK_SIGNATURE` that the other one does not have. No kept answer reads them: the first try of a function that waits for another one asks them, so the order of the work decides which ones a store has.
   - [x] The numbers of the first check and of the small edits ([section 5](#5-the-stored-list-of-the-methods)).
   - [x] The numbers of a build, with 8 processors and with 1. Section 7.
-- [ ] **Step 6: a build after a change of one function.** Section 8 has the cause and a proposal, which waits for a word of the owner.
-- [ ] **Step 7: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
+- [x] **Step 6: a build after a change of one function.** Section 8 has the cause, the repair and the numbers.
+- [x] **Step 7: the lands** on 2026-12-28: steps 1 to 5 with the open tuples and the repair of fault 249 as 32ba3d406, and step 6 as 768e5dd6e.
 
 A later table compares the whole editor in both languages, when the editor runs in both: the first build, a change of an agent, the start, the memory, a key and a draw.
 
@@ -199,5 +199,5 @@ of a sample can have an error of about 3 %, and the parts lie in each other.
     instructions in place of 1,027 M, a build of the compiler without an edit 8.2 % less and after an edit 7.6 % less. No row is more than 2 % worse than its record.
   - [x] The merge of `main` 93fbf6ff8, a new seed, equal in two rounds, 14 near files with SeedTest and CloneTest (95 % of its limit), and all exact measures. Four rows are better by more than their step and have new records. The memory that one of 16 programs has
     alone was 168 kB, and its record is 160 kB. Five more runs gave 164 to 188 kB for the branch (median 164) and 164 to 180 kB for `main` (median 168), so the branch does not cause it.
-  - [ ] The land, after the word of the owner.
+  - [x] The land, as 768e5dd6e.
 - **An open observation:** in the night, one build in a server that was started again got no answer for 5 minutes, and the server used no processor time. The same store answered a build in 22 s after another start. The cause is not known.

@@ -110,7 +110,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   before the brace says that only the compiler makes this type, so no struct of a program has the same text. An answer shows the type as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
   `Closure {1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
   code. A closure whose arguments have default values has one more slot for each shorter call, such as `Closure {1, f(Int)}()`. Its code gives each argument that the call leaves out its
-  default value, and then it has the same statements. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+  default value, and then it has the same statements. A closure with keywords also has one slot for each set of keywords that a known call gives, such as `Closure {1, f(Int)}(Any; size::Int)`, and `Closure {1, f(Int)}(Any; ...::NamedTuple)` for keywords
+  whose names only the run knows. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
@@ -120,7 +121,9 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
   `called length(Any)` of a function of the language calls `select length(Any)`. A function with `...` has the entry `called f(Vararg{Any})` for each other number of arguments. It gets the address of the values and
-  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)). A new
+  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)). A function
+  or a closure with keywords has one entry for all calls with keywords, `called f(Vararg{Any}; ...::NamedTuple)`. It also gets the tuple with the names and the values of the keywords
+  ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
   as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
@@ -182,6 +185,15 @@ A method with type parameters has more than one code. The slot of each code is t
 - **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
+
+**A call whose types only the run knows can also take an exact code,** when a [line `precompile`](language.md#the-line-precompile) names the types. The block of the methods of the call then has these
+exact codes behind its rows: the place of the method, the entry of the code, and the type of each type parameter. When the selection finds the method, it compares the types that it found with those
+of the block, and keeps the entry of the exact code in the row for the types of the call. So a later call with these types finds the exact code with one look into the table, as it finds the general code.
+
+- **The types are those that the selection sees.** A tuple in a place of an open type has only the type `Tuple` there, or `NamedTuple`. So the lines `precompile(show_all, (Tuple{Int,Int},))` and
+  `precompile(show_all, (Tuple{String},))` give one code for `show_all(value::T) where {T}`, with `T` as `Tuple`.
+- **A result in a box.** All entries of a block have one form. When an exact code gives a more exact type than the general code, such as `Int` in place of `Any`, all entries of the block give their results in boxes.
+- **No code** comes from a line whose type parameter is the value in the braces of a `Val`, and from a line whose exact code has an error for the types that the selection sees.
 
 The body of a general code can use a type parameter as a type. The code holds the form of the type, and the run process gives the number of the type for the types that the selection found
 ([MadeType.gl](../../../compiler/MadeType.gl), [the types that only the run makes](../runtime/runtime.md#the-types-that-only-the-run-makes)):

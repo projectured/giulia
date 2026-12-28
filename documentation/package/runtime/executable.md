@@ -97,6 +97,8 @@ rule adds a slot or a type:
   ([the own methods](../compiler/language.md#the-own-methods-of-an-operation)). So a method of them for `AbstractVector` is in the file only when the program can make a value that needs the method: one of its own types, or one for which the
   language computes nothing. For example, the run process computes `items[2]` for an array, but it computes no `items[]` and no `items[[1, 3]]`. The builder asks the same function as the
   check of a program, `has_language_meaning`.
+- **The entry for calls with keywords needs such a call.** A function or a closure with keywords that is a value has one entry for all calls with keywords, and the code behind it is large ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)).
+  So the entries are in the file only when a code of the file has a call with keywords of a function that only the run knows. This code names the type of an empty tuple with names, and the builder reads this name (`add_keyword_entries!`).
 - **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
   methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
