@@ -1113,8 +1113,8 @@ end
 - **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)`, `∘(f, g, h)` and `in(items)` are errors. Julia has them.
 - **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The methods of the library take an array or a tuple
   ([library.md](../library/library.md#the-functions-for-arrays)).
-- **`first:last` and `first:step:last` are calls of `:`,** and [the library](../library/library.md#the-ranges) has the methods for numbers of the type `Int` and for characters: `2:5` is a `UnitRange{Int}`, and `'a':'e'` is a
-  `StepRange{Char,Int}`. A method of a program has the name `Base.:(:)`. A `for` over `first:last` with two values of the type `Int` only counts, so it makes no range and needs no method.
+- **`first:last` and `first:step:last` are calls of `:`,** and [the library](../library/library.md#the-ranges) has the methods for numbers of the types `Int` and `Float64` and for characters: `2:5` is a `UnitRange{Int}`, `'a':'e'` is a
+  `StepRange{Char,Int}`, and `0.5:2.5` is a `StepRangeLen`. A method of a program has the name `Base.:(:)`. A `for` over `first:last` with two values of the type `Int` only counts, so it makes no range and needs no method.
 - **Without a method,** a call is an error that names the method and the text without the sign. When only the run knows that no method takes the values, the run ends as at each operation that only Julia has.
 
 ### The places of an array
@@ -2709,7 +2709,10 @@ Each of them has a plan:
 - The sum of a list with 16 floats or more can differ from Julia in its last bits: Giulia always adds rows of 8 floats, and stock Julia has two orders, also on one computer.
 - `enumerate(items)` and `zip(items, others)` are only the lists of a `for`, and a `zip` takes only arrays and tuples behind its first list
   ([the count and the element](#the-count-and-the-element-and-two-lists-together)).
-- A range has items of the type `Int` or `Char`. `0x01:0x03`, `1:0x03` and `1.0:2.5` are errors of the edit. Julia has them.
+- A range has items of the type `Int`, `Char`, `Int32` or `Float64`. `0x01:0x03` and `1:0x03` are errors of the edit. Julia has them.
+- `1:2.5` and `1:2:7.5` are errors of the edit, and Julia has them. Write `1.0:2.5` and `1.0:2:7.5`: the start or the step says that the items are of the type `Float64`. The reason is a loop over `1:count`, where `count` has an open type. Such a
+  range is a `UnitRange{Int}` here, so `items[place]` in the loop keeps the type of the items. With a method for `1:2.5`, `place` could be a `Float64`, and each such loop would lose its types. When `count` is a `Float64` in the run, the run ends with
+  a reason, and no `catch` takes this end.
 - `a <= b` of two values of one type below `Real` needs an own method, also when `<` and `==` have one. Julia then takes `(a == b) | (a < b)`.
 - An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
