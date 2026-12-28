@@ -611,7 +611,10 @@ At each search, the process reads for all its pages if a copy still shares them.
 So a page that was alone at one search stays alone until the next copy. The search then reads only the pages that were shared at the last one. This also helps a program with one thread. It needs a call at each place that makes a copy, and one of these places is code of the server that asks the system directly.
 
 **Built on the branch `search-reads-only-shared-pages`.** The C library calls a function of the machine before each copy that it makes (`pthread_atfork`), so only the direct call of the server needs a line of its own (`note_copy`). A missed copy costs memory and never changes a value, because the kernel makes a second copy of a
-page at a write. `MemorySearchTest` compares the pages that the search reads with a read of all pages: before a copy, beside it, in it and after it. @SHARED@
+page at a write. `MemorySearchTest` compares the pages that the search reads with a read of all pages: before a copy, beside it, in it and after it.
+
+**Measured** with one check of the whole editor for each number of threads, on 4 processors of a computer with other work: this step needs 0.10 s and 0.12 s in place of 2.7 to 2.9 s. All searches need 16.8 s with one thread and 5.9 s with up to 4, and the 448,786 states of the store are the same. In the editor itself, which makes no copy, the
+middle of the keys that wait for a search is 133 ms in place of 141 ms, with 192 keys for each side in turns, on 4 processors with other work.
 
 ### 11.8 The proof
 
