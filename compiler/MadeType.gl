@@ -168,9 +168,9 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     has_keyword = false
     has_error = false
     node.target = 0
-    for argument in node.children
-        has_keyword = has_keyword || argument.kind == NODE_KEYWORD
-        has_error = find_value_type!(checker, get_argument(argument)) == 0 || has_error
+    for index in 1:length(node.children)
+        has_keyword = has_keyword || node.children[index].kind == NODE_KEYWORD
+        has_error = find_child_type!(checker, node, index) == 0 || has_error
     end
     type = find_type!(checker, name, node)
     if type == 0 || has_error

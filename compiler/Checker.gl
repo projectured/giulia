@@ -2372,7 +2372,7 @@ function check_assignment!(checker::FunctionChecker, node::Node)
     elseif target.kind != NODE_NAME
         check_place_value!(checker, node, target, 0, 0)
     else
-        type = find_value_type!(checker, node.children[2])
+        type = find_child_type!(checker, node, 2)
         node.target = assign_variable!(checker, node, target.name, get_kept_type(checker, node.children[2], type), 0)
     end
 end
@@ -2541,7 +2541,7 @@ end
 # The type of what a place gets, as `check_place_value!` takes it.
 function find_given_type!(checker::FunctionChecker, node::Node, type::Int, part::Int)
     if part == 0
-        return find_value_type!(checker, node.children[2])
+        return find_child_type!(checker, node, 2)
     end
     return type
 end
@@ -2605,7 +2605,8 @@ function check_result!(checker::FunctionChecker, node::Node)
         check_made_result!(checker, node)
         return
     end
-    type = get_kept_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
+    type = find_child_type!(checker, node, 1)
+    type = get_kept_type(checker, node.children[1], type)
     is_written = checker.tree.children[2].kind != NODE_NONE
     if is_written && !checker.is_request
         type = place_child!(checker, node, 1, type, checker.result_type)
@@ -3148,7 +3149,7 @@ function find_typed_array_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     for index in 1:length(node.children)
-        value = node.children[index]
+        value = unplace_child!(node, index)
         found = value.type
         if node.kind != NODE_LIST_ARRAY
             found = place_child!(checker, node, index, find_value_type!(checker, value), type)
@@ -3185,7 +3186,7 @@ function find_array_type!(checker::FunctionChecker, node::Node)
     for index in 1:length(types)
         # Each value goes to a place of this type, as in `Item[a, b]`.
         if types[index] == element || element == 0
-            node.children[index] = get_unplaced_value(node.children[index])
+            unplace_child!(node, index)
         else
             found = place_child!(checker, node, index, types[index], element)
             check_placed_value!(checker, get_unplaced_value(node.children[index]), found, element, "this array")
@@ -3273,8 +3274,8 @@ const NO_METHOD = -1
 # The types of the values of a call or of an index, with 0 for each value with an error.
 function find_argument_types!(checker::FunctionChecker, node::Node)
     types = Int[]
-    for argument in node.children
-        push!(types, find_value_type!(checker, get_argument(argument)))
+    for index in 1:length(node.children)
+        push!(types, find_child_type!(checker, node, index))
     end
     return types
 end
@@ -4103,11 +4104,11 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     types = Int[]
     has_error = false
     has_keyword = false
-    for argument in node.children
-        type = find_value_type!(checker, get_argument(argument))
+    for index in 1:length(node.children)
+        type = find_child_type!(checker, node, index)
         push!(types, type)
         has_error = has_error || type == 0
-        has_keyword = has_keyword || argument.kind == NODE_KEYWORD
+        has_keyword = has_keyword || node.children[index].kind == NODE_KEYWORD
     end
     types = list_selecting_types(program, node.name, node.children, types)
     has_error = has_error || names_unknown_type(program.names, node.name) && !uses_default_constructor(program, node.name, types)
@@ -5672,8 +5673,8 @@ function find_new_type!(checker::FunctionChecker, node::Node)
         return find_run_struct_type!(checker, node, find_new_name(checker, node))
     end
     types = Int[]
-    for argument in node.children
-        push!(types, find_value_type!(checker, argument))
+    for index in 1:length(node.children)
+        push!(types, find_value_type!(checker, unplace_child!(node, index)))
     end
     if checker.is_request || checker.tree.name == 0 || !is_struct(ask_tree(program, checker.tree.name))
         add_check_error!(checker, node, "`new` makes a value only in a method of a struct")

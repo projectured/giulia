@@ -780,7 +780,7 @@ What stays:
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
 
-### Four faults that the converted editor found
+### Five faults that the converted editor found
 
 - **A saved store with a method such as `find(::Val{Symbol("test-book")})` could not load** (fault 268). `read_number_line` in [Load.gl](../../compiler/Load.gl) ended the types of a line of the file `numbers` at the first `)`, and here this is the one of `Symbol(…)`. The line
   of a method ends with its long number, so the types now end at the last `)` before it. The files stay as they were, so a store that `save` wrote before loads too. `LoadTest` and `SavedOriginsTest` have the symbols `test-book`, `git+file`, `==`, `a) b` and `) abcdefghij`, in both servers.
@@ -797,6 +797,10 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
 - **`set` refused a correct definition with "the content of a thing is not one definition", and a new store refused a program that `save` wrote** (fault 278). When a line was almost full, the printer started a new line before the first argument of a `do` block. There it is the first statement of
   the block, and not an argument. Now the first argument always stays in the line of the `do` (`print_do_arguments!` in [Printer.gl](../../compiler/Printer.gl)), and a call that does not fit with it starts a new line as a whole. The store prints a definition with its long names, so `set` and `save`
   met the fault at different lengths of a text. `PrinterTest` prints four forms of such a call with five lists of arguments at each length of the line, and `LoadTest` takes 90 lengths through `set`, `save`, `load` and `show`.
+- **`push!(items, 3)` put a wrong number into the array, without an error, when a method of `convert` changes the value and a closure also gives the variable `items` a value of an open type** (fault 281). A
+  tuple in place of the number stopped the edit with an error of the server. The same occurred for `item.size = 3` and `setproperty!(item, :size, 3)` in a program with an own `setproperty!`. The check runs more than one time over a method. The first one knew the type of `items` and put the call
+  `%placed` around the value. A later one knew only `Any`, chose the call whose method the run selects, and left `%placed` in the tree. Now each owner of a place asks for the type of its value with `find_child_type!` in [PlacedValue.gl](../../compiler/PlacedValue.gl), which first takes the
+  call of an earlier check away. `ConvertPlaceTest` compares ten forms with stock Julia, with a number and with a tuple, and with and without own methods of `push!`, `setindex!` and `setproperty!`.
 
 ## 8. What the converter no longer needs
 

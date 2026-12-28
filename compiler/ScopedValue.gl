@@ -140,8 +140,8 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
     for index in 2:length(node.children)
         pair = node.children[index]
         name = pair.children[1].name
+        found = find_child_type!(checker, pair, 2)
         value = pair.children[2]
-        found = find_value_type!(checker, value)
         pair.target = 0
         if is_scoped_name(program, name)
             if keep_call_type!(pair, find_method_result_type!(checker, pair, get_first_slot(names, name))) != NEVER
