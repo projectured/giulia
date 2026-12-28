@@ -41,6 +41,10 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
                     get_text(names, type)]))
                 type = 0
             end
+            # Julia also needs the `length` of the values for `NamedTuple{names}(values)`, so an own `iterate` is not enough there.
+            if node.name != NAME_NAMED_TUPLE
+                put_elements_call!(checker, part, type, 0)
+            end
             parts = read_list_parts(checker.program, type)
             parts.types = copy_last_types(parts.types, part.name)
         end
@@ -337,7 +341,7 @@ function can_miss_elements(program::Program, type::Int)
 end
 
 # The type of the elements of a value of an open type, or 0 when no value of the type gives elements. An array and a tuple give their parts, a text gives its characters, and a
-# number and a character give themselves, as in Julia.
+# number and a character give themselves, as in Julia. A value of the program with an own `iterate` can give each value.
 function find_open_element_type(program::Program, type::Int)
     names = program.names
     types = Int[]
@@ -359,6 +363,9 @@ function find_open_element_type(program::Program, type::Int)
         elseif is_open_type(program, member) && !is_own_type(names, member) && member != NAME_FUNCTION_TYPE
             return NAME_ANY
         end
+    end
+    if length(types) > 0 && can_have_own_elements(program, type)
+        return NAME_ANY
     end
     return find_widest_type(program, types)
 end
@@ -439,6 +446,7 @@ function check_taken_apart!(checker::FunctionChecker, node::Node)
     source = node.children[2]
     type = get_checked_type(checker, source, find_value_type!(checker, source))
     types = find_taken_types!(checker, node, describe_value(checker, source), type, length(places))
+    put_elements_call!(checker, node, type, length(places))
     has_values = source.kind == NODE_TUPLE
     for index in 1:length(places)
         place = places[index]
@@ -471,6 +479,7 @@ end
 function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
     places = list_given_places(loop)
     types = find_taken_types!(checker, loop, "each pass of the loop", type, length(places))
+    put_elements_call!(checker, loop, type, length(places))
     for index in 1:length(places)
         if !is_unused_name(checker.program.names, places[index].name)
             places[index].target = add_given_variable!(checker, places[index].name, types[index], loop.number)

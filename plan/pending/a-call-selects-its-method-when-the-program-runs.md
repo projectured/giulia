@@ -3352,6 +3352,190 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
 type of a value stay out. The exact code in place of the general code (the rest of step 3.6) comes after the JSON editor.
 
+### Two designs for the test sets of ProjecturEd
+
+The owner approved on 2026-12-28 that both are built on a branch, in this order, without a land. The counts come from the fifth run of the platform tests of ProjecturEd and from the kernel tests. Stock Julia gives the results
+in the two examples. The branch is `fields-of-open-types`, made from `editor-build-group` 7289091e0.
+
+- [x] Design 1: `fieldnames`, `fieldcount`, `hasfield` and `fieldtype`.
+- [x] Design 2: `Box{V}(value)`.
+
+**Design 1: the fields of a type that leaves a type parameter open** (a part of step 4.4)
+
+    struct Page{A<:Item,B}  title::A;  size::Int;  list::Vector{B}  end
+    type = Page
+    fieldnames(type), hasfield(type, :size), fieldtype(type, :title)     # Julia: (:title, :size, :list), true, Item
+
+- *Before:* the check refused the call with `Page` in the text, and the run stopped: "the language does not find the fields of Page, which leaves a type parameter open".
+- *The run:* `fieldnames`, `fieldcount` and `hasfield` read only the names of the definition. The compiler has them for a type that the run makes (`make_made_field_names`), and gives them to the run for `Page` too.
+- *`fieldtype` belongs to it,* because `convert_document_to_object` asks it for each name. An open type parameter gives its limit: `Item` for `title::A`, and `Any` without a limit.
+- *Stays a stop:* `fieldtype` where Julia gives a type with a `where` that the language has not, such as `Tuple{A,Int} where {A<:Item}`, and the fields of `Vector`, `UnionAll` and `DataType`, which only Julia has.
+- *Time:* as for `Box{Int}`: one row for each type at the first question, then one look up.
+- *Gain:* 34 test sets of the platform and 23 of the formats stop at this message, by the count of 2026-12-28. A second stop can stand behind it, so the number of the sets that pass is not known.
+
+**What the build of design 1 decided** (choices of the assistant):
+
+- *Where the types stand:* the description of `Page` has the number of its fields and the type number of each one behind the types in the braces. The names stand where the names of `Page{Int,Int}` stand.
+- *Which types `fieldtype` gives:* a type parameter gives its limit. Julia puts a `where` around each other type that names one, such as `Union{Nothing,B} where B`. The check refuses it, and a run ends there. `Vector{T}` gives `Vector`,
+  because `Vector{T} where T` is the type `Vector` itself. The name must be the one of the definition of `Vector`: for `list::Vector{B}` of `Page`, Julia gives a type that prints as `Vector` and is not `===` to it, so this is a stop.
+- *A type that the run made and no text names,* such as `Couple{Label}`, has its names, and `fieldtype` ends the run with its own reason.
+- *Size:* the descriptions name the types of the fields, so an executable reaches them. A program beside the library has 142 functions in place of 139 and 512 bytes more. A program with a dictionary has 541 as before and 64 bytes
+  more. The bound in `ExecutableSlotsTest` is 25 in place of 20. No measure of the whole editor exists.
+- *A fault of `main` that this step repairs* (269): an array type that the run made had no fields. `fieldcount(Vector{T})` gave 0 for such a type, and Julia gives 2.
+- *Stays open:* `Dict`, `Set` and other types of the library have other fields in Julia, for `Dict` as for `Dict{String,Int}`.
+
+**Design 2: `Box{V}(value)` when an own method and the default constructor can both take the call** (the stop that step 3.5 left)
+
+    Box{T}(::Computation) where {T} = throw(ArgumentError("a box takes no computation"))
+    make_box(::Type{V}, value) where {V} = Box{V}(value)
+    make_box(Float64, 3)                 # Julia: Box{Float64}(3.0)
+    make_box(Any, Computation(1))        # Julia: ArgumentError: a box takes no computation
+
+- *Before:* the run stopped at `Box{V}(value)`: "a method of Box{V} in a call that selects its method in the run is not in the language yet". With a type in the text, such as `Box{Float64}(3)`, the call has the result of Julia.
+- *The run:* the default constructor becomes the last method of this selection, `new Box{T}(Any) where {T}`, as in Julia. Each own method is more specific, because it can not have the same signature (the check refuses
+  that). So the run takes an own method when one fits, and `new{T}(value)` if not, which changes the value into the type of the field or throws the `MethodError` of Julia.
+- *An edit:* the first own method of a struct changes a direct call into a selection, and the deletion of the last one changes it back. The check asks for the list of the methods already, so I expect only a test here.
+- *Time:* one selection in the run for a call of such a struct, 6 to 20 ns, beside about 80 ns for the box itself (both measured before). A struct without own methods, and each call with a known type, stay as they are.
+  *Size:* one general code for each such struct that a program reaches. The complete test program has 322 structs with a type parameter and an own method of the type in braces.
+- *Gain:* 11 test sets stop first at this message, 7 of the kernel with `ImmutableCell{V}(value)` and 4 of the platform with `MutableCell{V}(value)`. A second stop can stand behind it.
+
+**What the build of design 2 decided** (choices of the assistant):
+
+- *The slot of the constructor* is `new Box{#1}(Any)`, with the signature of `Box{T}(value) where {T}`. It stands only in the list of the methods of a call whose type in the braces only the run knows (`find_braces_constructor`). So the
+  selection, its order and its table are those of each other method, and no new rule exists in the run process.
+- *A method that takes each number of values,* such as `Box{T}(items...) where {T}`, loses against the constructor when the call has one value for each field, as in Julia. In code that knows `T`, a call with a value of an open type had only the
+  method with the list, so the value could be wrong (fault 272). This has the same repair. A direct call with known values stays an error of the check, as before.
+- *A method can now select itself.* `Box{T}(list::Vector{T}) where {T}` with the body `return Box{T}(list[1])` needs a written result type, as each function that calls itself. Before, only the run stopped at this place. In the converted
+  program of 2026-12-28 with 2,926 own methods of a type in braces, 20 methods with a type parameter call the same name with a fitting count of values, and the converter writes the result type of all 20. A longer circle through
+  another function can exist, and only a check of the whole program shows it.
+- *Stays open:* a method with a default value, such as `Box{T}(value, count = 2) where {T}`, takes the place of the constructor `Box{T}(value)` in Julia. In code that knows `T`, the check still says that none of the two accepts fewer types (fault 273).
+  This waits for a word of the owner.
+- *Stays a stop:* a call with a keyword, `Box{V}(value; size = 1)`.
+- *The time of a call* on 2026-12-28: 5 million calls of `make_box(type, value)` with the body `return Box{V}(value)`, in an executable, where the code of the caller knows neither the type nor the value. One call takes 28 ns for a struct
+  without an own method, and 41 ns with one own method beside the constructor. The same program in stock Julia 1.12.7 takes 84 ns and 73 ns. Other programs ran on the computer at the same time.
+
+### The names of the parts of a tuple
+
+The session that coordinates the work gave this step on 2026-12-28, as a part of design 1. 13 test sets of the seventh run of the platform tests stop at `fieldnames(typeof((10, 20)))`: "the parts of Tuple{Int64, Int64} have numbers and no names".
+In 12 of them it is `walk_document` of the editor, and in one it is a loop over the call itself (measured by the session "Giulia converter 2"). The branch is `names-of-tuple-parts`, on top of `fields-of-open-types` b41548fae.
+
+- [x] `fieldnames(Tuple{Int,Int})`, `fieldnames(typeof(item))`, `propertynames((1, 2))` and `propertynames(item)` give the numbers of the parts, `(1, 2)`, also when only the run knows the tuple.
+- [x] `isdefined(item, name)` takes a name of an open type, a symbol or a number, as `getfield` does. Each other value throws the `TypeError` of Julia.
+- [x] `isdefined(item, :a)` and `hasproperty(item, :a)` are `false` for a tuple that only the run knows. They ended the run before.
+- [ ] A loop over the call itself, `for name in fieldnames(typeof(item))`. This is the open question below. Until then, the run ends for a tuple with a part, with a text that names the other way to write it.
+
+**An open question to the owner: the type of `name` in a loop over the call itself.**
+
+```julia
+for name in fieldnames(typeof(item))      # item::Any
+    push!(values, getfield(item, name))
+end
+```
+
+The rule of today gives `name` the type `Symbol`. It is a part of an answer of the owner of 2026-12-23. In Julia, `name` has the type `Union{Int,Symbol}`.
+
+| | A: the rule stays (built now) | B: `name` has an open type |
+|---|---|---|
+| A tuple in `item` | the run ends, and no `catch` takes the end | the loop gets the numbers, as in Julia |
+| The 59 such loops of the converted editor | compile as today | the name goes to `setproperty!`, `getproperty`, `fieldtype` or `hasfield` in at least 12 of them. These functions refuse a name of an open type today |
+| The time of a loop with `getfield` over a struct with 3 fields, in an executable | 120 ns | 180 ns |
+
+Stock Julia 1.12.7 takes 70 to 140 ns when it knows the struct, and 400 ns when it knows neither the struct nor the names. The times are from 2026-12-28, while other programs ran on the computer.
+
+**The proposal of the assistant:** B, together with the exact code for each method. There the compiler knows the type of `item`, so `name` is a `Symbol` or an `Int` again, and the time of A stays. Then `setproperty!`, `getproperty` and `fieldtype`
+take a name of an open type too.
+
+**A type parameter that only the run knows.** `fieldcount(T)`, `fieldnames(T)`, `hasfield(T, name)` and `fieldtype(T, name)` with `value::T` ended the run when only the run knew `T`, also for a plain struct: "the type T in a call that selects its method in
+the run is not in the language yet". `return T` and `isabstracttype(T)` worked there. The converted editor has such a call at 14 places. The session that coordinates the work agreed to this step on 2026-12-28.
+
+- [x] The general code asks the run process for `T`, as it does for `isabstracttype(T)` (`names_run_type`, `get_asked_type`).
+- *Stays a stop:* `fieldtype(Box{T}, :value)` and `hasfield(Box{T}, :value)` with a symbol in the text. This symbol holds the number of the field of `Box`, and the run process finds a field only by its name. `fieldtype(Box{T}, name)` works.
+- *Stays a stop:* `fieldtype(T, fieldnames(T)[1])`. The name has an open type there, and `fieldtype` and `hasfield` take only a `Symbol`. `fieldtype(T, fieldnames(T)[1]::Symbol)` works. Way B needs the open name too.
+- *Stays a stop:* `compute(T, name)` with a function value `compute` and a `T` that only the run knows. `is_field(T, name)` with the name of a function works.
+- *Two small differences to Julia, also with `type::Type` in place of `T`:* `fieldnames(Union{Int,Label})` of a type that only the run knows gives an `ArgumentError`, and in Julia a `MethodError`. The `FieldError` of `fieldtype(Pack, :size)` holds the type `Pack`, and
+  in Julia `Pack{T}`, the struct without its `where`.
+
+### The fields of a closure
+
+**The problem.** The converted editor walks through the fields of values whose types it does not know. The variables of a closure are fields in Julia, and in Giulia such a walk ended at the first closure with a variable. Eight sets of the platform tests stop there.
+
+```julia
+closure = make_step(3, "a")          # step -> string(title, size, step)
+fieldnames(typeof(closure))          # Julia: (:size, :title); Giulia before: the end of the run
+```
+
+**The owner** decided on 2026-12-28 that Giulia gives these fields as Julia does, that a variable in a box and `fieldtype` stay a stop, and that a program that does not ask must not change ("I agree, it's A").
+
+- [x] `getfield`, `isdefined`, `hasfield`, `fieldnames`, `fieldcount`, `getproperty`, `hasproperty` and `propertynames` take a closure, with a known type and with one that only the run knows. The compiler gives the names (`list_closure_names`).
+- [x] *The order is that of the names.* Julia 1.14 sorts the fields of a closure (`closure_conversion.jl` of `JuliaLowering`). Julia 1.12.7 has another order, which comes from its older lowering: the first version of this step followed it, and the
+  comparison with Julia 1.14 in the test showed the difference. Julia 1.14 is the reference of Giulia.
+- [x] *The object of a closure did not change.* It has the variables in the order of their first use. One more line for the run process has the place of each name. The other way, to sort the object too, needs no such line, but it changes the code of each program with a closure.
+- [x] *A variable in a box.* `is_boxed` has the rule of Julia: more than one place of the text gives the variable a value, or the only place is in a branch without the closure, or it is a local function that uses its own name. The names have such a variable, and a
+  read of it ends the run. With a known closure, `counter.count` is an error now. Before, it gave the program an inner struct of the compiler.
+- *Stays a stop:* `item.size` and `getfield(item, :size)` with a closure in `item` that only the run knows. The type of the use comes from the structs with a field `size`, and the variable can have another type. A name that is a value works.
+- *Stays a stop:* `fieldtype`, and `setfield!`, which throws an `ErrorException` in Julia.
+
+**Checked against Julia 1.14.0-beta2.37:** the calls of [ClosureFieldTest.jl](../../test/ClosureFieldTest.jl) with three settings, and by hand 59 written functions and 960 random ones in an executable. All are equal but one written function and two random ones. These three have the cause that the next section names.
+
+**A test kept an old result.** A test that found a variable of a closure by a name that is a value did not run again when the variable got another name. `giulia test` said that it passed, and only `--again` showed the difference:
+
+```julia
+function read_field(value, name::Symbol)
+    return getfield(value, name)
+end
+function test_size()
+    return read_field(make_step(3, "a"), :size) === 3     # after `make_step(width, title)`: still "passed"
+end
+```
+
+The key of such a use in the record of a test is the answer of `ASK_FIELD`, and this answer was the same for each name in a closure. It has now the mark and the place of the variable (`find_closure_field`). A test that read all names, with `fieldnames`, had the right key before. Held
+by "a closure has the names of its variables of now" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), with both servers.
+
+**The cost.** An executable of a program with four closures and without a question about fields has the same code for the program. The C runtime in it has 696 more bytes of code, and the file is one page of 4,096 bytes larger.
+
+**The names are in the answer about the closure.** The first version made the names of each closure again at each run request that asks for fields, and one request can reach thousands of closures. The check of a method knows the variables of its closures, so
+`ASK_CLOSURE` has the names now, and a request only reads them. Measured with 10 tests that reach 6,000 small closures and run again with nothing changed, two requests for each server, processor time of the server under the load of other work:
+
+| The server | One request |
+| --- | --- |
+| before the fields of closures (d5aef2097) | 180 and 190 ms |
+| names made at each request (3c6b0d529) | 650 and 700 ms |
+| names in the answer | 180 and 170 ms |
+
+A store of an older Giulia needs no step: a request checks a program again when its check names another compiler.
+
+### A fault of Julia: closures in a loop
+
+```julia
+function loop_values(z)
+    out = Any[]
+    for i in 1:2
+        z = i
+        push!(out, () -> z)
+    end
+    return [closure() for closure in out]
+end
+```
+
+`z` is one variable for the whole function, and its value after the loop is 2. So `[2, 2]` is right, and Giulia gives it for the argument and for `z = 0` before the loop. Julia gives `[1, 2]` in some forms. Measured on 2026-12-28 with the official 1.12.7 and with the build
+1.14.0-beta2.37 of this project (62c0006b64):
+
+| The form of `z` | Julia 1.12.7 | Julia 1.14 |
+| --- | --- | --- |
+| an argument | `[1, 2]` | `[1, 2]` |
+| an argument, with `z = 0` before the loop | `[2, 2]` | `[2, 2]` |
+| `z = 0` before the loop | `[2, 2]` | `[2, 2]` |
+| `local z` before the loop | `[2, 2]` | `[1, 2]` |
+| `local z`, and `last = z` after the loop | `[2, 2]` | `[2, 2]` |
+
+Where Julia gives `[1, 2]`, the field of the closure is an `Int64`, and else a `Core.Box`.
+
+**The cause, read in the source and not tested:** `_analyze_lambda_vars!` in `JuliaLowering/src/binding_analysis.jl` of Julia 1.14 leaves the box out when nothing writes the variable after a closure takes it. A variable that is declared outside of a loop, and written and then used by a
+closure in the loop, passes this check, and the next pass writes it again. `lambda-optimize-vars!` in `src/julia-syntax.scm` is the older form of the same analysis.
+
+**Giulia stays as it is, and this gets no fault number.** The session that coordinates the work chose this on 2026-12-28 on a proposal of the assistant, and the owner can change it. The reason is the table: a read after the loop, or a first value before it, changes what the
+closures give, so a person can know no rule. A test of Giulia alone holds `[2, 2]`. No report went to Julia: that needs a word of the owner.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.

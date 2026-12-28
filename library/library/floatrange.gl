@@ -1,0 +1,664 @@
+# Ranges whose items are numbers of the type `Float64`, and `range`, which also gives them. The names, the fields and each bit of the items are those of Julia. The first number and the step have the precision
+# of two numbers of the type `Float64`, so the third item of `0.1:0.1:0.3` is 0.3 and not 0.30000000000000004.
+
+# A number as the sum of two numbers. `lo` has the bits that do not fit into `hi`.
+struct TwicePrecision₈₉₆₃{T}
+    hi₈₉₉₀::T
+    lo₈₉₉₁::T
+end
+
+# A range from an item, a step and a count. `ref` is the item at the place `offset`. It is the item nearest to 0 when the compiler of the range knows it, so that the other items lose no bits.
+struct StepRangeLen₈₉₆₄{T, R, S, L} <: AbstractRange{T}
+    ref₈₉₉₂::R
+    step₈₉₉₃::S
+    len₈₉₉₄::L
+    offset₈₉₉₅::L
+
+    function StepRangeLen₈₉₆₄{T,R,S,L}(ref::R, step::S, len::L, offset::L) where {T, R, S, L}
+        if len < 0
+            throw(ArgumentError(string("length cannot be negative, got ", len)))
+        elseif offset < 1 || offset > max(1, len)
+            throw(ArgumentError(string("StepRangeLen: offset must be in [1,", len, "], got ",
+                                       offset)))
+        end
+        return new{T,R,S,L}(ref, step, len, offset)
+    end
+end
+
+function StepRangeLen₈₉₆₄(ref::Float64, step::Float64, len::Int,
+                          offset::Int = 1)::StepRangeLen{Float64,Float64,Float64,Int}
+    return StepRangeLen{Float64,Float64,Float64,Int}(ref, step, len, offset)
+end
+
+function StepRangeLen₈₉₆₄(ref::TwicePrecision{Float64}, step::TwicePrecision{Float64}, len::Int,
+                          offset::Int = 1)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int}
+    return StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int}(ref, step, len,
+            offset)
+end
+
+# ----------------------------------------------------------------------------------------------------------------- numbers with twice the precision
+#
+# The number with zeros in its last `count` bits.
+function clear_bits₈₉₆₅(number::Float64, count::Int)::Float64
+    return reinterpret(Float64, (reinterpret(UInt64, number) >>> count) << count)
+end
+
+# The sum of two numbers, where `large` is not smaller than `small` without their signs.
+function join_parts₈₉₆₆(large::Float64, small::Float64)::TwicePrecision{Float64}
+    sum = large + small
+    return TwicePrecision{Float64}(sum, large - sum + small)
+end
+
+function add_exactly₈₉₆₇(first::Float64, second::Float64)::TwicePrecision{Float64}
+    if abs(second) > abs(first)
+        return join_parts(second, first)
+    end
+    return join_parts(first, second)
+end
+
+function multiply_exactly₈₉₆₈(first::Float64, second::Float64)::TwicePrecision{Float64}
+    product = first * second
+    if !isfinite(product)
+        return TwicePrecision{Float64}(product, product)
+    end
+    return TwicePrecision{Float64}(product, fma(first, second, -product))
+end
+
+function Base.:(+)(first::TwicePrecision{Float64},
+                   second::TwicePrecision{Float64})::TwicePrecision{Float64}
+    sum = first.hi + second.hi
+    if abs(first.hi) > abs(second.hi)
+        return join_parts(sum, first.hi - sum + second.hi + second.lo + first.lo)
+    end
+    return join_parts(sum, second.hi - sum + first.hi + first.lo + second.lo)
+end
+
+function Base.:(-)(number::TwicePrecision{Float64})::TwicePrecision{Float64}
+    return TwicePrecision{Float64}(-number.hi, -number.lo)
+end
+
+function Base.:(*)(number::TwicePrecision{Float64}, count::Int)::TwicePrecision{Float64}
+    if count == 0
+        return TwicePrecision{Float64}(number.hi * count, number.lo * count)
+    end
+    upper = clear_bits(number.hi, 64 - leading_zeros(abs(count) - 1))
+    return join_parts(upper * count, (number.hi - upper + number.lo) * count)
+end
+
+function Base.:(/)(number::TwicePrecision{Float64}, divisor::Float64)::TwicePrecision{Float64}
+    quotient = number.hi / divisor
+    if quotient == 0 || !isfinite(quotient)
+        return TwicePrecision{Float64}(quotient, quotient)
+    end
+    product = multiply_exactly(quotient, divisor)
+    return join_parts(quotient, (number.hi - product.hi - product.lo + number.lo) / divisor)
+end
+
+# The same number with zeros in the last bits of its first part, so that a product of this part and a place is exact.
+function clear_step₈₉₆₉(number::TwicePrecision{Float64}, count::Int)::TwicePrecision{Float64}
+    upper = clear_bits(number.hi, count)
+    return TwicePrecision{Float64}(upper, number.hi - upper + number.lo)
+end
+
+# A whole number as two numbers. The first one has 26 bits.
+function split_number₈₉₇₀(number::Int)::TwicePrecision{Float64}
+    upper = clear_bits(Float64(number), 27)
+    return join_parts(upper, Float64(number - Int(upper)))
+end
+
+# The count of the zeros in the step of a range, so that the product of the step and each place is exact.
+function count_step_zeros₈₉₇₁(count::Int, offset::Int)::Int
+    if count < 2
+        return 0
+    end
+    return min(27, 65 - leading_zeros(max(offset - 1, count - offset) - 1))
+end
+
+# ----------------------------------------------------------------------------------------------------------------- whole numbers with 128 bits
+#
+# The language has no `Int128`, so a number is its sign, its upper 64 bits and its lower 64 bits.
+function make_wide_number₈₉₇₂(number::Int)::Tuple{Bool,UInt64,UInt64}
+    return (number < 0, UInt64(0), reinterpret(UInt64, abs(number)))
+end
+
+function multiply_widely₈₉₇₃(first::Int, second::Int)::Tuple{Bool,UInt64,UInt64}
+    one = reinterpret(UInt64, abs(first))
+    other = reinterpret(UInt64, abs(second))
+    mask = UInt64(4294967295)
+    low = (one & mask) * (other & mask)
+    middle = (one >>> 32) * (other & mask) + (low >>> 32)
+    second_middle = (one & mask) * (other >>> 32) + (middle & mask)
+    high = (one >>> 32) * (other >>> 32) + (middle >>> 32) + (second_middle >>> 32)
+    return ((first < 0) != (second < 0), high, (second_middle << 32) | (low & mask))
+end
+
+function add_widely₈₉₇₄(first::Tuple{Bool,UInt64,UInt64},
+                        second::Tuple{Bool,UInt64,UInt64})::Tuple{Bool,UInt64,UInt64}
+    if first[1] == second[1]
+        low = first[3] + second[3]
+        return (first[1], first[2] + second[2] + UInt64(low < first[3]), low)
+    elseif first[2] < second[2] || first[2] == second[2] && first[3] < second[3]
+        return add_widely(second, first)
+    end
+    return (first[1], first[2] - second[2] - UInt64(first[3] < second[3]), first[3] - second[3])
+end
+
+# The nearest number of the type `Float64`. The upper 64 bits that are not 0 decide it, and a last bit of 1 says that a lower bit is not 0.
+function convert_wide_number₈₉₇₅(number::Tuple{Bool,UInt64,UInt64})::Float64
+    bits = number[3]
+    shift = 0
+    if number[2] != UInt64(0)
+        shift = 64 - leading_zeros(reinterpret(Int, number[2]))
+        bits = (number[2] << (64 - shift)) | (number[3] >>> shift)
+        if (number[3] << (64 - shift)) != UInt64(0)
+            bits = bits | UInt64(1)
+        end
+    end
+    size = Float64(bits) * reinterpret(Float64, (1023 + shift) << 52)
+    if number[1] && size != 0
+        return -size
+    end
+    return size
+end
+
+# The quotient of two whole numbers with 128 bits.
+function divide_widely₈₉₇₆(number::Tuple{Bool,UInt64,UInt64},
+                           divisor::Tuple{Bool,UInt64,UInt64})::TwicePrecision{Float64}
+    upper = clear_bits(convert_wide_number(number), 27)
+    size = abs(upper)
+    high = UInt64(floor(size / 1.8446744073709552e19))
+    low = UInt64(size - Float64(high) * 1.8446744073709552e19)
+    rest = add_widely(number, (upper > 0, high, low))
+    return join_parts(upper, convert_wide_number(rest)) / convert_wide_number(divisor)
+end
+
+# ----------------------------------------------------------------------------------------------------------------- how a range gets its first item and its step
+#
+# A number as a quotient of two whole numbers, or two numbers whose quotient differs from it. A divisor of 0 says that there is none.
+function find_quotient₈₉₇₇(number::Float64)::Tuple{Int,Int}
+    limit = 16777216
+    rest = number
+    first = 1
+    other_first = 0
+    second = 0
+    other_second = 1
+    while abs(rest) <= limit
+        whole = floor(Int, abs(rest))
+        if rest < 0
+            whole = -whole
+        end
+        rest = rest - whole
+        next = whole * first + other_first
+        other_first = first
+        first = next
+        next = whole * second + other_second
+        other_second = second
+        second = next
+        if max(abs(first), abs(second)) > limit
+            return (other_first, other_second)
+        elseif Float64(first) / Float64(second) == number
+            break
+        end
+        rest = 1.0 / rest
+    end
+    return (first, second)
+end
+
+function find_common_multiple₈₉₇₈(first::Int, second::Int)::Int
+    divisor = abs(first)
+    rest = abs(second)
+    while rest != 0
+        next = divisor % rest
+        divisor = rest
+        rest = next
+    end
+    return first * (second ÷ divisor)
+end
+
+function is_between₈₉₇₉(first::Float64, number::Float64, last::Float64)::Bool
+    return first <= number && number <= last || last <= number && number <= first
+end
+
+# The range of the quotients `(first + place * step) / divisor`.
+function make_quotient_range₈₉₈₀(first::Int, step::Int, count::Int, divisor::Int)
+    if count < 2 || step == 0
+        return StepRangeLen(split_number(first) / Float64(divisor),
+                            clear_step(split_number(step) / Float64(divisor), 0), count, 1)
+    end
+    offset = clamp(round(Int, (-first) / step + 1), 1, count)
+    reference = first + (offset - 1) * step
+    return StepRangeLen(split_number(reference) / Float64(divisor),
+                        clear_step(split_number(step) / Float64(divisor),
+                                   count_step_zeros(count, offset)), count, offset)
+end
+
+# The range from an item and a step that are no quotients of small numbers.
+function make_plain_range₈₉₈₁(first::Float64, step::Float64, count::Int)
+    return StepRangeLen(TwicePrecision{Float64}(first, 0.0),
+                        clear_step(TwicePrecision{Float64}(step, 0.0), 0), count, 1)
+end
+
+function make_step_range₈₉₈₂(start::Float64, step::Float64, stop::Float64)
+    if step == 0
+        throw(ArgumentError("range step cannot be zero"))
+    end
+    step_first, step_second = find_quotient(step)
+    if step_second != 0 && step_first / step_second == step
+        first, second = find_quotient(start)
+        last, last_second = find_quotient(stop)
+        if second != 0 && last_second != 0 && first / second == start && last / last_second == stop
+            divisor = find_common_multiple(second, step_second)
+            if divisor != 0 && abs(start * divisor) <= 9007199254740992 &&
+               abs(step * divisor) <= 9007199254740992 && divisor % second == 0 &&
+               divisor % step_second == 0
+                first = first * (divisor ÷ second)
+                step_first = step_first * (divisor ÷ step_second)
+                count = max(0,
+                            (divisor * last - last_second * first + step_first * last_second) ÷
+                            (step_first * last_second))
+                if is_between(start, start + (count - 1) * step, stop + step / 2) &&
+                   !is_between(start, start + count * step, stop)
+                    return make_quotient_range(first, step_first, count, divisor)
+                end
+            end
+        end
+    end
+    steps = (stop - start) / step
+    count = 0
+    if steps == 0
+        count = 1
+    elseif !(steps < 0)
+        count = round(Int, steps) + 1
+        last_item = start + (count - 1) * step
+        if start < stop && stop < last_item || start > stop && stop > last_item
+            count = count - 1
+        end
+    end
+    return make_plain_range(start, step, count)
+end
+
+function make_counted_range₈₉₈₃(start::Float64, step::Float64, count::Int)
+    first, second = find_quotient(start)
+    step_first, step_second = find_quotient(step)
+    if second != 0 && step_second != 0 && first / second == start &&
+       step_first / step_second == step
+        divisor = find_common_multiple(second, step_second)
+        if abs(divisor * start) <= 9007199254740992 && abs(divisor * step) <= 9007199254740992 &&
+           divisor % second == 0 && divisor % step_second == 0
+            return make_quotient_range(first * (divisor ÷ second),
+                                       step_first * (divisor ÷ step_second), count, divisor)
+        end
+    end
+    return make_plain_range(start, step, count)
+end
+
+# The range of `count` items from `start` to `stop`.
+function divide_way₈₉₈₄(start::Float64, stop::Float64, count::Int)
+    if count < 2
+        return make_short_range(start, stop, count)
+    elseif start == stop
+        return make_plain_range(start, 0.0, count)
+    end
+    second = find_quotient(start)[2]
+    last_second = find_quotient(stop)[2]
+    if second != 0 && last_second != 0
+        divisor = find_common_multiple(second, last_second)
+        if divisor != 0 && abs(divisor * start) <= 9007199254740992 &&
+           abs(divisor * stop) <= 9007199254740992
+            first = round(Int, divisor * start)
+            last = round(Int, divisor * stop)
+            if first / divisor == start && last / divisor == stop
+                return divide_whole_way(first, last, count, divisor)
+            end
+        end
+    end
+    return divide_plain_way(start, stop, count)
+end
+
+# The same for the quotients `start / divisor` and `stop / divisor`.
+function divide_whole_way₈₉₈₅(start::Int, stop::Int, count::Int, divisor::Int)
+    if count < 2
+        return make_short_range(start / divisor, stop / divisor, count)
+    elseif start == stop
+        return make_quotient_range(start, 0, count, divisor)
+    end
+    offset = clamp(round(Int, (-start) / (Float64(stop) - Float64(start)) * (count - 1) + 1), 1,
+                   count)
+    reference = add_widely(multiply_widely(count - offset, start),
+                           multiply_widely(offset - 1, stop))
+    way = add_widely(make_wide_number(stop), multiply_widely(start, -1))
+    divisor_product = multiply_widely(count - 1, divisor)
+    return StepRangeLen(divide_widely(reference, divisor_product),
+                        clear_step(divide_widely(way, divisor_product),
+                                   count_step_zeros(count, offset)), count, offset)
+end
+
+function divide_plain_way₈₉₈₆(start::Float64, stop::Float64, count::Int)
+    if !isfinite(start) || !isfinite(stop)
+        throw(ArgumentError(string("start and stop must be finite, got ", start, " and ", stop)))
+    end
+    way = stop - start
+    factor = 1
+    if !isfinite(way)
+        way = stop / count - start / count
+        factor = count
+    end
+    last_place = count - 1
+    offset = round(Int, (-(start / way)) / factor * last_place + 1)
+    reference = start
+    step = way / last_place * factor
+    if 1 < offset && offset < count
+        part = (offset - 1) / last_place
+        reference = (1 - part) * start + part * stop
+        if offset - 1 < count - offset
+            step = (reference - start) / (offset - 1)
+        else
+            step = (stop - reference) / (count - offset)
+        end
+    elseif offset <= 1
+        offset = 1
+    else
+        offset = count
+        reference = stop
+    end
+    if count == 2 && !isfinite(step)
+        return StepRangeLen(TwicePrecision{Float64}(start, 0.0),
+                            clear_step(TwicePrecision{Float64}(-start, stop), 0), count, 1)
+    end
+    limit = 1.7976931348623155e308
+    places = max(offset - 1, count - offset)
+    step = clamp(step, max((-(limit + reference)) / places, (-limit + reference) / places),
+                 min((limit - reference) / places, (limit + reference) / places))
+    upper = clear_bits(step, count_step_zeros(count, offset))
+    first = add_exactly((1 - offset) * upper, reference)
+    last = add_exactly((count - offset) * upper, reference)
+    first_rest = start - first.hi - first.lo
+    last_rest = stop - last.hi - last.lo
+    lower = (last_rest - first_rest) / (count - 1)
+    return StepRangeLen(TwicePrecision{Float64}(reference, first_rest - (1 - offset) * lower),
+                        clear_step(TwicePrecision{Float64}(upper, lower), 0), count, offset)
+end
+
+# The range without an item, or with one.
+function make_short_range₈₉₈₇(start::Float64, stop::Float64, count::Int)
+    if count < 0
+        throw(ArgumentError(string("range(", start, ", stop=", stop, ", length=", count,
+                                   "): negative length")))
+    elseif count == 1 && start != stop
+        throw(ArgumentError(string("range(", start, ", stop=", stop, ", length=", count,
+                                   "): endpoints differ")))
+    end
+    return StepRangeLen(TwicePrecision{Float64}(start, 0.0), TwicePrecision{Float64}(start, -stop),
+                        count, 1)
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the items of a range
+#
+# The item at a place, also at one outside of the range. It has the exact sum of `add_exactly` in its own numbers, because a loop calls it for each item.
+function compute_item₈₉₈₈(range::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int},
+                          place::Int)::Float64
+    steps = place - range.offset
+    large = range.ref.hi
+    small = steps * range.step.hi
+    sum = large + small
+    if abs(small) > abs(large)
+        rest = small - sum + large
+        return sum + (rest + (steps * range.step.lo + range.ref.lo))
+    end
+    rest = large - sum + small
+    return sum + (rest + (steps * range.step.lo + range.ref.lo))
+end
+
+function compute_item₈₉₈₈(range::StepRangeLen{Float64,Float64,Float64,Int}, place::Int)::Float64
+    return range.ref + (place - range.offset) * range.step
+end
+
+function Base.length(range::StepRangeLen{T,R,S,Int})::Int where {T, R, S}
+    return range.len
+end
+
+function isempty₆(range::StepRangeLen{T,R,S,Int})::Bool where {T, R, S}
+    return range.len == 0
+end
+
+function first₇₁₇₅(range::StepRangeLen{Float64,R,S,Int})::Float64 where {R, S}
+    return compute_item(range, 1)
+end
+
+function last₇₁₇₆(range::StepRangeLen{Float64,R,S,Int})::Float64 where {R, S}
+    return compute_item(range, range.len)
+end
+
+function step₇₂₁₅(range::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int})::Float64
+    return range.step.hi + range.step.lo
+end
+
+function step₇₂₁₅(range::StepRangeLen{Float64,Float64,Float64,Int})::Float64
+    return range.step
+end
+
+function Base.getindex(range::StepRangeLen{Float64,R,S,Int}, place::Int)::Float64 where {R, S}
+    if place < 1 || place > range.len
+        throw(BoundsError(range, place))
+    end
+    return compute_item(range, place)
+end
+
+# A part of a range is a range.
+function Base.getindex(range::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int},
+                       places::P) where {P<:OrdinalRange{Int,Int}}
+    check_list_places(range, places)
+    count = length(places)
+    offset = clamp(round(Int, (range.offset - first(places)) / step(places) + 1), 1, count)
+    place = first(places) + (offset - 1) * step(places)
+    offset = max(1, offset)
+    part_step = range.step
+    if step(places) != 1 && count >= 2
+        part_step = clear_step(range.step * step(places), count_step_zeros(count, offset))
+    end
+    if place == range.offset
+        return StepRangeLen(range.ref, part_step, count, offset)
+    end
+    return StepRangeLen(range.ref + range.step * (place - range.offset), part_step, count, offset)
+end
+
+function Base.getindex(range::StepRangeLen{Float64,Float64,Float64,Int},
+                       places::P) where {P<:OrdinalRange{Int,Int}}
+    check_list_places(range, places)
+    count = length(places)
+    offset = max(min(1 + round(Int, (range.offset - first(places)) / step(places)), count), 1)
+    place = first(places) + (offset - 1) * step(places)
+    return StepRangeLen(compute_item(range, place), range.step * step(places), count, offset)
+end
+
+# The state of a loop is the place of the last pass.
+function Base.iterate(range::StepRangeLen{Float64,R,S,Int},
+                      place::Int = 0)::Union{Nothing,Tuple{Float64,Int}} where {R, S}
+    if place >= range.len
+        return nothing
+    end
+    return (compute_item(range, place + 1), place + 1)
+end
+
+function reverse₇₁₇₇(range::StepRangeLen{Float64,R,S,Int}) where {R, S}
+    if range.len == 0
+        return StepRangeLen(range.ref, -range.step, 0, range.offset)
+    end
+    return StepRangeLen(range.ref, -range.step, range.len, range.len - range.offset + 1)
+end
+
+# Whether a number is an item. The step says at which place it can be.
+function Base.in(item::X, range::StepRangeLen{Float64,R,S,Int})::Bool where {X<:Union{Float64,Int},
+        R, S}
+    if range.len == 0 || !is_between(first(range), Float64(item), last(range))
+        return false
+    elseif step(range) == 0
+        return true
+    end
+    place = round(Int, (item - first(range)) / step(range)) + 1
+    return place >= 1 && place <= range.len && compute_item(range, place) == item
+end
+
+function Base.:(==)(range::StepRangeLen{Float64,R,S,Int},
+                    other::StepRangeLen{Float64,A,B,Int})::Bool where {R, S, A, B}
+    return range.len == 0 && other.len == 0 ||
+           first(range) == first(other) && range.len == other.len && last(range) == last(other)
+end
+
+# The count of the steps from `offset` to each item, as two factors: `count * (count + 1) / 2`.
+function split_sum₈₉₈₉(count::Int)::Tuple{Int,Int}
+    if iseven(count)
+        return (count + 1, count >>> 1)
+    end
+    return (count, (count + 1) >>> 1)
+end
+
+function sum₈₂₆₅(range::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int})::Float64
+    first, second = split_sum(range.len - range.offset)
+    other_first, other_second = split_sum(range.offset - 1)
+    behind = range.step * first * second
+    before = range.step * other_first * other_second
+    steps = add_exactly(behind.hi, -before.hi)
+    reference = range.ref * range.len
+    sum = add_exactly(steps.hi, reference.hi)
+    return add_exactly(sum.hi, sum.lo + (steps.lo + (behind.lo - before.lo)) + reference.lo).hi
+end
+
+function sum₈₂₆₅(range::StepRangeLen{Float64,Float64,Float64,Int})::Float64
+    first, second = split_sum(range.len - range.offset)
+    other_first, other_second = split_sum(range.offset - 1)
+    steps = add_widely(multiply_widely(first, second), multiply_widely(other_first, -other_second))
+    return range.step * convert_wide_number(steps) + range.ref * range.len
+end
+
+function Base.show(io::IO, range::StepRangeLen{T,R,S,L}) where {T, R, S, L}
+    if step(range) == 0
+        print(io, "StepRangeLen(", repr(first(range)), ", ", repr(step(range)), ", ", length(range),
+              ")")
+    else
+        print(io, repr(first(range)), ":", repr(step(range)), ":", repr(last(range)))
+    end
+end
+
+# ----------------------------------------------------------------------------------------------------------------- `start:step:stop`, and `range`
+#
+# A whole number beside a number of the type `Float64` counts as one of this type. `1:2.5` and `1:2:7.5` have no method, and Julia has them: `1:stop` with a `stop` of an open type is then a range of the type `Int`,
+# so `items[place]` in a loop over it keeps the type of the items.
+function Base.:(:)(start::Float64, step::B,
+                   stop::C)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int} where {B<:Union{Float64,Int},
+        C<:Union{Float64,Int}}
+    return make_step_range(start, Float64(step), Float64(stop))
+end
+
+function Base.:(:)(start::Int, step::Float64,
+                   stop::C)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int} where {C<:Union{Float64,Int}}
+    return make_step_range(Float64(start), step, Float64(stop))
+end
+
+function Base.:(:)(start::Float64,
+                   stop::B)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int} where {B<:Union{Float64,Int}}
+    return make_step_range(start, 1.0, Float64(stop))
+end
+
+# The range of three of the four values, or of fewer. A start, a stop and a length give items of the type `Float64`, also for whole numbers.
+function range₈₉₅₉(start::Int, stop::Int; step::Union{Nothing,Float64,Int} = nothing,
+                   length::Union{Nothing,Int} = nothing)::Union{StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int},StepRange{Int,Int},UnitRange{Int}}
+    if length === nothing
+        if step === nothing
+            return start:stop
+        end
+        return start:step:stop
+    elseif step !== nothing
+        throw_range_error(start, step, stop, length)
+    end
+    return divide_whole_way(start, stop, length, 1)
+end
+
+function range₈₉₅₉(start::A, stop::B; step::Union{Nothing,Float64,Int} = nothing,
+                   length::Union{Nothing,Int} = nothing)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int} where {A<:Union{Float64,Int},
+        B<:Union{Float64,Int}}
+    if length === nothing
+        if step === nothing
+            return make_step_range(Float64(start), 1.0, Float64(stop))
+        end
+        return make_step_range(Float64(start), Float64(step), Float64(stop))
+    elseif step !== nothing
+        throw_range_error(start, step, stop, length)
+    end
+    return divide_way(Float64(start), Float64(stop), length)
+end
+
+function range₈₉₅₉(start::A, stop::B,
+                   length::Int)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int} where {A<:Union{Float64,Int},
+        B<:Union{Float64,Int}}
+    return range(Float64(start), Float64(stop); length)
+end
+
+function range₈₉₅₉(start::Int, stop::Int,
+                   length::Int)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int}
+    return divide_whole_way(start, stop, length, 1)
+end
+
+function range₈₉₅₉(start::A; stop::Union{Nothing,Float64,Int} = nothing,
+                   step::Union{Nothing,Float64,Int} = nothing,
+                   length::Union{Nothing,Int} = nothing) where {A<:Union{Float64,Int}}
+    if stop !== nothing
+        return range(start, stop; step, length)
+    elseif length === nothing
+        throw_range_error(start, step, stop, length)
+    elseif step === nothing
+        return count_up(start, length)
+    end
+    return count_steps(start, step, length)
+end
+
+function range₈₉₅₉(; start::Union{Nothing,Float64,Int} = nothing,
+                   stop::Union{Nothing,Float64,Int} = nothing,
+                   step::Union{Nothing,Float64,Int} = nothing, length::Union{Nothing,Int} = nothing)
+    if start !== nothing
+        return range(start; stop, step, length)
+    elseif stop !== nothing && length !== nothing
+        if step === nothing
+            return count_up(stop - (length - 1), length)
+        end
+        return reverse(count_steps(stop, -step, length))
+    elseif step !== nothing || stop === nothing && length === nothing
+        throw_range_error(start, step, stop, length)
+    elseif stop === nothing
+        return OneTo(length)
+    elseif stop isa Int
+        return OneTo(stop)
+    end
+    return 1.0:stop
+end
+
+# The range with the step 1.
+function count_up₈₉₉₆(start::Int, count::Int)::UnitRange{Int}
+    return UnitRange(start, start + count - 1)
+end
+
+function count_up₈₉₉₆(start::Float64, count::Int)::StepRangeLen{Float64,Float64,Float64,Int}
+    return StepRangeLen(start, 1.0, count)
+end
+
+function count_steps₈₉₉₇(start::Int, step::Int, count::Int)::StepRange{Int,Int}
+    return StepRange(start, step, start + step * (count - 1))
+end
+
+function count_steps₈₉₉₇(start::A, step::B,
+                         count::Int)::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64},Int} where {A<:Union{Float64,Int},
+        B<:Union{Float64,Int}}
+    return make_counted_range(Float64(start), Float64(step), count)
+end
+
+function throw_range_error₈₉₉₈(start, step, stop, length)
+    hint = "Try specifying more arguments."
+    if start !== nothing && step !== nothing && stop !== nothing
+        hint = "Try specifying only three arguments"
+    elseif start === nothing && stop === nothing
+        hint = "At least one of `length` or `stop` must be specified."
+    end
+    throw(ArgumentError(string("Cannot construct range from arguments:\nstart = ", start,
+                               "\nstep = ", step, "\nstop = ", stop, "\nlength = ", length, "\n",
+                               hint, "\n")))
+end

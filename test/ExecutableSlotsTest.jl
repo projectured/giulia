@@ -763,9 +763,10 @@ const ENDS = """
                 @test run_file(path) == (0, "2false[1, 2]\n", "")
                 beside, path = build_main(send, folder, "beside-library", make_program(LIBRARY, body))
                 @test run_file(path) == (0, "2false[1, 2]\n", "")
-                # The count has the descriptions of the types that the lists of the methods name. A program with a dictionary has many functions more.
+                # The count has the descriptions of the types that the lists of the methods name, and of the fields of those that leave a type parameter open. A program with a dictionary has many
+                # functions more.
                 counts = [read_number_field(answer, "functions") for answer in (without, beside, first(build_main(send, folder, "with-dictionary", make_program(LIBRARY, "$body\n    println(Dict{String,Int}())"))))]
-                @test counts[2] <= counts[1] + 20 && counts[3] >= counts[2] + 40
+                @test counts[2] <= counts[1] + 25 && counts[3] >= counts[2] + 40
             end
         end
     end

@@ -236,7 +236,7 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
     kind = cause.kind
     name = ""
     if cause.name != 0
-        name = get_text(names, get_shown_convert(names, get_shown_slot(names, cause.name)))
+        name = get_text(names, get_written_call(names, get_shown_slot(names, cause.name)))
     end
     if kind == STEP_START && is_open_call(names, cause)
         return "starts a task with a value, whose code the run finds"
