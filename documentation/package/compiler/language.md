@@ -1288,7 +1288,8 @@ A tuple is a list of values that can not change, and each part has its own type.
   end
   ```
 
-  `show_types("a")` prints `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The compiler knows only `Tuple{Int,Any}` for `pair`. This rule also holds for a tuple with names and for [a tuple of each length](#tuples-of-each-length).
+  `show_types("a")` prints `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The compiler knows only `Tuple{Int,Any}` for `pair`. This rule also holds for a tuple with names, for [a tuple of each length](#tuples-of-each-length), and for an operator:
+  `typeof((part, 1) => 2)` is `Pair{Tuple{String, Int64}, Int64}`.
 - **Two types of a tuple end the run,** and no `catch` takes this end: the type of a tuple with a `Val` whose value only the run knows, and, in `giulia run` and in an instance, a type that no text of the program names.
 - **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.

@@ -1045,6 +1045,9 @@ the branch of the type parameters, as its session says.
 **The owner, 2026-12-27, 20:39:** "Yes", to the question "Can "Giulia executable" build the exact type of a tuple now, both halves, on a branch of Giulia with one new seed?" The two halves are `typeof` of a tuple that only the run
 knows, and a type parameter whose value is such a tuple. This is a word for a branch and for one seed, and not for a land or a push. The points below are decisions of the assistant inside this answer.
 
+**The owner, 2026-12-27, 23:01:** "Land: yes", in the session "Giulia executable", to the report of this step at 00a4f568a. The report named what comes before the land: the branches that land first, the new seed, and the exact measures on the
+joined commit.
+
 - **The way is that of [the next section](#what-is-known-before-step-2-of-part-62b),** with [decision 283](../../documentation/design/architecture-decisions.md#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it).
 - **The compiler can know a part of the type.** In `pair = (1, value)` with `value::Any`, it knows only `Tuple{Int,Any}`. `typeof(pair)` and `make_box(pair)` were errors of the edit. Both give the exact type now, such as
   `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The assistant reads this as a part of the answer, because it is the same question.
@@ -1055,6 +1058,10 @@ knows, and a type parameter whose value is such a tuple. This is a word for a br
 - **The facts of a `typeof`.** `typeof(value)` of a value that can be such a tuple asks the run process, so it breaks `exact_types`. `typeof((1, value))` puts the tuple into a box, so it breaks `makes_nothing` too.
 - **`get_type_without_braces` of a tuple type** gives `Tuple` or `NamedTuple`, as `Base.typename(T).wrapper` in Julia. It was refused before.
 - **`hasmethod` and `invoke` with `typeof(pair)`** stay errors of the edit when a part has an open type, because a call selects no method by the types in a tuple. Their text says this now.
+- **The text of a `FieldError` for a tuple with names** starts with "type NamedTuple", as in Julia (fault 254, found by the session "Giulia adversarial" on 2026-12-27). `string` of the type starts with `@NamedTuple{`, and the text took all
+  before the `{`.
+- **An operator takes such a tuple too,** as in `(x, 1) => y` and `own + (x, 1)` (fault 256, found by the same session). The check of an operator refused it at the edit, because it did not make a value of the type `Any` of the tuple, as the
+  check of a call with a name does. The owner said "Land: yes" before this repair.
 
 **What still stops:**
 

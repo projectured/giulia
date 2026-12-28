@@ -322,6 +322,82 @@ const EDITOR_USES = """
     @test find_call_differences(EDITOR_USES, calls; library) == []
 end
 
+# An operator is a call of its function, so its values follow the rules of each other call.
+const OPERATOR_USES = """
+    struct Own
+        size::Int
+    end
+    function Base.:(+)(one::Own, other::T) where {T}
+        return T[other]
+    end
+    function Base.:(<)(one::T, other::Own) where {T}
+        return T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function pair_part(value)
+        return (value, 1) => 2
+    end
+    function pair_second(value)
+        return 1 => (value, 1)
+    end
+    function pair_names(value)
+        return (a = value,) => (value, "x")
+    end
+    function pair_inner(value)
+        return (1 => (value, 2)) => (value, 3)
+    end
+    function list_pairs(value)
+        return [(value, 1) => 2, (value, 2) => 3]
+    end
+    function add_part(value)
+        return Own(1) + (value, 1)
+    end
+    function less_part(value)
+        return (value, 1) < Own(1)
+    end
+    function equal_part(value)
+        return ((value, 1) => 2) == ((1, 1) => 2)
+    end
+    function equal_tuple(value)
+        return (value, 1) == (1, 1)
+    end
+    """
+
+@testset "an operator with a tuple whose type only the run knows" begin
+    kinds = ["pair_part", "pair_second", "pair_names", "pair_inner", "list_pairs", "add_part", "less_part", "equal_part", "equal_tuple"]
+    calls = ["string($kind($value))" for kind in kinds for value in ("1", "hide(\"a\")", "hide((1, 2.0))")]
+    types = ["string(typeof($kind($value)))" for kind in kinds for value in ("hide(1)", "hide((a = 1,))")]
+    library = join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl"]), "\n") * "\n"
+    @test find_call_differences(OPERATOR_USES, [calls; types]; library) == []
+end
+
+# The text of the error starts with the name of the type without its braces. Stock Julia writes the names of the fields behind it, and Giulia does not for any type.
+const FIELD_ERRORS = """
+    struct Holder
+        size::Int
+    end
+    function get_size(value)
+        return value.size
+    end
+    function names_type(value, name::String)::Bool
+        try
+            return get_size(value) == 0
+        catch exception
+            return startswith(sprint(showerror, exception), string("FieldError: type ", name, " has no field `size`"))
+        end
+    end
+    """
+
+@testset "the name of the type in the text of a `FieldError`" begin
+    calls = ["string(names_type((1, 2), \"Tuple\"))", "string(names_type((a = 1,), \"NamedTuple\"))", "string(names_type((a = 1, b = (2, \"x\")), \"NamedTuple\"))", "string(names_type(NamedTuple(), \"NamedTuple\"))",
+             "string(names_type(\"a\", \"String\"))", "string(names_type((a = 1,), \"@NamedTuple\"))"]
+    library = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "fold.gl", "number.gl", "list.gl", "range.gl", "array.gl", "function.gl", "text.gl", "character.gl",
+                                            "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl"]), "\n") * "\n" * TEXT_FUNCTIONS
+    @test find_call_differences(FIELD_ERRORS, calls; library) == []
+end
+
 @testset "the type of a tuple with a `Val` ends the run, and no catch takes this end" begin
     calls = ["catch_text(() -> $call)" for call in ("typeof(hide((Val(:a), 1)))", "make_box(hide((1, Val(2))))", "make_list(hide((Val(:a), 1)))", "[hide((Val(:a), 1))]", "typeof(hide((a = (Val(:a),),)))", "hide((Val(:a), 1)).name")]
     text, runs = make_call_program(TUPLE_TYPES, calls)
