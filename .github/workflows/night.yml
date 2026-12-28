@@ -119,6 +119,19 @@ jobs:
         run: |
           [ -f output.txt ] || exit 0
           if [ "$KIND" = faults ]; then head -c 900000 output.txt; else echo '```'; head -c 900000 output.txt; echo '```'; fi >> "$GITHUB_STEP_SUMMARY"
+      # The last job counts the rounds of each known cause from these files.
+      - name: The known causes of the rounds
+        if: ${{ !cancelled() && steps.rounds.outcome != 'skipped' }}
+        shell: bash
+        run: grep '^known cause ' output.txt > causes.txt || true
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.rounds.outcome != 'skipped' }}
+        with:
+          name: causes of ${{ matrix.name }}
+          path: causes.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
       # A step that did not start is a fault of GitHub or of the build, and the run after each push shows the build.
       - name: The issue
         if: ${{ !cancelled() && steps.rounds.outcome != 'success' && steps.rounds.outcome != 'skipped' }}
@@ -140,7 +153,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: causes of *
+          path: causes
       - name: The rounds of each known cause
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/report-known-causes.sh
+        run: .github/report-known-causes.sh causes

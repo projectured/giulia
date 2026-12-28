@@ -27,7 +27,7 @@ const SERVER_WITH_ERROR = "$SMALL_SERVER\nfunction count_usage_lines()\n    retu
 const MANY_FUNCTIONS = join("\nfunction add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:2000)
 
 # A seed names the version of the groups that make a block of machine code.
-const BLOCK_FILES = ["Llvm", "CodeBlock", "CallTable"]
+const BLOCK_FILES = ["Llvm", "CodeBlock", "CallTable", "FrameSizes"]
 
 "Make a clone whose server has the functions of a text."
 function make_small_clone(folder, text)

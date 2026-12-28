@@ -93,6 +93,8 @@ END
 - A test is a function without arguments whose name starts with `test_`. It passes if it returns `true`.
 - `store/giulia test agent-a` prints the results of all tests. `store/giulia explain agent-a test_get_total` explains why a test does not pass: it shows the first call that returns something
   different than in the last program in which the test passed.
+- If an executable of `build` stops with an error, the last line on its standard error ends with numbers, such as `calls 512:1a 77:3f`. Save its standard error to a file, and
+  `store/giulia explain-fault shop < error.txt` names the calls that were active.
 - `store/giulia start agent-a work` starts an instance called `work`, which keeps variables like a REPL. `store/giulia evaluate work 'items = make_sample_cart()'` runs code in it and
   prints the value. For several lines of code, use `store/giulia evaluate work - <<'END'`. The code is stopped after 10 seconds, or after 60 seconds if you add `--time 60` at the end of
   the command. What the code prints is in the field `output`.

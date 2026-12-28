@@ -280,6 +280,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
         if value.type != 0 && is_shared_type(checker.program.names, value.type)
             variable = add_variable!(inner, value.name, get_shared_content(checker.program.names, value.type))
             inner.box_scopes[variable] = GIVEN_BOX
+            inner.written_types[variable] = checker.written_types[value.target]
         else
             add_variable!(inner, value.name, value.type)
         end

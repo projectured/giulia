@@ -1,0 +1,380 @@
+# The type of the elements of an array without a written type, such as `[a, b]`.
+#
+# Julia gives such an array one type for all its values, as `promote_type` finds it from the first value to the last one:
+#
+#     [1, 2.5]                   Vector{Float64}               two types of numbers have the type to which an operation changes them
+#     [[1], [2.5]]               Vector{Vector{Float64}}       so do the elements of two arrays, when one of the arrays has this type already; else the array holds each `Vector`
+#     [:a => 1, :b => "x"]       Vector{Pair{Symbol,Any}}      and the two parts of two pairs
+#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union
+#     [Circle(1), Square(2)]     Vector{Shape}                 two other types have the nearest type above both, as `typejoin` finds it, which is `Any` for a number and a text
+#     [Box(1), Box("a")]         Vector{Box}
+#     [(1, "a"), (2.5, "b")]     Vector{Tuple{Real,String}}    two tuples join part by part, and no number changes there
+#
+# Each value then changes into the type of the elements, as in `Shape[a, b]`. When only the run knows the type of a value, `runtime/PromotedType.h` finds the type of the elements by the same
+# rules, and the compiler gives the checker a type above each type that the run can find.
+
+# Julia has a type for the values of the array that no program can write here: the type of two tuples with the same names, and the type of two ranges.
+const NO_ELEMENT_TYPE = -1
+
+# The type of the elements of an array with values of some types, or `NO_ELEMENT_TYPE`. With `is_limit_type`, it is above each type that the run can find for values of these types.
+function find_element_type(program::Program, types::Vector{Int}, is_limit_type::Bool)
+    element = types[1]
+    for index in 2:length(types)
+        if element != NO_ELEMENT_TYPE
+            element = promote_types(program, element, types[index], is_limit_type)
+        end
+    end
+    return element
+end
+
+# The type of the elements for two types, `promote_type` of Julia. With `is_limit_type`, it is above the type of each two values of these types.
+function promote_types(program::Program, type::Int, other::Int, is_limit_type::Bool)::Int
+    names = program.names
+    if type == other && (!is_limit_type || is_unknown_type(names, type) || is_exact_type(program, type))
+        return type
+    end
+    if !is_limit_type && is_subtype(program, type, other)
+        return other
+    elseif !is_limit_type && is_subtype(program, other, type)
+        return type
+    end
+    members = Int[]
+    has_nothing = false
+    # Julia changes no value for a union of more types beside `Nothing`, which is the type of the elements of another array here.
+    has_union = false
+    for given in [type, other]
+        count = length(members)
+        for member in list_union_members(names, given)
+            if member == NAME_NOTHING_TYPE
+                has_nothing = true
+            else
+                push!(members, member)
+            end
+        end
+        has_union = has_union || length(members) > count + 1
+    end
+    if length(members) == 0
+        return NAME_NOTHING_TYPE
+    end
+    promoted = members[1]
+    if is_limit_type
+        promoted = promote_members(program, promoted, promoted, true)
+    end
+    for index in 2:length(members)
+        if promoted != NO_ELEMENT_TYPE && has_union && !is_limit_type
+            promoted = find_nearest_type(program, promoted, members[index], false)
+        elseif promoted != NO_ELEMENT_TYPE
+            promoted = promote_members(program, promoted, members[index], is_limit_type)
+        end
+    end
+    if !has_nothing || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
+        return promoted
+    end
+    return make_union_type(names, [promoted, NAME_NOTHING_TYPE])
+end
+
+# The types in a union, or the type itself. For the type of a type parameter, it is its limit.
+function list_union_members(names::TextTable, type::Int)
+    if is_unknown_type(names, type)
+        return get_member_types(names, get_unknown_limit(names, type))
+    end
+    return get_member_types(names, type)
+end
+
+# The same for two types that are no unions.
+function promote_members(program::Program, type::Int, other::Int, is_limit_type::Bool)::Int
+    names = program.names
+    if has_pair_name(program, type) && get_type_name(names, type) == get_type_name(names, other)
+        return promote_pair_types(program, type, other, is_limit_type)
+    elseif is_limit_type
+        return find_nearest_type(program, type, other, true)
+    elseif is_real_type(type) && is_real_type(other)
+        return find_common_number_type(type, other)
+    elseif type == NAME_BOOL && is_subtype(program, other, NAME_NUMBER)
+        return other                         # also for a struct of the program below `Number`
+    elseif other == NAME_BOOL && is_subtype(program, type, NAME_NUMBER)
+        return type
+    elseif is_vector_type(names, type) && is_vector_type(names, other)
+        element = get_element_type(names, type)
+        other_element = get_element_type(names, other)
+        promoted = promote_types(program, element, other_element, false)
+        if promoted == element
+            return type
+        elseif promoted == other_element
+            return other
+        end
+        return NAME_VECTOR
+    end
+    joined = find_nearest_type(program, type, other, false)
+    if joined != type && joined != other && joined != NO_ELEMENT_TYPE && has_range_name(program, joined)
+        return NO_ELEMENT_TYPE
+    end
+    return joined
+end
+
+# Whether a type is `Pair{A,B}` of the library, also one that leaves a part open.
+function has_pair_name(program::Program, type::Int)
+    return is_pair_type(program, type) || is_open_pair_type(program, type)
+end
+
+# Whether a value of a type can be a pair.
+function can_be_pair(program::Program, type::Int)
+    for member in list_union_members(program.names, type)
+        if member == NAME_ANY || has_pair_name(program, member)
+            return true
+        end
+    end
+    return false
+end
+
+# The name `Pair` of the library, or 0 for a program without it. The method for `a => b` has it in its written result type.
+function find_library_pair(program::Program)
+    names = program.names
+    for method in find_possible_methods(program, get_slot!(names, NAME_PAIR, [NAME_ANY, NAME_ANY]))
+        tree = ask_tree(program, method)
+        if tree.kind == NODE_FUNCTION && tree.children[2].kind == NODE_NAME
+            name = get_type_name(names, tree.children[2].name)
+            if has_pair_name(program, name)
+                return name
+            end
+        end
+    end
+    return 0
+end
+
+# Whether a type has the name of a type of ranges. Two ranges of different types change into one type in Julia.
+function has_range_name(program::Program, type::Int)
+    text = ask_shown_name(program, get_type_name(program.names, type))
+    return text == "UnitRange" || text == "StepRange" || text == "OneTo" || text == "AbstractUnitRange" || text == "OrdinalRange" || text == "AbstractRange"
+end
+
+# The type for two types of pairs, whose parts have a type each. A part of an open type gives the limit of the part.
+function promote_pair_types(program::Program, type::Int, other::Int, is_limit_type::Bool)::Int
+    names = program.names
+    parts = get_type_parts(names, type)
+    others = get_type_parts(names, other)
+    promoted = Int[]
+    for index in 1:2
+        part = get_pair_part(names, parts, index)
+        other_part = get_pair_part(names, others, index)
+        if is_limit(names, part) || is_limit(names, other_part) || is_limit_type && part != other_part
+            push!(promoted, make_limit(names, promote_types(program, get_part_limit(names, part), get_part_limit(names, other_part), true)))
+        else
+            found = promote_types(program, part, other_part, false)
+            if found == NO_ELEMENT_TYPE
+                return NO_ELEMENT_TYPE
+            end
+            push!(promoted, found)
+        end
+    end
+    return make_braces_type(names, get_type_name(names, type), promoted)
+end
+
+# What stands at a place in the braces of a pair type, which can leave its last parts open.
+function get_pair_part(names::TextTable, parts::Vector{Int}, index::Int)
+    if index > length(parts)
+        return make_limit(names, NAME_ANY)
+    elseif is_unknown_type(names, parts[index])
+        return make_limit(names, get_unknown_limit(names, parts[index]))
+    end
+    return parts[index]
+end
+
+# The type of a part in braces, or the type of its limit.
+function get_part_limit(names::TextTable, part::Int)
+    if is_limit(names, part)
+        return get_limit_type(names, part)
+    end
+    return part
+end
+
+# The nearest type above two types, `typejoin` of Julia. With `is_limit_type`, it is above that of each two values of these types: two values of the type `Box{<:Shape}` have the type `Box`,
+# because `Box{Circle}` and `Box{Square}` are both below `Box{<:Shape}`, and Julia joins no parts in braces.
+function find_nearest_type(program::Program, type::Int, other::Int, is_limit_type::Bool)::Int
+    names = program.names
+    if is_limit_type
+        type = widen_open_parts(program, type)
+        other = widen_open_parts(program, other)
+    end
+    if is_subtype(program, type, other)
+        return other
+    elseif is_subtype(program, other, type)
+        return type
+    elseif holds_tuples(names, type) && holds_tuples(names, other)
+        return join_tuple_values(program, type, other, is_limit_type)
+    elseif holds_tuples(names, type) || holds_tuples(names, other)
+        return NAME_ANY
+    end
+    above = fill_open_parts(program, other)
+    current = fill_open_parts(program, type)
+    while current != NAME_ANY
+        found = find_type_above(program, above, get_type_name(names, current))
+        if found != 0
+            return join_type_parts(names, current, found)
+        end
+        current = find_next_supertype(program, current)
+    end
+    return NAME_ANY
+end
+
+# The type right above a type that is no tuple and no union, or `Any`.
+function find_next_supertype(program::Program, type::Int)
+    names = program.names
+    if is_function_type(names, type)
+        return NAME_FUNCTION_TYPE
+    elseif is_vector_type(names, type)
+        return make_abstract_vector_type(names, get_element_type(names, type))
+    elseif type == NAME_FUNCTION_TYPE || is_address_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY
+        return NAME_ANY
+    elseif is_plain_type(type) || is_language_supertype(type)
+        return get_language_supertype(type)
+    end
+    return ask_supertype(program, type)
+end
+
+# The type with the parts that two types with the same name have both. The other parts stay open: `AbstractBox{Int}` is above a `Box{Int}` and a `Crate{Int}`, and `Box` above a `Box{Int}` and
+# a `Box{String}`.
+function join_type_parts(names::TextTable, type::Int, other::Int)
+    if type == other && !names_unknown_type(names, type)
+        return type
+    end
+    parts = get_type_parts(names, type)
+    others = get_type_parts(names, other)
+    joined = Int[]
+    for index in 1:length(parts)
+        if parts[index] == others[index] && !names_unknown_type(names, parts[index])
+            push!(joined, parts[index])
+        else
+            push!(joined, make_limit(names, NAME_ANY))
+        end
+    end
+    return make_braces_type(names, get_type_name(names, type), joined)
+end
+
+# A type above the nearest type of each two values of a type: `Box` for `Box{<:Shape}`, `Any` for a union, and the same for each part of a tuple.
+function widen_open_parts(program::Program, type::Int)::Int
+    names = program.names
+    if is_unknown_type(names, type)
+        return widen_open_parts(program, get_unknown_limit(names, type))
+    elseif is_union_type(names, type)
+        members = get_member_types(names, type)
+        widened = members[1]
+        for member in members
+            widened = find_nearest_type(program, widened, member, true)
+        end
+        return widened
+    elseif is_named_tuple_type(names, type) && !is_exact_type(program, type)
+        return NAME_NAMED_TUPLE
+    elseif is_named_tuple_type(names, type) || type == NAME_TUPLE
+        return type
+    elseif holds_tuples(names, type)
+        parts = read_tuple_parts(names, type)
+        for index in 1:length(parts.types)
+            parts.types[index] = widen_open_parts(program, parts.types[index])
+        end
+        if parts.repeated != 0
+            parts.repeated = widen_open_parts(program, parts.repeated)
+        end
+        return make_joined_tuple(names, parts)
+    elseif has_braces(names, type) && leaves_part_open(program, type) || names_unknown_type(names, type)
+        return join_type_parts(names, fill_open_parts(program, type), fill_open_parts(program, type))
+    end
+    return type
+end
+
+# The type of two tuples, whose parts join one by one. When one of them has more parts, the last part of the type repeats: `Tuple{Int,Vararg{Int}}` for `Tuple{Int}` and `Tuple{Int,Int}`.
+function join_tuple_values(program::Program, type::Int, other::Int, is_limit_type::Bool)::Int
+    names = program.names
+    if is_named_tuple_type(names, type) && is_named_tuple_type(names, other)
+        # Julia keeps the names or the types that both have, as in `NamedTuple{(:a,)}`.
+        if !is_limit_type && (has_same_names(names, type, other) || get_parts_tuple(names, type) == get_parts_tuple(names, other))
+            return NO_ELEMENT_TYPE
+        end
+        return NAME_NAMED_TUPLE
+    elseif is_named_tuple_type(names, type) || is_named_tuple_type(names, other) || type == NAME_NAMED_TUPLE || other == NAME_NAMED_TUPLE
+        return NAME_ANY
+    end
+    parts = read_tuple_parts(names, type)
+    others = read_tuple_parts(names, other)
+    if count_written_parts(parts) > count_written_parts(others)
+        shorter = others
+        others = parts
+        parts = shorter
+    end
+    is_shorter = count_written_parts(parts) < count_written_parts(others)
+    count = length(parts.types)
+    if !is_shorter && parts.repeated != 0
+        count = count + 1
+    end
+    joined = TupleParts(Int[], 0)
+    for place in 1:count
+        push!(joined.types, find_nearest_type(program, get_part_type_at(parts, place), get_part_type_at(others, place), is_limit_type))
+    end
+    if is_shorter
+        joined.repeated = parts.repeated
+        for place in (count + 1):count_written_parts(others)
+            joined.repeated = join_first_type(program, joined.repeated, get_part_type_at(others, place), is_limit_type)
+        end
+    elseif parts.repeated != 0 || others.repeated != 0
+        joined.repeated = pop!(joined.types)
+    end
+    if has_number(joined.types, NO_ELEMENT_TYPE) || joined.repeated == NO_ELEMENT_TYPE
+        return NO_ELEMENT_TYPE
+    end
+    return make_joined_tuple(names, joined)
+end
+
+# The nearest type above two types, where the first one can be 0 for no type.
+function join_first_type(program::Program, type::Int, other::Int, is_limit_type::Bool)
+    if type == 0
+        return other
+    elseif type == NO_ELEMENT_TYPE
+        return type
+    end
+    return find_nearest_type(program, type, other, is_limit_type)
+end
+
+# The number of the parts that the text of a tuple type has. The part that repeats counts as one.
+function count_written_parts(parts::TupleParts)
+    if parts.repeated != 0
+        return length(parts.types) + 1
+    end
+    return length(parts.types)
+end
+
+# The tuple type with some parts. `Tuple{Vararg{Any}}` is `Tuple`.
+function make_joined_tuple(names::TextTable, parts::TupleParts)
+    if parts.repeated == NAME_ANY && length(parts.types) == 0
+        return NAME_TUPLE
+    end
+    types = copy(parts.types)
+    if parts.repeated != 0
+        push!(types, make_repeated_part(names, parts.repeated))
+    end
+    return make_tuple_type(names, types)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- a change in the run
+
+# The slot of `%placed` for an array whose type the run process finds, or 0 when no value of it needs a method of `convert`. In an array without a written type, only one of two arrays and one
+# of two pairs can need it, because the run process changes a number itself.
+function find_array_change(program::Program, node::Node)
+    if node.kind == NODE_TYPED_ARRAY
+        return find_list_change(program, node.children)
+    end
+    array_count = 0
+    pair_count = 0
+    for child in node.children
+        type = get_argument(child).type
+        if type != 0 && can_meet(program, type, NAME_VECTOR)
+            array_count = array_count + 1
+        end
+        if type != 0 && can_be_pair(program, type)
+            pair_count = pair_count + 1
+        end
+    end
+    if array_count < 2 && pair_count < 2
+        return 0
+    end
+    return find_list_change(program, node.children)
+end

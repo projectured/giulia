@@ -8,7 +8,7 @@ const NODE_LIST = 4
 const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type. An argument of a
                                              # closure such as `(a, b)` has the name 0, its type, a `NODE_NONE`, and its names as a `NODE_TUPLE`
 const NODE_BLOCK = 6
-const NODE_ASSIGNMENT = 7                    # what gets the value: a variable, a field or an element; and the value
+const NODE_ASSIGNMENT = 7                    # what gets the value: a variable, a field or an element; the value; and in `name::Type = value`, the type
 const NODE_IF = 8                            # the condition, and two blocks; `name` is `||` for `condition || statement`, `&&` for
                                              # `condition && statement`, and 0 for an `if`
 const NODE_RETURN = 9                        # the value, or no child; `name` is `nothing` at the end of a made function, and else 0

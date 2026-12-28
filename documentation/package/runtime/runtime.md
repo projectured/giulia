@@ -191,13 +191,13 @@ The process keeps a table of the types that it knows, by the name before the bra
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
-- **`make_type` keeps the last types that it gave,** by the address of the form and the types of the type parameters. A loop that makes the same types again reads no form, which takes about half of the
+- **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
 - **An element of a new array and a field that a `new` leaves out** are 0, or `nothing` when the type is a union with `Nothing` and no type of the union is or holds an address in Julia. Only the run knows the type, so
   `has_no_address` asks the descriptions, as the function with this name in [Checker.gl](../../../compiler/Checker.gl) asks the types.
-- **The two files `TypeMatch.h` and `MadeType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code runs one time
-  for each list of types.
+- **`TypeMatch.h`, `MadeType.h`, `JoinedType.h` and `PromotedType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code
+  runs one time for each list of types. The type of an array `[a, b]` is found again for each array with values of two types.
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **The names of the made types have at most 16 MB together,** because the name of `Two{T,T}` is two times as long as that of `T`, and the memory of these names is outside of the memory limit of a run. The name that
   passes this limit ends the run in the same way. The reason says which of the two limits it is: "the run made more than 65536 types" or "the run made types whose names have more than 16 MB".
@@ -206,6 +206,18 @@ with the name `Box` looks: the calls of its values, the limits of the type param
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
 - **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
 - **A row in the record of a test** never has a made type, because the next process gives the number to another type. The next run makes this selection again.
+
+#### The exact type of a tuple
+
+A tuple in the place of an open type holds the type of each part, and no number of its own type ([decision 151](../../design/architecture-decisions.md#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). `find_exact_type` in
+[MadeType.h](../../../runtime/MadeType.h) gives this number from the types of the parts, and makes the type when no text of the program names it. Three places ask for it:
+
+- **`typeof(value)`** asks with the question `TYPE_QUESTION_OF_VALUE` when the value is a tuple.
+- **A general code whose type parameter stands for such a tuple** asks at its start with `TYPE_QUESTION_SELECTED`. The address of its list has the lowest bit set (`TUPLE_LIST_MARK`). `complete_selected_types` takes the types of the selection and the
+  values of the call, finds the exact types of the tuples, and gives the address of the list for these types. The process keeps this list like each other one.
+- **A name that no part has** throws a `FieldError` with this type, when the program of the run can not change.
+
+A made type of a struct or of a tuple with names has the names of its fields too, so `fieldnames(typeof(value))` and `hasfield(typeof(value), name)` find them (`find_made_fields`).
 
 A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds in the table, and stops when a word or the name is not that of the compiler. The random rounds
 `type-parameters` use it.
@@ -433,8 +445,8 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
 - **No list** has a run that ends in another way: at a limit of the language, a broken declaration, the time limit or a crash. A full stack in a function of a C library has none either, because the
   walk knows no frame of such a function.
 - **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more. The code of a request is in no list, because it is no method.
-- **An executable, the server itself and a run for `explain`** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
-  does not have the code of the walk, because only `open_program` of the code file of a store names it.
+- **The server itself and a run for `explain`** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. **An executable** has only the sizes of the frames, and it writes the calls as numbers
+  ([executable.md](executable.md#the-calls-that-waited-at-a-fault)). Its run process does not have the code of the walk here, because only `open_program` of the code file of a store names it.
 
 ## A program that runs
 
@@ -542,6 +554,8 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
+| [JoinedType.h](../../../runtime/JoinedType.h) | a part of `Machine.c`: the nearest type above two types that only the run knows, as `typejoin` of Julia |
+| [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
 | [SymbolText.h](../../../runtime/SymbolText.h) | the classes of the characters in a name and in an operator, and the operators with a sign of ASCII, from the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |

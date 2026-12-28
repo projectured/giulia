@@ -386,7 +386,7 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
-        return parent.children[2] === node
+        return parent.children[1] !== node   # the value, or the type of `name::Type = value`
     elseif node.kind == NODE_NAME && parent.kind == NODE_PARAMETERS
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL

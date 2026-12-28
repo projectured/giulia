@@ -416,6 +416,73 @@ end
     end
 end
 
+"The program of the compiler after some whole texts, one after the other, and how many questions about functions the last one asked."
+function set_whole_texts(texts...)
+    bound = Compiler.make_bound_program(Compiler.make_program())
+    first = 0
+    for (number, text) in enumerate(texts)
+        first = length(bound.program.answered) + 1
+        Compiler.start_edit!(bound, UInt64(number), 100 * number)
+        Compiler.set_whole_text!(bound, "# group main.gl\n\n" * text, "")
+        Compiler.finish_edit!(bound)
+    end
+    questions = [bound.program.questions[number] for number in bound.program.answered[first:end]]
+    return bound, count(question -> question.kind == Compiler.ASK_FUNCTION, questions)
+end
+
+"Why an edit is refused, and for each method its content, its result type and its errors. Each number of a thing is its name, and a field has the name of its struct in front."
+function describe_methods(bound)
+    names = bound.program.names
+    get_name(thing) = thing.name == 0 ? "?" : Compiler.get_text(names, thing.name)
+    get_long_name(thing) = Compiler.is_field(thing) ? "$(thing.owner == 0 ? "" : get_name(bound.things[thing.owner]))!$(get_name(thing))" : get_name(thing)
+    long_names = Dict(Compiler.get_text(names, thing.number) => get_long_name(thing) for thing in bound.things if thing.number != 0)
+    show(text) = replace(replace(text, r"var\"(~[0-9a-z]{10})\"" => s"\1"), r"~[0-9a-z]{10}" => number -> get(long_names, number, number))
+    methods = Tuple[]
+    for thing in bound.things
+        thing.kind == Compiler.NODE_FUNCTION || continue
+        answer = Compiler.read_function_answer(bound.program, Compiler.ask(bound.program, Compiler.ASK_FUNCTION, thing.slot))
+        push!(methods, (show(thing.content), answer.result_type == 0 ? "" : show(Compiler.get_text(names, answer.result_type)), show.(String[message for message in answer.error_messages])))
+    end
+    return show(bound.fault), sort!(methods)
+end
+
+# In a whole text, `shape.size` has no number. A method that did not change keeps the number of its field, and the edit does not check it.
+@testset "a method keeps the numbers of its fields in a whole text" begin
+    circle, label = "struct Circle\n    size::Int\nend\n", "struct Label\n    size::Int\nend\n"
+    make(body, result = "") = "function make_shape(flag::Bool)$result\n    $body\nend\n"
+    either(other) = "if flag\n        return Circle(1)\n    end\n    return $other"
+    get_size = "# The size.\nfunction get_size(flag::Bool)\n    requires(make_shape(flag).size > 0)\n    return make_shape(flag).size\nend\n"
+    others = "function test_size()\n    return get_size(true)\nend\n\nfunction has_size()\n    return hasfield(Circle, :size)\nend\n"
+    join_text(first, second, method, last = "") = join((first, second, method, get_size, others, last), "\n")
+    start = join_text(circle, label, make("return Circle(1)"))
+    bound, count = set_whole_texts(start, start)
+    @test count == 0 && describe_methods(bound) == describe_methods(set_whole_texts(start)[1])
+    @test any(method -> contains(method[1], "make_shape(flag).Circle!size"), describe_methods(bound)[2])
+    # One other method. The edit reads a method with another comment as a new one, so its fields get their numbers after a first check.
+    @test set_whole_texts(start, replace(start, "return get_size(true)" => "return get_size(false)"))[2] == 1
+    @test set_whole_texts(start, replace(start, "# The size." => "# Its size."))[2] == 2
+    cases = ["another struct" => join_text(circle, label, make("return Label(1)")),
+             "a union of two structs" => join_text(circle, label, make(either("Label(2)"))),
+             "a written union of two structs" => join_text(circle, label, make("return Circle(1)", "::Union{Circle,Label}")),
+             "a value of Any" => join_text(circle, label, make("return Circle(1)", "::Any")),
+             "a union with nothing" => join_text(circle, label, make(either("nothing"))),
+             "a written union with nothing" => join_text(circle, label, make("return Circle(1)", "::Union{Circle,Nothing}")),
+             "the field gets another name, and a new one has the old name" => join_text("struct Circle\n    width::Int\n    size::String\nend\n", label, make("return Circle(1, \"a\")")),
+             "the field gets another type" => join_text("struct Circle\n    size::String\nend\n", label, make("return Circle(\"a\")")),
+             "the field goes away" => join_text("struct Circle\n    width::Int\nend\n", label, make("return Circle(1)")),
+             "the struct goes away" => join_text("", label, make("return Label(1)")),
+             "a function of its own for the fields" => join_text(circle, label, make("return Circle(1)"), "function Base.getproperty(circle::Circle, name::Symbol)\n    return \"own\"\nend\n"),
+             "the struct gets a type parameter" => join_text("struct Circle{T}\n    size::T\nend\n", label, make("return Circle(1)")),
+             "a tuple with names" => join_text(circle, label, make("return (size = 1, other = 2)")),
+             "a value with an error" => join_text(circle, label, make("return Circle(1, 2)")),
+             "a value of another type" => join_text(circle, label, make("return 1"))]
+    for (name, text) in cases
+        @test (name, describe_methods(set_whole_texts(start, text)[1])) == (name, describe_methods(set_whole_texts(text)[1]))
+        # The way back gives the start again.
+        @test (name, describe_methods(set_whole_texts(start, text, start)[1])) == (name, describe_methods(set_whole_texts(start)[1]))
+    end
+end
+
 @testset "a whole text gives the program of this text" begin
     # The comparison reads the line of a function with a set as its line without a set.
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")

@@ -120,6 +120,8 @@ struct IterableStatePairs₈₇₉₃{S}
     itr₈₈₀₂::S
 end
 
+function pairs₈₇₉₄ end
+
 function pairs₈₇₉₄(text::S)::IterableStatePairs{S} where {S<:AbstractString}
     return IterableStatePairs{S}(text)
 end

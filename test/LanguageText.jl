@@ -631,3 +631,27 @@ function read_compiler_definitions()
     end
     return texts
 end
+
+"A function that gives the memory that only the process of the run has, in kB: the line `Private_Dirty:` of a file of Linux."
+const PRIVATE_MEMORY_FUNCTION = """
+    const LIBC = "libc.so.6"
+    function read_private_memory()
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/smaps_rollup", Int32(0))
+        bytes = Vector{UInt8}(undef, 4096)
+        count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4096)
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        index = 7
+        while !(bytes[index - 6] == UInt8('e') && bytes[index] == UInt8('y') && bytes[index + 1] == UInt8(':'))
+            index = index + 1
+        end
+        number = 0
+        for place in (index + 2):count
+            if bytes[place] == UInt8('k')
+                return number
+            elseif bytes[place] != UInt8(' ')
+                number = 10 * number + Int(bytes[place]) - 48
+            end
+        end
+        return -1
+    end
+    """

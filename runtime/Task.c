@@ -180,7 +180,7 @@ static const char **get_base(TaskRecord *record) { return (const char **)record 
 static void prepare_start(TaskRecord *record) {
     const char **frame = get_base(record);
     *frame = NULL;
-    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}};
+    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}, .before = 1};
     record->words.handler = &record->base;
     record->entry_stack = frame;
     *--frame = begin_task;

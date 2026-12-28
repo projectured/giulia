@@ -174,9 +174,9 @@ ask_value(value, has_type) = "push!(texts, string(ismutable($value), \" \", isbi
     @test [(value, answer, julia_answer) for (value, answer, julia_answer) in zip(values, found, right) if answer != julia_answer] == []
 end
 
-# `typeof` takes no tuple whose type only the run knows, and `isbitstype` takes no type with a closure in it that has a variable of an open type.
-const OPEN_CLOSURES = filter(value -> occursin(r"make_(pair_)?reader\(", value) && !startswith(value, r"\(|\[|Slot"), ASKED_VALUES)
-const TYPED_VALUES = filter(value -> !startswith(value, r"\(|@NamedTuple") && !endswith(value, ").x") && !(value in OPEN_CLOSURES), ASKED_VALUES)
+# `isbitstype` takes no type with a closure in it that has a variable of an open type.
+const OPEN_CLOSURES = filter(value -> occursin(r"make_(pair_)?reader\(", value) && !startswith(value, r"\[|Slot"), ASKED_VALUES)
+const TYPED_VALUES = filter(value -> !(value in OPEN_CLOSURES), ASKED_VALUES)
 const VALUE_BITS_PROGRAM = """
     $(VALUE_TYPE_PROGRAM)@noinline function ask_open_bits(value)::String
         return string(isbitstype(typeof(value)), " ", isbits(value))

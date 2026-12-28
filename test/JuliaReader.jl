@@ -451,6 +451,10 @@ function describe_statement(statement)
             check(!isempty(args[1].args))
             places = [place isa Symbol ? describe_part_name(place) : describe_place(place) for place in args[1].args]
             return join_parts("=", join_parts("tuple", places...), describe_value(args[2]))
+        elseif Meta.isexpr(args[1], :(::), 2) && args[1].args[1] isa Symbol
+            name, type = args[1].args
+            check(!all(==('_'), string(name)))
+            return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
         return join_parts("=", describe_place(args[1]), describe_value(args[2]))
     elseif head in (:if, :elseif)

@@ -242,7 +242,8 @@ const QUERY_ADD_LINE = 130
 const QUERY_COUNT_LINE_CHANGES = 131
 const QUERY_TAKE_CHANGES = 132
 const QUERY_LINE_STARTS = 133
-const QUERY_COUNT = 133
+const QUERY_BLOCK_SIZE = 134
+const QUERY_COUNT = 134
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

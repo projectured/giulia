@@ -1,7 +1,7 @@
 # The random comparisons of the executables: a file gives the result of the code of the tests, it prints what stock Julia prints, and a build with kept code
 # gives the bytes of a build that compiles all again.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
+load_helpers("CallTableUse", "LanguageComparison", "LanguageRun", "LanguageText", "InstanceUse", "NewServerUse", "RandomLanguageProgram")
 
 # The start function of each random program: it calls `run_<k>` with a text and writes the result.
 const START_RUN = """
@@ -130,14 +130,42 @@ function find_printed(julia_module, name, argument, result::CallResult, output)
     return is_same(expected, result) ? printed : result.outcome == Giulia.passed ? chopsuffix(output, result.text) : output
 end
 
+"The text of the test that calls `run_<k>` with an argument, and its name."
+make_call_test(name, place) = "function test_$(name)_$place()\n    return $name($(repr(CALL_ARGUMENTS[place]))) == \"\"\nend\n"
+find_call_test(name, argument) = "test_$(name)_$(findfirst(==(argument), CALL_ARGUMENTS))()"
+
+"""
+Whether `giulia explain-fault` gives the calls that the same call has in a test. The outermost call is another function there. Where a `catch` threw the exception again,
+the file does not have the calls in the middle. The first call behind them is then the `rethrow()` in the function with the `catch`, and a test has the call that failed there. Of a long list both have only the first and the last calls, but not the same number of them.
+A test has no calls when the fault is no exception, as at a selection that needs a method that only Julia has. Then the test must have used the function of each call.
+"""
+function has_same_fault_calls(answer, problem)
+    if haskey(answer, "calls") && !haskey(problem, "calls")
+        methods = [call["method"] for call in answer["calls"][1:end-1]]
+        return !haskey(problem, "exception") && !isempty(methods) && methods ⊆ problem["used"]
+    end
+    haskey(answer, "calls") == haskey(problem, "calls") || return false
+    haskey(answer, "calls") || return length(get(answer, "tasks", [])) == length(get(problem, "tasks", []))
+    list_calls(entry) = [(call["method"], get(call, "expression", "")) for call in entry["calls"][1:end-1]]
+    found, expected = list_calls(answer), list_calls(problem)
+    is_long = haskey(answer, "more_calls") || haskey(problem, "more_calls")
+    known = min(get(answer, "unknown_calls_after", is_long ? 8 : length(found)), length(found))
+    haskey(answer, "unknown_calls_after") || is_long || return found == expected
+    rest = is_long ? min(4, length(found) - known) : length(found) - known
+    length(expected) >= max(known, rest) && found[1:known] == expected[1:known] || return false
+    is_same_call(one, other, index) = haskey(answer, "unknown_calls_after") && index == 1 ? first(one) == first(other) : one == other
+    return all(is_same_call.(found[end-rest+1:end], expected[end-rest+1:end], 1:rest))
+end
+
 """
 Build a file for `count` random programs, and run each `run_<k>` with each argument through it and with the code of the tests. Return how many calls ended
-alike, how many differ, how many stopped at the memory, whose limit differs, and how many printed. What a file prints comes from stock Julia. With the variable `GIULIA_EXECUTABLES`, write each file into this folder,
+alike, how many differ, how many stopped at the memory, whose limit differs, how many printed, and how many faults had the same names as a test in `giulia explain-fault`. A file whose sizes of the frames are not
+those of the tables in the store counts as a difference. What a file prints comes from stock Julia. With the variable `GIULIA_EXECUTABLES`, write each file into this folder,
 with a line in `<round>.calls` for each call, and its output and error output in files of their own. Each round has its own list, because a file that
 two processes open with `"a"` can lose a line: Julia goes to its end once, and does not use `O_APPEND`.
 """
 function compare_executables(random, count)
-    calls = different = memory = printing = 0
+    calls = different = memory = printing = named = 0
     folder_of_files = get(ENV, "GIULIA_EXECUTABLES", "")
     round = rand(random, UInt32)
     mktempdir() do folder
@@ -160,13 +188,21 @@ function compare_executables(random, count)
                 end
                 program = read_edit_program(answer)
                 isempty(folder_of_files) || cp(path, joinpath(folder_of_files, name_of_file); force = true)
+                _, frame_faults = compare_frame_sizes(path, folder)
+                if !isempty(frame_faults)
+                    different += 1
+                    println("The sizes of the frames differ from the tables of the store: $(first(frame_faults, 5))\nin the program:\n$text\n")
+                end
                 compiled = compile_program(text)
                 program_calls = [("run_$run", argument) for run in 1:3 for argument in CALL_ARGUMENTS]
                 results = run_calls(compiled, program_calls)
                 julia_module = define_in_julia(program_text; is_interpreted = true)
+                send("set", branch; input = join(make_call_test("run_$run", place) for run in 1:3 for place in eachindex(CALL_ARGUMENTS)))
+                problems = Dict(problem["test"] => problem for problem in get(ask_json(send, "test", branch, "--all"), "problems", []))
                 for ((name, argument), result) in zip(program_calls, results)
                     calls += 1
-                    found = run_executable(path, name[end:end], argument)
+                    code, output, errors = run_executable(path, name[end:end], argument)
+                    found = (code, output, remove_fault_calls(errors))
                     if result.outcome == Giulia.stopped && startswith(result.text, "the run used ")
                         memory += 1
                         continue
@@ -178,10 +214,20 @@ function compare_executables(random, count)
                     if !is_same_end(found, expected, julia_module, name, argument)
                         different += 1
                         println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file must give: $(repr(expected))\nthe file: $(repr(found))\nin the program:\n$text\n")
-                    elseif !isempty(folder_of_files)
+                    elseif result.outcome == Giulia.stopped
+                        problem = get(problems, find_call_test(name, argument), nothing)
+                        answer = ask_json(send, "explain-fault", path; input = errors)
+                        if isnothing(problem) || answer["code"] != 0 || !has_same_fault_calls(answer, problem)
+                            different += 1
+                            println("The names of the calls of $name($(repr(argument))) differ.\na test: $problem\nthe file: $answer\nthe line: $errors\nin the program:\n$text\n")
+                        else
+                            named += 1
+                        end
+                    end
+                    if !isempty(folder_of_files)
                         call = "$name_of_file-$(name[end])-$(findfirst(==(argument), CALL_ARGUMENTS))"
                         write(joinpath(folder_of_files, "$call.output"), found[2])
-                        write(joinpath(folder_of_files, "$call.errors"), found[3])
+                        write(joinpath(folder_of_files, "$call.errors"), errors)
                         open(io -> println(io, join((call, name_of_file, name[end], findfirst(==(argument), CALL_ARGUMENTS), found[1]), '\t')),
                              joinpath(folder_of_files, "$round.calls"), "a")
                     end
@@ -190,7 +236,7 @@ function compare_executables(random, count)
             end
         end
     end
-    return (; calls, different, memory, printing)
+    return (; calls, different, memory, printing, named)
 end
 
 "The definitions of a program by their slots, as texts."
