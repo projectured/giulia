@@ -772,6 +772,15 @@ The branch got the changes of the branches that land before it (2026-12-28). Two
     `loads` compares their places.
   - **An operator alone as a part of a line.** The printer wrote `@m ! (a, b)` for `@m (!) (a, b)`, which both readers refuse. Each operator alone now stands in parentheses, as `(+)` did.
   - **A name that starts like a keyword,** such as `importé`. No name of a program has the letter `é`, but the error was about a missing value before `import`. It is about the letter now.
+- **A store of a clone did not find the files of the parser** (fault 285). The server reads them from the folder of the program that runs, and after its first start a store runs its own copy of
+  this program. The first start now copies the files into the store, as it copies the tools. The tests did not see it, because the server of the tests runs from the folder of its build, which has
+  the files. `CloneTest` merges the parser in the store of a clone.
+- **`@spawn` and `@threads` are macros of Julia too.** `Threads` exports them and `Base` does not, so they were not in the list of names that no macro can have. `@spawn f(x)` then got the error of
+  a macro that can not run yet, in place of the one that names `@async`.
+- **The comparison `own-errors` found an old fault, 283,** which `main` has too and which waits for its repair. A line `precompile` gets the warning "the code for these types has a step that
+  stops the run" when its own method has an error and a written result type, as `precompile(describe, (Cell{Int},))` for a `describe(cell::Cell{T})::String` that calls a missing function. The
+  question `is_line_code_blocked` looks only at errors in other functions. The fault has a line in [known-differences.tsv](../../test/known-differences.tsv), because the fixed seeds of a land
+  show it with the random programs of this branch.
 - **A program without a macro does not pay for the macros.** The first exact run had 2.5 to 3.8 % more instructions for `list`, `show`, `load` and `set --whole` of 10,000 functions. The causes: a search through all names of Julia for each
   definition, which is a binary search now, and walks through each definition for what only a call of a macro has. After the repair, the compiler needs 0.8 % fewer instructions for the same source than the compiler without the macros.
   With the other branches of the land, `set --whole` still needed 2.1 % more. Three more questions ran for each node or each definition: whether a node defines a thing, which compared more than one time, whether a block

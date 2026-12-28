@@ -25,6 +25,7 @@ database. The server in the language keeps all that somebody made in a store of 
 | `instances/` | in the language | the socket file of each instance |
 | `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)), and `runtime-version` with the version of `giulia` that it needs |
 | `tools/` | in the language | the tools of an agent from the clone that made the store. The first instance makes the branch `tools` of them. |
+| `parser/` and `compiler/` | in the language | the files of the parser for a program from the clone that made the store, which `parser/groups` names. A merge from the branch `giulia-parser` makes this branch of them. |
 
 ## What both forms share
 

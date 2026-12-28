@@ -51,7 +51,8 @@ giulia merge giulia-parser main --only parse_code --with-used
 ```
 
 - **The branch `giulia-parser` has the parser of the compiler itself.** Each merge from it first gives it the files beside the program `giulia`: the files of the compiler that read a text, and [Code.gl](../../../parser/Code.gl).
-  The file [parser/groups](../../../parser/groups) names them. The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
+  The file [parser/groups](../../../parser/groups) names them. A clone copies these files into its store at the first start, so the parser in a store always has the version of its server.
+  The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
   A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
 - **The program gets 1,345 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
