@@ -1,7 +1,9 @@
 # The options decide the code, and the facts make it faster
 
 > **Status (2026-12-28):** written after a discussion with the owner, and approved by the owner on the same day. Section 2 says which decisions are the owner's. All others are proposals of the
-> assistant, which the owner approved with the plan. No step is started, and each step starts only with the word of the owner.
+> assistant, which the owner approved with the plan. Each step starts only with the word of the owner. Step 4 is started, on the local branch `compiler-says-what-it-needs`.
+>
+> **The proofs (2026-12-28):** the owner asked for [section 4.4](#44-factschecks-the-compiler-proves-a-condition), for steps 10 and 11, and for their measures and risks. This part is not approved yet.
 
 ## 1. The goal
 
@@ -44,6 +46,7 @@ This plan answers two questions:
 | 7 | One module of LLVM for the whole program is an option, and it comes last. | the same |
 | 8 | An option turns off the checks of the language, such as the check of an index. | the owner, 2026-12-28: "Shouldn't there be an option to eliminate all runtime checks including requires, bound checks, etc?" The form `checks=all` or `none`, apart from `safety`, is a proposal of the assistant, and the owner answered "I would add these options". |
 | 9 | An option turns off the check for Ctrl-C. | the owner, 2026-12-28: "and also the loop check for ctrl-c, some programs don't need that" |
+| 10 | The compiler proves a condition or the check of an index when it can, and the code then leaves the check out. Without a proof, the check stays, and this is no error. The edits of an agent do not pay for it. | the owner, 2026-12-28: "so that a program can leave out a check that is always true". The use `facts=checks` in place of a new option is the preference of the owner. |
 
 The other decisions are proposals of the assistant.
 
@@ -68,7 +71,7 @@ The other decisions are proposals of the assistant.
 | `processor` | `native`, `x86-64` | exists, `native` | the instructions that LLVM can use |
 | `copies` | a count of nodes | the internal setting `copy limit`, 20 | how large a function can be so that its callers hold a copy of it |
 | `calls` | `table`, `direct` | `table` | whether a call reads the address of the function from the table |
-| `facts` | `none`, or a list of `calls` and `stack` | `none` | what the code does with the facts (section 4) |
+| `facts` | `none`, or a list of `calls`, `stack` and `checks` | `none` | what the code does with the facts (section 4) |
 | `record` | `on`, `off` | `on`; `off` only for the slots `select f(T)` | the marks that say which functions a test ran |
 | `passes` | `speed`, `size` | `speed`, the passes `default<O2>` of LLVM | what LLVM optimizes for |
 | `unit` | `function`, `program` | `function` | how much LLVM sees at one time |
@@ -89,8 +92,8 @@ The other decisions are proposals of the assistant.
 | | `safety` | `calls` | `facts` | `record` | `unit` |
 |---|---|---|---|---|---|
 | the tests and the edits of an agent, a running instance | 2 | `table` | `none` | `on` | `function` |
-| the server with its compiler | 2 | `direct` | `calls`, then `stack` | `off` | `function`, `program` after step 9 |
-| an executable that somebody gives to others | as the author wants, 2 without a word | `direct` | `calls,stack` | `off` | `function` |
+| the server with its compiler | 2 | `direct` | `calls`, then `stack` and `checks` | `off` | `function`, `program` after step 9 |
+| an executable that somebody gives to others | as the author wants, 2 without a word | `direct` | `calls,stack,checks` | `off` | `function` |
 
 The rows are a proposal for the use, and no new default of a command. Each row has `checks=all` and `interrupts=on`. Only the author of an executable can choose another value of these two.
 
@@ -99,7 +102,8 @@ The rows are a proposal for the use, and no new default of a command. Each row h
 - **A running instance** has `calls=table`, `facts=none`, `unit=function`, `checks=all` and `interrupts=on`. It takes edits, and a person must be able to stop a request. An edit writes one entry of the table, and a direct call does not read it. The same holds for
   `giulia run`.
 - **`facts=calls` needs `record=off`.** LLVM can then leave out a call whose result nobody uses. The mark of the called function would be missing, and an edit of it would not run the test again.
-- **The server** always has `checks=all`, because a wrong index could write wrong bytes into the store. It keeps `interrupts=on`.
+- **The server** always has `checks=all`, because a wrong index could write wrong bytes into the store. It keeps `interrupts=on`. With `facts=checks`, it leaves out only a check that the compiler has proven.
+- **`facts=checks` does not need `record=off`.** It leaves out comparisons of whole numbers and lengths, and no call of a method of the program.
 - **`interrupts=off` is refused for a program that needs the places of the check for something else.** `run_code` calls its hook there, and stops long code there. When threads come, a search for free memory stops them there.
 - **A program with `run_code`** ([a program runs new code in its own process](a-program-runs-new-code-in-its-own-process.md)) can have `calls=direct` and `facts`, because new code never replaces a finished
   function. Three rules hold for it:
@@ -194,6 +198,89 @@ One compile of the compiler needed 13.1 · 10⁹ instructions, and 48.1 · 10⁹
 
 **The early release of memory stays dropped.** The owner dropped it on 2026-12-24, mostly for this cost. The open arenas have the same goal and need no proof for each value.
 
+### 4.4 `facts=checks`: the compiler proves a condition
+
+The owner asked for this section on 2026-12-28. **(P)** marks a proposal of the assistant.
+
+**The problem.** A run makes a check each time, also when it can only be true.
+
+| Check | What it costs today |
+|---|---|
+| the conditions of the compiler: `requires` at level 1, `provides` and `maintains` at level 2 | 0.3 % of the instructions with 79 conditions, on 2026-12-20. On the branch of step 4, on 2026-12-28, 1.6 % in the first round of a run and 0.6 % for two rounds; the searches for free memory alone move these numbers by about 1.3 %. The file of the compiler has 4,024,673 bytes at level 2 and 3,602,913 at level 0. |
+| an index, at each level | a comparison and a jump for each use. The jump is a second way out of a loop, so LLVM often makes no vector instructions there. A sum of `Int` needs 9.95 times the time of Julia. With the notes about the memory it needs 1.64 times ([the probe of the loops](a-loop-over-an-array-is-as-fast-as-in-julia.md#121-the-ten-loops-with-1000-elements)). |
+
+**Missing numbers:** what the index checks cost in a whole program, how many checks a run makes, what one `maintains` costs, and how many checks LLVM already takes out. Step 1 measures only all checks of the language together.
+
+**What the compiler can prove:** a comparison of whole numbers and lengths. The known facts at a place come from the loop, from an `if` or a `while`, from the `requires` of the method, and from the `provides` of a method that it called. A `maintains` gives one too (P).
+**The rule (P)** joins such comparisons to a chain: `index <= length(slots)` and `length(slots) == length(messages)` give `index <= length(messages)`. It adds constants, and it does not multiply. The examples use methods and structs of the compiler:
+
+```julia
+number = get_number!(table, text)            # provides(result -> result >= 1 && result <= length(table.texts))
+return get_text(table, number)               # requires(number >= 1 && number <= length(table.texts)): the `provides` proves it
+```
+
+```julia
+function find_number_place(numbers::Vector{Int}, number::Int)
+    provides(result -> result >= 0 && result <= length(numbers))
+    for index in 1:length(numbers)
+        if numbers[index] == number
+            return index                     # proven by the loop
+        end
+    end
+    return 0                                 # proven: no length is below 0
+end
+```
+
+```julia
+push!(errors.slots, slot)                    # maintains(LanguageErrors, errors -> length(errors.messages) == length(errors.slots))
+push!(errors.messages, message)              # proven: each list has one element more
+```
+
+```julia
+for index in 1:length(errors.slots)
+    slot = errors.slots[index]               # this index is proven by the loop
+    message = errors.messages[index]         # and this one by the loop and the `maintains`
+end
+```
+
+The check of a `requires` stands at the start of the called method. So a method with a `requires` gets a second entry behind its check, and only a call with a proof uses it (P).
+
+**What a proof needs from the facts.** Between the known fact and its use, nothing makes the list shorter, and nothing puts another list into the field:
+
+- **The method itself:** no `pop!`, no `popfirst!` and no assignment to the field, also not through another name of the same list.
+- **A called method:** its summary says that it changes no such list. The summary does not say whether a list gets longer or shorter, so a `push!` in a called method ends the proof too. The probe counts how often this happens (P).
+- **Another task:** tasks change only at a wait. After a call that can wait, the length of a list that another task can reach is unknown. With real threads, the length of such a list is never known.
+- **A list that two values share (P):** the check of a `maintains` does not follow it. So a `maintains` proves nothing for a struct whose list can also be in another value.
+
+**The traps:**
+
+- **A sum can overflow.** `first + last` can be too large for an `Int`, and then it is negative. The rule uses a sum only when a known fact gives its limit. For example, `index < length(list)` shows that `index + 1` is no overflow.
+- **A cycle of calls.** A method can use its own `provides` for the result of a call that came back, and not for the `return` that it proves. When the options do not check the `provides`, the methods of a cycle would only rest on each other. Then it counts as unknown (P).
+- **An edit of a called method.** The answer about a caller names the `requires`, the `provides` and the summary that it read. So an edit of one of them makes the code of the caller again, and the check comes back.
+- **A condition that nobody checks (P).** With `--safety 1`, no run checks a `provides`. A proof uses a condition only when the same options check it, or when it is proven itself. Without this rule, a wrong `provides` could take out the check of an index, and the program would
+  read the memory of another value.
+
+**Without a proof, the check stays.** This is no error. The answer of a build says how many checks are proven and how many stay (P).
+
+**A condition that is always false at a call is no error at the edit (P),** for example `get_text(table, 0)`. A build with `facts=checks` gives a warning with the line. An edit computes no proof, a test can break a condition on purpose, and the call can stand in a branch that never runs.
+*Rejected:* an error at the edit. The edit would pay for the proofs, and Giulia would refuse a program that Julia runs.
+
+**The option.** `facts=checks` is one more use of the facts, as the owner prefers, and no new option is necessary. Nothing speaks against it: a right proof changes no result. Only the word is close to the option `checks`: `--checks none` takes out each check of the language, and `--facts checks` only a proven one.
+
+- **The edits and the tests of an agent have `facts=none`.** They ask for no proof, and each check runs at level 2.
+- **These tests find a wrong proof only when they reach the wrong case,** and the finished program has no check there. So a build with `facts=checks` runs the tests with each check first, and then with its own options, as section 3.5 says for `checks=none` (P).
+- **An internal setting keeps each proven check (P),** as P6 does for the other facts. When such a check fails, the run ends with a fault of the compiler. The probe and the random comparisons use this setting.
+- **`facts=calls` gets stronger.** A call with a proven `requires` throws no `ConditionError`, which is the first open point of section 4.1.
+
+**Rejected (P):**
+
+| Alternative | Reason |
+|---|---|
+| an external solver, such as Z3 | The compiler is a program of its own language and needs no such library. A solver stops after a time, so a slower computer could give other code for the same source. |
+| proofs that the author writes, as in Dafny or Lean | Each loop needs more lines, and Julia does not have them. |
+| the length in the type of a list | It is another language than Julia. |
+| only a note for LLVM, `llvm.assume`, after a call with a `provides` | LLVM sees one function, and does not know that a called method keeps the length. This way needs less work, so the probe measures it beside the rule. |
+
 ## 5. What we write into the source
 
 | Word | Where | What it gives |
@@ -223,7 +310,7 @@ end
 
 ## 6. The steps
 
-The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits. A land and a push need the word of the owner each time. Steps 4 and 5 need no other step, so they can come first.
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits. A land and a push need the word of the owner each time. Steps 4 and 5 need no other step, so they can come first. The owner added steps 10 and 11 on 2026-12-28.
 
 - [ ] **Step 1: the measurement, on a branch without a land.** [direct-calls.jl](../../probe/direct-calls.jl) measures the compiler and the server of today in these forms: `table`, `direct`, `direct` with `record=off`, the same with `interrupts=off`, with `facts=calls`, with `--safety 0 --checks none`, and one module.
   It also counts:
@@ -255,7 +342,18 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 7: `facts=calls`** (section 4.1). *Done when* the comparisons pass, a planted wrong fact is found by them, and an edit that changes a fact compiles each caller that used it. *Needs* step 6.
 - [ ] **Step 8: `facts=stack`** (section 4.2). *Done when* the comparison `memory` passes with a search at each new value and with the pattern in free memory, and a planted wrong fact is found. *Needs* step 7.
 - [ ] **Step 9: `unit=program`.** One module of LLVM for the program, with each function that `run_code` needs. *Done when* the comparison `executables` passes with it, and a fault names its places. *Needs* step 6.
-- [ ] **Step 10: the server gets its options, the proof and the measures.** The seed has the options that the measures choose. All tests and comparisons run against this server. The build guide says how to choose the options of an executable. The report has each number of section 7, and
+- [ ] **Step 10: the probe of the proofs, on a branch without a land** (section 4.4). The rule for whole numbers runs over the compiler and the server, and changes no code of `main`. It counts:
+  1. how many conditions and index checks the rule proves, by their places in the source and by the checks of a run,
+  2. how many of these LLVM already takes out, and how many it takes out with `llvm.assume` alone,
+  3. how much time the proofs need, apart from the summaries,
+  4. how many instructions a run saves, and how much smaller the code is: the compiler compiles its source, and the server takes an edit,
+  5. the most common reasons why the rule proves nothing.
+
+  Each proven check stays in the code of a second run, and none of them can fail there. **The limit (P):** when the proven checks save less than 2 % of the instructions in both runs, step 11 is not built. The conditions alone cost 0.6 to 1.6 %, so the index checks decide.
+  *Done when* this plan has the numbers, and the owner has decided about step 11. *Needs* steps 4 and 5.
+- [ ] **Step 11: `facts=checks`,** only when step 10 reaches its limit. *Done when* random programs with conditions, loops, lists that get longer and shorter, cycles of calls and tasks give equal results with and without the proofs, and the comparisons find a planted wrong proof. An edit that
+  takes a `provides` away brings the check back in each caller. The code with `facts=none` has the same bytes, and the edits of an agent need the same instructions. *Needs* step 3 and step 10.
+- [ ] **Step 12: the server gets its options, the proof and the measures.** The seed has the options that the measures choose. All tests and comparisons run against this server. The build guide says how to choose the options of an executable. The report has each number of section 7, and
   the plan moves to `plan/done/`. *Needs* the steps before it that are built.
 
 ## 7. The measures
@@ -271,6 +369,9 @@ The limits are proposals of the assistant. Each number is a row of [record.tsv](
 | M5 | the code with the options of today, before and after each step but 4 and 5 | | the same bytes |
 | M6 | the compiler compiles its source at `safety=2` against 0 | 0.3 % with 79 conditions, on 2026-12-20 | 3 % |
 | M7 | the build of the server with its options, with 8 cores | step 1 measures it | none: the plan shows the number |
+| M8 | the share of the conditions and of the index checks that the compiler proves, by places and by the checks of a run | step 10 measures it | none: the plan shows the number |
+| M9 | the instructions of a run that `facts=checks` saves, for the compiler and for the server | step 10 measures it | 2 % fewer in one of the two, or step 11 is not built |
+| M10 | the instructions of the proofs, for a compile of the compiler with `facts=checks` | step 10 measures it | none with `facts=checks`: the plan shows the number. With `facts=none`, M4 and M5 hold. |
 
 If a limit does not hold, the report names the cause, and the owner decides.
 
@@ -292,21 +393,24 @@ If a limit does not hold, the report names the cause, and the owner decides.
 
 - **[A program runs new code in its own process](a-program-runs-new-code-in-its-own-process.md):** its section 10 says that decision 67 makes new code possible. What it needs is the entry of each function in the table, and rule 1 of section 3.3 keeps it. Its step 1 is
   not touched.
-- **The exact codes for each method** (branch `exact-codes-for-each-method`) and **the open arenas** (branch `open-arenas`) change the same files of the compiler. Steps 6 to 8 start after both are on `main`. Exact codes make more calls exact, so step 1 gives better numbers after them.
+- **The exact codes for each method** (branch `exact-codes-for-each-method`) and **the open arenas** (branch `open-arenas`) change the same files of the compiler. Steps 6 to 8 and step 11 start after both are on `main`. Exact codes make more calls exact, so step 1 gives better numbers after them.
 - **[An executable has only the methods that its values can reach](an-executable-has-only-the-methods-that-its-values-can-reach.md):** the size of a file. This plan changes the size of the code of a method, and not which methods are in the file.
 - **[The measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md):** the rows of section 7 go into its table.
+
+- **[A loop over an array is as fast as in Julia](a-loop-over-an-array-is-as-fast-as-in-julia.md):** its notes let LLVM join the check of an index with the end of a loop. So step 10 measures with these notes when they are on `main`. Without them, the proofs seem to save more than they do.
 
 ## 10. Risks
 
 - **A form of code that only a finished program has.** A fault in it does not show in the daily work of the agents. P3 and P4 are the answer. When the server itself uses these options, each request of each agent also tests them.
 - **A wrong fact.** Today it gives a wrong error or a wrong line of `explain`. With `facts`, it gives a wrong result or broken memory. So steps 7 and 8 each plant wrong facts, and the comparisons must find them.
+- **A wrong proof.** A wrong proof of a condition lets a wrong value go on. A wrong proof of an index lets the program read or write the memory of another value, also in the server, and no message shows it. The tests of an agent keep each check, so a build runs them first with each check.
+  Step 11 plants a wrong proof, and the comparisons must find it. If a wrong proof reaches a user, the internal setting of section 4.4 finds it.
 - **More conditions make the server slower.** M6 is the limit, and a condition can get level 2, so that a build with `--safety 1` leaves it out.
 - **`checks=none` hides a fault.** A wrong index then gives a wrong result in another place, or a crash. The default is `all`, the server never has another value, and the tests run with `all` first.
 - **Too many sets of options in the store.** `collect` keeps only the sets of the last builds.
 
 ## 11. Not in this plan
 
-- A proof of a `requires` or a `provides` by the compiler.
 - The early release of memory (section 4.3).
 - A call that the compiler computes itself when its arguments are constants.
 - Another default for a command of an agent.
