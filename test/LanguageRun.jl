@@ -114,7 +114,7 @@ const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
 make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile_stored_block(llvm_text, machine)), CODE_BLOCKS, llvm_text)
 
 "The block of a text for LLVM alone."
-make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
+make_block(llvm_text) = get_block_code(make_stored_block(llvm_text))
 
 "Write the block of a text for LLVM at the end of a code file, and return its offset. `get_block` gives the block of the text."
 function append_block!(file, llvm_text, get_block = make_stored_block)

@@ -50,11 +50,15 @@ function count_processors()
     return count
 end
 
-# The slot with a number of the program table, as a name in the memory. The numbers of the slots never change in a store.
+# The slot with a number of the program table, as a name in the memory, or 0. The numbers of the slots never change in a store.
 function find_slot_of_number(program::Program, number::Int)
     statement = prepare_shared_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
     bind_number!(statement, 1, number)
-    return load_name!(program, take_number!(statement))
+    name = take_number!(statement)
+    if name == 0
+        return 0
+    end
+    return load_name!(program, name)
 end
 
 # The machine code that a run needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a function of
@@ -246,6 +250,22 @@ function find_code_place(store::Store, key::Int, machine::Int)
         end_rows!(statement)
     end
     return place
+end
+
+# The table of the calls behind the block at a place of the code file, which this process holds the lock of.
+function read_call_table(store::Store, file::Int, place::Int)
+    statement = prepare_shared_query!(store, QUERY_BLOCK_SIZE, "SELECT size FROM code WHERE place = ?")
+    bind_number!(statement, 1, place)
+    size = take_number!(statement)
+    start = read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE)
+    table = read_number(start, 0, 4) + read_number(start, 4, 4)
+    return read_at(file, place + table, size - table)
+end
+
+# The sizes of the frames of the block at a place of the code file, which this process holds the lock of.
+function read_frame_sizes(file::Int, place::Int)
+    start = read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE)
+    return read_at(file, place + read_number(start, 0, 4), read_number(start, 4, 4))
 end
 
 # The text for LLVM of the code of a kind of the function in a slot, with the numbers of the slots that it calls. Only a request that writes can call this.

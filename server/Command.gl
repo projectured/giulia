@@ -129,6 +129,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         end
         words = remove_text(taken.parameters, SMALL_OPTION)
         return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION), processor == GENERAL_PROCESSOR))
+    elseif command == "explain-fault" && count == 1
+        return answer_fault_place(store, parameters[1], input)
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)

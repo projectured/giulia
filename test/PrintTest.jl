@@ -567,7 +567,7 @@ const PRINT_PROGRAM = """
             close(pipe.in)
             text = with_time_limit(() -> read_pipe(pipe), process)
             wait(process)
-            return (process.termsignal != 0 ? -process.termsignal : process.exitcode, text, String(take!(errors)))
+            return (process.termsignal != 0 ? -process.termsignal : process.exitcode, text, remove_fault_calls(String(take!(errors))))
         end
         read_all(pipe) = read(pipe, String)
         mktempdir() do folder

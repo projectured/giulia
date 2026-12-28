@@ -9,7 +9,7 @@ const FILES = ["Text", "TextTable", "NumberMap", "FixedNames", "Token", "Node", 
                "Load", "WholeText", "Merge"]
 const FOLDER = joinpath(dirname(@__DIR__), "compiler")
 # The files of the server that take a block of machine code out of an object file. They are no part of the compiler.
-const BLOCK_FILES = ["CodeBlock", "CallTable"]
+const BLOCK_FILES = ["CodeBlock", "CallTable", "FrameSizes"]
 
 import ..add_condition_checks
 
