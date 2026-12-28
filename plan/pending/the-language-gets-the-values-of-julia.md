@@ -2393,6 +2393,20 @@ These are counts in the converted program of the whole editor of 2026-12-28, 02:
   | `source/platform/widget/WidgetValueSlot.jl:118` (`make_object_field_widget_dispatch`) | a type and a projection |
   | `test/platform/task/ProgramTaskTest.jl:87` | a label and a value |
 
+- *A new count, in the converted program of 2026-12-28, 10:59.* A script of the assistant wrote each loop as a list from a rule. It changed 658 of the 703 calls of `narrow_list` and `narrow_filled_list`. 45 calls stay:
+
+  | Count | Why the call stays | One example |
+  | --- | --- | --- |
+  | 28 | the converter wrote one more statement into the loop, for a conditional value or for the parts of a value | `if crumb.arrow === nothing … temporary_2 = 0 … push!(temporary_1, temporary_2 + …)` |
+  | 11 | the converter wrote a statement between the empty array and the loop, so the script did not see the form; the converter can write a list with brackets there | `_ww_help_labels`: `for item in only(temporary_2).submenu.elements` |
+  | 6 | the support functions | `make_open_dictionary` |
+
+  1,419 more loops have no `narrow_list` and can be a list from a rule. The program then has 414,862 lines in place of 422,388.
+
+  **The check of this program** in one server of this branch, with 7 GB: the program of the converter has 0 errors in 31,004 definitions. With the 658 lists, 362 definitions change, and one has an error: `_make_mcp_server`, a place
+  with pairs of the table above. It passes its list on as `make_agent_server(:mcp, editor; list...)`. Julia takes an array of pairs behind the `;`. Giulia takes only a tuple with names there, and with `narrow_list` the run ends at this
+  place in place of the check. The process of the tests and the check of the 1,419 more loops reached the limit of the memory, so they gave no answer. No program of the editor ran with these lists.
+
 - *A rule without brackets as an argument,* as in `sum(x for x in items)`, is a loop in the converted program too. The converter can write it with brackets, so it does not need step 4.3.2.
 - *The 6 calls in `ListFunctions.gl`:* `narrow_filled_list` (1) goes away with its 6 callers. `make_value_list` (1) is `[a, b]` with open values, which the branch `places-with-two-types` brings. `make_open_dictionary` (2) and
   `make_filled_dictionary` (2) are `Dict(k => v for …)`. They stay until step 4.3.2.

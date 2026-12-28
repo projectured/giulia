@@ -65,6 +65,7 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | `skip(io, count)` for an `IOBuffer` or an open `IO` | the size of a GIF or a JPEG |
 | `Base.Fix1` and `Base.Fix2` as types with the fields `f` and `x` | the text of a filter |
 | `atexit(action)`, `global_logger` | the end of a program in a terminal |
+| `isassigned(items, place)` of a view, a matrix and an own list; the library has it only for `Vector{T}` | the walk over a document; 6 test sets of the window stopped there, and the converter has a support function for it |
 
 ## `range` and `Fix1`
 
