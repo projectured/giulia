@@ -6381,7 +6381,7 @@ only when it is the version that the server needs. [seed.md](../package/server/s
 ## 279. An executable writes the places of the calls, and the store names them
 
 **The owner** approved on 2026-12-27 that the store names the calls of a fault, and that each file has the sizes of its frames for it. **The form: a proposal** in
-[a-fault-in-an-executable-names-its-place.md](../../plan/pending/a-fault-in-an-executable-names-its-place.md).
+[a-fault-in-an-executable-names-its-place.md](../../plan/done/a-fault-in-an-executable-names-its-place.md).
 
 ```text
 editor: the index 5 is outside, the number of elements is 4

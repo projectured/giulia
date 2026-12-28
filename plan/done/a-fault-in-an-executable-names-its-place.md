@@ -1,7 +1,7 @@
 # A fault in an executable names its place
 
-**State:** in work on the branch `fault-place` (2026-12-27). **The owner** approved way A on 2026-12-27 at 16:31 local time ("Yes to question 1 and 2"), and the sizes of the frames in each file at 17:00 ("yes to both, the four new records and the exact fault message").
-The land and the push need a word of their own, with the measured numbers.
+**State:** done, and on `main` since 2026-12-28 with 80511b4f9. **The owner** approved way A on 2026-12-27 at 16:31 local time ("Yes to question 1 and 2"), the sizes of the frames in each file at 17:00 ("yes to both, the four new records and the exact fault message"),
+and the land at 19:25 ("yes to all").
 
 **In short:** the executable writes the calls that waited, as numbers, and `giulia explain-fault <file>` gives their names from the store. Each file has the sizes of the frame of each function, about 2 bytes for each one, and no other table.
 
@@ -33,7 +33,7 @@ The store has all three. [The table of the calls](../../documentation/package/co
 | `giulia`, 5.3 MB of code, 5,424 functions | see the measures | + 0.5 MB | + 0.5 MB, and about 0.2 MB of names |
 | The whole editor, about 48 MB of code | see the measures | + 4.6 MB | + 4.6 MB, and about 5 MB of names |
 
-- *Against C:* P7 of [the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md) already rejected tables in each executable. *Against B alone:* a fault comes when nobody expects it, and the person did not build with the option.
+- *Against C:* P7 of [the plan of the profile](../pending/a-profile-names-the-functions-that-cost-time-and-memory.md) already rejected tables in each executable. *Against B alone:* a fault comes when nobody expects it, and the person did not build with the option.
 - **Way A has two forms.** The first proposal was a scan: the file writes each word of the stack that is a place in the code, and the store takes the true ones. A trial showed that the store can not do this with certainty, because an old word often leads to a true one.
   So the second form has the size of each frame in the file.
 
@@ -80,7 +80,8 @@ $ giulia build main 'run_work()' work
 - [x] **Step 2:** `giulia explain-fault <file>` names them. *Done when* the list is equal to the list of a test with the same fault, for random programs with small functions that lie in others, and for a call with a value of an open type.
 - [x] **Step 3:** the measures for the question of the land: the smallest file, `giulia`, the sizes of the frames for the whole editor, and the time of a throw that a `catch` takes. *Stop* when the whole editor needs more than 0.3 MB, when such a throw is more than 2 % slower, or when the
   smallest file grows by more than one page.
-- [ ] **Step 4:** the merge with `main`, the new seed, and `CloneTest` under its limit are done. The land is open. **The owner** approved it on 2026-12-27 at 19:25 local time, for the case that all tests pass, `CloneTest` is under its limit and no measure is more than 2 % worse.
+- [x] **Step 4:** the merge with `main`, the new seed, `CloneTest` under its limit, and the land. **The owner** approved it on 2026-12-27 at 19:25 local time, for the case that all tests pass, `CloneTest` is under its limit and no measure is more than 2 % worse.
+  All three hold. The first try stopped at GitHub: a sample of `giulia profile` read the two sizes before a block as one number, and the comparison with stock Julia did not know the line with the calls. The second try passed all 33 jobs.
 
 ## The measures
 

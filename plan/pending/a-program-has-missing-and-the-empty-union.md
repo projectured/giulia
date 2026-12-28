@@ -1,7 +1,7 @@
 # A program has `missing` and `Union{}`
 
 This is step 4 of [the language takes more code of Julia as it is](the-language-takes-more-code-of-julia-as-it-is.md). The owner approved the step on 2026-12-27, on a branch, without a land and without a push. The branch is
-`missing-and-empty-union`. It holds `main` with `computed-constants`, because `missing` is a computed constant, and `fault-place`.
+`missing-and-empty-union`. It holds `main` of 2026-12-28 with `computed-constants`, because `missing` is a computed constant, and `fault-place`.
 
 ## 1. The problem
 
@@ -140,7 +140,84 @@ proposal is to leave it out until a program needs it.
 
 ## 7. What the question for the land names
 
-Two rules change what the compiler accepts: M6 and M7 of section 4. These programs give another result than in stock Julia, and none of them gives a wrong value:
+**The owner decided two things:**
+
+- On 2026-12-26 at 09:12 local time: `missing` is only a mark, and an operation on it stops the program (M2). The words: "yes, missing is only a mark".
+- On 2026-12-27 at 11:00 local time: this step, on a branch. The words: "3: yes".
+
+**Three rules have no word of the owner yet:** M6, M7, and the result type `Union{}` of E3. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-28 with `main`, with the branch and
+with stock Julia 1.14.
+
+**M6: a second method takes the call that gives a type parameter no type.**
+
+```julia
+function get_inner(::Type{Union{Nothing,T}}) where {T}
+    return T
+end
+function get_inner(::Type{Nothing})       # the only call that gives `T` no type comes here
+    return Nothing
+end
+```
+
+| Program | Stock Julia | `main` | The branch |
+| --- | --- | --- | --- |
+| both methods | `get_inner(Union{Nothing,Int})` is `Int` | an error of the edit: "a call can leave T without a type, and this place uses it" | as Julia |
+| only the first method | the same, and `get_inner(Nothing)` throws an `UndefVarError` | the same error | the same error |
+
+M6 only accepts more. No program that `main` accepts gets an error from it.
+
+**M7: `===` with the only value of a type tells the type of the variable.** It is the rule that `=== nothing` has today. It goes in both directions:
+
+```julia
+struct Absent end
+
+function get_size(size::Int)::Int         # 1
+    if size === Absent()                  # never true
+        return "a text"
+    end
+    return size
+end
+
+function read_size(size::Union{Absent,Int})::Int    # 2
+    if size === Absent()
+        first = size                      # `first` is an `Absent`
+        first = 0
+        return first
+    end
+    return size
+end
+
+function count_bytes(text::Union{Absent,String})::Int    # 3
+    if text === Absent()
+        return ncodeunits(text)           # no method takes an `Absent`
+    end
+    return ncodeunits(text)
+end
+```
+
+| Program | Stock Julia | `main` | The branch |
+| --- | --- | --- | --- |
+| 1 | `get_size(3)` is `3` | an error of the edit: "the result of get_size(Int) is Int, the value gives String" | as Julia |
+| 2 | `read_size(Absent())` is `0` | as Julia | an error of the edit: "first is Absent, the value gives Int" |
+| 3 | `count_bytes("abc")` is `3`, and `count_bytes(Absent())` throws a `MethodError` | as Julia | an error of the edit: "ncodeunits needs String, text gives Absent" |
+
+- *Program 2 is correct in Julia.* The branch refuses it because a variable with values of two types is an error, as the owner decided on 2026-12-26: "yes, keep it an error, with limit::Any = 1". The form
+  `first::Any = size` is not on `main` yet, so the program needs a second variable today. The branch `places-with-two-types` has it.
+- *Program 3 has a real mistake,* and the edit now shows it before the run.
+- *Not measured:* how many methods of ProjecturEd have the form of program 2 or 3. The next complete run of the converter with this branch shows it.
+
+**The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
+error in Julia too: "Tuple field type cannot be Union{}".
+
+**How ProjecturEd needs the branch** (the runs of the converter up to 2026-12-28, which has replacements for both forms):
+
+- *One test set of 656 of the kernel* does not pass because of this step alone: the text of `Union{}` is `Never` there. In the last run of the platform, 1,183 test sets of 1,485 pass, and none of the others stops because of this step.
+- *What goes away in the converter:* its struct `Missing`, its type `Never` for the value `Union{}`, three replacements of methods for `nonmissingtype`, and one replacement for `Union{}` as a value. On 2026-12-27, before these replacements, 38 test sets of the platform
+  stopped at `nonmissingtype`.
+- *What gets correct:* with the struct of the converter, `missing == 1` gives `false`. In Julia, it gives `missing`. With this step, it stops with the name of the operation.
+- 7 methods that stop today name `Union{}`. Only one of them, a helper of the tests, has no other cause.
+
+**These programs give another result than in stock Julia,** and none of them gives a wrong value:
 
 | Program | Stock Julia | Giulia |
 | --- | --- | --- |
@@ -152,4 +229,4 @@ Two rules change what the compiler accepts: M6 and M7 of section 4. These progra
 | `min(missing, 1)`, and other functions of the library with `missing` | `missing` | no method |
 | `skipmissing` of a tuple, a set or a dictionary, and `sum` of a `skipmissing` | works | no method |
 
-The seed and the land come after the land of `computed-constants`. The land needs a word of the owner of its own.
+The land needs a word of the owner of its own.
