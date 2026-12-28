@@ -162,7 +162,7 @@ end
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
            kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS ||
-           kind == ASK_PROPERTY_BODY || kind == ASK_LINE_CALLS
+           kind == ASK_PROPERTY_BODY || kind == ASK_LINE_CALLS || kind == ASK_POSSIBLE_SLOTS
 end
 
 function is_input(kind::Int)
