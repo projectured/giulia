@@ -31,6 +31,7 @@ function edit_until(is_done, send, seconds)
     end
 end
 
+# The two stores are on a disk. In a folder in memory, as `/tmp` can be, the log also gets small when the keeper has no limit, so the test would miss this fault.
 @testset "the log of the store gets small while edits come without a pause" begin
     mktempdir("/var/tmp") do folder
         with_new_server(folder) do send
