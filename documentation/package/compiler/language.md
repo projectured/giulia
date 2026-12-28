@@ -626,7 +626,7 @@ end
 - **The library writes each other value:** a character, a number, a symbol, an array of numbers, and several values in one call ([library.md](../library/library.md#the-writes-of-other-values)). A program can add a method of `write` for each call that no method
   of the language takes, such as `Base.write(io::IO, label::Symbol)`.
 - **A buffer has the fields `data` and `writable` of Julia,** when the compiler knows that the value is an `IOBuffer`. `length(io.data)` is the count of the bytes here, and Julia has more room there. In place of the field `ptr` of Julia, it has `place`, which is 0 at the end of a
-  buffer that takes writes. Only the library reads it, and `position(io)` gives the place in both languages.
+  buffer that takes writes, and `tail`, the array for the next byte. Only the library reads them, and `position(io)` gives the place in both languages.
 - **`IOBuffer(bytes)` reads the array itself,** so a change of an element shows in the buffer, as in Julia. A change of its length shows here too, and not in Julia.
 
 ## The print of a value
@@ -2585,7 +2585,6 @@ Each of them has a plan:
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.
 - `round` has no rounding mode and no `base`. The value of `digits` and of `sigdigits` of a `round`, and those of `base` and `pad` of a `string`, are of the type `Int`, and Julia takes each type of whole numbers.
-- `round(x; sigdigits = 3)` counts the digits before the point with a logarithm, as Julia does. For a power of 10 above 10^22 or below 10^-22, one float just below it can get one digit more or less than in Julia. The result then differs only for a `sigdigits` from 13 on or below 1.
 - `round(x; digits = 2)` with a value of an open type is refused in a program with a method of `round` that can take the value.
 - A float is written with decimal digits. Julia also reads `0x1p3`.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its

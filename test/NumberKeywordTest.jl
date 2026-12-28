@@ -141,14 +141,40 @@ end
     end
 end
 
-# `log10` of Julia decides how many digits stand before the point, so the values near a power of 10 show each difference.
+"The first float whose logarithm in Julia is `count` or more. It is near `10.0^count`."
+function find_logarithm_start(type, count)
+    start = type(10.0^count)
+    while log10(prevfloat(start)) >= count
+        start = prevfloat(start)
+    end
+    while log10(start) < count
+        start = nextfloat(start)
+    end
+    return start
+end
+
+"The text of the compiler with the distance of each start from its power of 10. When a new Julia has another logarithm, this is the text to write there."
+function write_start_distances(type, counts)
+    get_place(value) = Int(reinterpret(type == Float64 ? Int64 : Int32, value))
+    distances = [get_place(type(10.0^count)) - get_place(find_logarithm_start(type, count)) for count in counts]
+    return join(join(Char(48 + digit) for digit in divrem(distance + 1, 40)) for distance in distances)
+end
+
+@testset "the starts of the logarithms are those of Julia" begin
+    text = read(joinpath(@__DIR__, "..", "compiler", "LanguageText.gl"), String)
+    @test occursin("\"$(write_start_distances(Float64, -323:308))\"", text)
+    @test occursin("\"$(write_start_distances(Float32, -45:38))\"", text)
+end
+
+# `log10` of Julia decides how many digits stand before the point, so the values near its start for a power of 10 show each difference.
 @testset "a number with a count of its first digits" begin
     random = Xoshiro(3)
     parts, calls = String[TEXT_FUNCTIONS], Pair{String,String}[]
     counts = string([1:18; 0; -1; -5; 40; typemax(Int); -typemax(Int)])
     for type in (Float64, Float32)
         powers = type == Float64 ? [-323:29:308; -4:23] : [-45:7:38; -4:12]
-        values = [move(type(10.0^power), step) for power in powers for (move, step) in ((prevfloat, 1), (prevfloat, 2), (prevfloat, 40), (nextfloat, 0), (nextfloat, 1))]
+        starts = [find_logarithm_start(type, power) for power in powers]
+        values = [starts; prevfloat.(starts); [move(type(10.0^power), step) for power in powers for (move, step) in ((prevfloat, 1), (prevfloat, 40), (nextfloat, 0), (nextfloat, 1))]]
         floats = ["$type($(Float64(value)))" for value in filter(isfinite, values)]
         append!(floats, list_floats(random, type), ["$type(1.0) / $type(0.0)", "$type(0.0) / $type(0.0)"])
         for (number, part) in enumerate(Iterators.partition(floats, 60))
