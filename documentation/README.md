@@ -15,6 +15,7 @@ the question that it answers.
 | keep a store running: service, backup, disk space, memory | [operation-guide.md](guide/operation-guide.md) |
 | let an agent write a program with Giulia | [the front page](../README.md#set-up-your-agents), which gives your agent the [agent-guide.md](guide/agent-guide.md) |
 | change Giulia | [orientation.md](guide/orientation.md) |
+| start the agent of an area of Giulia, such as the memory or the tests | [work-areas.md](guide/work-areas.md) |
 | know what is built and what comes next | [delivery-roadmap.md](requirement/delivery-roadmap.md), and [plan-map.md](requirement/plan-map.md) for the pictures |
 
 ## The folders
@@ -99,6 +100,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | Document | Kind | What it answers |
 | --- | --- | --- |
 | [orientation.md](guide/orientation.md) | procedure | I am new and want to change Giulia. What do I read, and in which order do I work? |
+| [work-areas.md](guide/work-areas.md) | procedure | Which areas of Giulia need care all the time, what does the agent of each one do, and how does it start again? |
 | [setup-guide.md](guide/setup-guide.md) | procedure | What does a machine need, and how do I start a server and give the first commands? |
 | [operation-guide.md](guide/operation-guide.md) | procedure | How do I run a server for a long time, back up and restore its store, and limit its disk space and memory? |
 | [agent-guide.md](guide/agent-guide.md) | procedure | I am an agent. How do I read, change, test and merge a program of Giulia, and what does the language not have? |
