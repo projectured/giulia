@@ -623,7 +623,7 @@ end
   - The question and the second try cost code only at a place whose type the run finds. A place whose type the compiler knows calls `%placed` directly.
   - A part of a list such as `Item[first, rest...]` that needs a method ends the run with a limit of the language. The run process puts these parts together itself.
 - [x] **5.4: the methods of the library,** with random values of 12 types beside stock Julia, at places and in written calls.
-- [ ] **5.5: the documents, a decision, and the word to the two sessions of the converter,** so that `convert_value` of the converter goes.
+- [x] **5.5: the documents and a decision** ([decision 281](../../documentation/design/architecture-decisions.md#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). The two sessions of the converter get the word with the land, so that `convert_value` of the converter goes.
 
 **The land:** the branch lands as a pair with `computed-constants`, with one seed. **The owner** approved this rule for the waiting branches of the compiler on 2026-12-27. The coordinator put the corrections of the faults 177 and 237 (`hidden-errors`) into the same seed. The pair needs its own word for the land.
 
@@ -682,6 +682,27 @@ end
     6 rounds each and `own-errors` with 4 rounds.
   - It found one gap: `push!` and `setindex!` with values of open types can reach an own `convert`. Two other gaps were found by reading: a struct with a method of its call that comes out of a method which
     the run selects, and such a method that a later edit adds. `TypeParameterServerTest` has these forms in both servers.
+  - It also ran in 36 cases with closures and in 104 other cases, and missed nothing. `TypeParameterServerTest` has the forms of the closures too.
+  - The first land was red: `forms` gave "the store has no text 0" in 2 of 8 rounds. After a start with tables of another version, no program has a check. The walk then also visited questions that only
+    a record of a newer program names, and it read their answers, which are not there. Now it follows only valid answers, and it starts again until no answer changes. `StoreFormTest` has the case.
+    The walk of such a start needs 2 rounds for programs of 100, 1,000 and 10,000 functions, with functions that call each other and with a chain of open calls, so the number of rounds does not
+    grow with the program.
+  - The four programs of fault 249 give their normal errors, and no fault of the server, when this walk and the repair of fault 249 are together in one tree.
+  - The row "answers that the first edit writes, a program where the run selects much" of the exact measures guards the count. The program has 2,031 answers with the walk of `main`, 2,667 with the first
+    repair, and 2,452 now.
+  - **What the first check of the whole ProjecturEd costs now:** 493,460 states, 10.0 % more than `main`, and 465 MB of text (`main` 410 MB, the first repair 572 MB). The user accepted the 10 %.
+    34,276 of the 44,674 states above `main` have a closure in their name: the walk follows the type of each closure to its code, and each exact code of a function has closures of its own. The others are
+    mostly the code of types, of `forms Box` and of constructors, and these are necessary. For example, in `value = Holder(Counter(1))` with a method `(counter::Counter)(size::T) where {T}`, only the code of
+    `type Counter` names this method.
+  - **The walk does not stop at a closure, although this would save most of these states.** The answer about a method already names what the bodies of its closures call, but it does not name each type that such
+    a body puts into an open place. A walk that stopped at closures missed errors for this reason. Before a walk can stop there, the answer about a method must also name:
+    - the type of the result of a closure, as in `() -> Counter(1)`;
+    - the type of an item, as in `() -> push!(items, Counter(1))` with `items = Any[]`;
+    - the type of a value for a captured variable with an open type, as in `held = Counter(1)` inside the closure;
+    - the type of a default value, as in `(x, y = Counter(1)) -> y`.
+
+    The local branch `closure-walk` has an unfinished start with the first of the four. With it, the three other forms still miss their error. These types can not go into `value_slots`, because
+    `find_obstacles` in `src/Program.jl` then blocks functions that can run.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
@@ -694,37 +715,57 @@ The library has methods of `convert` for `Vector`, `Dict` and `Tuple`, so each p
 - **For a type that leaves a part open, the signature of a method decides.** The search for the methods that can run compares a type in braces by its name. So the method for `Type{AbstractVector{T}}` counted for `AbstractVector`, which Julia does not give to it, and
   each value of an open type at such a place was refused. 21 types without their parameters are as in stock Julia now, at a result, a field, a field that changes and `push!`.
 
+The method of the library for a tuple tests the type of each part now (fault 264). An own method of `convert` that gives a value of another type let it call itself without an end, and Julia throws a `TypeError`.
+
 What stays:
 
-- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused, because this type is no value of the language yet.
+- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused (fault 266), because this type is no value of the language yet.
+  The editor has this method for its `CellVector`, and one such field, `vector` of `DataFrameColumnEdit`. The place can ask the run process, as a part of a tuple does: `%placed(Type, Any)` takes `AbstractVector` as a value that the run makes. This
+  repair changes the compiler, so it waits for a later seed.
+
+  ```julia
+  struct Cells
+      items::Vector{Int}
+  end
+  function Base.convert(::Type{V}, list::Cells)::V where {V<:AbstractVector}
+      return convert(V, list.items)
+  end
+  function get_list(value)::AbstractVector      # refused: `value` is `Any`
+      return value
+  end
+  ```
+
 - `convert(Vector, 1:3)` has no method, so a range at a place of the type `Vector` throws, as on `main`.
+- One own method with the types of a tuple, such as `convert(::Type{Point}, value::Tuple{Int,Int})`, stops each place whose type or value only the run finds, also a place of the type `String`. The call that selects between all methods of `convert` has an
+  error then, because a call selects no method by the types in a tuple yet (part 6.2 of [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples)). A place whose type and value the compiler knows takes the method. No method of the
+  editor has such an argument, and `main` refuses the method. `value::Tuple` with a test of the parts in the method works.
 - A variable that gets a `Vector` and then a `Union{Nothing,Vector{Int}}` is refused (fault 259). The cause is the rule for the types of variables, and `main` refuses it too.
 - When two methods of a block `methods f(T)` have their codes in exchange, the comparison `orders` does not see it, because it compares the numbers of the block as one sorted list. The name of each slot in the place of its number would show it.
 
-**The checks of the pair** (6e787c2ba, 2026-12-27), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
+**The checks of the pair** (2ca692c49, 2026-12-28), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
 
-- All test files and the comparisons pass at GitHub, in two early runs. The first one, with all 55 kinds, found fault 250, and the second one ran all test files and the kinds that were red. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
-- `reader` ran 132 rounds and `printer` 53 rounds on this computer after the repair of fault 250, and `orders` 16 rounds, without a difference.
-- The exact measures against the record of `main`, the rows with more than 2 %. The column "constants" is `computed-constants` 410d8bafc alone:
+- All test files and all kinds of comparisons, with `own-errors` and `orders`, passed at GitHub in an early run of a71b85850. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
+- The exact measures against the record of `main`, the rows with more than 2 %. The user accepted each of them on 2026-12-27 or 2026-12-28:
 
-| Measure | Constants | Pair |
-|---|---:|---:|
-| `DictionaryCopies`: the size of its file | +2.5 % | +9.4 % |
-| `load` of one more commit, 10,000 functions | +8.4 % | +8.1 % |
-| the compiler as a file compiles its source, largest memory | +2.1 % | +7.0 % |
-| an edit beside an error that stops 2,000 functions | -0.2 % | +6.9 % |
-| `CompilerRounds`: instructions of a round | +0.5 % | +5.5 % |
-| `CompilerRounds`: memory of the work | +0.9 % | +4.7 % |
-| `compare` of two branches, 10,000 functions | +3.0 % | +3.8 % |
-| `load` of 10 commits, for each commit | +3.8 % | +3.7 % |
-| `load` into an empty store | +0.9 % | +2.7 % |
-| the size of a small file, of `giulia` and of its small run process | +2.4 to 2.8 % | +2.4 to 3.0 % |
-| the size of the compiler as a file | +0.9 % | +2.1 % |
+| Measure | More than `main` |
+|---|---:|
+| `DictionaryCopies`: the size of its file | 9.4 % |
+| the compiler as a file compiles its source, largest memory | 8.6 % |
+| `CompilerRounds`: memory of the work | 5.6 % |
+| `CompilerRounds`: instructions of a round | 5.4 % |
+| a new method of a function with 300 methods that have an error | 4.5 % |
+| the size of the small run process that `giulia` carries | 3.0 % |
+| the size of a small file | 2.4 to 2.8 % |
+| `load` into an empty store | 2.5 % |
+| the size of the compiler as a file, and of its machine code | 2.1 % and 2.0 % |
 
-- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.5 %. The longer source is about 1.4 %. The rest is not examined.
-- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.4 % more
+- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.4 %. The longer source is about 1.4 %. The rest is not examined.
+- **`load` and `compare`:** each function had a question for the code of a constant, which it does not have, so the server read twice as many questions from the store. Now the name of the slot decides without a question, and `load` of one more commit needs 0.1 % more
   instructions than `main`.
-- **The edit beside an error:** the search for the callers made the text of the slot `language %placed(Type, Any)` 2,038 times in one request. Now it makes it only for a slot of the language.
+- **An edit beside an error that stops 2,000 functions** needs 0.4 % fewer instructions than `main`. The search for the callers makes the text of the slot `language %placed(Type, Any)` only for a slot of the language.
+- **The memory of the work of a small program has steps of 256 kB:** for the same code, `Bodies` needs 21,760 or 22,016 kB, and its record is 21,452 kB. `Fannkuch` needs 2,816 or 3,072 kB, and its record is 3,072 kB. Both records stay.
+- **The row "from the edit to its results … all others reach `wrap`" jumps** by about 6 million instructions from edit to edit, on `main` too. The middle of five edits was 10 % more in some runs and equal in others. 60 edits on each side gave a mean of 58.7 million here and 60.1 million
+  on `main`. So the row keeps the record of `main`. The cause of the jump is not examined.
 
 **What can go wrong:**
 

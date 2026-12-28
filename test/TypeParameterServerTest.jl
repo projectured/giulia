@@ -1189,6 +1189,11 @@ end
              (make("Keeper{T}(x)"), get_made, call("Keeper{K}", "K,T")), (make("Keeper{T}(x)"), get_made, call("Counted", "T")), ("", "row = Row(open_it(1))", change),
              ("", "row = open_it(Row(Place(1)))\n    row.place = open_it(1)", change), ("", "places = open_it(Place[])\n    push!(places, open_it(1))", change),
              ("", "places = open_it(Place[Place(1)])\n    places[1] = open_it(1)", change)]
+    # The body of a closure puts the struct into an open place: as its result, as an item, in a variable of the method, and as a default value. No answer about the method names these places.
+    append!(forms, [(maker, "action = open_it($closure)", call("Counter", "T")) for (maker, closure) in (
+        "" => "() -> Counter(1)", "" => "() -> (Counter(1), 2)", "" => "() -> (() -> Counter(1))", "" => "(x, y = Counter(1)) -> y", make("Counter(1)") => "x -> make(x)")])
+    push!(forms, ("", "items = Any[]\n    action = open_it(() -> push!(items, Counter(1)))", call("Counter", "T")))
+    push!(forms, ("", "held = open_it(1)\n    action = open_it(() -> begin\n        held = Counter(1)\n        return 1\n    end)", call("Counter", "T")))
     for (maker, line, method) in forms
         start = types * maker * "function test_go()\n    $line\n    return true\nend\n"
         @testset "$maker$line, $(is_later ? "with the method in a later edit" : "in one edit")" for is_later in (false, true)

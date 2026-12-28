@@ -239,13 +239,14 @@ function check_again!(bound::BoundProgram)
 end
 
 # Answer the functions of the slots with a tree that the compiler makes, as `answer_made_slots!` does, and list each question of the program for the check. An
-# answer that the store confirms is in no list of new answers, so the list has all questions, and it starts again when these answers brought more of them.
+# answer that the store confirms is in no list of new answers, so the list has all questions. The walk can pass a question before the store confirms its answer, so it starts again until
+# it brings no more answers.
 function answer_all_made_slots!(program::Program)
-    count = 0
-    while count < length(program.questions)
-        count = length(program.questions)
+    count = -1
+    while count != program.change_count
+        count = program.change_count
         program.answered = Int[]
-        for number in 1:count
+        for number in 1:length(program.questions)
             push!(program.answered, number)
         end
         answer_made_slots!(program)

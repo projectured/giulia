@@ -274,6 +274,42 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
         end
     end
 
+    # After a start with tables of another version, no program has a check. The first edit checks the newest program, where `measure_box` calls `measure(Any)`. The edit from the older
+    # program checks that one, which does not need this call, but the record of `measure_box` names it.
+    @testset "an open call that an older program does not need" begin
+        mktempdir() do folder
+            make_box(type) = "struct Box\n    item::$type\nend"
+            older = with_new_server(folder; seed = 1) do send
+                answer = last(send("set", "main"; input = make_box("Int") * """
+
+                    function measure(item::Int)
+                        return item
+                    end
+                    function measure(item::String)
+                        return length(item)
+                    end
+                    function measure_box(box::Box)
+                        return measure(box.item) == 4
+                    end
+                    function test_box()
+                        return measure_box(Box(4))
+                    end
+                    """))
+                @test contains(last(send("set", "main"; input = make_box("Any"))), "\"errors\": []")
+                return match(r"\"program\": (\d+)", answer)[1]
+            end
+            process, differences = start_with_spoiled_tables(() -> start_new_server(folder; seed = 1), folder)
+            try
+                @test isempty(differences)
+                @test contains(last(send_command(folder, "set", "main"; input = "const LIMIT = 1")), "\"errors\": []")
+                @test contains(last(send_command(folder, "set", "main", "--from", older; input = "const LARGEST = 2")), "\"errors\": []")
+                @test contains(last(send_command(folder, "test", "main")), "\"passed\": 1, \"problems\": []")
+            finally
+                kill(process, Base.SIGKILL), wait(process)
+            end
+        end
+    end
+
     # A constant whose value is in a row belongs to the number of the computed tables, so a new one needs its place in the list.
     @testset "the constants in the number of the computed tables" begin
         folder = dirname(@__DIR__)

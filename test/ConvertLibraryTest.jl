@@ -278,3 +278,30 @@ const OPEN_PLACE_PROGRAM = """
     slots = ["set_slot(hide($value), hide($pair))" for value in values for pair in ("(3 => \"b\")", "4")]
     @test find_call_differences(OPEN_PLACE_PROGRAM, [lists; ranges; slots]; library = CONVERT_LIBRARY) == []
 end
+
+# Julia tests the type of each value that a method of `convert` gives, also in a tuple.
+const WRONG_CHANGE_PROGRAM = """
+    struct Radius
+        size::Int
+    end
+    function Base.convert(::Type{Radius}, value::Int)
+        return value
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function collect_parts(::Type{T}, value) where {T}
+        try
+            items = T[value]
+            return string(length(items))
+        catch exception
+            return string("throws ", nameof(typeof(exception)))
+        end
+    end
+    """
+
+@testset "a method of convert that gives a value of another type ends with an error" begin
+    tuples = ["collect_parts($type, hide($value))" for (type, value) in ("Radius" => "3", "Tuple{Int,Radius}" => "(1, 3)", "Tuple{Radius,Float64}" => "(1, 3)", "Tuple{Int,Radius,Int}" => "(1, 3, 4)", "Tuple{Int,Radius}" => "(1, Radius(3))",
+                                                                         "Pair{Int,Radius}" => "(1 => 3)", "Some{Radius}" => "Some(3)", "Vector{Radius}" => "[3]")]
+    @test find_call_differences(WRONG_CHANGE_PROGRAM, tuples; library = CONVERT_LIBRARY) == []
+end
