@@ -94,9 +94,11 @@ function find_errors(program)
     errors = Tuple{String,Int,String}[]
     for slot in get_slots(program)
         number = Compiler.get_number!(program.names, slot)
-        text = get_answer(program, endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, slot)
+        get_answer(program, Compiler.ASK_TREE, slot)
+        code_slot = program.names.texts[Compiler.find_code_slot(program, number)]
+        text = get_answer(program, endswith(code_slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, code_slot)
         text == "" && continue
-        answer = endswith(slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
+        answer = endswith(code_slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
         for (line, message) in zip(Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
             push!(errors, (slot, line, message))
         end

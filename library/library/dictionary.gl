@@ -679,3 +679,27 @@ end
 function get!₇₁₄₇(::Type{Vector{T}}, entries::D, key::S)::V where {T, S, K, V, D<:AbstractDict{K,V}}
     return get!(() -> T[], entries, key)
 end
+
+# Two keys that become equal, such as `1` and `1.5` as texts, end the change with an error, as in Julia.
+function Base.convert(::Type{Dict{K,V}}, entries::D)::Dict{K,V} where {K, V, D<:AbstractDict}
+    return check_entry_count(Dict{K,V}(entries), entries)
+end
+
+function Base.convert(::Type{Dict{K,V}}, entries::Dict{K,V})::Dict{K,V} where {K, V}
+    return entries
+end
+
+function Base.convert(::Type{IdDict{K,V}}, entries::D)::IdDict{K,V} where {K, V, D<:AbstractDict}
+    return check_entry_count(IdDict{K,V}(entries), entries)
+end
+
+function Base.convert(::Type{IdDict{K,V}}, entries::IdDict{K,V})::IdDict{K,V} where {K, V}
+    return entries
+end
+
+function check_entry_count₈₉₅₂(converted::D, entries::E)::D where {D<:AbstractDict, E<:AbstractDict}
+    if length(converted) != length(entries)
+        error("key collision during dictionary conversion")
+    end
+    return converted
+end

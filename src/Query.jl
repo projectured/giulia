@@ -117,14 +117,20 @@ add_comment(entry::NamedTuple, comment::String) = isempty(comment) ? entry : (; 
 describe_group(bound::Compiler.BoundProgram, file) =
     add_comment((; group = file.name, definitions = length(Compiler.list_definitions!(bound, file.index))), Compiler.get_first_comment(bound, file.index))
 
-"The line of a definition in a list: its name with the types of its arguments, its result type, and the first line of its comment."
+"""
+The line of a definition in a list: its name with the types of its arguments, its kind when it is no method, the result type of a method or of a
+computed constant, and the first line of its comment.
+"""
 function describe_head(bound::Compiler.BoundProgram, checked::CheckedProgram, index::Int)
     thing = bound.things[index]
     slot = Compiler.show_slot(bound, index)
-    thing.kind == Compiler.NODE_FUNCTION || return add_comment((; slot, kind = Compiler.describe_kind(thing.kind)), Compiler.get_first_comment(bound, index))
-    check = get(checked.checks, get_text(bound, thing.slot), nothing)
-    result = check isa FunctionCheck && check.result_type !== nothing ? Compiler.write_names(bound, check.result_type) : nothing
-    return add_comment((; slot, result), Compiler.get_first_comment(bound, index))
+    line = thing.kind == Compiler.NODE_FUNCTION ? (; slot) : (; slot, kind = Compiler.describe_kind(thing.kind))
+    code_slot = Compiler.find_thing_code(bound, index)
+    if code_slot != 0
+        check = get(checked.checks, get_text(bound, code_slot), nothing)
+        line = (; line..., result = check isa FunctionCheck && check.result_type !== nothing ? Compiler.write_names(bound, check.result_type) : nothing)
+    end
+    return add_comment(line, Compiler.get_first_comment(bound, index))
 end
 
 get_text(bound::Compiler.BoundProgram, number::Int) = number == 0 ? "" : bound.program.names.texts[number]

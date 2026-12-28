@@ -196,3 +196,11 @@ end
 function get_string₈₃₂₅(part::SubString{String})::String
     return String(part)
 end
+
+function Base.convert(::Type{String}, part::SubString{String})::String
+    return String(part)
+end
+
+function Base.convert(::Type{SubString{String}}, text::String)::SubString{String}
+    return SubString(text)
+end

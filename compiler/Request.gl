@@ -423,7 +423,7 @@ function check_request_once!(checker::FunctionChecker)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)
-        add_last_value!(checker, last, last.children[2].type)
+        add_last_value!(checker, last, get_unplaced_value(last.children[2]).type)
     elseif check_statement_types!(checker, last)
         add_request_value!(checker, last, NAME_NOTHING)
     end

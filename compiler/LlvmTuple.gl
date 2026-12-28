@@ -176,8 +176,13 @@ function write_list_array!(writer::LlvmWriter, node::Node)::String
             add_named_types!(writer, get_argument(part).type)
         end
     end
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_LIST), "(ptr %table, i64 ", number, ", i64 ", empty, ", ", sources, ", ptr ",
-        write_language_types!(writer), ")"])
+    types = ""
+    if node.name != 0 && find_change_slot(writer.checker.program, NAME_ANY) != 0
+        types = write_change_types!(writer)              # a part that needs a method of `convert` ends the run with this reason (`convert_part`)
+    else
+        types = write_language_types!(writer)
+    end
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_LIST), "(ptr %table, i64 ", number, ", i64 ", empty, ", ", sources, ", ptr ", types, ")"])
 end
 
 # A tuple with another value of the part `index`. `type` and `part_type` are types of LLVM.
@@ -785,13 +790,13 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
                 write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
             end
         elseif has_values
-            write_place!(writer, places[index], "", part, get_read_type(writer.checker, source.type, index))
+            write_place!(writer, places[index], "", part, make_part_source(get_read_type(writer.checker, source.type, index)))
         end
     end
     if !has_values
         for index in 1:length(places)
             if places[index].kind != NODE_NAME
-                write_place!(writer, places[index], "", parts[index], get_read_type(writer.checker, source.type, index))
+                write_place!(writer, places[index], "", parts[index], make_part_source(get_read_type(writer.checker, source.type, index)))
             end
         end
     end

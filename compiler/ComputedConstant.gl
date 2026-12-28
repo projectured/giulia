@@ -1,0 +1,317 @@
+# The computed constants of a program.
+#
+# `const WHITE = make_color(255, 255, 255)` defines a computed constant: the program computes its value at the first use, one time in each process. So does
+# each constant with a written type, as `const NAMES::Vector{Any} = make_names()`. A constant whose value is a literal of the text is none, because the value
+# stands in the code of each definition that uses it.
+#
+# The value is the result of the slot `value WHITE()`, a method that the compiler makes from the definition. So the type of the constant is the result type
+# of this method, a first use marks its slot, and an edit of the definition reaches the uses as an edit of a method does. The run process has one pointer for
+# each computed constant, in the form of a value of an open type, at the number of this slot. It is null before the first use.
+#
+# The definition has the form of a method without arguments: its children are an empty list, the written type or a `NODE_NONE`, and a block that returns the
+# value. So a node has the same number in the definition and in the method.
+#
+# The method declares `no_outside_effect` and `same_result`, so nothing can say when it runs. It puts its value into memory that the run process then makes
+# read-only, so no write can change the value.
+
+const CONSTANT_SLOT_START = "value "
+
+function is_computed_constant(tree::Node)
+    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_LIST
+end
+
+# The children of the definition of a computed constant with a value and a type, which can be a `NODE_NONE`.
+function make_constant_parts(names::TextTable, value::Node, type::Node)
+    statements = Node[]
+    for word in [NO_OUTSIDE_EFFECT_WORD, SAME_RESULT_WORD]
+        push!(statements, Node(NODE_DECLARES, get_number!(names, word), Node[], value.first, value.last, value.line, 0, 0, 0))
+    end
+    push!(statements, Node(NODE_RETURN, 0, [value], value.first, value.last, value.line, 0, 0, 0))
+    return [make_node(NODE_LIST, 0, Node[]), type, Node(NODE_BLOCK, 0, statements, value.first, value.last, value.line, 0, 0, 0)]
+end
+
+function get_constant_value(tree::Node)::Node
+    requires(is_computed_constant(tree))
+    statements = tree.children[3].children
+    return statements[length(statements)].children[1]
+end
+
+function get_value_slot(names::TextTable, name::Int)
+    return get_number!(names, combine_texts([CONSTANT_SLOT_START, get_text(names, name), "()"]))
+end
+
+function has_constant_slot(names::TextTable, slots::Vector{Int})
+    for slot in slots
+        if has_slot_start(names, slot, CONSTANT_SLOT_START)
+            return true
+        end
+    end
+    return false
+end
+
+# The name of the computed constant of a slot such as `value WHITE()`.
+function get_constant_name(program::Program, slot::Int)
+    requires(has_slot_start(program.names, slot, CONSTANT_SLOT_START))
+    return find_function_name(program, get_inner_slot(program.names, slot))
+end
+
+# The slot with the code of a definition: that of the value for a computed constant, and the slot itself for each other definition. The slot of a method
+# says that it is no constant, so this reads no tree of a method.
+function find_code_slot(program::Program, slot::Int)
+    if find_slot_byte(get_text(program.names, slot), 40) != 0
+        return slot
+    elseif ask_tree_kind(program, slot) == NODE_CONSTANT && is_computed_constant(ask_tree(program, slot))
+        return get_value_slot(program.names, slot)
+    end
+    return slot
+end
+
+# The constant with a value that a constant is another name for, as `const WIDTH = SIZE` for `SIZE`, also through more names, or 0 when it is a name for something else.
+function find_named_constant(program::Program, name::Int)
+    names = [name]
+    while true
+        tree = ask_tree(program, names[length(names)])
+        if !is_type_name(tree)
+            if length(names) == 1 || tree.kind != NODE_CONSTANT || is_scoped_value(tree) || tree.children[1].kind == NODE_RESTRICTIONS || tree.children[1].kind == NODE_PARAMETERS
+                return 0
+            end
+            return names[length(names)]
+        elseif has_number(names, tree.children[1].name)
+            return 0
+        end
+        push!(names, tree.children[1].name)
+    end
+end
+
+# Whether a call names a constant with a value that the program computes, such as `ADD(1)` with `const ADD = x -> x + 1`.
+function calls_constant(program::Program, node::Node)
+    if ask_tree_kind(program, node.name) != NODE_CONSTANT
+        return false
+    end
+    return is_computed_constant(ask_tree(program, node.name)) || find_named_constant(program, node.name) != 0
+end
+
+# The method that gives the value of a computed constant, or a `NODE_NONE` when the program has no such constant.
+function make_value_tree(program::Program, slot::Int)
+    tree = ask_tree(program, get_constant_name(program, slot))
+    if !is_computed_constant(tree)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return make_node(NODE_FUNCTION, tree.name, tree.children)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+# The use of a computed constant becomes a node of its own, whose target is the slot of the value.
+function find_constant_type!(checker::FunctionChecker, node::Node)
+    node.kind = NODE_CONSTANT_READ
+    node.target = 0
+    return find_method_result_type!(checker, node, get_value_slot(checker.program.names, node.name))
+end
+
+# The rules of the method of a computed constant: it needs no value of a constant that needs this one, and it has no effect outside of the program and the same
+# result each time. The run finds a circle that goes through a call of an open value, and at the safety level 2 what the compiler can not say.
+function check_constant!(checker::FunctionChecker)
+    program = checker.program
+    members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
+    circle = Int[]
+    if program.needed == 0 && length(members) > 0
+        circle = list_needed_slots(program, checker.slot, members)
+    end
+    if program.needed != 0
+        return
+    elseif has_number(circle, checker.slot)
+        needed = Int[]
+        for slot in circle
+            if has_slot_start(program.names, slot, CONSTANT_SLOT_START) && has_number(list_needed_slots(program, slot, members), checker.slot)
+                push!(needed, slot)
+            end
+        end
+        if program.needed != 0
+            return
+        end
+        insert_check_error!(checker, checker.tree, describe_constant_circle(program, checker.slot, needed))
+    end
+    text = ask(program, ASK_SUMMARY, checker.slot)
+    if program.needed != 0
+        return
+    end
+    summary = read_summary(text)
+    outside = summary.values[FACT_NO_OUTSIDE_EFFECT]
+    result = summary.values[FACT_SAME_RESULT]
+    if outside == FACT_NO || is_no_outside_test(outside)
+        if !comes_from_constant(program, checker.slot, FACT_NO_OUTSIDE_EFFECT)
+            add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ", and nothing says when a constant computes its value")
+        end
+    elseif (result == FACT_NO || result == FACT_ONLY_FILES) && !comes_from_constant(program, checker.slot, FACT_SAME_RESULT)
+        add_cause_error!(checker, FACT_SAME_RESULT, summary.causes[FACT_SAME_RESULT], ", and the value of a constant never changes")
+    end
+    if program.needed == 0
+        check_loop_measures!(checker)
+    end
+end
+
+# Whether the cause of the value of a fact lies in the computation of another constant, which has the error itself.
+function comes_from_constant(program::Program, slot::Int, fact::Int)
+    parts = list_cause_parts(program, slot, fact)
+    for index in 2:length(parts)
+        if has_slot_start(program.names, parts[index].method, CONSTANT_SLOT_START)
+            return true
+        end
+    end
+    return false
+end
+
+# The methods of a cycle that the method in a slot calls, also through others of them. A call that selects its method in the run is none, because it can select one that needs
+# nothing.
+function list_needed_slots(program::Program, slot::Int, members::Vector{Int})
+    found = Int[]
+    next = [slot]
+    while length(next) > 0
+        for called in read_lines(program, ask(program, ASK_CALLS, pop!(next)))
+            if has_number(members, called) && !has_number(found, called) && !has_slot_start(program.names, called, SELECT_SLOT_START)
+                push!(found, called)
+                push!(next, called)
+            end
+        end
+        if program.needed != 0
+            return found
+        end
+    end
+    return found
+end
+
+# The error of a constant whose value needs the constant itself. `needed` has the slots of the values of the constants in the circle, and the slot of this one is among them.
+function describe_constant_circle(program::Program, slot::Int, needed::Vector{Int})
+    others = String[]
+    for other in needed
+        if other != slot
+            push!(others, get_text(program.names, get_constant_name(program, other)))
+        end
+    end
+    message = combine_texts(["the value of the constant ", get_text(program.names, get_constant_name(program, slot)), " needs the constant itself"])
+    if length(others) == 0
+        return message
+    end
+    return combine_texts([message, " through ", join_texts(others, ", ")])
+end
+
+# A write of the language that names the constant, such as `push!(NAMES, "a")` or `NAMES[1] = "a"`, is an error. The run finds each other write into the value of a
+# constant. A call of a method is no such write: `ENV["HOME"] = "/"` calls a `setindex!` that changes the environment, and not the value of `ENV`.
+function check_constant_writes!(checker::FunctionChecker)
+    if has_constant_slot(checker.program.names, checker.called_slots)
+        add_constant_write_errors!(checker, checker.tree)
+    end
+end
+
+function add_constant_write_errors!(checker::FunctionChecker, node::Node)
+    if node.kind == NODE_ASSIGNMENT
+        for place in list_given_places(node)
+            if place.kind == NODE_FIELD || place.kind == NODE_INDEX && !calls_method(place)
+                add_constant_write_error!(checker, node, place.children[1])
+            end
+        end
+    elseif node.kind == NODE_CALL && !calls_method(node) && changes_first_argument(node.name) && length(node.children) > 0
+        add_constant_write_error!(checker, node, get_argument(node.children[1]))
+    end
+    for child in node.children
+        add_constant_write_errors!(checker, child)
+    end
+end
+
+function changes_first_argument(name::Int)
+    return name == NAME_PUSH || name == NAME_POP || name == NAME_POPFIRST || name == NAME_SETINDEX || name == NAME_SETFIELD || name == NAME_SETPROPERTY
+end
+
+function add_constant_write_error!(checker::FunctionChecker, node::Node, written::Node)
+    if written.kind == NODE_CONSTANT_READ
+        insert_check_error!(checker, node, combine_texts(["the value of the constant ", get_text(checker.program.names, written.name), " never changes, so nothing can write into it"]))
+    end
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the facts
+
+# The first use calls the method. The value was there before the call of the method that uses it, as that of a scoped value: no step of a program makes it, and
+# no step can change it.
+function add_constant_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    source = 0
+    if facts.is_leaving
+        source = CALL_LEAVES
+    end
+    if facts.is_repeated
+        source = source | STEP_REPEATS
+    end
+    start_step!(facts, STEP_CALL, 0, source, checker.called_slots[node.target], node.number)
+    if !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    value = get_constant_value!(facts, node)
+    add_step!(facts, STEP_HOLD, value, value, node)
+    return value
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the code
+
+# The record of a computation that did not end, which lies in the frame of the method. `ConstantRecord` of `runtime/Runtime.h` has the same form.
+const CONSTANT_RECORD_TYPE = "{ i64, ptr, ptr }"
+
+# `WHITE`: the value in the list of the run process, or the result of the method, which computes the value and puts it into the list. The use marks the slot of the
+# method, so what a run or another constant needs is known also after the first use.
+function write_constant_read!(writer::LlvmWriter, node::Node)
+    write_run_mark!(writer, get_scoped_number(node))
+    values = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, CONSTANT_VALUES_PLACE)])
+    address = add_value!(writer, ["getelementptr ptr, ptr ", values, ", i64 ", get_scoped_number(node)])
+    value = add_value!(writer, ["load ptr, ptr ", address])
+    is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_missing, ", label %compute", number, ", label %known", number])
+    add_label!(writer, "compute", number)
+    computed = write_call_of!(writer, node, String[])
+    computed_label = writer.label
+    add_line!(writer, ["br label %read", number])
+    add_label!(writer, "known", number)
+    known = write_converted!(writer, value, NAME_ANY, node.type)
+    known_label = writer.label
+    add_line!(writer, ["br label %read", number])
+    add_label!(writer, "read", number)
+    if !has_data(writer.checker, node.type)
+        return "zeroinitializer"
+    end
+    return add_value!(writer, ["phi ", get_value_type(writer, node), " [ ", computed, ", %", computed_label, " ], [ ", known, ", %", known_label, " ]"])
+end
+
+# The start of the method of a computed constant: the run process ends the run when the same computation did not end yet.
+function write_constant_start!(writer::LlvmWriter)
+    if has_slot_start(writer.checker.program.names, writer.checker.slot, CONSTANT_SLOT_START)
+        record = make_memory!(writer, CONSTANT_RECORD_TYPE)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_START_CONSTANT), "(ptr %table, i64 \$0, ptr ", record, ")"])
+    end
+end
+
+# The end of this method: the run process puts the value into its list and into read-only memory. Return the value there.
+function write_kept_constant!(writer::LlvmWriter, type::Int, value::String)
+    if !has_slot_start(writer.checker.program.names, writer.checker.slot, CONSTANT_SLOT_START)
+        return value
+    end
+    open = write_converted!(writer, value, type, NAME_ANY)
+    kept = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_KEEP_CONSTANT), "(ptr %table, i64 \$0, ptr ", open, ")"])
+    if !has_data(writer.checker, type)
+        return value
+    end
+    return write_converted!(writer, kept, NAME_ANY, type)
+end
+
+# What a run did with a computed constant that it can not do, as `enum ConstantFault` of `runtime/Runtime.h` says.
+const CONSTANT_NEEDS_ITSELF = 1
+const CONSTANT_IS_WRITTEN = 2
+const CONSTANT_HAS_TASK = 3
+
+# The reason of such a fault, for the shown name of the constant.
+function describe_constant_fault(name::String, place::Int)
+    if place == CONSTANT_NEEDS_ITSELF
+        return combine_texts(["the value of the constant `", name, "` needs the constant itself"])
+    elseif place == CONSTANT_IS_WRITTEN
+        return combine_texts(["the run changed the value of the constant `", name, "`"])
+    end
+    return combine_texts(["the value of the constant `", name, "` has a task that did not end"])
+end

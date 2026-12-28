@@ -134,7 +134,9 @@ function find_language_error(program::Program, start::Int)::String
                 return get_call_error(found)
             end
             for method in find_possible_methods(program, get_inner_slot(names, slot))
-                push!(waiting, method)
+                if !is_same_type_convert(names, method)             # it has no code of its own
+                    push!(waiting, method)
+                end
             end
         elseif has_slot_start(names, slot, LANGUAGE_SLOT_START)
             text = ask(program, ASK_FUNCTION, slot)
