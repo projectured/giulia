@@ -1,6 +1,6 @@
 # The fields `i` of a `BoundsError` and `args` of an `InexactError` and of a `MethodError`, which are tuples in Julia. Each fault goes to a `catch`, and the test compares
 # the print of its fields with stock Julia. The program has each way in which a call finds no method: a selection, an operation, a change of a value, the call of a
-# value, a count of values, and a stop in an exact code.
+# value, a count of values, and a stop in an exact code. The last test compares the reason of the end of a run after a first and after a second throw.
 
 load_helpers("LanguageRun", "LanguageText")
 
@@ -261,4 +261,110 @@ make_exception_calls(program::String) = [String(m.captures[1]) => argument for m
     withenv("GIULIA_SEARCH_EACH" => "1") do
         @test find_differences(EXCEPTION_FIELDS, make_exception_calls(EXCEPTION_FIELDS)) == []
     end
+end
+
+# Expressions whose faults have reasons of their own. An `UndefRefError` is not among them: it has no fields, so its reason after a second throw does not say what was read.
+const FAULT_EXPRESSIONS = [
+    "type" => "hide(text)::Symbol", "union" => "hide(text)::Union{Nothing,Int}", "tuple" => "hide((1, text))::Tuple{Int,Symbol}", "struct" => "hide(text)::Item",
+    "any_struct" => "hide(text)::Union{Item,Holder{Int}}", "parameter" => "read_same(1, text)", "holder" => "read_as(Holder(1), text)", "vector" => "hide(text)::Vector{Any}",
+    "abstract" => "hide(text)::Number", "condition" => "choose(text)", "wrong_type" => "hide(Int)::Symbol", "field" => "getfield(hide(Item(1)), Symbol(text))",
+    "type_field" => "getfield(hide(Holder(1)), Symbol(text))", "index" => "[1, 2][ncodeunits(text)]", "text_index" => "text[9]", "tuple_index" => "hide((1, 2))[ncodeunits(text)]",
+    "field_number" => "getfield(hide(Item(1)), ncodeunits(text))", "letter" => "\"é\"[ncodeunits(text) - 1]", "division" => "7 ÷ (ncodeunits(text) - 3)", "number" => "Int8(ncodeunits(text) + 200)",
+    "byte" => "UInt8(ncodeunits(text) - 200)", "float" => "Int(ncodeunits(text) + 0.5)", "single" => "Int(Float32(ncodeunits(text) + 0.5))", "root" => "sqrt(0.5 - ncodeunits(text))",
+    "single_root" => "sqrt(Float32(0.5 - ncodeunits(text)))", "exponent" => "2^(-ncodeunits(text))", "empty" => "pop!(Int[])", "symbol" => "Symbol(string(text, '\\x00'))",
+    "step" => "count_steps(ncodeunits(text) - 3)", "count" => "length(Vector{Int}(undef, -ncodeunits(text)))", "parse" => "parse(Int, text)", "large" => "parse(Int, \"99999999999999999999\")",
+    "code_point" => "Char(UInt32(ncodeunits(text)) << 24)", "method" => "draw(hide(1.5), text)", "error" => "stop_with(text)",
+    "own" => "throw_item(ncodeunits(text))", "name" => "getfield(hide(Item(1)), hide(2.5))", "task" => "fetch(@async hide(text)::Symbol)",
+    "made" => "read_as(wrap(hide(wrap(hide(text)))), text)", "own_type_error" => "throw_type_error(text)"]
+
+const FAULT_AGAIN = """
+    struct Item
+        size::Int
+    end
+    struct Holder{T}
+        value::T
+    end
+    @noinline function hide(value)
+        return value
+    end
+    function draw(value::Int, text::String)
+        return value
+    end
+    function draw(value::String, text::String)
+        return 2
+    end
+    @noinline function read_same(first::T, value) where {T}
+        return hide(value)::T
+    end
+    @noinline function read_as(first::T, value) where {T}
+        return hide(value)::T
+    end
+    @noinline function wrap(value::T) where {T}
+        return Holder{T}(value)
+    end
+    @noinline function choose(value)
+        if hide(value)
+            return 1
+        end
+        return 2
+    end
+    @noinline function count_steps(step::Int)::Int
+        count = 0
+        for number in 1:step:5
+            count = count + 1
+        end
+        return count
+    end
+    @noinline function stop_with(text::String)::Int
+        error(text)
+    end
+    @noinline function throw_item(size::Int)::Int
+        throw(Item(size))
+    end
+    @noinline function throw_type_error(value)::Int
+        throw(TypeError(:typeassert, "", Int, value))
+    end
+    """ * join("""
+    function run_$name(text::String)::String
+        return string($expression)
+    end
+    function run_$(name)_finally(text::String)::String
+        items = Int[]
+        try
+            return string($expression)
+        finally
+            push!(items, 1)
+        end
+    end
+    function run_$(name)_catch(text::String)::String
+        try
+            return string($expression)
+        catch exception
+            throw(exception)
+        end
+    end
+    function run_$(name)_rethrow(text::String)::String
+        try
+            return string($expression)
+        catch
+            rethrow()
+        end
+    end
+    """ for (name, expression) in FAULT_EXPRESSIONS)
+
+@testset "a run ends with the reason of its first throw, also when a `finally` or a `catch` throws the exception again" begin
+    @test find_errors(ask_about(FAULT_AGAIN)) == []
+    program = compile_program(FAULT_AGAIN)
+    ways = ("", "_finally", "_catch", "_rethrow")
+    calls = ["run_$name$way" => "abc" for (name, _) in FAULT_EXPRESSIONS for way in ways]
+    reasons = Dict(first(call) => result.text for (call, result) in zip(calls, run_calls(program, calls)))
+    list_reasons(name) = [reasons["run_$name$way"] for way in ways]
+    @test [name => list_reasons(name) for (name, _) in FAULT_EXPRESSIONS if !allequal(list_reasons(name)) || reasons["run_$name"] == ""] == []
+    describe_type_fault(found, needed) = "the value has the type $found, and its place needs a value of the type $needed"
+    @test reasons["run_type_finally"] == reasons["run_task"] == describe_type_fault("String", "Symbol")
+    @test reasons["run_union_finally"] == describe_type_fault("String", "Union{Nothing, Int64}")
+    @test reasons["run_tuple_catch"] == describe_type_fault("Tuple{Int64, String}", "Tuple{Int64, Symbol}")
+    @test reasons["run_made_rethrow"] == describe_type_fault("String", "Holder{Holder{String}}")
+    @test reasons["run_own_type_error"] == describe_type_fault("String", "Int64")
+    @test reasons["run_condition_rethrow"] == "non-boolean (String) used in boolean context"
 end

@@ -955,7 +955,7 @@ end
 function join_slots(names::TextTable, slots::Vector{Int})
     texts = String[]
     for slot in slots
-        push!(texts, get_text(names, get_shown_convert(names, slot)))
+        push!(texts, get_text(names, get_written_call(names, slot)))
     end
     return join_texts(texts, ", ")
 end
@@ -2356,7 +2356,7 @@ function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type:
     if is_new
         variable = add_assigned_variable!(checker, name, 0)
     end
-    if node.kind == NODE_ASSIGNMENT && length(node.children) == 3
+    if has_written_type(node)
         set_written_type!(checker, node, variable, is_new)
     end
     found = type
@@ -3864,7 +3864,12 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         return find_open_use_type!(checker, node, type)
     end
     type = struct_type
-    if type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != "" &&
+    if is_closure_type(names, type) && !is_closure_value(names, node.children[1]) &&
+       is_text_in(list_closure_names(checker.program, type), combine_texts([JULIA_FIELD_MARK, get_text(names, node.name)]))
+        add_check_error!(checker, node, combine_texts(["the language does not have the field ", get_text(names, node.name), " of ", get_text(names, type),
+            ", because Julia keeps the variable in a `Core.Box`"]))
+        return 0
+    elseif type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != "" &&
        !has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, node.name), " of ", get_text(names, type), " ",
             describe_missing_field(type, get_text(names, node.name))]))
