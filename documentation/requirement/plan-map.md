@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-28, 11:42. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-28, 12:29. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 37 open plans in the pictures have 203 steps: 95 are done and on `main`, and 108 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
@@ -166,7 +166,7 @@ those of `main`.
 | on `main` | More code of Julia 3 | Three groups of small functions for texts, lists and numbers are done. The functions that remain free no test and few methods. |
 | on `main` | More code of Julia 1, 2, 5 | A constant can have a value that the program computes at its first use, such as `const NAMES = make_names()`, and nothing can change this value. A type can have its own `convert`, as in Julia. The third branch of this land repairs an error that stayed hidden after an edit. |
 | on `main` | More code of Julia 7 | The main part is done: a list and a variable take values of two types, as in Julia, and `limit::Any = 1` is a form for an open variable. One message of this step is open. The land also holds `range`, `Fix1` and `Fix2`. |
-| on `main` | the numbers | Done: with 8 processors, the first build of the whole ProjecturEd from an empty store needs 270 s. After the edit of one function, a build needs 17 s. A `set` of the whole text without a change needs 7.5 s in place of 35 s. The store keeps the list of the methods that a call can select. |
+| on `main` | the numbers | Done: with 8 processors, the first build of the whole ProjecturEd from an empty store needs 270 s. After the edit of one function, a build needs 8 s with 4 processors, because a build keeps its answers in the store. A `set` of the whole text without a change needs 7.5 s in place of 35 s. The store keeps the list of the methods that a call can select. |
 | on `main` | outside of the pictures | Done: an executable that stops with an error writes the calls that waited, as numbers, and `giulia explain-fault <file>` names them. The smallest file is 4 kB larger. |
 | on `main` | More code of Julia 6 | The probe is done: after an edit in a circle of functions, the compiler can compare its old solution round by round. The old solution stays for 94 % of the edits of the compiler, and an edit then needs 2.5 checks in place of 117. |
 | on `main` | A2 | Done: a tuple whose names only the run knows, and `merge` of two tuples with names. |
@@ -184,6 +184,7 @@ those of `main`.
 | on `main` | All processors 4 | Done: with 32 processors, the longest share of the work is at most 1.24 times the mean. The first `set` of the program for one key press needs the same time as with 16 processors, about 20 s. |
 | on `main` | Own memory 2 | The measurement before the step is done, and the plan compares the ways to spend less time in the search for free memory. The owner decided the order. The first change is on `main`: the search fetches the next values before their use. The second one, a search on many threads, is built on `search-on-many-threads`: the first check of the whole ProjecturEd takes 66 s in place of 81 s with 8 processors. The open arenas come after it. |
 | on `main` | outside of the pictures | A new plan: [a matrix is a type of the library](../../plan/pending/a-matrix-is-a-type-of-the-library.md), and it works as in Julia. The owner decided the design. No step is started. |
+| on `main` | outside of the pictures | A new plan: [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), such as a formula in a document. The owner decided the design on 2026-12-28. No step is started. |
 | on `main` | outside of the pictures | Done: ten more repairs of faults with one new seed, such as a wrong `x ^ 2` near zero, a print of a union, and a store that a new `giulia` makes ready again. |
 | `exact-codes-for-each-method` | B5 | The owner decided on 2026-12-28 that each method gets exact machine code without a mark in the text, as in Julia. A trial with the JSON editor: a draw needs 11 % fewer instructions and a key 8 % fewer, and the file is not larger. With the whole ProjecturEd, a key needs 8 % and a draw 11 % fewer instructions, and the first check needs 10 % more time. The branch is in work. |
 | `store-without-order` | All processors 3 | Built on the branch: two preparations for a check with threads. The store has the same rows in each order of the work, and a check has an object of its own for what a thread needs. |

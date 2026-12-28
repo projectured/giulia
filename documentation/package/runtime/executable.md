@@ -114,6 +114,8 @@ The whole editor has about 130,000 functions, and its open calls can select many
 - **A search looks only at the made types with the names of its place.** A value can be at a place only when the name of its type, or of a type above it, is the name of the type of the place. So `MadeTypes` has a list of made types for each name. A place for `Shape` never
   meets a `String`. A union has the names of its members, all tuples share one name, and a place of the type `Any` meets each made type. `list_place_names` gives the names of a place, and `list_made_names` those of a made type.
   **A new rule of `can_meet` needs a look at these two functions:** when a value fits a place and the two have no name in common, the builder leaves out a method that a run needs.
+- **A build takes the answers of the last build.** Only a build asks for the code of a selection for a file, so it writes these answers into the store as records, and the next build makes only those that changed
+  ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)).
 - **The lists keep what they read.** `list_direct_names!` reads the slots of a code one time, and `can_write_end!` keeps the slots whose code it knows.
 
 The row "a build without an edit, 2000 methods behind open calls" of [run-measures.jl](../../../test/run-measures.jl) guards this. Two times as many methods need 2.1 to 2.3 times as many instructions:

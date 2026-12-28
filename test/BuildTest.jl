@@ -1464,6 +1464,72 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" begin
+        program = """
+            abstract type Shape end
+
+            struct Dot <: Shape
+                size::Int
+            end
+
+            struct Line <: Shape
+                size::Int
+            end
+
+            function measure(dot::Dot)::Int
+                return dot.size + 1
+            end
+
+            function measure(line::Line)::Int
+                return 2 * line.size
+            end
+
+            function make_shape(size::Int)::Shape
+                if size > 3
+                    return Line(size)
+                end
+                return Dot(size)
+            end
+
+            function start()::Int
+                return measure(make_shape(2)) + measure(make_shape(5))
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                # The kind 40 is `ASK_DIRECT_CODE`, the code of a selection for a file: only a build asks for it.
+                count_rows(table) = only(run_store_query(folder, "SELECT COUNT(*) FROM $table WHERE question % $KIND_ROOM = 40"))[1]
+                count_records() = only(run_store_query(folder, "SELECT COUNT(*) FROM records"))[1]
+                count_direct() = (count_rows("records"), count_rows("states"), only(run_store_query(folder, "SELECT COUNT(*) FROM readers WHERE reader % $KIND_ROOM = 40"))[1])
+                path = joinpath(folder, "start")
+                build(options...) = (@test first(send("build", "main", "start()", path, options...)) == 0; read(path))
+                @test first(send("set", "main"; input = program)) == 0
+                @test count_direct() == (0, 0, 0)
+                build("--safety", "1")
+                @test count_direct() == (0, 0, 0)
+                bytes = build()
+                @test run_file(`$path`)[1] == 13
+                (direct, states, readers) = count_direct()
+                @test direct > 0 && (states, readers) == (0, 0)
+                records = count_records()
+                @test build() == bytes && count_records() == records
+                # No selection names this function.
+                @test first(send("set", "main"; input = "function make_shape(size::Int)::Shape\n    if size > 5\n        return Line(size)\n    end\n    return Dot(size)\nend\n")) == 0
+                build()
+                @test run_file(`$path`)[1] == 9 && count_direct() == (direct, 0, 0)
+                # The selection names each method that can fit, and a new method is one more. The edit makes no code for a file, and the next build makes it.
+                @test first(send("set", "main"; input = "struct Box <: Shape\n    size::Int\nend\n\nfunction measure(box::Box)::Int\n    return 3 * box.size\nend\n")) == 0
+                @test count_direct() == (direct, 0, 0)
+                last_bytes = build()
+                @test run_file(`$path`)[1] == 9 && count_rows("records") > direct && count_rows("states") == 0
+                # `collect` deletes the records without a state, and the next build makes them again.
+                @test first(send("collect")) == 0
+                @test count_direct() == (0, 0, 0)
+                @test build() == last_bytes && count_rows("records") > 0
+            end
+        end
+    end
+
     @testset "a function that can not start an executable gives the reason, and no file" begin
         mktempdir() do folder
             with_new_server(folder) do send
