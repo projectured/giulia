@@ -706,7 +706,7 @@ function parse_while!(parser::Parser)::Node
     return finish_node(parser, start, NODE_WHILE, 0, [condition, block])
 end
 
-# The variable of a `catch` is a name in the line of the `catch`.
+# The variable of a `catch` is a name in the line of the `catch`. Nothing else stands there.
 function parse_try!(parser::Parser)::Node
     start = take_token!(parser)
     body = parse_body!(parser)
@@ -720,10 +720,12 @@ function parse_try!(parser::Parser)::Node
             variable = token.name
             take_token!(parser)
             next = parser.tokens[parser.place]
-            if next.kind == TOKEN_SIGN && next.name != NAME_SEMICOLON && (is_adjacent(parser) || get_rank(next.name) > 0)
-                # Julia reads `catch x:y` as one value.
+            if next.kind == TOKEN_SIGN && next.name != NAME_SEMICOLON && (is_adjacent(parser) || get_rank(next.name) > 0 || get_bracket_step(next) == 1)
+                # Julia reads `catch x:y` as one value, and a bracket in the same line continues the name.
                 fail!(parser, "a new line or `;` is missing after the variable of a `catch`")
             end
+        elseif !is_statement_end(token) && !is_value_behind_head(parser)
+            fail!(parser, "a new line or `;` is missing after the `catch`")
         end
         catch_block = parse_block!(parser)
     end
@@ -2685,7 +2687,7 @@ end
 
 # The parts of a function: its arguments, its result type, its block and its type parameters, or none when the text after the name is no signature.
 function parse_signature_and_block!(parser::Parser, start::Token)::Vector{Node}
-    children = parse_signature!(parser)
+    children = parse_signature!(parser, true)
     if length(children) == 0
         return children
     end
@@ -2750,7 +2752,7 @@ end
 
 # The arguments in the parentheses that start here, as a list, the result type, and the type parameters when there is a `where`. The list is empty
 # when the signature goes on.
-function parse_signature!(parser::Parser)::Vector{Node}
+function parse_signature!(parser::Parser, has_name::Bool)::Vector{Node}
     start = get_token(parser)
     arguments = finish_node(parser, start, NODE_LIST, 0, parse_arguments!(parser))
     result_type = make_node(NODE_NONE, 0, Node[])
@@ -2763,12 +2765,28 @@ function parse_signature!(parser::Parser)::Vector{Node}
     if is_sign(get_token(parser), NAME_WHERE)
         push!(signature, parse_where!(parser))
     end
-    # A parenthesis in the same line continues the signature in Julia, and so does an index.
+    # A parenthesis in the same line continues the signature in Julia, and so does an index. A list can start the block only behind the arguments of a function
+    # without a name, and behind the braces of a `where`.
     next = get_token(parser)
-    if is_sign(next, NAME_DECLARE) || is_sign(next, NAME_LEFT_PARENTHESIS) || is_sign(next, NAME_LEFT_BRACKET) && is_adjacent(parser)
+    can_have_list = !has_name && length(signature) == 2 && result_type.kind == NODE_NONE || is_behind_where_braces(parser)
+    if is_sign(next, NAME_DECLARE) || is_sign(next, NAME_LEFT_PARENTHESIS) || is_sign(next, NAME_LEFT_BRACKET) && (is_adjacent(parser) || !can_have_list)
         return Node[]
     end
     return signature
+end
+
+# Whether the token before this one ends the braces of a `where`, as in `where {T}`.
+function is_behind_where_braces(parser::Parser)
+    place = parser.place - 1
+    if !is_sign(parser.tokens[place], NAME_RIGHT_BRACE)
+        return false
+    end
+    depth = -1
+    while depth < 0
+        place = place - 1
+        depth = depth + get_bracket_step(parser.tokens[place])
+    end
+    return is_sign(parser.tokens[place - 1], NAME_WHERE)
 end
 
 # A function inside another one, with a name or without one.
@@ -2783,7 +2801,7 @@ function parse_inner_function!(parser::Parser)::Node
         take_token!(parser)
     end
     if is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && (name == 0 || is_adjacent(parser))
-        children = parse_signature!(parser)
+        children = parse_signature!(parser, name != 0)
         if length(children) > 0
             push!(children, parse_block!(parser))
             take_end!(parser, start)

@@ -1372,7 +1372,10 @@ function test_reader_refuses_a_bad_try()
         make_refused_body("try\na = 1\ncatch\na = 2\nelse\na = 3\nend\nreturn a", 2, "an `else` of a `try` is not in the language"),
         make_refused_body("try\na = 1\nend\nreturn a", 4, "a `try` needs a `catch` or a `finally`"),
         make_refused_body("try\na = 1\ncatch b:a\nend\nreturn a", 4, "a new line or `;` is missing after the variable of a `catch`"),
-        make_refused_body("try\na = 1\ncatch b + a\nend\nreturn a", 4, "a new line or `;` is missing after the variable of a `catch`")])
+        make_refused_body("try\na = 1\ncatch b + a\nend\nreturn a", 4, "a new line or `;` is missing after the variable of a `catch`"),
+        make_refused_body("try\na = 1\ncatch b [a]\nend\nreturn a", 4, "a new line or `;` is missing after the variable of a `catch`"),
+        make_refused_body("try\na = 1\ncatch return 1\nend\nreturn a", 4, "a new line or `;` is missing after the `catch`"),
+        make_refused_body("try\na = 1\ncatch @noinline f(a)\nend\nreturn a", 4, "a new line or `;` is missing after the `catch`")])
 end
 
 # A jump out of a `finally` would hide the exception that the `finally` throws again.

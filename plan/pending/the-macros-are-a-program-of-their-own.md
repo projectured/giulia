@@ -756,6 +756,8 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
 - **`name::Type = value` is an assignment with a type.** So a field with a default value reads its type from there.
 - **The random programs found a third effect:** a comment in a macro call that is the value of a constant moved, because the new tree of a constant has a block of its own.
 - **A definition in the call of a macro has no slot,** and the search for the code of a constant now knows this. Before, `giulia collect` stopped with a fault for a store with such a constant.
+- **A list in the line of a head is no start of a block.** The random programs of the comparison of the readers found `function f(x) [1]` in a `quote`, which Julia refuses. Outside of a `quote` another rule refused it: nothing uses the
+  value. A check of 2,584 texts, each kind of head with each start of a block, found the same for the variable of a `catch`, and `catch return 1` in each program. The three are errors now, and a small form of this check is a test.
 - **The seed has 5,593,676 bytes,** 2.26 % more than the seed without the macros. The parser for a program has 1,330 definitions, and an executable that calls it gets 612,096 bytes larger.
 
 ### The parts

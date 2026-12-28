@@ -243,6 +243,13 @@ function test_quote_refuses_a_value_in_the_line_of_a_head()
            are_unread(make_quote_texts([":(a \$b)", ":(a\$b)", ":(\$a \$b)", ":([a \$b])"])) && are_read(make_quote_texts([":(if a; \$b end)", ":(try \$b catch end)"]))
 end
 
+# Behind a signature and behind the variable of a `catch`, Julia reads a `[` in the same line as an index. Nothing else is before a list behind the braces of a `where`.
+function test_quote_refuses_a_list_in_the_line_of_a_signature()
+    return are_unread(make_quote_texts([":(function f(x) [1] end)", ":(function f(x)::Int [1] end)", ":(function f(x) where T [1] end)", ":(function f(x::T) where T<:Vector{Int} [1] end)",
+                                        ":(try x catch y [1] end)", ":(try x catch y (1) end)", ":(try x catch [1] end)", ":(try x catch :y end)"])) &&
+           are_read(make_quote_texts([":(function f(x); [1] end)", ":(function f(x) where {T} [1] end)", ":(g(function (x) [1] end))", ":(function f(x) \"a\" end)", ":(try x catch y; [1] end)"]))
+end
+
 function test_quote_names_the_way_to_a_function_of_the_language()
     return are_rejected(make_quote_texts([":(function Base.\$a(x) return 1 end)"]), 2, LANGUAGE_NAME_OF_VALUE) &&
            are_rejected(make_quote_texts([":(f(:\$a))"]), 2, SYMBOL_OF_VALUE_FORM)

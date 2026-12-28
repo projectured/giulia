@@ -11,6 +11,14 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "each start of a block in the line of its head, in the code for a macro" begin
+        heads = ["function f(x)", "function f(x)::Vector{Int}", "function f(x::T) where {T}", "function f(x::T) where T<:Vector{Int}", "function (x::A)(y)", "function \$f(x)", "function f()", "g(function (x)",
+                 "g(function h(x)", "map(b) do x", "map(b) do", "if x", "while f(x)", "for a in b", "struct A", "struct A{T}", "begin", "try", "try\n 1\ncatch e", "try\n 1\ncatch", "try\n 1\nfinally"]
+        starts = [" [1]", "[1]", " (1)", " \"a\"", " g()", " 1", "; [1]", "\n [1]", " -1", " \$x", " Int[1]", " @m [1]"]
+        texts = ["macro m(x, f)\n return quote\n $head$start\n 2\n $(head == "try" ? "catch\n" : "")end$(startswith(head, "g(") ? ")" : "")\n end\nend" for head in heads for start in starts]
+        result = compare_readers(texts)
+        @test result.different == 0 && result.accepted > 80
+    end
     @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
     # The name of a keyword is no variable, also without a `;` before it.
