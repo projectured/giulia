@@ -232,6 +232,10 @@ const MOVE_CHARACTER_BODY = "if Int32(a) < 128\nreturn Char(Int32(a) + b)\nend\n
 const MOVED_CHARACTER_BODY = "return b + a"
 const MOVE_BACK_BODY = "if Int32(a) < 128\nreturn Char(Int32(a) - b)\nend\nreturn Char(Int32(a) - Int32(b))"
 const CHARACTER_DISTANCE_BODY = "return Int(a) - Int(b)"
+# The value of `convert(T, value)`, which changes in the result of the method, and the one of a `T` with `Nothing`. `make_language_tree` puts `T` and the type without `Nothing` in the place of `Int`.
+const CONVERT_BODY = "return b"
+const CONVERT_NEEDED_BODY = "if b isa Int\nreturn b\nend\nreturn convert(Int, b)"
+const CONVERT_NOTHING_BODY = "if b === nothing\nreturn nothing\nend\nerror(\"cannot convert a value to nothing for assignment\")"
 # `isequal` is the `==` of Julia but for floats: each `NaN` is equal to each other one, and `-0.0` is not equal to `0.0`. An array is equal to itself, also when an
 # element is not.
 const ISEQUAL_BODY = "return (a == b)::Bool"
@@ -335,10 +339,12 @@ function make_map_body(names::TextTable, type::Int)
     return combine_texts(["return (; ", join_texts(parts, ", "), ")"])
 end
 
-# The result type that a method of the language needs in its text, or 0. The type of a closure comes from the check of the whole method around it. So this method can not wait for
+# The result type that a method of the language needs in its text, or 0. A `convert` gives a value of the type that it gets, which its place changes. The type of a closure comes from the check of the whole method around it. So this method can not wait for
 # the result of `map(x -> x + 1, size)`, and it knows only the names of the parts.
 function make_language_result(program::Program, name::Int, types::Vector{Int})::Int
-    if is_language_name(name) || !is_closure_type(program.names, types[1])
+    if name == NAME_CONVERT
+        return find_convert_result(program, types[2], get_type_of_value(program.names, types[1]))
+    elseif is_language_name(name) || !is_closure_type(program.names, types[1])
         return 0
     end
     part_names = get_part_names(program.names, types[2])
@@ -347,6 +353,21 @@ function make_language_result(program::Program, name::Int, types::Vector{Int})::
         push!(part_types, NAME_ANY)
     end
     return make_type_of_values(program, part_names, part_types)
+end
+
+# The type of `convert(T, value)` of the language: that of a value which fits, the type of numbers into which a number changes, and else `T`. It is 0 when the value needs another type than `T`, which
+# has a `convert` of its own.
+function find_convert_result(program::Program, found::Int, type::Int)
+    if is_subtype(program, found, type)
+        return found
+    elseif get_needed_type(program.names, type) != type
+        return 0
+    end
+    placed = find_placed_type(program, found, type)
+    if placed != 0
+        return placed
+    end
+    return type
 end
 
 # The body of `hash` for a type of the first value. `count` is that of the values.
@@ -414,6 +435,14 @@ function get_language_body(names::TextTable, name::Int, types::Vector{Int})
         return get_iterate_body(names, types)
     elseif name == NAME_ISEQUAL
         return get_isequal_body(names, types[1], types[2])
+    elseif name == NAME_CONVERT && get_needed_type(names, get_type_of_value(names, types[1])) != get_type_of_value(names, types[1])
+        return CONVERT_NEEDED_BODY
+    elseif name == NAME_CONVERT && get_type_of_value(names, types[1]) == NAME_NOTHING_TYPE
+        return CONVERT_NOTHING_BODY
+    elseif name == NAME_CONVERT
+        return CONVERT_BODY
+    elseif name == NAME_PLACED || name == NAME_CONVERTED
+        return get_placed_body(name)
     elseif !is_language_name(name)
         return make_map_body(names, types[2])
     end
@@ -496,6 +525,9 @@ function make_language_tree(program::Program, slot::Int)
     if result != 0
         tree.children[2].name = result
     end
+    if name == NAME_PLACED || name == NAME_CONVERTED || name == NAME_CONVERT && get_type_of_value(names, types[1]) != NAME_NOTHING_TYPE
+        put_convert_types!(names, name, tree, get_type_of_value(names, types[1]))
+    end
     tree.name = name
     return tree
 end
@@ -516,6 +548,9 @@ function compute_language_result_type(program::Program, slot::Int)
         return make_call_error([answer.error_messages[1]])
     elseif answer.obstacle != 0
         return ""
+    elseif answer.result_type == NAME_NOTHING && is_placed_slot(program.names, slot)
+        # The `convert` never comes back, so each `return` is in code that never runs.
+        return NEVER_RESULT
     end
     return get_text(program.names, answer.result_type)
 end

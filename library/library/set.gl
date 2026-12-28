@@ -662,7 +662,7 @@ function collect₇₁₂₅(set::U)::Vector{T} where {T, U<:AbstractSet{T}}
 end
 
 # One loop for the items of each collection of the program.
-function push_each!₈₉₅₄(found::Vector{T}, items::I)::Vector{T} where {T, I}
+function push_each!₈₉₅₅(found::Vector{T}, items::I)::Vector{T} where {T, I}
     for item in items
         push!(found, item)
     end
@@ -808,4 +808,20 @@ function symdiff₈₈₅₉(first::U, items::I) where {U<:IndexedSet, I}
         end
     end
     return result
+end
+
+function Base.convert(::Type{Set{T}}, items::S)::Set{T} where {T, S<:AbstractSet}
+    return Set{T}(items)
+end
+
+function Base.convert(::Type{Set{T}}, items::Set{T})::Set{T} where {T}
+    return items
+end
+
+function Base.convert(::Type{IdSet{T}}, items::S)::IdSet{T} where {T, S<:AbstractSet}
+    return IdSet{T}(items)
+end
+
+function Base.convert(::Type{IdSet{T}}, items::IdSet{T})::IdSet{T} where {T}
+    return items
 end

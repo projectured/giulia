@@ -101,7 +101,7 @@ end
 
 # The range of `range`, from three of the four values or fewer. With a first value, a last value and a count, Julia divides the way between the two, so its items are
 # numbers of the type `Float64`. The library has no such range, and throws.
-function range₈₉₅₈(start::Int, stop::Int;
+function range₈₉₅₉(start::Int, stop::Int;
                    step::Union{Nothing,Int} = nothing)::Union{StepRange{Int,Int},UnitRange{Int}}
     if step === nothing
         return start:stop
@@ -109,7 +109,7 @@ function range₈₉₅₈(start::Int, stop::Int;
     return start:step:stop
 end
 
-function range₈₉₅₈(start::Int; stop::Union{Nothing,Int} = nothing,
+function range₈₉₅₉(start::Int; stop::Union{Nothing,Int} = nothing,
                    step::Union{Nothing,Int} = nothing,
                    length::Union{Nothing,Int} = nothing)::Union{StepRange{Int,Int},UnitRange{Int}}
     if stop !== nothing && length !== nothing
@@ -124,7 +124,7 @@ function range₈₉₅₈(start::Int; stop::Union{Nothing,Int} = nothing,
     return StepRange(start, step, start + step * (length - 1))
 end
 
-function range₈₉₅₈(; start::Union{Nothing,Int} = nothing, stop::Union{Nothing,Int} = nothing,
+function range₈₉₅₉(; start::Union{Nothing,Int} = nothing, stop::Union{Nothing,Int} = nothing,
                    step::Union{Nothing,Int} = nothing,
                    length::Union{Nothing,Int} = nothing)::Union{OneTo{Int},StepRange{Int,Int},UnitRange{Int}}
     if start !== nothing
@@ -584,4 +584,13 @@ function collect₇₁₂₅(places::EachStringIndex{S})::Vector{Int} where {S}
         push!(items, place)
     end
     return items
+end
+
+function Base.convert(::Type{UnitRange{Int}}, range::OneTo{Int})::UnitRange{Int}
+    return UnitRange(1, last(range))
+end
+
+function Base.convert(::Type{StepRange{Int,Int}},
+                      range::R)::StepRange{Int,Int} where {R<:AbstractUnitRange{Int}}
+    return StepRange(first(range), 1, last(range))
 end

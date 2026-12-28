@@ -378,12 +378,18 @@ function write_run_type_test!(writer::LlvmWriter, value::String, type::Int, test
     return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SUBTYPE), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 ", number, ")"])
 end
 
-# The value of a `return` as a value of the written type of the result.
-function write_run_conversion!(writer::LlvmWriter, value::String, node::Node)
-    open = write_converted!(writer, value, node.children[1].type, NAME_ANY)
-    number = write_type_number!(writer, node.children[2].name)
-    changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr ", open, ", ptr ", write_language_types!(writer), ")"])
-    return write_converted!(writer, changed, NAME_ANY, node.type)
+# A value of the type `from` as a value of the type `to`, whose number is `number`. The run process changes it, or a method of `convert` that the code calls.
+function write_run_conversion!(writer::LlvmWriter, value::String, from::Int, number::String, to::Int)
+    open = write_converted!(writer, value, from, NAME_ANY)
+    change = find_change_slot(writer.checker.program, from)
+    if change == 0
+        changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr ", open, ", ptr ", write_language_types!(writer), ")"])
+        return write_converted!(writer, changed, NAME_ANY, to)
+    end
+    round = write_change_start!(writer, open)
+    changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr %given", round, ", ptr ", write_change_types!(writer), ")"])
+    write_change_end!(writer, change, round, changed)
+    return write_converted!(writer, changed, NAME_ANY, to)
 end
 
 # `T[a, b]`, and `[a, b]`, whose type the run process finds from the values.
@@ -402,8 +408,20 @@ function write_run_array!(writer::LlvmWriter, node::Node)
             get_type_number!(writer, node.type)
         end
     end
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",
-        make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])
+    change = 0
+    if node.kind == NODE_TYPED_ARRAY
+        change = find_list_change(writer.checker.program, node.children)
+    end
+    count = make_number_text(length(node.children))
+    if change == 0
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ",
+            write_language_types!(writer), ")"])
+    end
+    round = write_list_start!(writer)
+    array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ",
+        write_change_types!(writer), ")"])
+    write_list_end!(writer, change, round, values, array)
+    return array
 end
 
 # The run process finds the names of the parts of a tuple in the description of a type with the same names. So the code names the type of each such tuple in a value.
@@ -498,8 +516,20 @@ function write_run_struct!(writer::LlvmWriter, node::Node, list::String)
     else
         number = write_computed_number!(writer, find_new_name(checker, node), list)
     end
+    change = find_list_change(checker.program, node.children)
+    round = ""
+    types = ""
+    if change != 0
+        round = write_list_start!(writer)
+        types = write_change_types!(writer)
+    else
+        types = write_language_types!(writer)
+    end
     value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", make_number_text(count), ", ptr ",
-        write_language_types!(writer), ")"])
+        types, ")"])
+    if change != 0
+        write_list_end!(writer, change, round, values, value)
+    end
     if !leaves_field_empty(checker, node)
         write_made_check!(writer, node, value)
     elseif writer.touch_mark != ""

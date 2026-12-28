@@ -99,3 +99,12 @@ function show_side₇₀₈₆(io::IO, pair::Pair{A,B})::Nothing where {A, B}
     end
     return nothing
 end
+
+# Each value changes into the type of its place, as in Julia.
+function Base.convert(::Type{Pair{A,B}}, pair::Pair)::Pair{A,B} where {A, B}
+    return Pair{A,B}(pair.first, pair.second)
+end
+
+function Base.convert(::Type{Pair{A,B}}, pair::Pair{A,B})::Pair{A,B} where {A, B}
+    return pair
+end

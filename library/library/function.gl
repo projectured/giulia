@@ -89,9 +89,9 @@ function (waiting::Fix2{F,T})(value::S) where {F, T, S}
 end
 
 # A function that has its first value already, and waits for the second one.
-struct Fix1₈₉₅₅{F, T} <: Function
-    f₈₉₅₆::F
-    x₈₉₅₇::T
+struct Fix1₈₉₅₆{F, T} <: Function
+    f₈₉₅₇::F
+    x₈₉₅₈::T
 end
 
 function (waiting::Fix1{F,T})(value::S) where {F, T, S}

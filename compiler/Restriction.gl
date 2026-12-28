@@ -48,11 +48,13 @@ function get_function_set_slot(names::TextTable, name::Int)
     return get_number!(names, combine_texts([FUNCTION_SET_SLOT_START, get_text(names, name)]))
 end
 
-# The slot that a person sees: `area` for the slot of the line of `area`, and each other slot as it is.
+# The slot that a person sees: `area` for the slot of the line of `area`, `WHITE` for `value WHITE()`, and each other slot as it is.
 function get_shown_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     if starts_with(text, FUNCTION_SET_SLOT_START)
         return get_number!(names, get_text_part(text, ncodeunits(FUNCTION_SET_SLOT_START) + 1, ncodeunits(text)))
+    elseif starts_with(text, CONSTANT_SLOT_START)
+        return get_number!(names, get_text_part(text, ncodeunits(CONSTANT_SLOT_START) + 1, ncodeunits(text) - ncodeunits("()")))
     end
     return slot
 end
@@ -715,8 +717,20 @@ end
 
 const WAY_LIMIT = 4                          # the most methods that an error names one after the other on the way to the cause
 
+# The way to a cause without the calls around a value, because the next part of the way is the `convert` in it.
+function drop_placed_parts(names::TextTable, parts::Vector{CausePart})
+    kept = CausePart[]
+    for index in 1:length(parts)
+        if index == 1 || index == length(parts) || !is_placed_slot(names, parts[index].method)
+            push!(kept, parts[index])
+        end
+    end
+    return kept
+end
+
 # The way from the method that a call calls to the cause, as the end of a sentence about the call.
 function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
+    parts = drop_placed_parts(names, parts)
     count = length(parts)
     if count == 1 && is_open_call(names, parts[1].step)
         return ": it is the call of a value, whose code the run finds"

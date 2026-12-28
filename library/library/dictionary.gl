@@ -143,7 +143,7 @@ end
 
 # A dictionary of the program has only the methods that the program writes. `iterate`, `length` and `get` are enough for each function of this file that reads a
 # dictionary, as in Julia. `NoValue()` is the default for `get` that no entry has.
-struct NoValue₈₉₅₂
+struct NoValue₈₉₅₃
 end
 
 function haskey₇₁₄₃(dictionary::D, key::S)::Bool where {S, D<:AbstractDict}
@@ -681,7 +681,7 @@ function Base.isequal(first::D, second::E)::Bool where {D<:AbstractDict, E<:Abst
     return first === second || has_equal_entries(first, second, true)
 end
 
-function has_equal_entries₈₉₅₃(first::D, second::E,
+function has_equal_entries₈₉₅₄(first::D, second::E,
                                asks_isequal::Bool)::Bool where {D<:AbstractDict, E<:AbstractDict}
     if (first isa IdDict) != (second isa IdDict) || length(first) != length(second)
         return false
@@ -821,4 +821,28 @@ end
 
 function get!₇₁₄₇(::Type{Vector{T}}, entries::D, key::S)::V where {T, S, K, V, D<:AbstractDict{K,V}}
     return get!(() -> T[], entries, key)
+end
+
+# Two keys that become equal, such as `1` and `1.5` as texts, end the change with an error, as in Julia.
+function Base.convert(::Type{Dict{K,V}}, entries::D)::Dict{K,V} where {K, V, D<:AbstractDict}
+    return check_entry_count(Dict{K,V}(entries), entries)
+end
+
+function Base.convert(::Type{Dict{K,V}}, entries::Dict{K,V})::Dict{K,V} where {K, V}
+    return entries
+end
+
+function Base.convert(::Type{IdDict{K,V}}, entries::D)::IdDict{K,V} where {K, V, D<:AbstractDict}
+    return check_entry_count(IdDict{K,V}(entries), entries)
+end
+
+function Base.convert(::Type{IdDict{K,V}}, entries::IdDict{K,V})::IdDict{K,V} where {K, V}
+    return entries
+end
+
+function check_entry_count₈₉₅₂(converted::D, entries::E)::D where {D<:AbstractDict, E<:AbstractDict}
+    if length(converted) != length(entries)
+        error("key collision during dictionary conversion")
+    end
+    return converted
 end
