@@ -332,7 +332,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             end
             function test_crash()
                 declares(outside_effect)
-                return ccall((:raise, LIBC), Int32, (Int32,), Int32(11)) == Int32(0)
+                return ccall((:abort, LIBC), Int32, ()) == Int32(0)
             end
             function test_missing()
                 return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
