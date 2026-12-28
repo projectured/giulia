@@ -582,6 +582,22 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | *for comparison:* a known function with one keyword | 1.6 ns | 0.5 ns |
 
     Only a call with keywords whose function the run alone knows needs this time. When the compiler knows the function, the call has the time of a call by the name. Most of the time is that of the code for a list of keywords, which looks for each name in the tuple. A faster way for this code helps both calls. No step does it yet.
+  - *Instructions of a call,* where only the run knows the function, on `main` e62da4df0 and on the branch in turns, two rounds with the same counts:
+
+    | The call | `main` | The branch |
+    |---|---:|---:|
+    | a function without keywords | 65 | 65 |
+    | a function with keywords, without a keyword in the call | 86 | 86 |
+    | a closure | 93 | 93 |
+    | a function with two values | 74 | 74 |
+    | `length` | 296 | 296 |
+    | a function with `values...` | 2,946 | 2,959 |
+    | a function with one keyword, and with two | refused | 3,683 and 3,990 |
+    | a closure with one keyword | refused | 2,979 |
+
+  - *The size of an executable:* a file that only gives a number has 340,059 bytes in place of 331,867 (2.5 % more). The new code of the run process has only 1.3 kB, but the old one ended 151 bytes before the end of a page, so the file grows by two pages. The compiler as a file is 1.4 % larger, and `giulia` 1.0 %.
+    A function with keywords that is a value adds more: 47 kB for the first one, and 2.6 kB for each other one. This also holds when no call of a value gives a keyword. A build could leave the entry out when no call that it reaches needs it. For the editor this saves nothing, because it has such calls.
+  - *The exact measures:* no count of instructions is more than 2 % above its record or above `main`. The first build of the compiler needs 1.6 % more, because the compiler has more code. More than 2 % worse are only the sizes of the 16 small files and of the small run process, each by the pages above. The two rows of the memory that one of 16 programs has alone change from run to run: 168 and 308 kB on the branch, 200 and 248 kB on `main`, and 160 and 300 kB in the record.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
 

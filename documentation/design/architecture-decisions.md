@@ -6388,3 +6388,8 @@ paint((x; size, name = "box") -> string(name, " ", x, " ", size), 1)
 - **`options...` as the last keyword of a closure** has the rules of a method: the block gives it to a call, or counts it with `length(options)`.
 - **Why:** a caller does not know the names of the keywords of an open function, so an entry for each set of names has no end. One tuple needs one entry, and its type already carries the names and the types of the values.
 - **Rejected:** a function of its own for each closure with keywords, which the converter writes. It changes the text of the program, and it can not help a call whose function only the run knows.
+- **A later possibility:** an entry of its own for each set of names that the calls of the program give. Such a call would need no tuple, but a new set of names in one call changes the description of each function with keywords.
+- **Cost:** a call without keywords runs the same instructions as before, 65 for a small function that only the run knows, and 86 for one with keywords. A call with one keyword runs about 3,700 instructions, or 0.6 µs, and with two about 4,000. A call by the name with a list of keywords takes about two
+  thirds of this time. In an executable, each function with keywords that is a value adds about 2.6 kB, and the first one adds 47 kB, the code for lists of keywords. This also holds when no call of a value gives a keyword. The run process has 1.3 kB more code, which makes each file
+  one or two pages of 4 kB larger.
+- **Shown by:** [KeywordValueTest.jl](../../test/KeywordValueTest.jl), "an edit of a closure with keywords reaches the calls of the closure" in [ListCallServerTest.jl](../../test/ListCallServerTest.jl), and the random comparison `keyword-lists`.
