@@ -1,6 +1,6 @@
 # A program runs new code in its own process
 
-> **Status (2026-12-28):** a proposal. The owner decided the points of [section 2](#2-what-is-decided) on the same day. The other points are proposals of the assistant.
+> **Status (2026-12-28):** approved by the owner. The owner decided the points of [section 2](#2-what-is-decided) one by one on the same day. The other points are proposals of the assistant, which the owner approved with the plan.
 > No step is started, and each step starts only with the word of the owner.
 
 ## 1. The problem
