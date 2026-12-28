@@ -165,7 +165,7 @@ function has_byte!₇₀₄₆(stream::PipeEndpoint)::Bool
         if !isopen(stream)
             return false
         end
-        part = Vector{UInt8}(undef, STREAM_PART_SIZE)
+        part = place_beside(stream, Vector{UInt8}(undef, STREAM_PART_SIZE))
         result = call_system(:pread, stream.file, part, -1)
         if result > 0
             stream.part = part
