@@ -140,16 +140,23 @@ function has_boxed_results(program::Program, call::Int, result::Int)
     if is_open_type(program, result)
         return true
     end
-    for method in find_possible_codes(program, call)
-        if find_known_result_type(program, method) != result
+    if is_property_call(program, call) && has_other_result(program, list_property_codes(program, call), result)
+        return true
+    end
+    for method in find_possible_methods(program, call)
+        code = find_call_code(program, method, call)
+        if find_known_result_type(program, code) != result || has_other_result(program, list_line_codes(program, code, call), result)
             return true
         end
     end
-    for method in find_possible_methods(program, call)
-        for code in list_line_codes(program, method, call)
-            if find_known_result_type(program, code) != result
-                return true
-            end
+    return false
+end
+
+# Whether one of these codes has another result type than `result`.
+function has_other_result(program::Program, codes::Vector{Int}, result::Int)
+    for code in codes
+        if find_known_result_type(program, code) != result
+            return true
         end
     end
     return false
@@ -1297,12 +1304,14 @@ function compute_methods_block(program::Program, slot::Int)
         end
         push!(words, add_type_word!(checker, NAME_VAL))
     end
+    codes = Int[]
     for index in 1:length(methods)
         method = methods[index]
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, find_call_code(program, method, call))))]))
+            push!(codes, find_call_code(program, method, call))
+            push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, codes[index])))]))
         end
         if has_forms
             add_method_forms!(checker, words, get_positional_slot(names, method), types)
@@ -1339,7 +1348,7 @@ function compute_methods_block(program::Program, slot::Int)
     code_words = String[]
     if !is_question
         for index in 1:length(methods)
-            for code in list_line_codes(program, methods[index], call)
+            for code in list_line_codes(program, codes[index], call)
                 push!(code_words, make_number_text(index - 1))
                 push!(code_words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, code)))]))
                 for type in get_exact_types(names, code)

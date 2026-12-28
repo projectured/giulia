@@ -1005,8 +1005,9 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
         end
     end
     for method in find_possible_methods(program, call)
-        add_number!(slots, find_call_code(program, method, call))
-        add_numbers!(slots, list_line_codes(program, method, call))
+        code = find_call_code(program, method, call)
+        add_number!(slots, code)
+        add_numbers!(slots, list_line_codes(program, code, call))
         if !is_method_code(names, method) && !is_same_type_convert(names, method)
             add_number!(slots, method)
         end

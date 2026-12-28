@@ -376,7 +376,7 @@ function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, dire
             push!(needs.methods, make_selectable_method(program, call, taken, entries.slots[place], 0))
             place = entries.next[place]
         end
-        for exact in list_line_codes(program, method, call)
+        for exact in list_line_codes(program, code, call)
             exact_types = copy_first_types(get_method_types(program, exact), count)
             if program.needed != 0
                 return

@@ -283,11 +283,10 @@ function count_line_calls(program::Program, method::Int)
     return count
 end
 
-# The exact codes from lines that a call can run for one of its methods.
-function list_line_codes(program::Program, method::Int, call::Int)
+# The exact codes from lines that a call can run for one of its methods. `general` is the code that the call runs for this method without a line, from `find_call_code`.
+function list_line_codes(program::Program, general::Int, call::Int)
     names = program.names
     codes = Int[]
-    general = find_call_code(program, method, call)
     if general == 0 || !is_general_code(names, general) || has_keyword_part(names, general)
         return codes
     end
