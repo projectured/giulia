@@ -729,7 +729,7 @@ end
 function write_language_types!(writer::LlvmWriter)
     if !writer.has_language_types
         writer.has_language_types = true
-        write_type_list!(writer, "@o\$0", "i64 0")
+        write_type_list!(writer, "@o\$0", "0", String[])
     end
     return "@o\$0"
 end
@@ -738,30 +738,60 @@ end
 function write_change_types!(writer::LlvmWriter)
     if !writer.has_change_types
         writer.has_change_types = true
-        write_type_list!(writer, "@o\$0_change", "i64 1")
+        write_type_list!(writer, "@o\$0_change", "1", String[])
     end
     return "@o\$0_change"
 end
 
-function write_type_list!(writer::LlvmWriter, name::String, takes_needed::String)
-    types = Int[]
+# The same constant for an array without a written type, whose type the run process finds. Behind the other types it has those of `runtime/JoinedType.h` in their order. When the code calls a method
+# of `convert`, the array can have two pairs, and then it has also the name `Pair` with the slot of its forms, or two zeros in a program without pairs.
+function write_array_types!(writer::LlvmWriter, takes_change::Bool)
+    checker = writer.checker
+    kind = 1
+    takes_needed = "0"
+    pair = 0
+    if takes_change
+        kind = 2
+        takes_needed = "1"
+        pair = find_library_pair(checker.program)
+    end
+    name = combine_texts(["@o\$0_array", make_number_text(kind)])
+    if !has_number(writer.array_lists, kind)
+        push!(writer.array_lists, kind)
+        numbers = String[]
+        for type in [NAME_ANY, NAME_NOTHING_TYPE, NAME_NAMED_TUPLE, NAME_VECTOR, NAME_ABSTRACT_VECTOR]
+            push!(numbers, get_type_number!(writer, type))
+        end
+        if pair == 0
+            push!(numbers, "0")
+            push!(numbers, "0")
+        else
+            push!(numbers, get_type_number!(writer, pair))
+            push!(numbers, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(checker.program.names, FORMS_SLOT_START, pair)))]))
+        end
+        write_type_list!(writer, name, takes_needed, numbers)
+    end
+    return name
+end
+
+# A list with the types of the language, with the word that says whether the code calls a method of `convert`, and with some more numbers.
+function write_type_list!(writer::LlvmWriter, name::String, takes_needed::String, more::Vector{String})
+    numbers = String[]
     for type in FIRST_TYPE:NAME_BOOL
-        push!(types, type)
+        push!(numbers, get_type_number!(writer, type))
     end
     for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
-        push!(types, type)
-    end
-    numbers = String[]
-    for type in types
-        push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+        push!(numbers, get_type_number!(writer, type))
     end
     push!(numbers, takes_needed)
     if makes_steps(writer.checker)
-        for type in [NAME_NOTHING_TYPE, NAME_TUPLE]
-            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
-        end
+        push!(numbers, get_type_number!(writer, NAME_NOTHING_TYPE))
+        push!(numbers, get_type_number!(writer, NAME_TUPLE))
     end
-    append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "), "], align 8\n"]))
+    for number in more
+        push!(numbers, number)
+    end
+    append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant ", write_words(numbers), ", align 8\n"]))
 end
 
 # Whether the code of a function is that of a call of `iterate` with a value of an open type.

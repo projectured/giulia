@@ -88,17 +88,30 @@ function find_called_name(program::Program, slot::Int)
     return find_function_name(program, called)
 end
 
-# These questions without the result type of a slot: they are the same for each slot of a function.
+# These questions without the result type of a slot: they are the same for each slot of a function. A caller reads the methods of the name itself, by the list of those that can fit its
+# call, or by a selection. The list for a call with keywords comes from the list for the call without them.
 function list_name_questions!(program::Program, name::Int)
-    methods = get_question!(program, ASK_METHODS, get_list_name(program.names, name))
-    questions = [methods]
-    for reader in load_readers!(program, methods)
-        question = program.questions[reader]
-        if question.kind == ASK_SELECTION && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
-            push!(questions, reader)
+    lists = [get_question!(program, ASK_METHODS, get_list_name(program.names, name))]
+    selections = Int[]
+    known = make_number_map()
+    place = 1
+    while place <= length(lists)
+        for reader in load_readers!(program, lists[place])
+            question = program.questions[reader]
+            if question.kind == ASK_POSSIBLE_METHODS && find_value(known, reader) == 0
+                push!(lists, reader)
+                set_value!(known, reader, 1)
+            elseif question.kind == ASK_SELECTION && find_value(known, reader) == 0 && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
+                push!(selections, reader)
+                set_value!(known, reader, 1)
+            end
         end
+        place = place + 1
     end
-    return questions
+    for selection in selections
+        push!(lists, selection)
+    end
+    return lists
 end
 
 # Whether a slot with a body is a function of the program. A call in a closure is a call of the method that has the closure, and nothing calls the method of

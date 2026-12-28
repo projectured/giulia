@@ -3601,7 +3601,8 @@ end
 - **The checker knows the exact types where the text gives them.** So `isa` tests the parts one time, and then the code reads them as fields.
 - **`==` of two tuples is a small method of the language,** as that of two arrays ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). For
   two pairs, its tree is `return a[1] == b[1] && a[2] == b[2]`. So a part that is a struct gets the own `==` of the program, and an edit of this `==` reaches each caller.
-- **A call selects no method by the types in a tuple yet,** and `typeof` of such a tuple is refused. Both need a list of types as a key, which the second half of part 6.2 gives. The checker names `isa` as the way around.
+- **A call selects no method by the types in a tuple yet.** This needs a list of types as a key, which step 1 of part 6.2b gives. The checker names `isa` as the way around. [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)
+  gives `typeof` of such a tuple.
 - **Rejected:** the number of the tuple type before the values, for the reason above. **Rejected:** a box for each part. A tuple of four `Int` would then have five values in memory.
 - **Cost:** the place of a part depends on the types before it. When the code does not know these types, it asks the run process, which walks over the parts.
 - **Shown by:** [TupleTest.jl](../../test/TupleTest.jl), which compares each form with stock Julia.
@@ -3700,7 +3701,8 @@ end
   selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a call of a value whose code the run finds
   ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)), a value that gets a box
   ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values or of two fields of open types, an `objectid` of a value whose type is open, a
-  `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
+  `typeof` of a value that can be a tuple whose type only the run knows
+  ([decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)), a `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
   data, such as one of a struct without fields, needs no box, and neither does a number of the text.
 - **A tuple is its parts, so it breaks `exact_types` only where the run must find a part** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)):
@@ -4938,7 +4940,7 @@ end
   ends with `Tuple` in place of a type that grows without an end.
 - **The parts of `(steps..., step)` have the type that is above all others,** or `Any`. So a list of `Step` with a `Walk <: Step` after it stays a list of `Step`.
 - **A place converts no part.** The run process tests the parts with `holds_value`, and for a tuple that Julia changes, such as `(1, 2.0)` for `Tuple{Vararg{Int}}`, the run ends with the reason. No `catch` takes this end.
-- **The second half waits for the types that only the run makes:** a call that selects by the types in such a tuple, and `typeof` of it.
+- **A call selects no method by the types in such a tuple yet.** [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it) gives `typeof` of it.
 - **Rejected:** a value of its own for each length, with the count in the type. The code of a function would then exist one time for each count.
 - **Shown by:** [OpenTupleTest.jl](../../test/OpenTupleTest.jl), which compares each form with stock Julia, also with a search at each new value and at each check. Random programs with these types do the same.
 
@@ -6239,6 +6241,8 @@ A definition that calls one with an error is blocked, and the checker does not k
 - **A second check decides which errors stay.** A function with a blocked call and an error is checked again, on a copy of its tree, with the hidden type in the place of each type that is not known. This is the
   own check of a method with type parameters ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)), for which each rule knows what an unknown type means. An error stays when both checks find it.
 - **The second check changes nothing else.** The code, the numbers of the fields and the called definitions come from the first one.
+- **A call that never comes back has no known type in it.** The node of such a call has the type `nothing`, because its code gives no value. No value has this type, so `stop_here(1).size` is no error, also in the own
+  check of a method with type parameters (`keeps_unknown_type`).
 - **A right program pays nothing,** and also not a blocked function without an error.
 - **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop
   gave another type in each pass, and the check of a method with a type parameter did not end.
@@ -6448,3 +6452,85 @@ of the processor. The processor then waits for the memory. So the search holds t
 - **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
   about the same for an array.
 - **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.
+
+## 283. The run process gives the exact type of a tuple when the code asks for it
+
+**Built** ([MadeType.h](../../runtime/MadeType.h), [MadeType.gl](../../compiler/MadeType.gl)). **The owner** approved the build on a branch on 2026-12-27, for `typeof` of a tuple that only the run knows and for a type parameter whose
+value is such a tuple. The points below are proposals of the assistant. A tuple in the place of an open type holds the type of each part, and no number of its own type
+([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). [language.md](../package/compiler/language.md#tuples) has the rules.
+
+- **Only a question makes the type:** a `typeof`, a general code that uses its type parameter as a type, and a `FieldError`. A call that only passes the tuple makes no type, so a program with 10,000 lists of types keeps no row for them.
+- **The selection marks the list of the types.** It sets the lowest bit of the address when a type parameter stands for such a tuple. A general code that uses a type parameter as a type tests this bit at its start. With the bit, it gives the
+  values of the call to the run process, and gets the list with the exact types. So a closure, a method with keywords and `new{T}` need no change, because they read this list.
+- **Equal lists have one address,** so a use of `T` compares the address in place of the 8 types.
+- **The question has a cost that only the run knows,** so a `typeof` of a value that can be such a tuple makes the fact `exact_types` a no. A tuple with a part of an open type goes into a box for the question, so its `typeof` also makes
+  the fact `makes_nothing` a no.
+- **A run whose program can change makes no such type** ([decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). There, `typeof` gives the types that the text of the program names, and
+  ends the run for another one.
+- **What it costs,** in instructions in user mode, measured on 2026-12-27:
+
+  | One call with a value of an open type | Before | A number | `(1, 2)` | 8 numbers in a tuple | `(left = 1, right = 2)` |
+  | --- | --- | --- | --- | --- | --- |
+  | `pass(value)`, whose method has a type parameter and does not use it as a type | 202 | 202 | 202 | 202 | 202 |
+  | `make_box(value)`, which is `Box{T}(value)` | 790 | 689 | 2,245 | 5,293 | 3,162 |
+  | `make_two(value)`, which is `Box{T}(Box{T}(value).value)` | 1,486 | 1,246 | 3,956 | 9,987 | 5,384 |
+  | `typeof(value) === Int` | 0 to 11 | 11 | 996 | 2,856 | 1,567 |
+
+  The column "Before" is the call with a number, because each call with a tuple ended the run, except for `pass`. Each number holds about 10 instructions of the loop of the measure. In the last row, LLVM could take the
+  whole loop away before, and now it can not, because the loop has a call for a tuple.
+- **Rejected: the type in the list of each selection.** The selection knows only the number of `Tuple`, and one list for each tuple type would keep memory for a call that only passes the tuple.
+- **Rejected: a second code for each method, which only a call with a tuple enters.** Each general code gets one more function, and the test needs only a few instructions beside the selection.
+- **Rejected: the number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type.
+- **Not in the language yet:** the type of a tuple with a `Val` whose value only the run knows. The run ends there, and no `catch` takes this end.
+- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl), which compares each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
+  [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
+
+## 284. The methods that can fit a call are an answer of the store
+
+**Built** ([Selection.gl](../../compiler/Selection.gl)). **The owner** approved the search for the cause of the slow build of the whole editor and its repair on a branch on 2026-12-27. The points below are proposals of the assistant. A call with a value of an
+open type, such as `measure(value)` with `value::Any`, needs the methods of `measure` that can fit it. The check of a body asks for them in many places, and each time the compiler compared the types of the call with each method of
+`measure`. The whole editor has 508 methods of `print_document` and about 1,100 own methods of `getproperty`, so this was 53 % of its first check. Now the list is the answer of the question `ASK_POSSIBLE_METHODS`, whose name is the slot of the call.
+
+- **The question reads all methods, and a body reads only the list.** After a new method of `measure`, the compiler makes the lists for the calls of `measure` again. A body whose list stays equal keeps its answer.
+- **The store keeps the list,** and not only the memory, as for `ASK_POSSIBLE_SLOTS`. The answers about the bodies read it, so their records need it, and the next holder does not compare the types again.
+- **The search for the callers of a function goes through the lists.** A body that only reads the list for its call is no reader of `ASK_METHODS`. So `list_name_questions!` also gives the lists of a name, and those that read another list, as the list for a
+  call with keywords does. Without this, the function with the call `draw(value; size = 2)` was no caller of `draw`.
+- **What it gives,** for a text of the editor with 22,401 definitions: the first check needs 862 G instructions in place of 1,456 G. An edit that adds a method of `print_document` needs 4.5 G in place of 12.6 G. All 570,744 answers that both checks have are equal.
+- **Cost:** 22,243 more answers in the store of this program, and 4 % more memory in the first check. The store is 1 % smaller, because a body reads one list in place of all methods.
+- **Rejected: a table of the lists in the memory of the process.** It makes the first check as fast. But no record says which list a body used, so an edit does not know which bodies it must check again.
+- **Shown by:** "an edit makes a list of the methods that can fit a call again only when it can change the list" and "the search for the callers of a function goes through the lists of the methods that can fit a call" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+
+## 285. The array and the variable whose values have two types
+
+**Built** ([ArrayType.gl](../../compiler/ArrayType.gl), [JoinedType.h](../../runtime/JoinedType.h), [PromotedType.h](../../runtime/PromotedType.h)). **The owner** decided on 2026-12-26 that a list of values with two types gets the type of
+Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md)), and approved the build on 2026-12-28. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#an-array-without-a-written-type) has the rule.
+
+- **The compiler finds the type when it knows the types of the values, and the run process finds the others.** Both have the rule of Julia: `promote_type` from the first value to the last one, with `typejoin` for two types without an own rule.
+- **A value then goes to a place of this type,** as in `Shape[a, b]`. The check puts the call of `convert` around it, and the code of a run asks the run process again with the value that the method gives
+  ([decision 281](#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). Only one of two arrays or one of two pairs can need this, so each other array has no code for it.
+- **The checker gets a type above each type of the run.** Two values of the type `Box{<:Shape}` give an array whose elements have the type `Box`, and not `Box{<:Shape}`, because Julia joins no parts in braces.
+- **`Pair` comes from the method of `=>`.** The run process makes the type `Pair{Symbol,Any}` from the forms of the name `Pair`, and the code gives it this name. A program without the library has no pairs, so its code names none.
+- **A type that the language does not have is an error.** Julia gives `NamedTuple{(:a,)}` for two tuples with the same names. The error names the form `Any[...]`.
+- **Rejected: a union of the types of the values,** such as `Union{Circle,Square}`. A `push!` of a third shape works in Julia and would fail here.
+- **Shown by:** [ArrayTypeTest.jl](../../test/ArrayTypeTest.jl). Random groups of two and three values, with known and with open types, have the type and the elements of stock Julia. A call with the array selects the method of Julia, so the
+  type of the checker is above that of the run.
+
+### The variable
+
+**Built** (`place_variable_value!` in [Checker.gl](../../compiler/Checker.gl)). **The owner** decided on 2026-12-26 that `limit = 1` and then `limit = "none"` stays an error, and that this error names the form `limit::Any = 1` (P8 of
+[the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md)), and approved the build on 2026-12-28. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#the-type-of-a-variable) has the rule.
+
+- **The variable is a place with a type,** as a field is. The check puts the call of `convert` around a value that a method changes, a number changes in the code of the assignment, and the run process changes a value of an open type.
+  In a general code whose type names a type parameter, the run process gets the type and changes the value, as at a `return`.
+- **The type stands at the first value in the text.** Julia takes the type at each assignment of the variable, but it takes only one. With one place, a reader of the text finds the type where the variable begins.
+- **The tree keeps the type as the third child of the assignment.** The variable stays the target, so each search for the variables of a function finds it as before. The type is a node of its own, so a new name of a struct reaches it.
+- **A shared variable has its type in the code of the closure too.** The assignment that takes the box out of the closure names the type again.
+- **The error names the nearest type above both,** such as `shape::Shape` for a `Circle` and a `Square`, by the rule of the array. An argument and the variable of a `for`
+  have no first value in the text, so the error there asks for another name.
+- **A type with `Nothing` joins with a type that it contains.** The compiler takes `Nothing` away from both types, joins the others, and adds `Nothing` again. Before, `[first]` with an element of an open type and then a
+  `Union{Nothing,Vector{Int}}` was an error (fault 259).
+- **Rejected: a type for a variable of the instance.** In Julia, a global with a type changes each later value. Here each request gives such a variable a new type, so a written type would promise what the next request does not keep.
+- **Shown by:** [VariableTypeTest.jl](../../test/VariableTypeTest.jl). Random programs with 24 types and 22 values, in ten forms such as a branch, a loop and a closure, give the results and the exceptions of stock Julia.

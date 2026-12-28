@@ -180,7 +180,8 @@ function remove_locks!(round; is_person = rand(round.random) < 0.5)
     for name in ("refs/heads/main.lock", "HEAD.lock")
         path = joinpath(round.followed.repository, name)
         isfile(path) || continue
-        is_person ? rm(path) : run(`touch -d 2001-01-01 $path`)
+        # The server can remove an old file at the same time.
+        is_person ? rm(path; force = true) : run(`touch -c -d 2001-01-01 $path`)
         count_step!(round, :locks)
     end
 end

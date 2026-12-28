@@ -335,13 +335,13 @@ const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y
                      "call((a = 1,))", "call(Box{Int}(2))", "call_with(1, (value::Int) -> measure(value))", "call_with([1], (value::Vector{Int}) -> measure(value))",
                      "call_with([1], measure)", "call_with(\"a\", measure_single)", "call_with(\"a\", measure)", "call_known(1, (value::Int) -> measure(value))",
                      "call_open(measure_plain)", "call_open(value -> \"closure\")", "call_open(value -> measure(1))", "call_open(Label(1))", "read_field(Box{Int}(1))", "read_field(3)",
-                     "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((other = 3,))",
+                     "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((1, 2))", "read_field((other = 3,))",
                      "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "get_at([1], 1)", "copy_box(1)", "copy_box(\"x\")",
                      "call_open(measure)", "call_open(measure_single)", "call_open(Shape{Int}(2))", "run_job(1)", "run_job(\"x\")"]
 
 # What Julia does and the language does not have yet.
 const STOPPED_CALLS = ["call_open(copy)" => "Giulia has no `copy` of `Int64` yet, and Julia has one",
-                       "read_field((1, 2))" => "a value of Tuple{Int64, Int64} has no field other", "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
+                       "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
                        "count_array(Tuple{Any,Int}[(1, 2)], Tuple{Any,Int}[(3, 4)])" =>
                            "a part with the type Tuple{Any,Int} in the type of a tuple with names is not in the language yet; write `Any`"]
 
@@ -1006,22 +1006,20 @@ const OPEN_TUPLE_FORMS = """
         return length(make_items(value))
     end
     """
-const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))"]
+const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))",
+                          "string(typeof(make_items((hide(1), 2))))", "string(typeof(make_items((a = hide(1),))))", "string(get_whole((hide(1), 2)))", "string(typeof(Box((hide(1), 2))))", "make_number_text(make_inside((hide(1), 2)))",
+                          "string(is_pair((hide(1), 2), hide(3)))"]
 
 @testset "a tuple with a part whose type only the run knows gives a type parameter no wrong type" begin
     text, runs = make_form_program(OPEN_TUPLE_FORMS, OPEN_TUPLE_CALLS)
     @test find_differences(text, runs) == []
     wait_for(method, type) = "the selection of $method for a value of the type $type$NOT_IN_RUN"
-    for (call, message) in ("make_items((hide(1), 2))" => wait_for("make_items(Any)", "Tuple{Any,Int}"), "is_pair((hide(1), 2), (1, 2))" => wait_for("is_pair(#1, #1)", "Tuple{Any,Int}"),
-                            "get_whole((hide(1), 2))" => wait_for("get_whole(Any)", "Tuple{Any,Int}"), "get_part((hide(1), 2))" => wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}"),
-                            "Box((hide(1), 2))" => wait_for("Box(Any)", "Tuple{Any,Int}"), "make_items((a = hide(1),))" => wait_for("make_items(Any)", "NamedTuple{:a,<:Tuple{Any}}"))
-        errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return $call\nend"))
-        @test [message for (_, _, message) in errors] == [message]
-    end
-    # An exact code stops at such a call.
-    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["make_number_text(make_inside((hide(1), 2)))"])
+    errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return get_part((hide(1), 2))\nend"))
+    @test [message for (_, _, message) in errors] == [wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}")]
+    # A type parameter with two places needs a selection by the types in both tuples.
+    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["string(is_pair((hide(1), 2), (1, 2)))"])
     result = only(run_calls(compile_program(text), runs))
-    @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
+    @test (result.outcome, result.text) == (Giulia.stopped, "a call that selects a method with type parameters by the types in a tuple is not in the language yet")
 end
 
 # A value that has no method for `String`, and a call that counts how often the code comes to it.

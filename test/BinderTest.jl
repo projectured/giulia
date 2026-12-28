@@ -149,6 +149,13 @@ const MOTION = """
         @test show_thing(checked, "list(Truck)") == "function list(car::Truck)\n    return [Truck[car, car], Vector{Truck}[Truck[]][1], Vector{Truck}(undef, 2)][end]\nend"
     end
 
+    @testset "the type of a variable" begin
+        checked = set(start_program(MOTION), "function give(car::Car)\n found::Union{Nothing,Car} = nothing\n found = car\n return found\nend")
+        checked, edited = change(checked, "rename", "Car", "Truck")
+        @test count_parts(edited) == 1 && isempty(get_errors(checked))
+        @test show_thing(checked, "give(Truck)") == "function give(car::Truck)\n    found::Union{Nothing,Truck} = nothing\n    found = car\n    return found\nend"
+    end
+
     @testset "the names in a text" begin
         text = "function use(count::Int)\n    return \"\$LIMIT of \$(slow(count) + LIMIT): \$count\"\nend"
         checked = set(start_program(MOTION), text)

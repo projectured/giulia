@@ -224,6 +224,15 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - **A step starts again when an answer is missing.** The questions about results and calls do not call each other: the first one without an answer goes into `program.needed`, and the function that asks must find it and start again. So each step keeps its finds apart until it has all
   answers. No program of the tests reaches this case, because the check for errors before it asks the same questions.
 
+- **A method of `getindex`, `length` and the other functions that the language computes for an array** (fault 245, found on 2026-12-27 with the whole editor of ProjecturEd: a press of Ctrl+O ended the program with the text of section 4.3).
+  - *The cause:* the builder kept such a method only when the program can make a value of one of its own types that the method takes. That is right for `length(items)` with an array, because the language computes it. It is wrong when the
+    language computes nothing for the values: `value[]` of a number, `items[[1, 3]]`, `copy` of a number, `iterate` of a symbol. The program of the editor calls `width[]` with an `Int32`, and the method `getindex(::Number)` of the library was not in the file.
+  - *The rule now:* the builder asks `has_language_meaning`, the function that also decides in the check of a program, for the types that the values can have (`needs_method`). When the language has no meaning for one of them, the file has the method. The files of the
+    programs that worked before have the same functions.
+  - *A second cause:* two of the small programs of this fault ended with the signal 11 and without the text. The table of the run process had only places up to the largest slot in the file. The code can name a slot that is left out and has a larger number, and its call
+    then jumped to the address 0. The build now counts these slots too (`count_table_slots!`).
+  - *The tests:* eleven programs `LANGUAGE_VALUES` and one for the size of the table, in [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
+
 **The numbers of 2026-12-25,** the builder of `main` (5d3e31b6d) and the new one (ca2ea2919), on the same machine one after the other. The results of all 554 runs of these programs are equal, and no file is larger. This builder did not have the text of a wrong index yet:
 
 | With the library of `main` | Bytes of the file | Functions | The first build | A repeated build |

@@ -832,6 +832,7 @@ function make_function_text(generator, callee)
     # A function of an open type has its result written, because its values can have more than one exact type.
     generator.converts_result = result_type != "" && (!is_exact(result_type) || has_chance(generator, 0.3))
     body, _ = make_statements(generator, variables, result_type, 1, true, false)
+    body = write_variable_types(body, Dict(make_tag(type) => type for type in generator.types))
     # A function that always ends with an error has no result, except a written one. A `return` in a branch can be one that never runs, so only a
     # `return` outside of each branch tells that the function has a result. No `return` runs after a branch that ends with an error and that the types
     # select, with a test such as `isa` or `===`.
@@ -840,6 +841,20 @@ function make_function_text(generator, callee)
     resize!(generator.types, type_count)
     push!(generator.functions, callee)
     return "function $(write_own_head(name, text))$written$(write_parameters(callee))\n$(body)end\n"
+end
+
+"The body of a function where some variables have their type at their first value, as `v1_Int0::Int = 5`. `types` has the type of each tag. The text chooses the variables, so it needs no random number."
+function write_variable_types(body, types)
+    lines = split(body, '\n')
+    seen = Set{SubString{String}}()
+    for (index, line) in enumerate(lines)
+        found = match(r"^ *(v\d_(\w+)) = ", line)
+        if found !== nothing && found[1] ∉ seen && haskey(types, found[2]) && iseven(length(line))
+            lines[index] = replace(line, "$(found[1]) = " => "$(found[1])::$(types[found[2]]) = "; count = 1)
+        end
+        union!(seen, (name.match for name in eachmatch(r"v\d_\w+", line)))
+    end
+    return join(lines, '\n')
 end
 
 write_parameters(callee) = callee.parameters == "" ? "" : " where $(callee.parameters)"
@@ -884,6 +899,7 @@ function make_new_text(generator, index)
     text = make_arguments_text(before, callee, variables)
     append!(generator.types, list_body_types(generator, callee))
     body, _ = make_statements(before, variables, callee.result_type, 1, true, false)
+    body = write_variable_types(body, Dict(make_tag(type) => type for type in generator.types))
     resize!(generator.types, type_count)
     generator.count = before.count
     return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")$(write_parameters(callee))\n$(body)end\n"

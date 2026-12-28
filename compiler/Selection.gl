@@ -912,6 +912,18 @@ end
 # The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`. A method with a type that the checker
 # refuses is one of them. For a call with keywords, each one is the slot of the method for these keywords.
 function find_possible_methods(program::Program, call::Int)::Vector{Int}
+    return read_lines(program, ask(program, ASK_POSSIBLE_METHODS, call))
+end
+
+function compute_possible_methods(program::Program, call::Int)
+    texts = String[]
+    for method in list_possible_methods(program, call)
+        push!(texts, get_text(program.names, method))
+    end
+    return join_texts(texts, "\n")
+end
+
+function list_possible_methods(program::Program, call::Int)::Vector{Int}
     names = program.names
     if has_keyword_part(names, call)
         slots = Int[]

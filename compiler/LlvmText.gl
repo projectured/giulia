@@ -70,6 +70,7 @@ mutable struct LlvmWriter
     has_exception_types::Bool                # the constant with the types that `take_exception` needs is in the text
     has_language_types::Bool                 # and the one with the types that an operation on values of open types needs
     has_change_types::Bool                   # and the same one for a call whose code changes a value by a method of `convert`
+    array_lists::Vector{Int}                 # and the kinds of those for the arrays without a written type (`write_array_types!`)
     has_task_types::Bool                     # and the one with the types that the functions of the tasks need
     made_types::Vector{Int}                  # the types with a type parameter of a general code whose form is in the text
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
@@ -84,6 +85,9 @@ mutable struct LlvmWriter
     catches::Vector{String}                  # for each `catch` block around a statement, the number of its `try`, which names its memory
     volatile::Vector{Bool}                   # for each variable, whether a `try` can change it, so that it stays in memory
     memories::Vector{UInt8}                  # the instructions that make the memory of `make_memory!`
+    tuple_types::Vector{UInt8}               # the call of `write_types_start`, or nothing
+    tuple_types_place::Int                   # how many of `bytes` come before it: those of the first `alloca` instructions
+    functions::Vector{UInt8}                 # the text of the functions that only this code calls, which comes behind it
     node::Int                                # the number of the innermost expression or statement whose code comes now
     is_noting::Bool                          # only the numbers of the calls matter: `call_nodes` gets the number of `node` for each call in the text
     call_nodes::Vector{Int}
@@ -115,12 +119,19 @@ function list_call_nodes(checker::FunctionChecker)
     writer = make_llvm_writer(checker, false, make_request_layout())
     writer.is_noting = true
     write_function_code!(writer)
-    return writer.call_nodes
+    if length(writer.functions) == 0
+        return writer.call_nodes
+    end
+    nodes = [0]                              # the first call is the one of `use_selected_types!`, which belongs to no expression
+    for node in writer.call_nodes
+        push!(nodes, node)
+    end
+    return nodes
 end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
-    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, false, Int[], "", "",
-                      make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], false, Int[], "", "",
+                      make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], UInt8[], 0, UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
                       String[], Int[], String[])
 end
 
@@ -146,6 +157,7 @@ function write_function_code!(writer::LlvmWriter)
     write_loop_memory!(writer)
     write_writes_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
+    writer.tuple_types_place = length(writer.bytes)
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     write_memory_start!(writer)
     write_boxes!(writer, 0)
@@ -185,18 +197,32 @@ function make_body_start()
     return bytes
 end
 
-# The body of the function. The memory of `make_memory!` lies at the start of it. Most functions have none, and their body needs no copy.
+# The body of the function. The memory of `make_memory!` lies at the start of it, and the types that the selection of the call found come next. Most functions have none, and their body
+# needs no copy. LLVM copies the function of `write_types_start` into the code, and it has branches. So its call stands behind each `alloca` of the start block.
 function make_body_text(writer::LlvmWriter)
     append_text!(writer.bytes, "}\n")
+    for byte in writer.functions
+        push!(writer.bytes, byte)
+    end
     if length(writer.memories) == 0
         return make_text(writer.bytes)
     end
     bytes = make_body_start()
     start = length(bytes) + 1
+    place = writer.tuple_types_place
+    if place < start
+        place = start - 1
+    end
     for byte in writer.memories
         push!(bytes, byte)
     end
-    for index in start:length(writer.bytes)
+    for index in start:place
+        push!(bytes, writer.bytes[index])
+    end
+    for byte in writer.tuple_types
+        push!(bytes, byte)
+    end
+    for index in place+1:length(writer.bytes)
         push!(bytes, writer.bytes[index])
     end
     return make_text(bytes)
@@ -1487,13 +1513,13 @@ function write_assignment!(writer::LlvmWriter, node::Node)
     unplaced = get_unplaced_value(source)
     value = ""
     if target.kind == NODE_NAME
-        value = write_value!(writer, source)
+        value = write_value!(writer, unplaced)
         if checker.box_scopes[node.target] == GIVEN_BOX && is_shared_type(checker.program.names, source.type)
             # The code of a closure takes the box out of the closure.
             write_store_box!(writer, node.target, value)
             return value
         end
-        write_given_value!(writer, node.target, value, source.type)
+        write_variable_value!(writer, node, node.target, value, source)
     elseif target.kind == NODE_TUPLE
         return write_taken_apart!(writer, node)
     elseif target.kind == NODE_FIELD
@@ -2502,6 +2528,21 @@ end
 function write_place_address!(writer::LlvmWriter, object::String, struct_type::Int, place::Int)
     layout = get_layout!(writer.checker, struct_type)
     return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(get_memory_place(layout, place) - 1)])
+end
+
+# Give a variable the value of `source`, which changes into the type of the variable when the text writes one.
+function write_variable_value!(writer::LlvmWriter, node::Node, variable::Int, value::String, source::Node)
+    checker = writer.checker
+    written = get_written_type(checker, variable)
+    type = checker.variable_types[variable]
+    if written == 0
+        write_given_value!(writer, variable, value, source.type)
+    elseif is_run_type(checker, written)
+        note_node!(writer, node)
+        write_given_value!(writer, variable, write_run_conversion!(writer, value, source.type, write_type_number!(writer, written), type), type)
+    else
+        write_given_value!(writer, variable, write_changed!(writer, node, source, value, type), type)
+    end
 end
 
 # Give a variable a value of a type, as an assignment does.
