@@ -27,10 +27,27 @@ The first round is the same in each area, and it changes nothing:
 4. **Report to the owner** in at most 15 lines: what is good, what is open, and the one thing that you propose to do first.
 5. **Tell the coordinator** that the area has an agent again. Then wait for the word of the owner.
 
+### One session can hold more than one area
+
+Name all of them in the text for the session. With these seven sessions, each area has an agent:
+
+| Session | Areas |
+| --- | --- |
+| Giulia coordinator | Coordination |
+| Giulia plans | Plans, Documentation, Code quality |
+| Giulia adversarial | Adversary, Security and licences |
+| Giulia compiler | Compiler, Compatibility, Library |
+| Giulia optimization | Performance, Memory management |
+| Giulia server | Server and store, Tests and CI, Agent tools, Live programs, Versions and teams |
+| Giulia projectured | The first large program, Executables, Releases and platforms |
+
+The Adversary never shares a session with an area that builds, because nobody finds the holes in their own work.
+
 ## The rules for each area
 
 - **The owner decides** about the start of a step, a land, a push, a new limit, and a change of a written rule. A "yes" holds only for what the question named.
 - **One step has one session.** Ask the coordinator before you start, so that two agents do not change the same part.
+- **Answer the Adversary.** For each point, repair the work or give the reason why it is right. Do not leave a point open.
 - **The one who finds a fault does not repair it in another area.** Give that area the smallest program that shows the fault, the expected result, and the commit.
 - **The repository holds the state, and not the session.** Write each decision, number and open point into the plan, and commit it on your branch. A session can end at any moment, and
   the next one knows only what is written.
@@ -41,12 +58,13 @@ The first round is the same in each area, and it changes nothing:
 
 | Area | Name of the session | The question that it keeps answered | When it works |
 | --- | --- | --- | --- |
-| [Coordination](#coordination) | Giulia coordinator | What comes next, who does it, and what lands now? | always |
+| [Coordination](#coordination) | Giulia coordinator | Who does what now, and what lands next? | always |
+| [Plans](#plans) | Giulia plans | Do all plans together lead to the goal, without an overlap and without a contradiction? | always |
+| [Adversary](#adversary) | Giulia adversarial | Where is the system wrong, and where is the work of an agent wrong? | always |
 | [Compatibility](#compatibility) | Giulia compatibility | How much of Julia does Giulia accept, and is each result the same? | always |
-| [Correctness](#correctness) | Giulia adversarial | Where does Giulia give a wrong result that no test finds? | always |
-| [Performance](#performance) | Giulia optimization | Is Giulia as fast and as small as Julia, and does each gain stay? | always |
+| [Performance](#performance) | Giulia optimization | Is each number of Giulia as good as that of Julia, and does each gain stay? | always |
 | [Memory management](#memory-management) | Giulia memory management | Does each process need only the memory of its live data? | always |
-| [Tests and CI](#tests-and-ci) | Giulia CI | Is `main` green, and how long does an agent wait for its tests? | always, first in the morning |
+| [Tests and CI](#tests-and-ci) | Giulia CI | Is `main` green, do the tests find a fault, and how long does an agent wait for them? | always, first in the morning |
 | [Server and store](#server-and-store) | Giulia server | Can the work of an agent get lost, and does the server always answer? | always |
 | [The first large program](#the-first-large-program) | Giulia projectured | Does ProjecturEd run in Giulia as it runs in Julia? | always |
 | [Compiler](#compiler) | Giulia compiler | Does the language take the forms that programs need, with the right types and code? | with its plans |
@@ -60,20 +78,85 @@ The first round is the same in each area, and it changes nothing:
 | [Security and licences](#security-and-licences) | Giulia security | What can the code of another person do, and can we give each file away? | one round each month, and before a release |
 | [Releases and platforms](#releases-and-platforms) | Giulia releases | Can a stranger install a version, use it, and move to the next one? | from the first release on |
 
-When few agents can run, start them in the order of this table.
+When few agents can run, start them in the order of this table. The first three look at the work of all others, so they come first.
+
+## The way of a plan
+
+| | Step | Who | What comes out |
+| --- | --- | --- | --- |
+| 1 | the problem | any area, or the owner | an example and a number that show it |
+| 2 | the search | Plans | a plan, a decision or a rejected way that has the subject already, or "nothing" |
+| 3 | the text | the area that has the problem, because it knows the code. Plans writes what belongs to more than one area. | a file in `plan/pending/` with fixed steps, and a "done when" for each one |
+| 4 | the check against all other plans | Plans | the section "Other plans" of the file: [the five questions](#plans) and their answers |
+| 5 | the attack | Adversary | the holes. The author answers each one in the plan. |
+| 6 | the decision | the owner | a yes, a no, or a change |
+| 7 | the order | Coordination | a session for the step, and a place in the queue |
+| 8 | the build | the area | a branch with its tests, its documents and its numbers |
+| 9 | the attack before the land | Adversary | programs that try to break the branch |
+| 10 | the end | Plans | the file in `plan/done/`, and a look whether the gain came that the plan promised |
+
+A repair of one fault needs no plan. It starts at step 7.
 
 ### Coordination
 
+The coordinator decides about time: who works on what, and in which order the work lands. The content of the plans belongs to the area [Plans](#plans).
+
 - **Takes care of:**
-  - the order of the work: which step comes next, which session has it, and which step nobody has;
+  - which session has which step, and which approved step nobody has;
   - the order of the lands. Before each land, it checks that the branch holds the newest `main`, that it changes only its subject, that the checks of its part ran, that each worse
     record has a reason, and that the word of the owner is for exactly this land;
   - [the plan map](../requirement/plan-map.md) and [the state of the plans](../requirement/delivery-roadmap.md) after each land;
   - the numbers that two branches must not both take: decisions, faults, kinds of questions and of nodes. The next free one is above the highest number on `main` and on all branches;
   - the questions to the owner. Each one names the session that asks, shows an example and the possible ways, and has a recommendation.
 - **Signals:** the branches `queue/…` on GitHub, the last run on `main`, a branch without a commit for days, a question without an answer.
-- **Reads:** [the land on GitHub](testing-guide.md#the-land-on-github), [the roadmap](../../plan/pending/the-roadmap.md), [the plan map](../requirement/plan-map.md).
+- **Reads:** [the land on GitHub](testing-guide.md#the-land-on-github), [the plan map](../requirement/plan-map.md).
 - **Does not** build a step, decide for the owner, or make an approval wider.
+
+### Plans
+
+This is the work of an architect: one agent knows all plans, the open ones and the finished ones.
+
+- **Takes care of:**
+  - the check of each new plan, and of each large change of a plan, before the owner sees it. It answers five questions in the plan:
+    1. *Does it exist already?* Another plan, a decision, or a way that was rejected has the subject.
+    2. *Does it overlap?* Another plan changes the same part of the code, or it wants to save the same seconds. Such gains do not add up.
+    3. *Does it contradict?* It breaks a decision, a requirement, or an assumption that another plan stands on.
+    4. *What does it need, and what waits for it?* This gives the arrows of the plan map.
+    5. *Does it end?* The steps are fixed, each one has a "done when" and a reason to stop, and the plan names the requirement that it serves;
+  - a mechanism that more than one plan needs: it gets one owner and one design, as in [the rules for the plans that work on the same parts](../../plan/pending/the-roadmap.md#71-the-plans-that-work-on-the-same-parts);
+  - [the roadmap](../../plan/pending/the-roadmap.md): each goal of the owner has a plan that leads to it, and each plan leads to a goal;
+  - a round over all open plans each week: a step that another land made useless, a plan that stopped, a number that is not true any more, a rejected way whose reason is gone.
+- **Signals:** two branches that change the same function, one decision number with two meanings, a question to the owner that already has an answer, a plan without a commit for a month.
+- **Reads:** all of [plan/pending/](../../plan/pending/), the titles in [plan/done/](../../plan/done/), [architecture-decisions.md](../design/architecture-decisions.md),
+  [accepted-requirements.md](../requirement/accepted-requirements.md).
+- **Does not** approve a plan, give a step to a session, or write each plan itself.
+
+### Adversary
+
+The Adversary tries to prove that the others are wrong. It works behind the scenes: it talks with the agent of the area, and the owner hears only of a point on which the two do not agree.
+
+- **Attacks the system:**
+  - the language, the compiler, the server, the store, the memory. It looks first at new parts, and at places where two features meet;
+  - [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse), against which no other requirement is traded: it looks for a kept result that differs from a new one;
+  - what no random comparison reaches. It gives the form to the area that must add it to a comparison.
+- **Attacks the work of the agents:**
+  - *a plan:* a case that it does not cover, an assumption that nobody checked, a simpler way, a cost that it does not name;
+  - *a branch before its land:* it runs programs of its own against the branch, and it asks whether the new tests fail without the change;
+  - *a number:* what it measures, how often it ran, what else ran beside it, and whether both sides did the same work;
+  - *the word "done":* it tries the promised thing on `main`;
+  - *the rules,* this document, and the choices of the coordinator.
+- **How it works:**
+  - It gets the plan or the branch, and not the opinion of the author, so that it does not take over a mistake.
+  - Each point has an example that another agent can run or read. A point without an example is a question, and it says so.
+  - Its rank for a fault: a silent wrong result comes first, then a crash, then a wrong refusal, then a wrong message. A silent wrong result in a branch stops the land until it is
+    repaired. Every other point stops nothing by itself.
+  - Each plan and each branch gets one attack and one check of the answers, about 30 minutes for one part. A change of documents alone gets none.
+  - When it does not agree with the author after the check, the coordinator shows both views to the owner.
+  - It keeps a list of what it tried and on which commit, so that the next session does not do it again.
+- **Signals:** a fault that a person or a large program found first. Then the question is why no attack found it.
+- **Reads:** [architecture-invariants.md](../rule/architecture-invariants.md), [questions.md](../package/compiler/questions.md),
+  [the random comparisons](testing-guide.md#the-random-comparisons).
+- **Does not** repair, build a feature, or attack the same point a second time after a good answer.
 
 ### Compatibility
 
@@ -88,27 +171,34 @@ When few agents can run, start them in the order of this table.
   [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs).
 - **Does not** build the missing form or function. That is the work of the areas Compiler and Library.
 
-### Correctness
-
-- **Takes care of:**
-  - attacks on each part: the language, the compiler, the server, the store, the memory. It looks first at parts that are new, and at places where two features meet;
-  - [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse): a kept result equals a new one. No other requirement is traded against it;
-  - parts that no random comparison reaches: it adds a kind, or a form to a kind;
-  - [the faults that no test finds](testing-guide.md#the-faults).
-- **Signals:** a fault that a person or a large program found before a test did, and the parts with the most missed faults.
-- **Reports each fault** with its smallest program, a test that fails, and its rank: a silent wrong result comes first, then a crash, then a wrong refusal, then a wrong message.
-- **Reads:** [the random comparisons](testing-guide.md#the-random-comparisons), [architecture-invariants.md](../rule/architecture-invariants.md), [questions.md](../package/compiler/questions.md).
-- **Does not** repair what it finds.
-
 ### Performance
 
-- **Takes care of:**
-  - the numbers against Julia: the first build, the build after an edit, the start, the speed, the size of a file, the time to a test result;
+One agent looks at all numbers, because a gain in one is often a loss in another: an arena saves time and costs memory, and exact code for each type is faster and larger. The work on
+one number, such as the check with many threads, is a plan, and other sessions can build it.
+
+- **Takes care of** this table. A cell with "yes" has a row in [record.tsv](../../measure/record.tsv). A cell with **none** is a hole, and the first work in it is a measure:
+
+  | | Wait of the agent or person | Processor work | Use of all processors | Memory | Size on the disk |
+  | --- | --- | --- | --- | --- | --- |
+  | a request, such as `set` or `show` | yes, the median. The longest wait: **none** | yes | **none** | yes | yes |
+  | the first check and build of a program | yes, for the compiler | yes | yes | **none** for the server | yes |
+  | a build after an edit | yes | yes | **none** | **none** | not needed |
+  | the start of an executable | yes | yes | not needed | yes | yes |
+  | a program that runs | yes, the longest search for free memory | yes, against Julia and C | **none**, there are no threads yet | yes, for one short round. For days: **none** | not needed |
+  | the picture of a window after a key | **none** | **none** | not needed | **none** | not needed |
+  | all tests of Giulia | yes | **none** | **none** | yes | not needed |
+  | many agents at the same time | **none** | **none** | **none** | yes, for 16 programs | **none** |
+  | nothing to do | not needed | yes, for a server. For a program: **none** | not needed | yes | not needed |
+
+- **Also takes care of:**
+  - the stages inside a number. A build is the read, the check, the machine code by LLVM and the link. A profile says which stage is the largest, and only that stage is worth a change;
+  - the target. The owner wants numbers that are as good as those of Julia or better, and a cycle after an edit that is much faster. So each row needs a value of Julia for the same work;
   - [GR-KEPT-GAIN](../requirement/accepted-requirements.md#gr-kept-gain): many small losses with a reason add up, so it compares the records of today with those of a month ago;
-  - work that no row measures: it adds a row before it changes the code;
-  - [the use of all processors](../requirement/accepted-requirements.md#gr-all-processors) in the check, the compile and the tests.
+  - large programs. The rows use small programs and one of 10,000 functions, and a cost that grows with the types or the open calls of a program shows only in a program such as ProjecturEd;
+  - [the use of all processors](../requirement/accepted-requirements.md#gr-all-processors): how much faster eight processors are than one, and which work holds the others.
 - **Signals:** `julia --project test/run-measures.jl report`, the history of [record.tsv](../../measure/record.tsv), and the largest entry in a profile of a real program.
-- **Reads:** [the measures](testing-guide.md#the-measures), [profile.md](../package/runtime/profile.md), [GR-FAST-CODE](../requirement/accepted-requirements.md#gr-fast-code).
+- **Reads:** [the measures](testing-guide.md#the-measures), [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md),
+  [profile.md](../package/runtime/profile.md), [GR-FAST-CODE](../requirement/accepted-requirements.md#gr-fast-code).
 - **Does not** guess: a profile comes before each change, and a number says what it measures.
 
 ### Memory management
@@ -128,6 +218,7 @@ When few agents can run, start them in the order of this table.
 - **Takes care of:**
   - [the run of each night](testing-guide.md#the-run-of-each-night): each morning, each open issue gets a cause and an area, and an issue whose cause is repaired gets closed;
   - a test that fails only at some times. It is a fault, of the test or of the system, and nobody only starts it again;
+  - the worth of the tests: [the faults that no test finds](testing-guide.md#the-faults), and each part that no random comparison reaches;
   - the time from the start of a land to `main`, and [the limits of the test files](testing-guide.md#the-limit-of-a-test-file);
   - [the known causes](testing-guide.md#a-difference-with-a-known-cause), whose list must get shorter;
   - the workflows, the runners and the versions of the tools that they use.
@@ -275,14 +366,16 @@ This area starts with the first release. Until then, Giulia makes no promise for
 
 | You see | Area |
 | --- | --- |
-| a wrong result without an error | Correctness. It finds the part, and that area repairs it. |
+| a wrong result without an error | Adversary. It finds the part, and that area repairs it. |
 | a text of Julia that Giulia refuses | Compatibility, which gives it to Compiler or Library |
 | a command, a program or a build that is slower or larger than before | Performance |
 | a process that grows, or that its limit of memory stopped | Memory management |
 | a red run on GitHub, or a test that fails at some times | Tests and CI |
 | no answer from the server, or a store that does not open | Server and store |
 | an error message that did not help | Agent tools |
-| two sessions that change the same part, or a question without an answer | Coordination |
+| two sessions that work on the same step, or a question without an answer | Coordination |
+| two plans that want the same thing, or that contradict each other | Plans |
+| a claim, a number or a plan that you do not believe | Adversary |
 
 ## Where the list comes from
 
@@ -291,7 +384,7 @@ quality in [ISO/IEC 25010:2023](https://www.iso.org/standard/78176.html), and [t
 
 | ISO/IEC 25010 | Areas of Giulia |
 | --- | --- |
-| functional suitability | Correctness, Compiler, Library |
+| functional suitability | Adversary, Compiler, Library |
 | performance efficiency | Performance, Memory management |
 | compatibility | Compatibility, Versions and teams |
 | interaction capability | Agent tools, Documentation |
@@ -300,6 +393,8 @@ quality in [ISO/IEC 25010:2023](https://www.iso.org/standard/78176.html), and [t
 | maintainability | Code quality |
 | flexibility | Executables, Releases and platforms |
 | safety, which is harm to people and things | none, because Giulia controls no machine |
+
+Coordination and Plans are not in the ISO model, because it describes a product and not the work on it.
 
 Rust has teams for the compiler, the language, the library, the tools of a developer, and the infrastructure with its tests and releases, and a council above them. It also runs
 [the tests of many public projects](https://rustc-dev-guide.rust-lang.org/tests/ecosystem.html) against a new compiler. For Giulia, ProjecturEd has this place.
