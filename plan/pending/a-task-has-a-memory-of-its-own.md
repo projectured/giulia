@@ -1008,8 +1008,8 @@ No result of a program changes by these points. Each one is a proposal of the bu
 
 **The proof of part 6,** on 2026-12-28:
 
-- 10,000 random programs with arenas and tasks gave the results of stock Julia in 30,000 calls at bee7b52cc, and 2,000 more programs in 6,000 calls at 87889761c.
-- The C test ran 100 times with 400 random programs each, and it finds all 36 planted faults of the C code. One of them was too rare for the random programs, so it has a fixed case now.
+- 10,000 random programs with arenas and tasks gave the results of stock Julia in 30,000 calls at bee7b52cc, and 2,800 more programs in 8,400 calls after the last changes.
+- The C test ran 100 times with 400 random programs each, and it finds all 37 planted faults of the C code. One of them was too rare for the random programs, so it has a fixed case now.
 - The near test files pass: 10 files for part 7 and the arenas, and 5 files for the search.
 
 **Rules that the random programs found.** Each one has a planted fault in the test:

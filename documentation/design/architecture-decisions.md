@@ -6432,4 +6432,4 @@ of each value that moved. Helper threads now share these two steps with the thre
   editor needs 24 searches of all memories in place of 124, and gives the same 448,787 states. A small request gains nothing, so its first 1,000 answers run without an arena.
 - **The compiler inside a Julia process has no arenas,** because its memory there has no pages. **The owner** said on 2026-12-28 that this can wait for the bootstrap.
 - **Shown by:** [ArenaTest.jl](../../test/ArenaTest.jl), [ArenaReportTest.jl](../../test/ArenaReportTest.jl), and the random programs of the comparison `arenas`, which give the results of stock Julia with 7 settings of the memory. Each other test file can run with an arena around nearly each method of its programs ([ArenaUse.jl](../../test/ArenaUse.jl)). [OpenArenasTest.jl](../../test/OpenArenasTest.jl) does the same in C, where random blocks, writes, joins and searches run
-  against a model. The tests found all 18 planted faults of the language and all 36 of the C code.
+  against a model. The tests found all 18 planted faults of the language and all 37 of the C code.
