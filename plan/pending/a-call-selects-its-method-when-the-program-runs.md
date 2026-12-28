@@ -3404,12 +3404,15 @@ in the two examples. The branch is `fields-of-open-types`, made from `editor-bui
 - *The slot of the constructor* is `new Box{#1}(Any)`, with the signature of `Box{T}(value) where {T}`. It stands only in the list of the methods of a call whose type in the braces only the run knows (`find_braces_constructor`). So the
   selection, its order and its table are those of each other method, and no new rule exists in the run process.
 - *A method that takes each number of values,* such as `Box{T}(items...) where {T}`, loses against the constructor when the call has one value for each field, as in Julia. In code that knows `T`, a call with a value of an open type had only the
-  method with the list, so the value could be wrong. This has the same repair. A direct call with known values stays an error of the check, as before.
+  method with the list, so the value could be wrong (fault 272). This has the same repair. A direct call with known values stays an error of the check, as before.
 - *A method can now select itself.* `Box{T}(list::Vector{T}) where {T}` with the body `return Box{T}(list[1])` needs a written result type, as each function that calls itself. Before, only the run stopped at this place. In the converted
   program of 2026-12-28 with 2,926 own methods of a type in braces, 20 methods with a type parameter call the same name with a fitting count of values, and the converter writes the result type of all 20. A longer circle through
   another function can exist, and only a check of the whole program shows it.
-- *Stays open:* a method with a default value, such as `Box{T}(value, count = 2) where {T}`, takes the place of the constructor `Box{T}(value)` in Julia. In code that knows `T`, the check still says that none of the two accepts fewer types.
+- *Stays open:* a method with a default value, such as `Box{T}(value, count = 2) where {T}`, takes the place of the constructor `Box{T}(value)` in Julia. In code that knows `T`, the check still says that none of the two accepts fewer types (fault 273).
+  This waits for a word of the owner.
 - *Stays a stop:* a call with a keyword, `Box{V}(value; size = 1)`.
+- *The time of a call* on 2026-12-28: 5 million calls of `make_box(type, value)` with the body `return Box{V}(value)`, in an executable, where the code of the caller knows neither the type nor the value. One call takes 28 ns for a struct
+  without an own method, and 41 ns with one own method beside the constructor. The same program in stock Julia 1.12.7 takes 84 ns and 73 ns. Other programs ran on the computer at the same time.
 
 ### Not in step 4
 
