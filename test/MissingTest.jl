@@ -276,6 +276,128 @@ const COMPARED = """
     @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
 end
 
+# Each function compares a value that only the run knows with a local function, or with a value that holds one. The variables of a local function come from the check of the
+# method around it, so the comparison can not ask for them there.
+const LOCAL_COMPARED = """
+    struct Box{T}
+        value::T
+    end
+    function call(f)
+        return f()
+    end
+    function make_word()
+        return () -> "a"
+    end
+    function is_same(item, value)
+        if item === value
+            return true
+        end
+        return false
+    end
+    function compare_plain()
+        word() = "a"
+        items = Any[word]
+        return items[1] === word
+    end
+    function compare_variable()
+        word() = "a"
+        items = Any[word, "a"]
+        count = 0
+        for item in items
+            if item === word
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function compare_in_closure()::Bool
+        return call() do
+            word() = "a"
+            items = Any[word]
+            if !(items[1] === word)
+                error("another function")
+            end
+            return true
+        end
+    end
+    function compare_outer()::Bool
+        word() = "a"
+        return call() do
+            items = Any[word]
+            return items[1] === word
+        end
+    end
+    function compare_captures(size)
+        read() = size
+        items = Any[read]
+        item = items[1]
+        if item !== read
+            return nothing
+        end
+        return item()
+    end
+    function compare_struct()
+        word() = "a"
+        items = Any[Box(word)]
+        item = items[1]
+        if item === Box(word)
+            return true
+        end
+        return false
+    end
+    function compare_tuple()
+        word() = "a"
+        items = Any[(word, nothing), (run = word,)]
+        first, second = items[1], items[2]
+        if first === (word, nothing) && second === (run = word,)
+            return true
+        end
+        return false
+    end
+    function compare_inner()
+        word() = "a"
+        wrap() = word
+        items = Any[wrap]
+        item = items[1]
+        if item === wrap
+            return item() === word
+        end
+        return false
+    end
+    function compare_made()
+        word = make_word()
+        items = Any[word]
+        item = items[1]
+        if item === word
+            return item()
+        end
+        return ""
+    end
+    function compare_given()
+        word() = "a"
+        items = Any[word, (word, 1)]
+        return is_same(items[1], word) && is_same(items[2], (word, 1)) && !is_same(items[2], word)
+    end
+    function compare_in_circle(count::Int)::Any
+        if count > 0
+            read = () -> count
+            other = compare_in_circle(count - 1)
+            if other === read
+                return read
+            end
+            return other
+        end
+        return nothing
+    end
+    """
+
+@testset "`===` with a local function" begin
+    calls = ["compare_plain()", "compare_variable()", "compare_in_closure()", "compare_outer()", "compare_captures(3)", "compare_captures(nothing)", "compare_captures(\"a\")", "compare_struct()", "compare_tuple()",
+             "compare_inner()", "compare_made()", "compare_given()", "compare_in_circle(3)"]
+    @test find_call_differences(LOCAL_COMPARED, ["string($call)" for call in calls]) == []
+    @test find_errors(ask_about(LOCAL_COMPARED)) == []
+end
+
 @testset "Julia has no method or another exception for `missing`" begin
     actions = ["length(#)", "#[1]", "copy(#)", "#(1)", "choose(#)", "# << 1", "1 >> #", "# + hide(\"a\")", "# & hide(1.5)", "# + hide(nothing)", "hide(Label(1)) + #",
                "hide([1]) + #", "Int(#)", "Float64(#)", "give_int(#)", "ncodeunits(#)", "push!(#, 1)",

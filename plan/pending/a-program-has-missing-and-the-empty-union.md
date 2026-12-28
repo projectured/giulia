@@ -127,7 +127,7 @@ proposal is to leave it out until a program needs it.
   - The state of a loop over `skipmissing(items)` is the place of the next item, as in a loop over a vector.
   - `coalesce` of a value of a union has an open result, because the run selects its method, as for `something`. `collect(skipmissing(sizes))` has the type `Vector`, because the run finds the type of the items.
   - Left out, because the editor does not need them: `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
-- [ ] **Step 4: the documents, the random programs and the measures.** *Open:* the repair of the fault with a local function in section 7, and a new seed. *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
+- [ ] **Step 4: the documents, the random programs and the measures.** *Open:* after the merge with the next `main`, a new seed, `CloneTest`, `SeedTest`, the exact measures, and the load of the whole editor, which must have no error. *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
   - [x] The documents: the language, the library, decisions 275 and 276.
   - [x] The random programs have both forms, and show no difference from stock Julia: `type-parameters` (5 rounds), `executables` (3), `orders` (3), `memory` (8), `operations` (10) and `prints` (10).
     They found the case of a type parameter with a limit in section 7. They also found two methods for which `typeintersect` of stock Julia fills the stack, so the comparison leaves out such a pair.
@@ -206,17 +206,17 @@ end
   - With `nothing` in place of `Absent()`, both accept it, because a type joins with `Nothing`.
   - The branch `places-with-two-types` keeps the error, because `Absent` and `Int` are two other types. It accepts `first::Union{Absent,Int} = size` and `first::Any = size`. Without this branch, the program needs a second variable.
 - *Program 3 has a real mistake,* and the edit now shows it before the run.
-- *In ProjecturEd, no method has the form of program 2 or 3* (2026-12-28). The text of the converter for the whole editor with the tests of the platform has 0 errors and 360 warnings with `main` 41dedcc6d. With the branch, it has the same warnings and 3 errors, all from the fault below.
+- *In ProjecturEd, no method has the form of program 2 or 3* (2026-12-28). The text of the converter for the whole editor with the tests of the platform has 0 errors and 360 warnings with `main` 41dedcc6d. With the branch, it had the same warnings and 3 errors, all from the fault below.
   The struct `Missing` of the converter had another name in this check, because the branch defines `Missing`. The load took 714 s with 2 processors, and up to 5.3 GB.
 
-**A fault of the branch, not repaired yet:** `===` with a local function is refused. Three tests of ProjecturEd have this form.
+**A fault of the branch, repaired on 2026-12-28:** `===` with a local function was refused. Three tests of ProjecturEd have this form.
 
 ```julia
 function test_same()
     callback() = "a"
     items = Any[callback]
     item = items[1]
-    if item === callback      # "test_same() calls itself and has no written result type", also with `::Bool` behind `test_same()`
+    if item === callback      # "test_same() calls itself and has no written result type", also with a written result type
         return true
     end
     return false
@@ -224,8 +224,11 @@ end
 ```
 
 - *Stock Julia* and `main` give `true`.
-- *The cause:* `has_only_value` asks if the type of `callback` has only one value. This needs the variables that `callback` captures, and they are an answer about the method that makes it. Here this is the method that the checker checks at the moment, so the question goes in a circle.
-- *The repair:* `has_only_value` answers `false` for a local function of the method that is checked. Then `item === callback` tells no type, as on `main`. It changes the compiler, so the branch needs a new seed.
+- *The cause:* `has_only_value` asks if the type of `callback` has only one value. This needs the variables that `callback` captures, and they are an answer about the method that makes it. Here this is the method that the checker checks at the moment, so the question went in a circle.
+- *The repair:* a local function tells no type, and so does a struct or a tuple that holds one. Then `item === callback` works as on `main`. A function with a name still tells its type.
+- *The tests:* "`===` with a local function" of [MissingTest.jl](../../test/MissingTest.jl) compares 13 calls with stock Julia. With the state before the repair, 7 of its functions are refused. The random programs of `operations` have the case too, as `compare_local(a)`: one round of
+  4,000 actions shows no difference. 16 near files pass with 5,299 checks.
+- *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with the next `main`.
 
 **The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
 error in Julia too: "Tuple field type cannot be Union{}".

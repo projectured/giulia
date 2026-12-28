@@ -1804,7 +1804,8 @@ it also fits each other one.
 - **The type of a variable** is the type of all its values: the wider of two types, or a union with `Nothing`. Two other types are an error, as before.
 - **The type of now** comes from the last assignment and from the tests: in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the
   other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and so is `===` with each other value that is the only one of its type: `missing`,
-  a struct without fields that can not change, and a function. `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
+  a struct without fields that can not change, and a function with a name. A local function, and a value that holds one, tells no type: its variables come
+  from the check of the method around it, and that check can wait for this one. `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
   A `catch`, a `finally` and the code after a `try` can start after each statement of the blocks before them, so they do the same.
 - **A test that narrows nothing:** a type that does not exist, and a type of which no value can exist, such as a struct with an error, narrow nothing. The check of
   `isa` gives the error or the obstacle of the type, so no check reads the fields of such a type. Found by the random programs of part 6.2 of plan B.

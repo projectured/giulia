@@ -1988,9 +1988,10 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     end
 end
 
-# Whether a value is the only one of its type, such as `nothing` and `missing`. Then `===` with it tests the type, as `isa` does.
+# Whether a value is the only one of its type, such as `nothing` and `missing`. Then `===` with it tests the type, as `isa` does. The variables of a closure
+# come from the check of the method around it, and that check can wait for this one. So a closure, and a value whose type names one, tells no type.
 function has_only_value(checker::FunctionChecker, value::Node)::Bool
-    return value.type != 0 && has_one_value(checker.program, value.type)
+    return value.type != 0 && !names_closure(checker.program.names, value.type) && has_one_value(checker.program, value.type)
 end
 
 # Whether `isa` can test a type: a value of it can exist, and the check does not refuse it. `Type{Label}` has values, but only an argument has it as its type, and no

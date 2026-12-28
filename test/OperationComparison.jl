@@ -14,7 +14,7 @@ const OPEN_VALUES = ["7", "-3", "true", "UInt8(200)", "Int32(5)", "UInt32(9)", "
 const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_and(true, a)", "take_or(a, a)", "take_or(false, a)",
     ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair", "open_pair"))...,
     "set_width(a)", "set_item(a)", "set_open_width(a)", "set_open_item(a)", "set_element(a)", "add_element(a)", "make_floats(a)", "make_choices(a)", "give_scale(a)",
-    "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)",
+    "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)", "compare_local(a)",
     ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless", "isequal"))...,
     ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "isequal", "length"))..., "call_two_only(push!, a, b)", "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
 
@@ -298,6 +298,17 @@ $(join("    function give_$name(a)::$type\n        return a\n    end\n" for (nam
             return 1
         end
         return 2
+    end
+    # How many of the values are a local function that uses `a`, or hold it.
+    function compare_local(a)::Int
+        take() = a
+        count = 0
+        for item in Any[take, a, (take, 1), nothing]
+            if item === take || item === (take, 1)
+                count = count + 1
+            end
+        end
+        return count
     end
     function call_one(action, a)
         return action(a)
