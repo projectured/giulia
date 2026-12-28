@@ -110,7 +110,7 @@ Each step is a commit with its tests, on one branch. The land needs the word of 
     the record (`name_type` in `runtime/Machine.c`, `put_name` in `runtime/Print.c`), so the test runs again after a new name.
   - **The save of the results** gives each name its key one time for each request, and not one time for each test: the 1,420 records have 9,963,807 names, and 170,081 of them are different.
   - **The search for the kept results** needed 1.6 s, more than the 0.5 s of this step. So it became cheaper, and a `set` still looks at each test. The server reads the names of a run as one block of memory
-    (`read_words_column` in `server/Database.gl`), keeps the key of a name and its marks in one list by the number of the name (`NameKeys` in `server/TestRun.gl`), and makes no list of names for a test
+    (`read_words_column` in `server/Database.gl`), keeps the key of a name and its marks in pages by the number of the name (`NameKeys` in `server/TestRun.gl`), and makes no list of names for a test
     that passed.
   - **The record names each symbol that a type can hold.** One test of the platform ran at each `set`, because its type has a symbol with a `-`. The run process and the server now write it as
     `Val{Symbol("a-b")}`, as the compiler does.

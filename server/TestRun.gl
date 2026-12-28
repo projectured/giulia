@@ -829,30 +829,53 @@ function find_name_key!(program::Program, name::Int)
     return find_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name))
 end
 
+const KEY_PAGE_SIZE = 1024
+
 # What a search for kept results knows about the names of the runs, by the numbers of the store. Many tests ran the same functions, so a search for the results of many
-# tests uses one of these. It holds as long as the program does not change. `keys` has one number for each name: 8 times the key plus 8, then 2 times the mark of
-# `find_float_mark!`, or 0 before a search asked for the mark, and 1 more for a C function. It is 0 for a name that no search looked at.
+# tests uses one of these. It holds as long as the program does not change. A page has one number for each of `KEY_PAGE_SIZE` names: 8 times the key plus 8, then 2 times the
+# mark of `find_float_mark!`, or 0 before a search asked for the mark, and 1 more for a C function. The number is 0 for a name that no search looked at, and a page without
+# such a name is empty.
 struct NameKeys
-    keys::Vector{Int}
+    pages::Vector{Vector{Int}}
 end
 
 function make_name_keys()
-    return NameKeys(Int[])
+    return NameKeys(Vector{Int}[])
+end
+
+function get_key_page(number::Int)
+    return div(number - 1, KEY_PAGE_SIZE) + 1
+end
+
+function get_page_place(number::Int)
+    return rem(number - 1, KEY_PAGE_SIZE) + 1
 end
 
 function find_known_key!(program::Program, known::NameKeys, number::Int)
-    while length(known.keys) < number
-        push!(known.keys, 0)
+    page = get_key_page(number)
+    while length(known.pages) < page
+        push!(known.pages, Int[])
     end
-    if known.keys[number] == 0
+    if length(known.pages[page]) == 0
+        known.pages[page] = make_zeros(KEY_PAGE_SIZE)
+    end
+    known_key = known.pages[page][get_page_place(number)]
+    if known_key == 0
         name = load_name!(program, number)
-        set_known_key!(program, known, number, name, find_name_key!(program, name))
+        known_key = make_known_key(program, name, find_name_key!(program, name))
+        set_known_key!(known, number, known_key)
     end
-    return known.keys[number]
+    return known_key
 end
 
-function set_known_key!(program::Program, known::NameKeys, number::Int, name::Int, key::Int)
-    known.keys[number] = 8 * key + 8 + Int(is_c_slot(program.names, name))
+function make_known_key(program::Program, name::Int, key::Int)
+    return 8 * key + 8 + Int(is_c_slot(program.names, name))
+end
+
+# The page of the number is there.
+function set_known_key!(known::NameKeys, number::Int, known_key::Int)
+    page = known.pages[get_key_page(number)]
+    page[get_page_place(number)] = known_key
 end
 
 # The number of a key in the store, or 0 when the store does not have it, from what `find_known_key!` gives.
@@ -866,7 +889,7 @@ function store_known_key!(program::Program, known::NameKeys, number::Int)
     if key == 0
         name = load_name!(program, number)
         key = store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name))
-        set_known_key!(program, known, number, name, key)
+        set_known_key!(known, number, make_known_key(program, name, key))
     end
     return key
 end
@@ -948,14 +971,18 @@ function find_run_maker!(program::Program, known::NameKeys, names::Vector{Int32}
 end
 
 function has_c_float!(program::Program, known::NameKeys, number::Int)
-    if number > length(known.keys) || known.keys[number] == 0
+    page = get_key_page(number)
+    if page > length(known.pages) || length(known.pages[page]) == 0
         return false
     end
-    known_key = known.keys[number]
+    known_key = known.pages[page][get_page_place(number)]
+    if known_key == 0
+        return false
+    end
     mark = (known_key >> 1) & 3
     if mark == 0
         mark = find_float_mark!(program, number, read_known_key(known_key))
-        known.keys[number] = known_key + 2 * mark
+        set_known_key!(known, number, known_key + 2 * mark)
     end
     return mark == 2
 end
