@@ -150,8 +150,8 @@ the table, because in the order of the check SQLite would write the same pages m
 
 **The order of the states.** The numbers of the new names, texts and records come from the order in which a check writes its states. This order depends only on the program and on which questions the request asked itself, and not on the order in
 which the answers came ([StateOrder.gl](../../../server/StateOrder.gl), [decision 290](../../design/architecture-decisions.md#290-the-store-does-not-depend-on-the-order-of-the-work)). The write starts at the questions that the request asked (`asked`), the inputs with a text, and the questions that have a
-state in the store before the edit. They come in the order of the hashes of their names, each one with all that it reads. An answer that nobody asked and that no record names gets no state. The memory
-of a holder keeps this answer, so the next write looks at its question again: a new record can name it, and the store must have a state for each question that a record reads.
+state in the store before the edit. They come in the order of the numbers of their names, each one with all that it reads. An answer that nobody asked and that no record names gets no state. The memory
+of a holder keeps this answer, and the question keeps its mark (`Program.order_marks`): a record of a later write can name it, and the store must have a state for each question that a record reads.
 
 **The proof of the store.** The random comparison `orders` sends the same commands to two servers. One of them mixes the order in which it finds its answers, and both stores must have the same rows. The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and

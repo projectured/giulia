@@ -392,7 +392,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     link.written_states = Int[]
     order = order_states!(program, has_parent)
     write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0)
-    for number in order.numbers
+    for number in order
         if get_question_state(program, number) == STATE_VALID && is_stored(program.questions[number].kind)
             write_state!(write, program, number)
         end
@@ -401,8 +401,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         push!(link.unnumbered, number)
     end
     write_pairs!(write, link.store)
-    # The memory of a holder keeps these answers. A record of a later write can name such a question, and the question then gets its state.
-    program.answered = order.left
+    program.answered = Int[]
     program.asked = Int[]
 end
 

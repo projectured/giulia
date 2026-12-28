@@ -130,7 +130,8 @@ missing question waits already. An answer from a circle of functions that call e
 time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
 its body in the circle, and a summary says that nothing is known. A circle with an `ASK_PROPERTY_BODY` is no error: this question
 gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). Each question waits for its first missing
-answer, so the same circles come out for each question that is the first one.
+answer, so the same circles come out for each question that is the first one. The computation then goes on, but `ask` gives it no other answer of
+such a question: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
 
 The check of a body and the search for a result type do not stop at each missing answer: `find_inside!` starts the loop for this answer inside the
 computation, and the computation continues with the answer ([decision 256](../../design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)).
@@ -201,7 +202,7 @@ an edit in a copy of a process write few pages of memory
 `Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the first question without an answer, the open circle, and the marks of a
 walk over many questions. So an answer does not depend on the worker, and a second worker needs only a second object.
 
-The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A server
+The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A question whose answer is not newer than the last write is not in `asked`. A server
 visits only the slots of these questions
 ([decision 16](../../design/architecture-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)).
 

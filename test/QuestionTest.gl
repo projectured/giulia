@@ -3771,6 +3771,27 @@ function test_question_answer_from_a_circle_is_a_text_that_its_readers_can_read(
     return length(answer.error_messages) >= 0
 end
 
+# In a circle, the summary of `f` is missing, and the one of `h` is known by chance. A computation of the circle gets no answer about `h`, but it still reads the text of `h`.
+function test_question_circle_uses_no_answer_of_a_chain_after_the_first_missing_one()
+    program = make_program_of_text("function f(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return x + 1\nend\n")
+    names = [get_number!(program.names, "f(Int)"), get_number!(program.names, "h(Int)")]
+    missing = get_question!(program, ASK_SUMMARY, names[1])
+    known = get_question!(program, ASK_SUMMARY, names[2])
+    source = get_question!(program, ASK_TREE, names[2])
+    find_answer!(program, known)
+    set_question_state!(program, missing, STATE_NEW)
+    start_computation!(program)
+    program.worker.is_in_circle = true
+    program.worker.needed = missing
+    texts = ask_each(program, ASK_SUMMARY, names)
+    tree = ask(program, ASK_TREE, names[2])
+    program.worker.needed = 0
+    program.worker.is_in_circle = false
+    text = ask(program, ASK_SUMMARY, names[2])
+    reads = end_computation!(program)
+    return join_texts(texts, "") == "" && tree != "" && text != "" && length(program.worker.also_needed) == 0 && length(reads) == 2 && reads[1] == source && reads[2] == known
+end
+
 # The kind and the supertype of a definition are the ones of its whole tree
 
 function test_question_kind_and_supertype_of_a_definition_are_those_of_its_whole_tree()
