@@ -105,6 +105,7 @@ void save_task_words(const Machine *machine, TaskWords *words) {
     words->active_writes_declaration = machine->active_writes_declaration;
     words->active_throws = machine->active_throws;
     words->stop_delays = machine->stop_delays;
+    words->blocks = machine->blocks;
     memcpy(words->active_measures, machine->active_measures, sizeof words->active_measures);
 }
 
@@ -114,6 +115,7 @@ void load_task_words(Machine *machine, const TaskWords *words) {
     machine->active_writes_declaration = words->active_writes_declaration;
     machine->active_throws = words->active_throws;
     machine->stop_delays = words->stop_delays;
+    switch_blocks(machine, words->blocks);
     memcpy(machine->active_measures, words->active_measures, sizeof words->active_measures);
 }
 
@@ -297,6 +299,7 @@ void free_lost_tasks(char **table) {
     for (TaskRecord *record = tasks->records, *next; record; record = next) {
         next = record->next;
         if (record == tasks->current || is_marked((const char *)record->task)) continue;
+        leave_lost_blocks(record->words.blocks);
         unlink_record(tasks, record);
         record->next = tasks->free;
         tasks->free = record;

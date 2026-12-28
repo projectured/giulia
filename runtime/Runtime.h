@@ -442,6 +442,17 @@ typedef struct Task {
     RandomState random;                 // of each task but the first one of a run
 } Task;
 
+// A block of `run_in_arena` or of `make_beside` that runs. It lies in the frame of its call, and `Machine` has the innermost one of the task that runs. `Arena.h` describes the memories.
+typedef struct Block {
+    struct Block *before;
+    int64_t limit;                      // the number of `search_after`, or 0
+    int64_t opens_at;                   // after its arena joined: how many bytes the run took when the block gets a new one
+    int64_t first_touch;                // the number of the newest touched value at its start
+    uint16_t memory;                    // the number of the memory that takes the new values while this block is the innermost one
+    uint16_t arena;                     // that of its open arena, or 0
+    bool wants_arena;                   // of `run_in_arena`
+} Block;
+
 // The words of the machine that belong to the task that runs. `Machine` describes them.
 typedef struct {
     Handler *handler;
@@ -449,6 +460,7 @@ typedef struct {
     const ThrowsRecord *active_throws;
     const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
     int64_t stop_delays;
+    Block *blocks;
 } TaskWords;
 
 // What a task has outside of the memory of the run: its stack, and the words of the machine that belong to it. A switch between two tasks saves the words
@@ -737,6 +749,7 @@ typedef struct {
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
+    Block *blocks;                      // the innermost block of `run_in_arena` or of `make_beside` of the task that runs, or NULL
 } Machine;
 
 // Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
@@ -939,6 +952,8 @@ void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
 void save_task_words(const Machine *machine, TaskWords *words);
 void load_task_words(Machine *machine, const TaskWords *words);
+void switch_blocks(Machine *run, Block *blocks);
+void leave_lost_blocks(const Block *blocks);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
 void find_task_values(char **table);
