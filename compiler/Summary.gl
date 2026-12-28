@@ -2603,7 +2603,7 @@ function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
     arguments = Int[]
     for child in node.children
-        push!(arguments, add_value_steps!(facts, checker, child))
+        push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
     end
     slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
     if node.target != 0
@@ -2613,8 +2613,12 @@ function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     else
         add_open_step!(facts, STEP_SELECT, slot, node.number)
         for index in 1:length(arguments)
-            child = node.children[index]
-            arguments[index] = place_value!(facts, checker, arguments[index], child.type, NAME_ANY, child)
+            child = get_argument(node.children[index])
+            type = NAME_ANY
+            if node.children[index].kind == NODE_KEYWORD
+                type = NAME_NAMED_TUPLE
+            end
+            arguments[index] = place_value!(facts, checker, arguments[index], child.type, type, child)
         end
     end
     return add_call_step!(facts, checker, node, slot, arguments)

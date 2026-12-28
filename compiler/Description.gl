@@ -303,13 +303,17 @@ function make_value_word(names::TextTable, part::Int)
     return make_number_text(make_val_word(names, part))
 end
 
-# The call behind each entry `called …` of a type: each code of a closure, and for a function with a name and for a struct with methods of its call one call
-# with values of the type `Any` for each count of values that a call can give. A function with `...` has one more, such as `f(Vararg{Any})`, for each other count.
+# The call behind each entry `called …` of a type: each code of a closure for a call without keywords, and for a function with a name and for a struct with methods of its call one call
+# with values of the type `Any` for each count of values that a call can give. A function with `...` has one more, such as `f(Vararg{Any})`, for each other count. A
+# function or a closure with keywords has `f(Vararg{Any}; ...::NamedTuple)` for each call with keywords.
 function list_called_calls(program::Program, type::Int)
     names = program.names
     calls = Int[]
     if is_closure_type(names, type)
-        return ask_closure_slots(program, type)
+        calls = ask_closure_slots(program, type)
+        if length(calls) > 0 && has_keyword_part(names, ask_closure(program, type).slot)
+            push!(calls, make_keyword_slot(names, get_list_call!(names, type, Int[]), [NAME_DOTS], [NAME_NAMED_TUPLE]))
+        end
     else
         name = NAME_DECLARE
         first = [type]
@@ -325,11 +329,31 @@ function list_called_calls(program::Program, type::Int)
             push!(calls, get_slot!(names, name, types))
         end
         if takes_each_count(program, name, first)
-            push!(first, make_repeated_part(names, NAME_ANY))
-            push!(calls, get_slot!(names, name, first))
+            push!(calls, get_list_call!(names, name, first))
+        end
+        if takes_keywords(program, name, first)
+            push!(calls, make_keyword_slot(names, get_list_call!(names, name, first), [NAME_DOTS], [NAME_NAMED_TUPLE]))
         end
     end
     return calls
+end
+
+# The call with each count of values of the type `Any` after those of the types `first`, such as `f(Vararg{Any})`.
+function get_list_call!(names::TextTable, name::Int, first::Vector{Int})
+    types = copy(first)
+    push!(types, make_repeated_part(names, NAME_ANY))
+    return get_slot!(names, name, types)
+end
+
+# Whether a function has a method with a keyword whose first arguments can have the types `first`.
+function takes_keywords(program::Program, name::Int, first::Vector{Int})
+    for method in ask_methods(program, name)
+        types = find_widest_types(program, method)
+        if has_keywords(ask_tree(program, method)) && length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a function has a method with `...` whose first arguments can have the types `first`.
@@ -343,10 +367,13 @@ function takes_each_count(program::Program, name::Int, first::Vector{Int})
     return false
 end
 
-# The count of the values of the call behind an entry `called …`, without the called one, or -1 for the entry that takes each other count.
+# The count of the values of the call behind an entry `called …`, without the called one, -1 for the entry that takes each other count, or -2 for the entry that
+# takes each call with keywords.
 function count_entry_values(names::TextTable, call::Int)
-    types = get_slot_types(names, call)
-    if find_repeated_place(names, types) != 0
+    types = get_selecting_types(names, call)
+    if has_keyword_part(names, call)
+        return -2
+    elseif find_repeated_place(names, types) != 0
         return -1
     end
     return length(types) - count_called_values(names, call)

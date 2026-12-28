@@ -1361,10 +1361,15 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
         block = combine_texts(["\$", make_number_text(node.children[1].target)])
-        if length(node.children[1].children) == 1 && node.children[1].children[1].kind == NODE_SPLAT
+        if length(node.children[1].children) > 0 && node.children[1].children[1].kind == NODE_SPLAT
             # The values of the call are the parts of a tuple.
             list = node.children[1].children[1].children[1]
             tuple = write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY)
+            if length(node.children[1].children) == 2
+                list = node.children[1].children[2].children[1]
+                write_refused_list!(writer, node, block, tuple, write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY))
+                return false
+            end
             note_node!(writer, node)
             can_map = 0
             if has_map_name(writer.checker.program, get_block_call(writer.checker.program.names, writer.checker.called_slots[node.children[1].target]))
@@ -1417,8 +1422,17 @@ function write_refused_call!(writer::LlvmWriter, kind::Int, first::String, calle
     add_line!(writer, ["unreachable"])
 end
 
-# Whether a value in a made tree is the exception of a call that no method fits. Its children are the values of the call before the `;`. The machine makes it, with the
-# names of the block `methods refused f(T)`.
+# The same for a call with the parts of the tuple `tuple` and with keywords whose names only the run knows, which are in the tuple `keywords`.
+function write_refused_list!(writer::LlvmWriter, node::Node, block::String, tuple::String, keywords::String)
+    note_node!(writer, node)
+    called = add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"])
+    given = add_value!(writer, ["ptrtoint ptr ", keywords, " to i64"])
+    add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(REFUSED_LIST_WITH_NAMES), ", i64 ", block, ", i64 ", given, ", i64 ", called, ")"])
+    add_line!(writer, ["unreachable"])
+end
+
+# Whether a value in a made tree is the exception of a call that no method fits. Its children are the values of the call before the `;`, or one tuple with them. Behind the tuple can be the list
+# of the keywords. The machine makes the exception, with the names of the block `methods refused f(T)`.
 function is_missing_method(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end
@@ -2878,9 +2892,41 @@ function write_value_call!(writer::LlvmWriter, node::Node)
     called = write_converted!(writer, write_value!(writer, node.children[1]), node.children[1].type, NAME_ANY)
     values = String[]
     for value in list_call_values(node)
-        push!(values, combine_texts(["ptr ", write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY)]))
+        type = NAME_ANY
+        if value.kind == NODE_KEYWORD
+            type = NAME_NAMED_TUPLE
+        end
+        value = get_argument(value)
+        push!(values, combine_texts(["ptr ", write_converted!(writer, write_value!(writer, value), value.type, type)]))
+    end
+    if count_keywords(node) > 0
+        return write_keyword_call!(writer, node, called, values)
     end
     return write_open_call!(writer, node, called, values)
+end
+
+# The call of a value of an open type with keywords. The entry `called f(Vararg{Any}; ...::NamedTuple)` gets the address of the values, the called one first, their count, and the tuple with
+# the keywords, which is the last one of `values`.
+function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+    note_node!(writer, node)
+    count = make_number_text(length(values))
+    arguments = [combine_texts(["ptr ", called])]
+    types = [NAME_ANY]
+    for index in 1:(length(values) - 1)
+        push!(arguments, values[index])
+        push!(types, NAME_ANY)
+    end
+    write_given_check!(writer, types, arguments)
+    memory = make_memory!(writer, combine_texts(["[", count, " x ptr]"]))
+    for index in 1:length(arguments)
+        place = add_value!(writer, ["getelementptr ptr, ptr ", memory, ", i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store ", arguments[index], ", ptr ", place])
+    end
+    first = add_value!(writer, ["ptrtoint ptr ", memory, " to i64"])
+    names = add_value!(writer, ["ptrtoint ", values[length(values)], " to i64"])
+    entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(CALL_WITH_KEYWORDS), ", i64 ", first, ", i64 ", count,
+        ", i64 ", names, ")"])
+    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", memory, ", i64 ", count, ", ", values[length(values)], ")"])
 end
 
 # The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.

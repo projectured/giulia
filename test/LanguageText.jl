@@ -84,6 +84,26 @@ const CLOSURE_PROGRAM = """
             end
         end, name = :tools)
     end
+
+    # Keywords in the call of a value, in a closure and in a local function.
+    function draw_all(draw::Function, tools::Vector{Tool}; options...)
+        size = 3
+        paint(text; width::Int = size, options...) = draw(text; width, options...)
+        function show!(; text, limit = text)     # the text
+            # Only its keywords.
+            return tools[1].show(text; limit = limit, size)
+        end
+        resize = (a, b::Int; size::Int, scale = size) -> a * size + b * scale
+        show!(text = "a")
+        draw(; size)
+        each(tools; count = 2) do tool; tool.show(; limit = 1) end
+        tools[2].show(1, 2; limit = 3) do key
+            return key
+        end
+        return paint("text"; (; width = 2)...), resize(1, 2, size = 4), (; a = 1, b...) -> a, function (; a)
+            return a
+        end
+    end
     """
 
 # Each form of a type parameter, of a type with something in braces, and of a name for a type.

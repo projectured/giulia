@@ -14,7 +14,7 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, 0, make_function_layout(), false, Int[], StructStep[], "")
+    return CheckedClosure(0, 0, 0, Int[], 0, make_function_layout(), false, Int[], StructStep[], "")
 end
 
 # The text of a closure for the comparison of two passes of the check.
@@ -22,9 +22,19 @@ function describe_closure(program::Program, closure::CheckedClosure)
     bytes = UInt8[]
     append_name_field!(bytes, program, closure.slot)
     append_number_field!(bytes, closure.required_count)
+    append_field!(bytes, write_required_keywords(program.names, closure))
     append_field!(bytes, make_number_text(closure.result_type))
     append_text!(bytes, write_layout(program, closure.layout))
     return make_text(bytes)
+end
+
+# The keywords of a closure without a default value, one in each line.
+function write_required_keywords(names::TextTable, closure::CheckedClosure)
+    texts = String[]
+    for keyword in closure.required_keywords
+        push!(texts, get_text(names, keyword))
+    end
+    return join_texts(texts, "\n")
 end
 
 # The texts of the closures that the check knows now. A pass of the check compares them with those at its end.
@@ -66,6 +76,7 @@ function list_closure_answers(checker::FunctionChecker)
                 append_field!(bytes, "")
             end
             append_number_field!(bytes, closure.required_count)
+            append_field!(bytes, write_required_keywords(program.names, closure))
             append_text!(bytes, write_layout(program, closure.layout))
         end
         push!(answers, make_text(bytes))
@@ -153,6 +164,12 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
         end
         closure.slot = slot
         closure.required_count = count_required_arguments(names, node)
+        closure.required_keywords = Int[]
+        for keyword in list_keywords(node)
+            if length(keyword.children) == 1 && keyword.name != NAME_DOTS
+                push!(closure.required_keywords, keyword.name)
+            end
+        end
         closure.layout = layout
         closure.result_type = node.children[2].name
         closure.is_open = true
@@ -256,7 +273,8 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     arguments = node.children[1].children
     names = checker.program.names
     for index in 1:length(arguments)
-        add_argument!(inner, get_argument_name(names, arguments[index], index), find_type!(inner, arguments[index].children[1].name, arguments[index]))
+        typed = get_argument(arguments[index])
+        add_argument!(inner, get_argument_name(names, typed, index), find_type!(inner, typed.children[1].name, arguments[index]))
     end
     for value in values
         if value.type != 0 && is_shared_type(checker.program.names, value.type)
@@ -273,7 +291,11 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
         if has_default_value(typed)
-            check_fits!(inner, typed.children[2], inner.variable_types[index], combine_texts(["the argument ", get_text(names, typed.name)]))
+            user = "the argument "
+            if arguments[index].kind == NODE_KEYWORD
+                user = "the keyword "
+            end
+            check_fits!(inner, typed.children[2], inner.variable_types[index], combine_texts([user, get_text(names, typed.name)]))
         end
     end
     for index in 1:length(arguments)
@@ -339,7 +361,11 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         call.number = node.number
         node.name = call.name
         node.children = [node.children[1], call]
-        if is_shown_name(call.name)
+        if takes_no_keyword(call.name) && count_keywords(call) > 0
+            find_argument_types!(checker, call)
+            add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, call.name), "` as a value takes no keyword in the language yet"]))
+            return 0
+        elseif is_shown_name(call.name)
             return keep_call_type!(call, find_shown_value_type!(checker, call))
         elseif is_vector_type(names, call.name)
             return find_array_type_call!(checker, call)
@@ -356,7 +382,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     types = Int[]
     has_error = type == 0 || is_named_type(node.children[1])
     for value in list_call_values(node)
-        push!(types, find_value_type!(checker, value))
+        push!(types, find_value_type!(checker, get_argument(value)))
         has_error = has_error || types[length(types)] == 0
     end
     if has_error
@@ -369,7 +395,36 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     elseif !can_be_function(names, type)
         return find_struct_call_type!(checker, node)
     end
+    join_run_keywords!(checker, node)
     return NAME_ANY
+end
+
+# The type of the call of a known closure whose code the run finds, because a value can have a type that does not fit.
+function find_run_call_type!(checker::FunctionChecker, node::Node)
+    join_run_keywords!(checker, node)
+    if checker.hides_types
+        return get_hidden_type(checker.program.names)
+    end
+    return NAME_ANY
+end
+
+# Put the keywords of a call whose code the run finds into one tuple with names, `f(x; ... = (; size = 1))`, because each such call gives the function one value with all its keywords. The
+# tuple is no node of the text, so it gets no number.
+function join_run_keywords!(checker::FunctionChecker, node::Node)
+    count = count_keywords(node)
+    if count == 0 || node.children[length(node.children)].name == NAME_DOTS
+        return
+    end
+    first = length(node.children) - count
+    tuple = make_node(NODE_NAMED_TUPLE, 0, copy_nodes(node.children, first + 1, first + count))
+    part_names = Int[]
+    types = Int[]
+    for part in tuple.children
+        push!(part_names, part.name)
+        push!(types, part.children[1].type)
+    end
+    tuple.type = make_type_of_values(checker.program, part_names, types)
+    node.children = join_nodes(copy_nodes(node.children, 1, first), [make_node(NODE_KEYWORD, NAME_DOTS, [tuple])])
 end
 
 # The type of the call of a value that is `show`, `print` or `showerror`. As a value, each one writes one value to an `IO`.
@@ -421,11 +476,16 @@ end
 # other call does.
 function find_struct_call_type!(checker::FunctionChecker, node::Node)
     program = checker.program
-    types = list_selecting_types(program, NAME_DECLARE, node.children, list_value_types(node.children))
     names = program.names
+    given = Int[]
+    for value in node.children
+        push!(given, get_argument(value).type)
+    end
+    given = list_selecting_types(program, NAME_DECLARE, node.children, given)
+    types = copy_first_types(given, length(given) - count_keywords(node))
     call = make_node(NODE_CALL, NAME_DECLARE, node.children)
     call.number = node.number
-    slot = get_slot!(names, NAME_DECLARE, types)
+    slot = add_call_keywords(program, node, get_slot!(names, NAME_DECLARE, types), given)
     is_open = has_open_type(program, types) || is_selected_by_type(program, slot, types)
     has_method = false
     if names_unknown_type(names, types[1])
@@ -491,11 +551,20 @@ function describe_closure_type(names::TextTable, type::Int)
     return get_text(names, make_closure_type(names, get_closure_number(names, type), method))
 end
 
-# The slots of the codes of a closure of this method or of another one, one for each count of values that a call can give, or none when its method gives no answer.
-function list_called_closure_slots(checker::FunctionChecker, type::Int)
+# A closure of this method or of another one. The second one has only what a call needs, without its type.
+function find_called_closure(checker::FunctionChecker, type::Int)
     closure = find_checked_closure(checker, type)
     if closure.type == 0
-        return ask_closure_slots(checker.program, type)
+        return ask_closure(checker.program, type)
+    end
+    return closure
+end
+
+# The slots of the codes of a closure for the calls without keywords, one for each count of values that a call can give, or none when its method gives no answer.
+function list_called_closure_slots(checker::FunctionChecker, type::Int)
+    closure = find_called_closure(checker, type)
+    if closure.slot == 0
+        return Int[]
     end
     return list_closure_slots(checker.program.names, closure.slot, type, closure.required_count)
 end
@@ -513,35 +582,80 @@ function describe_value_counts(names::TextTable, slots::Vector{Int})
     return combine_texts([make_number_text(most + 1 - length(slots)), word, make_number_text(most)])
 end
 
+# The slot of a call of a closure with the keywords of the call, from the slot `slot` without keywords. Each keyword has its type of the text there, and only `options...` of the closure
+# takes one that the closure does not name. It is 0 after an error: an unknown keyword, or no value for a keyword without a default value.
+function find_keyword_slot!(checker::FunctionChecker, node::Node, type::Int, closure::CheckedClosure, slot::Int, types::Vector{Int})
+    names = checker.program.names
+    known = list_keyword_names(names, closure.slot)
+    known_types = list_keyword_types(names, closure.slot)
+    given = Int[]
+    given_types = Int[]
+    count = length(node.children) - count_keywords(node)
+    for index in (count + 1):length(node.children)
+        name = node.children[index].name
+        place = find_number_place(known, name)
+        push!(given, name)
+        if name == NAME_DOTS && length(known) > 0
+            return make_keyword_slot(names, slot, [NAME_DOTS], [NAME_NAMED_TUPLE])
+        elseif place != 0
+            push!(given_types, known_types[place])
+        elseif has_number(known, NAME_DOTS)
+            push!(given_types, types[index - 1])
+        elseif name == NAME_DOTS
+            # The list of a made tree is not empty here, so the run throws for its first keyword.
+            return slot
+        else
+            add_check_error!(checker, node, combine_texts([describe_closure_type(names, type), " has no keyword ", get_text(names, name)]))
+            return 0
+        end
+    end
+    for keyword in closure.required_keywords
+        if !has_number(given, keyword)
+            add_check_error!(checker, node, combine_texts([describe_closure_type(names, type), " needs the keyword ", get_text(names, keyword)]))
+            return 0
+        end
+    end
+    return make_keyword_slot(names, slot, given, given_types)
+end
+
 # The type of the call of a closure. When a value of an open type can fit the written type of its argument, the run tests it, as for a closure of an open type.
 function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    closure = find_checked_closure(checker, type)
+    closure = find_called_closure(checker, type)
     slots = list_called_closure_slots(checker, type)
     if length(slots) == 0
         set_obstacle!(checker, get_closure_method(names, type), node)
         return 0
     end
-    slot = find_slot_of_count(names, slots, length(types))
+    count = length(types) - count_keywords(node)
+    slot = find_slot_of_count(names, slots, count)
     if slot == 0
         add_check_error!(checker, node, combine_texts([describe_closure_type(names, type), " takes ", describe_value_counts(names, slots), " values, the call gives ",
-            make_number_text(length(types))]))
+            make_number_text(count)]))
+        return 0
+    end
+    slot = find_keyword_slot!(checker, node, type, closure, slot, types)
+    if slot == 0
         return 0
     end
     written = get_slot_types(names, slot)
+    if length(written) < length(types)
+        return find_run_call_type!(checker, node)
+    end
     for index in 1:length(types)
-        if !can_meet(program, types[index], written[index])
+        if !can_meet(program, types[index], written[index]) && index > count
+            add_check_error!(checker, node, combine_texts(["the keyword ", get_text(names, node.children[index + 1].name), " of ", describe_closure_type(names, type), " needs ",
+                get_text(names, written[index]), ", the call gives ", get_text(names, types[index])]))
+            return 0
+        elseif !can_meet(program, types[index], written[index])
             add_check_error!(checker, node, combine_texts(["the value ", make_number_text(index), " of ", describe_closure_type(names, type), " is ",
                 get_text(names, written[index]), ", ", describe_value(checker, node.children[index + 1]), " gives ", get_text(names, types[index])]))
             return 0
         end
     end
     if !fits_types(program, types, written)
-        if checker.hides_types
-            return get_hidden_type(names)
-        end
-        return NAME_ANY
+        return find_run_call_type!(checker, node)
     end
     result = closure.result_type
     if closure.is_open && result == 0

@@ -315,6 +315,10 @@ const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
 const REFUSED_CONVERSION = 4
 const REFUSED_LIST = 5
+const REFUSED_KEYWORDS = 6
+# The same function gives the entry of a called value for a call with keywords.
+const CALL_WITH_KEYWORDS = 7
+const REFUSED_LIST_WITH_NAMES = 8           # `REFUSED_LIST` with the tuple of the keywords in the place of the count
 
 # How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0

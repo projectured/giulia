@@ -1237,7 +1237,7 @@ function compute_tree(program::Program, slot::Int)
             append_tree!(bytes, program.names, tree)
         end
         return make_text(bytes)
-    elseif has_keyword_part(program.names, slot)
+    elseif has_keyword_part(program.names, slot) && !is_closure_slot(program.names, slot)
         tree = make_keyword_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)

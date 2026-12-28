@@ -684,14 +684,16 @@ end
 function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     call = get_inner_slot(names, slot)
-    if is_closure_slot(names, call)
+    if is_closure_slot(names, call) && has_keyword_part(names, call)
+        return compute_keyword_closure_code(program, slot, call, is_traced)
+    elseif is_closure_slot(names, call)
         return compute_tested_code(program, slot, call, is_traced)
     end
     if find_function_name(program, call) == NAME_HASH && length(get_slot_types(names, call)) == 1
         # `hash(x)` has no method of the program, and it is the same method of the language for each value.
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     end
-    if find_repeated_place(names, get_slot_types(names, call)) != 0
+    if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
         return compute_called_list_code(program, slot, call, is_traced)
     end
     methods = find_possible_methods(program, call)
@@ -748,17 +750,29 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
 end
 
 # The code of `called f(Vararg{Any})`, the entry of a function with `...` for each count of values that has no entry of its own. The run process gives it the
-# address of the values, with the called one first, and their count. It makes a tuple of them and calls `spread f(Tuple)`.
+# address of the values, with the called one first, and their count. It makes a tuple of them and calls `spread f(Tuple)`. `called f(Vararg{Any}; ...::NamedTuple)`,
+# the entry of a function for each call with keywords, gets the tuple with the keywords after them, and calls `spread f(Tuple; ...::NamedTuple)`.
 function compute_called_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
     names = program.names
     name = find_function_name(program, call)
-    list_type = make_tuple_type(names, get_slot_types(names, call))
-    spread = make_selection_slot(names, SPREAD_SLOT_START, get_slot!(names, name, [list_type]))
+    has_keyword = has_keyword_part(names, call)
+    list_type = make_tuple_type(names, get_selecting_types(names, call))
+    listed = get_slot!(names, name, [list_type])
+    spread = make_selection_slot(names, SPREAD_SLOT_START, copy_keywords(names, call, listed))
+    lacks_keyword = false                    # whether each method needs a keyword, and the call gives none
     reason = ""
-    if is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE
+    if is_language_name(name) && has_keyword && name != NAME_DECLARE
+        reason = combine_texts(["the call of `", get_text(names, name), "` as a value with a keyword is not in the language yet"])
+    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)
+        if is_call_error(answer) && !has_keyword && takes_keywords(program, name, Int[])
+            # The code for a list of keywords throws the exception of Julia for an empty list.
+            lacks_keyword = true
+            spread = make_selection_slot(names, SPREAD_SLOT_START, make_keyword_slot(names, listed, [NAME_DOTS], [NAME_NAMED_TUPLE]))
+            answer = ask(program, ASK_RESULT_TYPE, spread)
+        end
         if program.needed != 0
             return ""
         elseif is_call_error(answer)
@@ -768,6 +782,13 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     types = ["ptr", "i64"]
+    passed = ["ptr"]
+    given = ""
+    if has_keyword
+        push!(types, "ptr")
+        push!(passed, "ptr")
+        given = ", ptr %a3"
+    end
     write_slot_mark!(writer)
     if reason != ""
         write_limit_stop!(writer, reason)
@@ -787,8 +808,86 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     end
     list = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ", count,
         ", ptr ", values, ", ptr null, ptr null)"])
-    caller = write_called_result!(writer, target, result, combine_texts(["(ptr %table, ptr ", list, ")"]), ["ptr"])
+    if lacks_keyword
+        empty = make_node(NODE_NAMED_TUPLE, 0, Node[])
+        empty.type = make_type_of_values(program, Int[], Int[])
+        given = combine_texts([", ptr ", write_converted!(writer, write_value!(writer, empty), empty.type, NAME_ANY)])
+        push!(passed, "ptr")
+    end
+    caller = write_called_result!(writer, target, result, combine_texts(["(ptr %table, ptr ", list, given, ")"]), passed)
     return write_slot_module(program, slot, checker, writer, "ptr", types, [caller], is_traced)
+end
+
+# The code of `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. The run process gives it the address of the values, the
+# closure first, their count, and the tuple with the keywords. The count of the values selects the code of the closure, which finds the keywords in the tuple.
+function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is_traced::Bool)
+    names = program.names
+    type = find_function_name(program, call)
+    methods = Int[]
+    results = Int[]
+    for method in ask_closure_slots(program, type)
+        method = make_keyword_slot(names, method, [NAME_DOTS], [NAME_NAMED_TUPLE])
+        push!(methods, method)
+        push!(results, find_known_result_type(program, method))
+    end
+    if program.needed != 0
+        return ""
+    end
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker, false)
+    pointers = ["ptr", "i64", "ptr"]
+    write_slot_mark!(writer)
+    if has_number(results, 0)
+        write_wrong_methods!(writer, [methods[find_number_place(results, 0)]])
+        return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
+    end
+    for method in methods
+        add_slot!(checker, method)
+    end
+    callers = String[]
+    for index in 1:length(methods)
+        target = make_number_text(index)
+        types = get_called_types(checker, methods[index])
+        count = length(types) - 1            # the closure and the values before the `;`
+        number = make_label_number!(writer)
+        is_good = add_value!(writer, ["icmp eq i64 %a2, ", make_number_text(count)])
+        add_line!(writer, ["br i1 ", is_good, ", label %counts", number, ", label %other", number])
+        add_label!(writer, "counts", number)
+        values = String[]
+        is_good = "true"
+        for place in 1:count
+            address = add_value!(writer, ["getelementptr ptr, ptr %a1, i64 ", make_number_text(place - 1)])
+            push!(values, add_value!(writer, ["load ptr, ptr ", address]))
+            if place > 1 && types[place] != NAME_ANY
+                is_good = add_value!(writer, ["and i1 ", is_good, ", ", write_type_test!(writer, values[place], types[place])])
+            end
+        end
+        add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %other", number])
+        add_label!(writer, "fits", number)
+        push!(values, "%a3")
+        if can_have_call(checker, types, results[index])
+            llvm_types = String[]
+            arguments = UInt8[]
+            append_text!(arguments, "(ptr %table")
+            for place in 1:length(types)
+                llvm_type = get_llvm_type!(checker, types[place])
+                push!(llvm_types, llvm_type)
+                append_text!(arguments, combine_texts([", ", llvm_type, " ", write_unbox!(writer, values[place], types[place])]))
+            end
+            append_text!(arguments, ")")
+            push!(callers, write_called_result!(writer, target, results[index], make_text(arguments), llvm_types))
+        else
+            # As in `compute_entry_code`.
+            add_line!(writer, ["unreachable"])
+            push!(callers, "")
+        end
+        add_label!(writer, "other", number)
+    end
+    first = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
+    given = add_value!(writer, ["ptrtoint ptr %a3 to i64"])
+    add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(REFUSED_KEYWORDS), ", i64 ", first, ", i64 %a2, i64 ", given, ")"])
+    add_line!(writer, ["unreachable"])
+    return write_slot_module(program, slot, checker, writer, "ptr", pointers, callers, is_traced)
 end
 
 # Stop the run when the call of a value has a tuple where a method needs one. The run process selects a method by the type number of a value, and all tuples have
