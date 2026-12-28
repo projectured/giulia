@@ -16,6 +16,18 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
         texts = ["macro m(x)\n return quote\n @log y a $sign $call\n end\nend" for call in calls for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "a return, a break and a continue end with their line, also in parentheses" begin
+        places = ["a || (@)", "(@)", "g = y -> (@)", "x = [@]", "x = f(@)", "x = b ? (@) : a", "x = :(@)", "x = :(a || (@))"]
+        jumps = ["return b", "return", "return b, a", "return f(b)", "return b + a", "break", "continue"]
+        rests = ["", "\n", " +\n c", "\n + c", "\n | c", "\n || c", "\n - c", "\n : c", "\n ? 1 : 2", "\n isa Int", "\n = c", "\n for b in c", "\n .c", "\n [1]", "\n (c)", "\n ; c", "\n # a comment\n + c"]
+        statements = [replace(place, "@" => jump * rest) for place in places for jump in jumps for rest in rests]
+        programs = ["function f(x, a, b, c)\n for i in x\n  $statement\n end\n return x\nend" for statement in statements]
+        quotes = ["macro m(x, c)\n return quote\n for i in x\n  $statement\n end\n end\nend" for statement in statements]
+        for texts in (programs, quotes)
+            result = compare_readers(texts)
+            @test result.different == 0 && result.accepted > 50
+        end
+    end
     @testset "each start of a block in the line of its head, in the code for a macro" begin
         heads = ["function f(x)", "function f(x)::Vector{Int}", "function f(x::T) where {T}", "function f(x::T) where T<:Vector{Int}", "function (x::A)(y)", "function \$f(x)", "function f()", "g(function (x)",
                  "g(function h(x)", "map(b) do x", "map(b) do", "if x", "while f(x)", "for a in b", "struct A", "struct A{T}", "begin", "try", "try\n 1\ncatch e", "try\n 1\ncatch", "try\n 1\nfinally"]

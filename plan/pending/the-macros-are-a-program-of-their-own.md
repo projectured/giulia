@@ -763,6 +763,10 @@ The branch got the changes of 297 commits before its land (2026-12-28). Two of t
 - **The question about the braces of a `where` has a bound.** The rule above looks back from a `}` to its `{`. After an error the parser is at the end of the text, where a `}` can stand without a `{`, as in `function f(a b)` with a `}`
   behind it, and the compiler stopped with a fault. Now the parser asks only when a list follows. A random program found this. A check of 45,962 texts, each definition of the test programs cut or changed at each token with a bracket at its
   end, finds nothing more.
+- **The value of a `return` ends with its line, also in parentheses.** In `a || (return b` with `+ c)` in the next line, Julia returns `b`, and Giulia returned `b + c`, in each program (fault 277). A random program of the comparison of the
+  printer found this in a `quote`. The text is an error now, whose message says the rule. A check of 7,920 texts, each jump in each kind of brackets with each start of the next line, found 1,463 differences before the repair and none after
+  it. A small form of this check is a test. No source of
+  the compiler, of the server, of the library, of the tests or of the converted editor has such a text.
 - **A program without a macro does not pay for the macros.** The first exact run had 2.5 to 3.8 % more instructions for `list`, `show`, `load` and `set --whole` of 10,000 functions. The causes: a search through all names of Julia for each
   definition, which is a binary search now, and walks through each definition for what only a call of a macro has. After the repair, the compiler needs 0.8 % fewer instructions for the same source than the compiler without the macros.
   With the other branches of the land, `set --whole` still needed 2.1 % more. Three more questions ran for each node or each definition: whether a node defines a thing, which compared more than one time, whether a block

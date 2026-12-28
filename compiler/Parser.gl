@@ -3,6 +3,7 @@
 # gives a fault, and the parser then continues at the next definition.
 
 const NOT_IN_LANGUAGE = "this is not in the language"
+const RETURN_LINE_FORM = "the value of `return` ends with its line, also in parentheses; write the operator at the end of the line before it"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `:`, `∘`, `|>` and `=>`"
@@ -642,12 +643,19 @@ end
 function parse_return!(parser::Parser)::Node
     start = take_token!(parser)
     values = Node[]
-    # As in Julia, the value stands in the line of the `return`, also in parentheses.
+    # As in Julia, the value stands in the line of the `return` and ends with a line, also in parentheses: `(return a` with `+ b)` in the next line adds nothing to `a`.
     is_alone = parser.tokens[parser.place].kind == TOKEN_NEW_LINE
     token = get_token(parser)
     is_end = is_alone || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
     if !is_statement_end(token) && !is_end
+        parentheses = parser.parentheses
+        parser.parentheses = 0
         push!(values, parse_expression!(parser, true))
+        parser.parentheses = parentheses
+        next = get_token(parser)
+        if parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && (next.kind == TOKEN_SIGN || next.kind == TOKEN_DOTTED_SIGN) && get_rank(next.name) > 0
+            return fail!(parser, RETURN_LINE_FORM)
+        end
     end
     return finish_node(parser, start, NODE_RETURN, 0, values)
 end
