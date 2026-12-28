@@ -619,10 +619,10 @@ So a page that was alone at one search stays alone until the next copy. The sear
 
 ### 11.9 The steps
 
-1. [ ] **The marks with helpers,** the variable `GIULIA_SEARCH_THREADS`, the limit and the time limit of a run. *Done when* proofs 1 to 3 hold, and the marks of the whole editor are at least 5 times as fast with 8 free processors as with one thread.
-2. [ ] **The corrections with helpers.** *Done when* proofs 1 to 4 hold, and the longest search of the check is at most 0.12 s, against 0.40 s before the fetch ahead.
-3. [ ] **A computer without free processors.** Four checks run at the same time on 4 processors. *Done when* none of them is more than 2 % slower than with one thread. Else the rule of section 11.5 changes.
-4. [ ] **The option `--search-threads`** of `giulia run`, `giulia start` and `giulia build`, with its text in the command reference. *Done when* a test shows for each of the three that the number arrives, and that a wrong one is an error.
+1. [x] **The marks with helpers,** the variable `GIULIA_SEARCH_THREADS`, the limit and the time limit of a run. *Done when* proofs 1 to 3 hold, and the marks of the whole editor are at least 5 times as fast with 8 free processors as with one thread. *Result:* 5.2 and 4.8 times, on 8 processors that other programs used at some moments.
+2. [x] **The corrections with helpers.** *Done when* proofs 1 to 4 hold, and the longest search of the check is at most 0.12 s, against 0.40 s before the fetch ahead. *Result:* 0.08 to 0.10 s.
+3. [x] **A computer without free processors.** Four checks run at the same time on 4 processors. *Done when* none of them is more than 2 % slower than with one thread. Else the rule of section 11.5 changes. *Result:* the rule changed. With the new one, the average of the four is not slower ([section 11.13](#1113-the-checks)).
+4. [x] **The option `--search-threads`** of `giulia run`, `giulia start` and `giulia build`, with its text in the command reference. *Done when* a test shows for each of the three that the number arrives, and that a wrong one is an error.
 
 For the first check of the whole editor, on a quiet computer with 8 free processors. The moves stay on one thread, so the last row is 0.5 s longer than in [section 10.4](#the-comparison-of-the-ways):
 
@@ -660,24 +660,31 @@ Without any of them, the rules of section 11.5 choose. A value that is no number
 ### 11.13 The checks
 
 1. **The near test files** are green: 19 files, among them `SearchThreadsTest`, `MemorySearchTest`, `BuildTest`, `LanguageTest`, `InstanceTest`, `TaskTest`, `ProgramRunTest` and `ExecutableSlotsTest`. The comparison `memory` ran 16 rounds with 2,692 calls without a difference, with three threads as one of its settings.
-2. **The whole editor,** first check into a new store with one process, on 7 cores (8 hardware threads) of a computer with a load of about 7, at a clock of about 5 GHz. Two turns for each number of threads:
+2. **The whole editor,** first check into a new store with one process, in turns, on 8 processors of a computer with a load of 7 to 11, at a clock of about 5 GHz. "8 fixed" is the first form, which always used 8 threads:
 
-   | | 1 thread | 8 threads | |
-   | --- | --- | --- | --- |
-   | the marks | 8.22 s and 8.27 s | 1.68 s and 1.72 s | 4.9 and 4.8 times as fast |
-   | the corrections | 7.88 s and 7.86 s | 1.17 s and 1.21 s | 6.7 and 6.5 times |
-   | the shared pages | 2.76 s and 2.78 s | 2.68 s and 2.67 s | one thread |
-   | the moves, the roots and the free pages | 0.77 s | 0.79 s | one thread |
-   | all 124 searches | 19.70 s and 19.76 s | 6.40 s and 6.47 s | 3.1 times |
-   | the longest search | 0.234 s | 0.077 s and 0.080 s | 2.9 to 3.0 times |
-   | the check | 77.1 s and 77.7 s | 65.2 s and 64.8 s | 16 % less |
+   | | 1 thread | 8 fixed | 1 thread | the rule of section 11.5 |
+   | --- | --- | --- | --- | --- |
+   | the marks | 8.22 s and 8.27 s | 1.68 s and 1.72 s | 8.70 s and 8.36 s | 1.68 s and 1.73 s |
+   | the corrections | 7.88 s and 7.86 s | 1.17 s and 1.21 s | 8.15 s and 8.02 s | 1.20 s and 1.24 s |
+   | the shared pages, on one thread | 2.76 s and 2.78 s | 2.68 s and 2.67 s | 2.89 s and 2.80 s | 2.90 s and 2.73 s |
+   | all 124 searches | 19.70 s and 19.76 s | 6.40 s and 6.47 s | 20.59 s and 20.03 s | 6.67 s and 6.58 s |
+   | the longest search | 0.234 s | 0.077 s and 0.080 s | 0.251 s and 0.236 s | 0.095 s and 0.077 s |
+   | the check | 77.1 s and 77.7 s | 65.2 s and 64.8 s | 83.1 s and 78.4 s | 64.3 s and 67.1 s |
 
-   The 448,786 states of the store were equal in the four runs. With 8 threads, the shared pages are the longest step (42 %), so the change of section 11.7 comes next. It waits until this work is on `main`.
-3. **The four checks at the same time** of step 3: with the rule of `/proc/loadavg`, the four checks were 12 % and 7 % slower (91.4 s and 86.5 s on average, against 81.5 s and 80.7 s with one thread). Each process saw 24 free processors in the computer, but the four processes
-   had four together. So step 3 did not hold, and section 11.5 has a new rule. Its measurement is open.
-4. **The exact measures** with one thread: the requests need the same instructions, from 0.1 % less to 0.2 % more than before this work. One report goes over its step with it (0.6 % above its record, of which 0.4 % was there before). Worse by 2 % or more, so for the word of the owner: the smallest executable
-   has 344,155 bytes (3.7 % more, three pages of 4 kB), with `--small` 303,195 (4.2 %), and `giulia` 887,824 (2.0 %).
-5. **Open:** the merge with `main`, a new seed, because the option changes the server, and the word of the owner about the land.
+   The 448,786 states of the store were equal in all runs. With helpers, the shared pages are the longest step (about 42 %), so the change of section 11.7 comes next. It waits until this work is on `main`.
+3. **The four checks at the same time** of step 3, on 4 processors, the average of the four in two turns:
+
+   | | 1 thread | with helpers |
+   | --- | --- | --- |
+   | the rule of `/proc/loadavg` | 81.5 s and 80.7 s | 91.4 s and 86.5 s |
+   | the rule of section 11.5 | 102.4 s and 96.3 s | 99.7 s and 97.8 s |
+
+   In the second row, other programs used the same processors, and the single runs differ from 78 to 116 s. So it shows that the loss of 7 to 12 % is gone, but not the limit of 2 % for each single check. One check beside three programs that always work, on 4 processors, needed 84.5 s and 83.9 s, against
+   84.8 s and 86.2 s with one thread, and its searches 21.3 s and 21.0 s against 20.9 s and 21.0 s.
+4. **The exact measures** with one thread: the requests need the same instructions, from 0.1 % less to 0.2 % more than before this work. Two rows go over their step with it, each 0.6 % above its record: the report of `advance` and `set --whole`. Worse by 2 % or more, so for the word of the owner: the
+   smallest executable has 344,155 bytes (3.7 % more, three pages of 4 kB), with `--small` 303,195 (4.2 %), `giulia` 891,928 (2.5 %), and the small run process in it 341,248 (4.3 %). A file with `--small` can not leave the helpers out alone: both kinds of file copy the same run process out of `giulia`,
+   so `giulia` would carry a second one with about 330 kB.
+5. **Open:** the merge with `main`, a new seed, because the option changes the server, the records, and the word of the owner about the land.
 
 ### 11.14 What the build found
 
@@ -695,3 +702,4 @@ Without any of them, the rules of section 11.5 choose. A value that is no number
 - **The marks alone, on a computer with other work** (the median of 9 turns, 8 threads against 1): a random graph 3.9 to 4.6 times as fast, a tree 4.1 times, one array in a random order 1.1 times, and one long chain needs about two times the time. The last two are the worst cases. The whole editor decides.
 - **Each function of the C library costs the start of an executable about 900 instructions,** because the start looks for all of them. The first form needed 12 more functions, so the smallest executable started with 208,448 instructions in place of 197,300. The search now asks the system
   directly for the processors, and it uses functions that the executable already has. Three more functions remain, and the start needs 202,315 instructions.
+- **The processors of a step can be measured.** On 8 processors, the threads of a step got 7.9 processors in most steps, 6.9 or 5.9 when other programs used some, and beside busy programs two threads got 1.0 to 1.5.

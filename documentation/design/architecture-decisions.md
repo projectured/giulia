@@ -6366,3 +6366,35 @@ of the processor. The processor then waits for the memory. So the search holds t
 - **Cost:** values that lie in memory in the order of the search come early enough without a fetch, because the processor sees the order by itself. The marks of 4 million such values took 27 % more time for a full binary tree, 8 % more for a random tree, 10 % more for a chain, and
   about the same for an array.
 - **Shown by:** the tests of the search in [LanguageTest.jl](../../test/LanguageTest.jl) and [BuildTest.jl](../../test/BuildTest.jl), and the test files that search at each new value and check the memory after each call. The store of the whole editor had the same 448,786 states with and without the change.
+
+## 285. A long search uses many threads
+
+**Built** (`follow_with_helpers`, `correct_together` and `run_together` in [Machine.c](../../runtime/Machine.c)). **The owner** ordered on 2026-12-28 that each program uses many threads by default, and that a person can set the number.
+**The form: a proposal,** in [section 11 of the plan](../../plan/pending/a-task-has-a-memory-of-its-own.md#11-the-search-on-many-threads). Two steps of a search for free memory took most of its time: the marks, which follow each pointer, and the corrections, which write the new address
+of each value that moved. Helper threads now share these two steps with the thread of the program. The other steps stay on one thread. The program itself waits, as before.
+
+- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. The runs came in turns, on 8 processors of a computer with a load of 7 to 11:
+
+  | | 1 thread | the rule of the search |
+  | --- | --- | --- |
+  | the marks | 8.70 s and 8.36 s | 1.68 s and 1.73 s |
+  | the corrections | 8.15 s and 8.02 s | 1.20 s and 1.24 s |
+  | the pages that a copy still shares, on one thread | 2.89 s and 2.80 s | 2.90 s and 2.73 s |
+  | all 124 searches | 20.6 s and 20.0 s | 6.7 s and 6.6 s |
+  | the longest search | 0.251 s and 0.236 s | 0.095 s and 0.077 s |
+  | the check | 83.1 s and 78.4 s | 64.3 s and 67.1 s |
+
+- **The result of a search does not change.** The helpers mark the same values, and the moves walk over the pages on one thread. So each value gets the same address with each number of threads. The store of the whole editor had the same 448,786 states in all runs.
+- **When it uses helpers:** one thread marks the first 4 MB of values alone, because the start of the helpers costs about as much as this. Most searches of a small program end before that. Then the first long search takes at most 8 threads, and at most as many as the process has processors.
+- **Fewer threads when other programs work:** a thread of a step always has work or looks for some, so it waits only for a processor. So the processor time of all threads, divided by the time of the step, is the number of the processors that the process got: 7.9 on 8 free processors, 6.9 when another
+  program used one of them, and 1.0 to 1.5 with two threads beside busy programs. The next step has so many threads, rounded, and one more when no thread waited. A search on one thread measures nothing, so after 8 of them, one search tries a helper.
+- **A helper lives only during a step.** So a copy of the process never misses a thread, and a program that runs has none. A helper blocks all signals.
+- **The number:** the variable `GIULIA_SEARCH_THREADS`, or `--search-threads` of `giulia run`, `giulia start` and `giulia build`, sets the largest number of threads, from 1 to 64. With 1, no search starts a helper. The number is not a part of a stored result, because it changes only the time.
+- **The time limit of a run counts the time of the thread of the program,** and not that of the helpers. Before, it counted the process, so 8 threads would use the limit 8 times as fast during a search.
+- **With no free processor:** four checks at the same time on 4 processors need 99.7 s and 97.8 s on average, against 102.4 s and 96.3 s with one thread. The single runs differ from 78 to 116 s, because other programs used the same processors. One check beside three programs that always work needs 84.5 s and 83.9 s,
+  against 84.8 s and 86.2 s.
+- **Rejected, because a measurement showed it:** the count of the threads that run in `/proc/loadavg` as the limit. It is for the whole computer. Four checks that shared 4 of its 32 processors each saw 24 free ones, and became 12 % and 7 % slower than with one thread.
+- **Rejected:** only the compiler uses helpers, and another program asks for them. **Rejected:** helpers that wait between two searches, because a copy of the process has only the thread that made it.
+- **Cost:** the smallest executable has 344,155 bytes, 12 kB more (3.7 %), and `giulia` 891,928 bytes, 21 kB more (2.5 %). The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
+- **Shown by:** [SearchThreadsTest.jl](../../test/SearchThreadsTest.jl), where a program in C makes the same random values with 1, 2, 3 and 8 threads and compares each place after each search. With `GIULIA_CHECK_MEMORY`, each search with helpers marks again on one thread and compares. The comparison
+  `memory` runs its random programs also with three threads. The check for data races of the C compiler found nothing in runs with 8 threads.
