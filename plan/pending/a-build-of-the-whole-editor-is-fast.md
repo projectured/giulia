@@ -44,7 +44,7 @@ A program with many methods behind open calls shows the growth. These are the in
   - [x] `ExecutableSlotsTest` and `BuildTest`: 764 checks.
   - [x] Random programs, 8 rounds of the comparison `executables`: 160 programs with 960 calls, no difference.
   - [x] The whole editor: both ways give the same list for 129,774 functions, and the file has the same bytes. The build with both ways needed 62 minutes.
-- [ ] **Step 4: the first build** in a new store, with 8 processors and 14 GB. It shows how much time the check, the text for LLVM, LLVM and the list need. A first run with one processor and 8 GB is done
+- [x] **Step 4: the first build** in a new store, with 8 processors and 14 GB. It shows how much time the check, the text for LLVM, LLVM and the list need. A first run with one processor and 8 GB is done
   ([section 4](#4-the-first-build-with-one-processor)).
 - [ ] **Step 5: the check is fast.** 53 % of the check of the bodies is `find_possible_methods`, and 53 % of a build without a change too. The branch `possible-methods-kept` keeps its answer in the store
   ([decision 284](../../documentation/design/architecture-decisions.md#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store)).
@@ -55,7 +55,7 @@ A program with many methods behind open calls shows the growth. These are the in
   - [x] The proof for the whole editor: each of the 570,744 answers that both checks have is equal, for the older text. The check with the list has 22,243 more questions, the lists.
     Each check also has 9 questions `ASK_SIGNATURE` that the other one does not have. No kept answer reads them: the first try of a function that waits for another one asks them, so the order of the work decides which ones a store has.
   - [x] The numbers of the first check and of the small edits ([section 5](#5-the-stored-list-of-the-methods)).
-  - [ ] The numbers of a build, with 8 processors and with 1.
+  - [x] The numbers of a build, with 8 processors and with 1. Section 7.
 - [ ] **Step 6: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
 - [ ] **Step 7: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
 
@@ -118,3 +118,26 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
 - **Why this rule is enough:** a trial compared the kept function with the function that is read again in 12 cases, such as another struct, a union of two structs, `Any`, a new field with the old name, and an own `getproperty`. The kept function meant
   the same, or it had an error at the field. This is a proof by examples. The random comparison of whole texts must guard the repair.
 - **State:** the repair is not built. It needs a word of the owner.
+
+## 7. The whole editor with 8 processors, with the list and without it
+
+The night of 2026-12-28, 00:40 to 01:08, one run after the other in a job of 14 GB. The text is the newest one: 476,562 lines, 132,212 functions, no tests. The clock was 4.9 to 5.1 GHz, the
+load of the machine 6 to 12.5. Each cell has the time and the instructions of the user mode. Two cells have no count, because the counter found no process.
+
+| Step | With the list, 8 processors | Without the list, 8 processors | With the list, 1 processor |
+| --- | --- | --- | --- |
+| Start of a new store | 26.4 s | 16.4 s, 384 G | 81.6 s, 658 G |
+| First load of the text, with the check | 179.4 s | 359.2 s, 3,397 G | 185.3 s, 1,706 G |
+| First build, a file of 80 MB | 64.4 s | 74.1 s, 2,658 G | 330.2 s, 2,517 G |
+| Build without a change | 12.2 s, 106 G | 23.9 s, 232 G | 12.4 s, 106 G |
+| Build after a change of a body | 16.6 s, 109 G | 24.0 s, 234 G | 12.7 s, 109 G |
+| New method of `print_document` | 1.2 s | 2.5 s | 1.1 s |
+| Build after it, 9 functions compiled | 12.9 s, 106 G | 24.1 s, 236 G | 13.0 s, 110 G |
+| `set --whole` of the same text | 36.0 s, 304 G | 94.0 s, 925 G | 35.2 s, 304 G |
+
+- **A new store to the first file needs 270 s with 8 processors.** The goal is 5 minutes. The first load is 179 s of it, and more processors do not make it faster.
+- **A build after a small change needs 13 to 17 s.** The goal is 10 s, so step 6 stays open.
+- **Memory:** the first load took 3.8 GB with the list and 3.9 GB without it. The job of the first build took 5.7 GB in both runs with 8 processors, and 3.9 GB with 1 processor.
+- **The answers are equal.** All 865,468 answers that both stores have are the same. The store with the list has 35,062 lists more. Six questions `ASK_SIGNATURE` stand in one store only.
+- **The two files are not equal, and only by numbers.** The file holds for each name the number that the compiler gave to it in memory. With the list, two names come earlier, so 11,913 of the
+  11,972 numbers are 2 higher, and the file is 64 bytes shorter. The files of 8 processors and of 1 processor are equal byte for byte.
