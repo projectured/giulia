@@ -3358,7 +3358,7 @@ The owner approved on 2026-12-28 that both are built on a branch, in this order,
 in the two examples. The branch is `fields-of-open-types`, made from `editor-build-group` 7289091e0.
 
 - [x] Design 1: `fieldnames`, `fieldcount`, `hasfield` and `fieldtype`.
-- [ ] Design 2: `Box{V}(value)`.
+- [x] Design 2: `Box{V}(value)`.
 
 **Design 1: the fields of a type that leaves a type parameter open** (a part of step 4.4)
 
@@ -3381,7 +3381,7 @@ in the two examples. The branch is `fields-of-open-types`, made from `editor-bui
 - *A type that the run made and no text names,* such as `Couple{Label}`, has its names, and `fieldtype` ends the run with its own reason.
 - *Size:* the descriptions name the types of the fields, so an executable reaches them. A program beside the library has 142 functions in place of 139 and 512 bytes more. A program with a dictionary has 541 as before and 64 bytes
   more. The bound in `ExecutableSlotsTest` is 25 in place of 20. No measure of the whole editor exists.
-- *A fault of `main` that this step repairs:* an array type that the run made had no fields. `fieldcount(Vector{T})` gave 0 for such a type, and Julia gives 2.
+- *A fault of `main` that this step repairs* (269): an array type that the run made had no fields. `fieldcount(Vector{T})` gave 0 for such a type, and Julia gives 2.
 - *Stays open:* `Dict`, `Set` and other types of the library have other fields in Julia, for `Dict` as for `Dict{String,Int}`.
 
 **Design 2: `Box{V}(value)` when an own method and the default constructor can both take the call** (the stop that step 3.5 left)
@@ -3391,13 +3391,25 @@ in the two examples. The branch is `fields-of-open-types`, made from `editor-bui
     make_box(Float64, 3)                 # Julia: Box{Float64}(3.0)
     make_box(Any, Computation(1))        # Julia: ArgumentError: a box takes no computation
 
-- *Today:* the check refuses `Box{V}(value)`: "a method of Box{V} in a call that selects its method in the run is not in the language yet". With a type in the text, such as `Box{Float64}(3)`, the call has the result of Julia.
+- *Before:* the run stopped at `Box{V}(value)`: "a method of Box{V} in a call that selects its method in the run is not in the language yet". With a type in the text, such as `Box{Float64}(3)`, the call has the result of Julia.
 - *The run:* the default constructor becomes the last method of this selection, `new Box{T}(Any) where {T}`, as in Julia. Each own method is more specific, because it can not have the same signature (the check refuses
   that). So the run takes an own method when one fits, and `new{T}(value)` if not, which changes the value into the type of the field or throws the `MethodError` of Julia.
 - *An edit:* the first own method of a struct changes a direct call into a selection, and the deletion of the last one changes it back. The check asks for the list of the methods already, so I expect only a test here.
 - *Time:* one selection in the run for a call of such a struct, 6 to 20 ns, beside about 80 ns for the box itself (both measured before). A struct without own methods, and each call with a known type, stay as they are.
   *Size:* one general code for each such struct that a program reaches. The complete test program has 322 structs with a type parameter and an own method of the type in braces.
-- *Gain:* 11 test sets stop first at this message, 7 of the kernel with `ImmutableCell{V}(value)` and 4 of the platform with `MutableCell{V}(value)`.
+- *Gain:* 11 test sets stop first at this message, 7 of the kernel with `ImmutableCell{V}(value)` and 4 of the platform with `MutableCell{V}(value)`. A second stop can stand behind it.
+
+**What the build of design 2 decided** (choices of the assistant):
+
+- *The slot of the constructor* is `new Box{#1}(Any)`, with the signature of `Box{T}(value) where {T}`. It stands only in the list of the methods of a call whose type in the braces only the run knows (`find_braces_constructor`). So the
+  selection, its order and its table are those of each other method, and no new rule exists in the run process.
+- *A method that takes each number of values,* such as `Box{T}(items...) where {T}`, loses against the constructor when the call has one value for each field, as in Julia. In code that knows `T`, a call with a value of an open type had only the
+  method with the list, so the value could be wrong. This has the same repair. A direct call with known values stays an error of the check, as before.
+- *A method can now select itself.* `Box{T}(list::Vector{T}) where {T}` with the body `return Box{T}(list[1])` needs a written result type, as each function that calls itself. Before, only the run stopped at this place. In the converted
+  program of 2026-12-28 with 2,926 own methods of a type in braces, 20 methods with a type parameter call the same name with a fitting count of values, and the converter writes the result type of all 20. A longer circle through
+  another function can exist, and only a check of the whole program shows it.
+- *Stays open:* a method with a default value, such as `Box{T}(value, count = 2) where {T}`, takes the place of the constructor `Box{T}(value)` in Julia. In code that knows `T`, the check still says that none of the two accepts fewer types.
+- *Stays a stop:* a call with a keyword, `Box{V}(value; size = 1)`.
 
 ### Not in step 4
 

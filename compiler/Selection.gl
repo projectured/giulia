@@ -197,6 +197,16 @@ function is_made_in_place(names::TextTable, method::Int)
     return has_slot_start(names, method, NEW_SLOT_START) && !has_keyword_part(names, method)
 end
 
+# Whether a slot is that of the default constructor of each type in braces of a struct, `new Box{#1}(Any)`, as `find_braces_constructor` makes it.
+function is_braces_constructor(names::TextTable, slot::Int)
+    if !has_slot_start(names, slot, NEW_SLOT_START)
+        return false
+    end
+    text = get_text(names, slot)
+    head = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+    return find_byte(head, UNKNOWN_TYPE_START) != 0 && find_unknown_name(head, 1) == 0
+end
+
 # Whether the code of a checked call makes a struct in place from its fields, by `new` or by the default constructor. The type of the call says which struct it is. The
 # name can not say it: `Box(3)` makes a `Box{Int}`, and the call in a made tree has the name of a slot, as `new Row(String, Int)`.
 function makes_struct(program::Program, node::Node)
@@ -340,7 +350,7 @@ function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
-    if is_general_code(names, slot)
+    if is_general_code(names, slot) || is_braces_constructor(names, slot)
         return make_general_constructor_tree(program, name)
     elseif !has_layout(program, name)
         return make_node(NODE_NONE, 0, Node[])
@@ -367,10 +377,10 @@ function make_constructor(name::Int, arguments::Vector{Node}, made::Int, values:
 end
 
 # The tree of `new Box(Any) where {*}`: the general code of the default constructor of a struct with type parameters, as that of `Box(value::T) where {T}` with the body
-# `return new{T}(value)`.
+# `return new{T}(value)`. The tree of `new Box{#1}(Any) where {*}` is that of `Box{T}(value) where {T}` with this body.
 function make_general_constructor_tree(program::Program, name::Int)
     names = program.names
-    definition = ask_tree(program, name)
+    definition = ask_tree(program, get_type_name(names, name))
     if !is_struct(definition) || !has_type_parameters(definition)
         return make_node(NODE_NONE, 0, Node[])
     end
@@ -379,7 +389,10 @@ function make_general_constructor_tree(program::Program, name::Int)
     values = Node[]
     for field in definition.children
         if field.kind == NODE_TYPED_NAME
-            type = open_parameter_type(names, field.children[1].name, parameters)
+            type = NAME_ANY
+            if !has_braces(names, name)
+                type = open_parameter_type(names, field.children[1].name, parameters)
+            end
             push!(arguments, make_node(NODE_TYPED_NAME, field.name, [make_node(NODE_NAME, type, Node[])]))
             push!(values, make_node(NODE_NAME, field.name, Node[]))
         end
@@ -951,7 +964,7 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
         end
     end
     constructor = find_general_constructor(program, call, possible)
-    if constructor == 0
+    if constructor == 0 && (name == 0 || !names_unknown_type(names, name))
         return possible
     end
     kept = Int[]
@@ -961,7 +974,9 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
             push!(kept, method)
         end
     end
-    push!(kept, constructor)
+    if constructor != 0
+        push!(kept, constructor)
+    end
     return kept
 end
 
@@ -1055,11 +1070,13 @@ function find_general_constructor(program::Program, call::Int, methods::Vector{I
     end
     constructor = find_default_constructor(program, name)
     types = get_slot_types(names, call)
-    if constructor == 0 || fits_types(program, types, get_slot_types(names, constructor)) || !fits_places(program, types, get_slot_types(names, constructor))
+    if constructor != 0 && names_unknown_type(names, name)
+        return find_braces_constructor(program, name, length(types), methods)
+    elseif constructor == 0 || fits_types(program, types, get_slot_types(names, constructor)) || !fits_places(program, types, get_slot_types(names, constructor))
         return 0
     end
     for method in methods
-        if takes_each_value(names, method)
+        if takes_each_value(names, method) && !is_general_rest_method(program, method)
             return 0
         end
     end
@@ -1068,6 +1085,38 @@ function find_general_constructor(program::Program, call::Int, methods::Vector{I
         push!(open_types, NAME_ANY)
     end
     return make_selection_slot(names, NEW_SLOT_START, get_slot!(names, name, open_types))
+end
+
+# The slot `new Box{#1}(Any)`: the second default constructor of each `Box{T}`, for a call such as `Box{T}(value)` whose type only the run knows. In Julia it is the method
+# `Box{T}(value) where {T}`, so each other method of the program with as many values accepts fewer types. It is 0 for another count of values, and when the program has this method.
+function find_braces_constructor(program::Program, name::Int, count::Int, methods::Vector{Int})
+    names = program.names
+    slot = find_general_method(program, get_type_family(names, name))
+    if length(get_slot_types(names, slot)) != count || has_number(methods, slot) || has_number(methods, make_selection_slot(names, DEFAULT_SLOT_START, slot))
+        return 0
+    end
+    return make_selection_slot(names, NEW_SLOT_START, slot)
+end
+
+# Whether a method is one such as `Box{T}(items...) where {T}`, which accepts more calls than the second default constructor `Box{T}(value) where {T}`. A method for one type, such as
+# `Box{Int}(items...)`, wins against it in Julia.
+function is_general_rest_method(program::Program, method::Int)
+    if !has_slot_start(program.names, method, REST_SLOT_START)
+        return false
+    end
+    name = find_method_name(program, method)
+    return has_braces(program.names, name) && name == find_function_name(program, find_general_method(program, get_type_family(program.names, name)))
+end
+
+# The slot of the method that takes each value for each type in the braces of a struct: `Box{#1}(Any)` for `Box{T}(value) where {T}`.
+function find_general_method(program::Program, name::Int)
+    definition = ask_tree(program, name)
+    parameters = get_type_parameters(definition)
+    types = list_field_types(definition)
+    for index in 1:length(types)
+        types[index] = NAME_ANY
+    end
+    return find_made_type_slot(program.names, make_braces_type(program.names, name, list_node_names(parameters)), types, parameters)
 end
 
 function takes_each_value(names::TextTable, method::Int)

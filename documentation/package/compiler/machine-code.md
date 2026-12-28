@@ -194,7 +194,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
 | `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
 | `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
-| `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values |
+| `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values. The last one of these methods is `new Held{#1}(Any)`, the default constructor for each type in the braces. Its general code runs `return new{T}(value)` |
 | `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
 | a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
 

@@ -141,13 +141,13 @@ function makes_run_struct(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target == 0 && node.type != 0 && is_open_type(checker.program, node.type) && is_run_type(checker, find_new_name(checker, node))
 end
 
-# Whether only methods of the program can take the call of a type in braces with a count of values, and not the default constructor.
-function calls_only_methods(program::Program, name::Int, count::Int)
+# Whether a method of the program can take the call of a type in braces with a count of values, or only such a method could take it.
+function calls_own_method(program::Program, name::Int, count::Int)
     if is_name_of_new(program.names, name) || length(ask_methods(program, name)) == 0
         return false
     end
     constructor = find_default_constructor(program, name)
-    return constructor == 0 || length(get_slot_types(program.names, constructor)) != count
+    return constructor == 0 || length(get_slot_types(program.names, constructor)) != count || !calls_only_constructor(program, name, count)
 end
 
 # Whether no method of the program can take such a call, so that it is one of the default constructor.
@@ -162,7 +162,7 @@ function calls_only_constructor(program::Program, name::Int, count::Int)
 end
 
 # The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. When
-# only a method of the struct can take the call, the run process selects it. A call that a method and the default constructor can take stops.
+# a method of the program can take the call, the run process selects it. The last method of this selection is then the default constructor (`find_braces_constructor`).
 function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     program = checker.program
     has_keyword = false
@@ -175,7 +175,7 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     type = find_type!(checker, name, node)
     if type == 0 || has_error
         return 0
-    elseif !has_keyword && calls_only_methods(program, node.name, length(node.children))
+    elseif !has_keyword && calls_own_method(program, node.name, length(node.children))
         types = list_value_types(node.children)
         slot = get_slot!(program.names, name, types)
         if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
@@ -293,7 +293,7 @@ function list_code_parameters(program::Program, slot::Int)::Vector{Int}
     end
     method = get_general_slot(names, get_positional_slot(names, slot))
     if has_slot_start(names, slot, NEW_SLOT_START)
-        return list_unknown_types(names, list_type_parameters(program, find_function_name(program, get_inner_slot(names, method))))
+        return list_unknown_types(names, list_type_parameters(program, get_type_name(names, find_function_name(program, get_inner_slot(names, method)))))
     elseif is_counted_method(names, slot)
         method = find_counted_method(program, method)
     end

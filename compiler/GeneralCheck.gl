@@ -239,15 +239,11 @@ function replaces_default_constructor(program::Program, method::Int, tree::Node)
     if !is_struct(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
         return false
     end
-    parameters = get_type_parameters(definition)
-    types = list_field_types(definition)
     if find_made_type(names, tree) == 0
-        return find_open_constructor(program, tree.name) != 0 && method == get_slot!(names, tree.name, compute_slot_types(names, types, parameters))
+        types = compute_slot_types(names, list_field_types(definition), get_type_parameters(definition))
+        return find_open_constructor(program, tree.name) != 0 && method == get_slot!(names, tree.name, types)
     end
-    for index in 1:length(types)
-        types[index] = NAME_ANY
-    end
-    return method == find_made_type_slot(names, make_braces_type(names, tree.name, list_node_names(parameters)), types, parameters)
+    return method == find_general_method(program, tree.name)
 end
 
 # ------------------------------------------------------------------------------------------------------------- a type parameter without a type
