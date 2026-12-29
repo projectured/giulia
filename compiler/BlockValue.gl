@@ -32,8 +32,9 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 count = count + 1
                 child = make_steps(names, child, count)
                 node.children[index] = child
-            elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && gives_returns(child.children[1])
-                child = make_returns(names, child.children[1])
+            elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && has_paths(child.children[1]) && child.children[1].kind != NODE_TRY
+                child = make_plain_statement(names, child.children[1])
+                give_path_values!(names, child, 0)
                 node.children[index] = child
             end
             count = change_block_values!(names, child, count)
@@ -189,7 +190,7 @@ function change_guard(guard::Node)
     return make_place_node(guard, NODE_IF, 0, guard.children)
 end
 
-# Let each path through a statement give its last value to a hidden variable.
+# Let each path through a statement give its last value to a hidden variable, or return it when `name` is 0.
 function give_path_values!(names::TextTable, node::Node, name::Int)
     if node.kind == NODE_IF
         give_last_value!(names, node.children[2], name)
@@ -209,41 +210,14 @@ function give_last_value!(names::TextTable, block::Node, name::Int)
     steps = list_value_steps(names, block)
     count = length(steps)
     last = steps[count]
-    if has_paths(last)
+    if has_paths(last) && (name != 0 || last.kind != NODE_TRY)
         give_path_values!(names, last, name)
+    elseif !ends_path(last) && name == 0
+        steps[count] = make_place_node(last, NODE_RETURN, 0, [last])
     elseif !ends_path(last)
         steps[count] = make_place_node(last, NODE_ASSIGNMENT, 0, [make_place_node(last, NODE_NAME, name, Node[]), last])
     end
     block.children = steps
-end
-
-# Whether each path through a value can return its own value.
-function gives_returns(value::Node)
-    return value.kind == NODE_BLOCK || value.kind == NODE_LET || value.kind == NODE_IF && !is_guard(value)
-end
-
-# The statement that returns the value of each path.
-function make_returns(names::TextTable, value::Node)::Node
-    if value.kind == NODE_LET || is_let_block(value)
-        block = make_plain_statement(names, value)
-        return make_place_node(value, NODE_BLOCK, NAME_LET, list_returned_steps(names, block))
-    elseif value.kind == NODE_BLOCK
-        return make_place_node(value, NODE_BLOCK, 0, list_returned_steps(names, value))
-    elseif gives_returns(value)
-        value.children[2].children = list_returned_steps(names, value.children[2])
-        value.children[3].children = list_returned_steps(names, value.children[3])
-        return value
-    end
-    return make_place_node(value, NODE_RETURN, 0, [value])
-end
-
-function list_returned_steps(names::TextTable, block::Node)
-    steps = list_value_steps(names, block)
-    count = length(steps)
-    if !ends_path(steps[count])
-        steps[count] = make_returns(names, steps[count])
-    end
-    return steps
 end
 
 # An assignment as a value: the place gets the value, and then the value stands there again. A literal stands there two times.

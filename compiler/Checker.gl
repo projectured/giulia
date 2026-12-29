@@ -65,6 +65,7 @@ mutable struct FunctionChecker
     struct_steps::Vector{StructStep}         # the steps that can break the condition of a struct, after the whole check
     struct_reads::Vector{Node}               # the reads of a field that a condition reads, whose arrays the search for these steps followed
     shared_reads::Vector{Int}                # and the places of those whose arrays more than one variable can hold
+    can_have_steps::Bool                     # whether a `NODE_STEPS` can be in the tree; else no value assigns a variable
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -662,7 +663,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
-                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[])
+                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[], true)
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
@@ -682,8 +683,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     if is_request
         count = change_request_value!(program.names, tree.children[3])
     end
-    change_block_values!(program.names, tree, count)
+    can_have_steps = change_block_values!(program.names, tree, count) > 0 || is_closure_slot(program.names, slot)
     checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
+    checker.can_have_steps = can_have_steps
     if !is_request && is_general_code(program.names, slot)
         place_parameter_stops!(checker)
     end
@@ -692,6 +694,7 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     while place_stops!(checker)
         last = checker
         checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
+        checker.can_have_steps = can_have_steps
         use_closures!(checker, last)
         checker.closures = CheckedClosure[]
         checker = check_passes!(checker)
@@ -725,6 +728,7 @@ function check_passes!(first::FunctionChecker)
         last = checker
         checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, list_named_types(last))
         checker.hides_types = first.hides_types
+        checker.can_have_steps = first.can_have_steps
         use_closures!(checker, last)
         check_tree_once!(checker)
     end
@@ -2155,7 +2159,7 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     elseif node.name == NAME_NOT
         set_test_types!(checker, node.children[1], !is_true)
     elseif node.name == NAME_AND && is_true || node.name == NAME_OR && !is_true
-        if assigns_variable(node.children[2])
+        if checker.can_have_steps && assigns_variable(node.children[2])
             # The first test saw the value of before.
             now_types = copy(checker.now_types)
             set_test_types!(checker, node.children[1], is_true)
@@ -2569,10 +2573,12 @@ function check_assignment!(checker::FunctionChecker, node::Node)
     if target.kind == NODE_TUPLE
         check_taken_apart!(checker, node)
     elseif target.kind != NODE_NAME
-        # The code reads a variable of the place after the value, which can assign it.
-        forget_assigned_types!(checker, node.children[2])
+        if checker.can_have_steps
+            # The code reads a variable of the place after the value, which can assign it.
+            forget_assigned_types!(checker, node.children[2])
+        end
         check_place_value!(checker, node, target, 0, 0)
-        if assigns_variable(target)
+        if checker.can_have_steps && assigns_variable(target)
             forget_assigned_types!(checker, node)
         end
     else
@@ -3919,7 +3925,7 @@ function find_choice_type!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node.children[2])
     now_types = checker.now_types
     restore_types!(checker, before)
-    if assigns_variable(node.children[2])
+    if checker.can_have_steps && assigns_variable(node.children[2])
         join_now_types!(checker, now_types, checker.hides_types && checker.hidden_calls > hidden_count)
     end
     if type == 0 && checker.hides_types

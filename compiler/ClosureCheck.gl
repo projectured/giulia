@@ -269,6 +269,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.base_scope = node.number
     inner.never_calls = checker.never_calls
     inner.uses_condition = checker.uses_condition
+    inner.can_have_steps = checker.can_have_steps
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children

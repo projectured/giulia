@@ -171,7 +171,10 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 - **Stricter than Julia:** an `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is an error. An empty `(;;)` has no value. A condition such as `requires` holds no block, and a default value of an argument makes no variable.
 - **Where a jump is refused.** Julia ends the inner loop with a `break` in the test of a `while` or in the values of a `for`, though the loop around it looks like the one that ends. The reader refuses a `break` and a `continue` there. It also refuses a `return`, a
   `break` and a `continue` that leave a list from a rule, as Julia does. The random programs found both: their loops and blocks run in Giulia and in Julia with a log of the steps.
-- **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. The reader looks for a `local` in a scope only when the text has one.
+- **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. When this walk finds no form, the check looks for no assignment in a value. The reader looks for a `local` in a
+  scope only when the text has one. For the same source, the compiler with all parts of the common land needs 0.5 % more instructions than the one before.
+- **What the source costs.** Step 3 adds 2 % to the source of the compiler, so its file and the work for its own source grow by about as much.
+- **The time of a loop.** `total + (a > b ? a : b)` needs 1.01 times the time of stock Julia, and `best = item > best ? item : best` over a list needs 1.07 times. With an `if` in place of the `?`, the two loops need 1.00 and 1.07 times.
 
 ### 4.4 A field that keeps its value
 
@@ -431,6 +434,7 @@ report of the tests of Julia belong to each step.
   - [x] a `let` and a block with a mark directly behind `=` or `->` are the block of the function and need a `return`
   - [x] 12,000 random texts with the forms in macros, where the reader and the parser of Julia give the same tree and the print gives the same text again
   - [x] the merge with the common land 071be2024
+  - [x] the time of `a > b ? a : b` in two loops
   *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1.
 - [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
   *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 and 3,
