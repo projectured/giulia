@@ -243,3 +243,15 @@ end
 function ndims₉₄₁₄(value::T)::Int where {T<:Union{Char,Number}}
     return 0
 end
+
+# The bytes of a value of a number type or of `Char`.
+function sizeof₈₈₆₁(::Type{N})::Int where {N<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
+    if N === Bool || N === Int8 || N === UInt8
+        return 1
+    elseif N === Int16 || N === UInt16
+        return 2
+    elseif N === Char || N === Float32 || N === Int32 || N === UInt32
+        return 4
+    end
+    return 8
+end
