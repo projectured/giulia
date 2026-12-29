@@ -1,7 +1,7 @@
 # A missing form is an exception in an executable
 
 > **Status (2026-12-29):** done. The owner decided the points of section 2 ("way B") and the function for the bodies of the converter on 2026-12-29, and approved the land and the push on the same day. The branch lands as a part of `language-joined`, which has the seed and
-> the exact measures. The points of section 3 are proposals that the owner approved with the land. The decision has the number 317. The converter of projectured-julia uses the new function in a branch of its own after the land.
+> the exact measures. The points of section 3 are proposals of the assistant. The decision has the number 317. The converter of projectured-julia uses the new function in a branch of its own after the land.
 
 ## 1. The problem
 
