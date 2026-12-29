@@ -1,0 +1,57 @@
+# The texts that compare `parse_code` and `parse_written_code` with the parser of Julia.
+
+load_helpers("RandomMacro")
+
+# The files are no part of the compiler, but they use its functions.
+foreach(name -> Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", name)), ("Code.gl", "WrittenCode.gl"))
+
+"Texts with the forms of the language."
+const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\"\n  a\n  b\"\"\"", "nothing", ":size", "point.x", "a.b.c", "list[1]", "list[end]", "Int[1, 2]", "[1, 2]", "a:b", "-a", "!a",
+    "a + b + c", "a * b * c", "a + b - c", "a && b || c", "a < b", "a === nothing", "x isa Int", "f()", "f(a, b...)", "(+)(a..., 1, 2)", "f(a; b = 1, c)", "(; a.b)", "f(; a...)", "(a, b)", "(a,)", "(; a, b = 1)", "(a = 1, b = 2)",
+    "x -> x + 1", "(x,) -> x", "(x, y::Int) -> x", "() -> 1", "function (x)\n return x\nend", "map(list) do x\n g(x)\nend", "f(a; b = 1) do\n 1\nend", "a = 1", "a::Int = 1", "a.b = 1", "a[1] = 2", "(a, b) = c", "f(x) = x + 1",
+    "if a\n b\nend", "if a\n b\nelse\n c\nend", "if a\n b\nelseif c\n d\nelse\n e\nend", "if a\n b\nelse\nend", "while a\n break\nend", "for a in b\n continue\nend", "for (a, b) in c\n d()\nend",
+    "try\n a()\ncatch b\n rethrow()\nfinally\n c()\nend", "return", "return a", "begin\n a\n\n b\nend", "@async f(x)", "@m a b", "@m(a, b)", "@m begin\n struct A end\nend", ":(a + \$b)", "quote\n \$a\n \$(f(b)...)\nend",
+    "const LIMIT = 100", "const DEPTH = ScopedValue{Int}(0)", "const DEPTH = ScopedValue(f(x))", "const NAMES = list_names(1)", "const LIMIT::Int = 100", "const LIMIT::Union{Nothing,Int} = f(x)", "struct Point end", "struct Point{T} <: Shape\n x::T\n y\nend", "mutable struct Point{T<:Any}\n x::Int\nend", "abstract type Shape{T} <: Any end", "function wrap end",
+    "function wrap(x::T, y = 1; z::Int = 2)::Int where {T<:Shape,S}\n return x\nend", "function Base.length(x::A)\n return 1\nend", "function (x::A)(y)\n return y\nend", "@noinline function f(x)\n return x\nend",
+    "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)",
+    "(x; size) -> x", "(x; size::Int = 2) -> x", "(x, y = 1; size = 2, options...) -> x", "(; size = 2) -> size", "function (x; size = 2)\n return x\nend", "f(1)(2; b = 3, c...)", "point.draw(x; size = 2)", "x::typeof(f)", "function g(x::Vector{typeof(+)})\n return x\nend",
+    "[f(x) for x in items]", "Int[x for x in items if x > 1]", "[a + b for (a, b) in items]", "[x + y + z for x in a for y in b if y > 1 for z in c]", "@m [f(x) for x in items if x > 1] b",
+    ":([\$f(x) for x in \$items])", "[begin\n y = x\n y\nend for x in items if f(begin\n z = x\n z\nend)]", "@m(for x in items\n [y for y in x]\nend, 1)"]
+
+make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
+
+"A text with up to five statements, with comments between some of them."
+make_random_statements(random) = join(string(make_random_code_text(random), rand(random, ("\n", "\n\n", "; ", " ;\n", " # c1\n", "\n# c2\n", "\n#= c3\n c4 =#\n"))) for _ in 1:rand(random, 1:5))
+
+const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# c3\nb\n# c4", "f(x) = x\nf(1)", "const LIMIT = 1\nmacro m(a)\n return a\nend\nf(x) = @m x\nmacro n end", "a = 1\nb = () -> a\na = 2",
+    "a < f(x) < b\nmacro m(a)\n return 1 < g(a) < 2\nend\nc < h(x) < d", "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
+
+"Texts with a written form that the tree of the parser does not have."
+const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begin\n f(x) = x\n function g(y) y end\nend", "x -> x", "(x) -> x", "(x,) -> x", "((x, y)) -> x", "((x, y),) -> x",
+    "(x::Int) -> x", "(x = 1) -> x", "(x = 1,) -> x", "(x; size) -> x", "(x; size::Int = 2) -> x", "(x, ; size) -> x", "(x = 1, ; size...) -> x", "(x, ; a, b) -> x", "(x; a...) -> x",
+    "(x; a = 1, b) -> x", "(; a = 1) -> x", "function (x = 1; size = 2) x end", "map(v) do x\n x\nend", "f() do\n 1\nend", "f(a; b = 1) do (x, y), z\n 1\nend", "f(1)(2) do x::Int\n x\nend",
+    "if a\n b\nelseif c\n d\nelseif e\nelse\n f\nend", "if a\n b\nelse\nend", "if a b else end", "if a\nend", "a + b + c", "a + (b + c)", "(a + b) + c", "a + #= c =# b #= d =# + c", "-a + b",
+    "+(a, b) + c", "(+)(a, b) + c", "2x * y * z", "a * 2x", "@inline(a + b + c)", "@inbounds (a + b) + c", "@inbounds(a + b) + c", "@inline(f(a)) + b + c", "x += 1", "x[f(1)] -= 2", "x[end] *= 2",
+    "f(x).size ÷= 2", "a < b < c", "a ≤ f(x) != c ≠ d", "a <= b", "a ≥ b", "<=(a, b)", "a isa B == c", "for i in a, j = b\n break\nend", "for (a, b) in c, d in e\n f\nend",
+    "for i = 1:3\n for j in 1:2\n  c\n end\nend", "a; b\nc", ";a", "a;;b;", "a; # c\n;\nb", "(a\n); b", "", "# c", "f(; size)", "f(; size, b = 1)", "f(a, b = 1; c = 2)", "(size = 1,)",
+    "(; size = 1)", "(; size, a.b)", "(; a..., b = 1)", ":(1)", ":( (1 ) )", ":(1 #= a =#)", ":(#= a =# ( # b \n 1) # c\n)", "a = # b\n 1", ":(#= a =# b, 1)", ":((1), 2)", "1:(2)", "1:(:(2)):3",
+    ":(0x1f)", "0x1f", "0xffff", "0xffffffff", "0xffffffffffffffff", "0b101", "0o17", "\"\$(\"a\")b\$c\"", ":(\"a\$b\")", "`ls \$(name) \$a`", "`a\\`b  c`", "\"a\"\nf(x) = 1",
+    "\"\"\"\n a\n\"\"\"\n@inline function f(x) x end", "\"a\"\nconst A = 1", "\"a\"\n\nf(x) = 1", "\"a\"; f(x)", "\"a\"\nfunction f end",
+    "\"a\"\nstruct A{T<:Any,S} <: B\n \"b\"\n x::Int\n\n \"c\"\n A(x) = new(x)\nend", "\"a\"\nmacro m(a) return a end", "@inline f(x) = 1", "Base.@propagate_inbounds f(x) = 1", "@noinline f(x) = 1",
+    "@inbounds a[1]", "f(@nospecialize(x), @nospecialize(y::Int)) = 1", "f(@nospecialize x) = 1", "@inbounds @simd ivdep for i in 1:2\n a\nend", "@inbounds return a[1]", "f(x::T) where {T<:Any} = 1",
+    "f(x::T) where T where {S<:A, R} = 1", "function Base.:(÷)(a::A, b) end", "function Base.div(a::A, b) end", "Base.:%(a::A, b) = 1", "@async begin\n a\nend", "@async f(x)", "@async(f(x))",
+    "function f(x)\n requires(x > 0, 1)\n provides(r -> r > x, 2)\nend", "function f(x)\n requires(x > 0)\n provides((r,) -> r > x)\nend", "precompile(f, (Int,))", "precompile(f, ())",
+    "precompile(A{Int}, (Vector{A{Int}}, Int))\nf(x) = x", "maintains(A, a -> a.x > 0)", "maintains(A{Int}, (a) -> a.x > 0 && a.y)", "maintains(A, (a,) -> a.x > 0); b",
+    "maintains( A #= b =#, # c\n ((a)) -> a.x > 0)", "keeps(f, Algorithm)", "keeps(f, no_outside_effect, Algorithm)", "const Algorithm = restrictions(no_outside_effect, exact_types)",
+    "function f(x)\n declares(ends)\n keeps(Algorithm)\n x\nend"]
+
+"Texts with comments, and with statements that are not in the language."
+const COMMENT_TEXTS = ["# a", "a # b", "# a\nb # c\n# d", "function f(x) # a\n  # b\n  x # c\n  # d\nend # e", "function f(x)\n# a\nend", "function f(x) # a\nend", "if a # b\n c # d\n # e\nelseif d # f\n # g\nelse # h\n i\n # j\nend",
+    "struct A # a\n # b\n x::Int # c\n # d\n \"e\"\n y # f\n # g\nend", "struct A # a\nend", "struct A # a\n # b\nend # c", "f(a, # b\n  c) # d", "f(x) = # a\n  x # b", "x -> begin # a\n x\n # b\nend", "map(v) do x # a\n # b\n x\nend",
+    "a; b # c", "a; # b\nc", "a #= b =#; c", "a; #= b =# c", "#= a =# b", "#= a\n   b\n     c =#\nd", "  #= a\n   b\n c =#\nd", "a #= b\n   c =# # d", "a #= b =# # c\n#= d =# # e\nf", "\"a\"\n# b\nf(x) = 1", "try # a\n b\ncatch c # d\n e\nfinally # f\n g # h\nend",
+    "for i in a, # b\n j in c # d\n e\nend", "while a # b\n # c\n d\nend", "begin # a\n (b # c\n ) # d\n (# e\n f)\nend", "f(begin # a\n b # c\n end, # d\n e)", "x = [a, # b\n c, # d\n]", "a +\n # b\n c", "quote # a\n b # c\nend", ":(a # b\n)",
+    "a\r\n# b\r\nc # d\r\n", "using A # b\nc", "using A, # b\n B # c\nd # e\nf ? g : h # i", "# a\nusing A\n# b\n\nx = 1", "\"a\"\nusing B\nc", "a = \nend\nb", "a)\nb", "function f(\nb", "a; using B; c # d", "x ∈ y\nz", "module A\n # b\n x = 1\nend\nc",
+    "[x for x in y if z # a\n]\nf(x for x in y)\nb", "x = :end\nx ? :if : :for\nb", "import Base: +\nb", "x = y ?\n z :\n w\nb", "f(x) =\n\n x ? 1 : 2\nb", "\"abc", "#= a", "a b # c\nd", "end", "a end", "; # a\n;", "@m begin # a\n b # c\nend # d", "@async begin # a\n b\nend",
+    "x = begin # a\nend", "x = begin\n # a\nend # b", "# a\nquote\nend # b", "f(quote # a\n end) # b", "\"a\" # b", "\"a\"\n\n# b", "a; f(b, # c\n d) #= e =#; g #= h =#", "(a # b\n); c", "(# a\n b)", "((# a\n b) # c\n) # d", "begin\n a\n (# b\n c)\nend", "f(x) = (x # a\n)", "#= a =# b; c", ";#= a =#;", "a;\n# b\n;", "struct A\n \"a\" # b\n # c\n x::Int\n \"d\"\n y:: # e\n  Int\nend",
+    ";#= a =#b = (c # d\n)", "@m struct A\n \"a\"\n x:: # b\n  Int\n \"c \$d\" # e\n y\nend",
+    "f() do # a\nend", "begin\n @inline(f(a)) # b\nend", "begin\n @inline(f(a) # b\n )\n c\nend"]

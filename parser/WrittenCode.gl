@@ -1,40 +1,155 @@
 # `parse_written_code` gives the code of a text as a person wrote it. The parser of the compiler makes one tree of two texts with one meaning, such as `x += 1` and `x = x + 1`. But each node
 # has its first and its last byte in the text, so this file finds the written form there. A mark or a short form that the compiler takes needs its written form here too.
 
-# `reader` has the text and its comments.
+# `reader` has the text and its comments, and `is_taken` says for each comment whether a list of statements has it.
 struct WrittenMaker <: CodeMaker
     names::TextTable
     quoted::Vector{Node}
     reader::NoteReader
+    is_taken::Vector{Bool}
 end
 
 function set_quoted(maker::WrittenMaker, quoted::Vector{Node})
-    return WrittenMaker(maker.names, quoted, maker.reader)
+    return WrittenMaker(maker.names, quoted, maker.reader, maker.is_taken)
 end
 
-# The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements and the definitions of the text. It is the tree of
-# `Meta.parseall` of Julia with these differences: it has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the
-# `@doc` of a text above a definition and in the `@cmd` of a command. As in Julia, the statements of a line with a `;` are a `:toplevel` of their own. The text can have what the text of
-# `parse_code` can have, and also a text above a definition, a short method with a `where`, and the lines `maintains(…)`, `precompile(…)` and `keeps(…)`. Each other text throws a `CodeException`.
+# The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements, the definitions and the comments of the text. It is the
+# tree of `Meta.parseall` of Julia with these differences:
+# - It has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the `@doc` of a text above a definition and in the
+#   `@cmd` of a command.
+# - A comment is a part of the list of statements around it: `Code(:comment, Any[" a comment", :line])`, or with `:behind` when code stands before it in its line. `#= … =#` has the head
+#   `:long_comment`. A comment between two parts of a statement stands before this statement.
+# - A statement that is not in the language is `Code(:error, Any[text, line, message])`, with its letters, and with the line of the error in the text.
+# As in Julia, the statements of a line with a `;` are a `:toplevel` of their own. The text can have what the text of `parse_code` can have, and also a text above a definition, a short
+# method with a `where`, and the lines `maintains(…)`, `precompile(…)` and `keeps(…)`.
 function parse_written_code(text::String)::Code
     reading = make_code_reading(text)
     lexer = read_tokens(text, reading.names)
-    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[]))
-    places = Int[]
-    trees = read_statements!(maker, reading, lexer.tokens, places)
-    lines = Any[]
-    if length(reading.error_lines) == 0
-        # The check changes the trees.
-        lines = make_line_codes(maker, lexer.tokens, trees, places)
-        check_text_statements!(reading, trees, false)
+    is_taken = Bool[]
+    for comment in lexer.comments
+        push!(is_taken, false)
     end
-    throw_first_error(reading)
-    return make_code("toplevel", lines)
+    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[]), is_taken)
+    places = Int[]
+    trees = read_written_statements!(reading, lexer.tokens, places)
+    codes = make_statement_codes(maker, reading, lexer.tokens, places, trees)
+    return make_code("toplevel", make_line_codes(maker, lexer.tokens, places, codes))
+end
+
+# The trees of the statements of a text. `places` gets two numbers for each one: the place of its first token and the place of the token behind it. A statement that is not in the language is
+# a `NODE_OTHER` with its message.
+function read_written_statements!(reading::Reading, tokens::Vector{Token}, places::Vector{Int})
+    parser = make_parser(reading.text, reading.names, tokens)
+    trees = Node[]
+    while skip_to_definition!(parser)
+        place = parser.place
+        token = get_token(parser)
+        if is_block_end(token)
+            fail!(parser, describe_stray_word(parser, token))
+        else
+            push!(trees, parse_written_statement!(parser))
+            if !parser.has_fault && !is_statement_end(get_token(parser))
+                fail!(parser, NO_LINE_BETWEEN)
+            end
+        end
+        if parser.has_fault
+            add_error!(reading, parser.fault_line, parser.fault_message)
+        else
+            add_tree_errors!(reading, trees[length(trees)])
+        end
+        if length(reading.error_lines) > 0
+            line = reading.error_lines[1]
+            message = get_number!(reading.names, reading.error_messages[1])
+            drop_errors!(reading)
+            parser = make_parser(reading.text, reading.names, tokens)
+            parser.place = place
+            go_behind_statement!(parser)
+            if !is_block_end(token)
+                pop!(trees)
+            end
+            push!(trees, Node(NODE_OTHER, message, Node[], token.first, get_last_byte(parser, parser.place), line, 0, 0, 0))
+        end
+        push!(places, place)
+        push!(places, parser.place)
+    end
+    return trees
+end
+
+function drop_errors!(reading::Reading)
+    while length(reading.error_lines) > 0
+        pop!(reading.error_lines)
+        pop!(reading.error_messages)
+    end
+end
+
+# Go behind a statement that is not in the language, with the text above it. A bracket or a word such as `end` without a start does not end it, and when it has no end, it has the rest of the
+# text.
+function go_behind_statement!(parser::Parser)
+    if is_text_above_statement(parser)
+        take_token!(parser)
+        skip_new_lines!(parser)
+    end
+    go_to_end!(parser, false)
+    while get_token(parser).kind != TOKEN_NEW_LINE && get_token(parser).kind != TOKEN_END_OF_TEXT && !is_sign(get_token(parser), NAME_SEMICOLON)
+        parser.place = parser.place + 1
+        go_to_end!(parser, false)
+    end
+end
+
+# The last byte of the code before a token. The token of a letter that is not in the language can end in the letter.
+function get_last_byte(parser::Parser, place::Int)
+    token = place - 1
+    while parser.tokens[token].kind == TOKEN_NEW_LINE
+        token = token - 1
+    end
+    last = parser.tokens[token].last
+    while peek_byte(parser.text, last + 1) >= 128 && peek_byte(parser.text, last + 1) < 192
+        last = last + 1
+    end
+    return last
+end
+
+# The codes of the statements of a text. The checks change the trees, so they come behind the codes. They can refuse a statement too.
+function make_statement_codes(maker::WrittenMaker, reading::Reading, tokens::Vector{Token}, places::Vector{Int}, trees::Vector{Node})
+    codes = Any[]
+    for tree in trees
+        if tree.kind == NODE_OTHER
+            push!(codes, make_refused_code(maker, tree.first, tree.last, tree.line, get_text(maker.names, tree.name)))
+        else
+            push!(codes, make_code(maker, tree))
+        end
+    end
+    assigned = Bool[]
+    reader = make_statement_reader!(reading, trees, assigned)
+    parser = make_parser(reading.text, reading.names, tokens)
+    for index in 1:length(trees)
+        tree = trees[index]
+        if tree.kind != NODE_OTHER
+            check_text_statement!(reader, tree, assigned)
+            if length(reading.error_lines) > 0
+                first = tokens[places[2 * index - 1]].first
+                codes[index] = make_refused_code(maker, first, get_last_byte(parser, places[2 * index]), reading.error_lines[1], reading.error_messages[1])
+                drop_errors!(reading)
+            end
+        end
+    end
+    return codes
+end
+
+# The code of a statement that is not in the language, with its first and its last byte. Its comments are in its letters.
+function make_refused_code(maker::WrittenMaker, first::Int, last::Int, line::Int, message::String)
+    comments = maker.reader.comments
+    index = find_comment_index(comments, first)
+    while index <= length(comments) && comments[index].first <= last
+        maker.is_taken[index] = true
+        index = index + 1
+    end
+    return make_code("error", Any[get_text_part(maker.reader.text, first, last), line, message])
 end
 
 # A statement of a text, or a definition with the text above it. `f(x) = x` is a method here, and not a local function as in the code for a macro. In a struct, a text can stand above a field
 # only outside of the code for a macro.
-function parse_text_statement!(maker::WrittenMaker, parser::Parser)::Node
+function parse_written_statement!(parser::Parser)::Node
     place = parser.place
     if is_text_above_statement(parser)
         parser.place = place + 1
@@ -81,42 +196,225 @@ function is_definition_call_start(parser::Parser)
            is_sign(parser.tokens[parser.place + 1], NAME_LEFT_PARENTHESIS)
 end
 
-# The codes of the lines of a text. A line with a `;` is a `:toplevel` with its statements, also when it has none.
-function make_line_codes(maker::WrittenMaker, tokens::Vector{Token}, trees::Vector{Node}, places::Vector{Int})
+# The codes of the lines of a text, with the comments between them. A line with a `;` is a `:toplevel` with its statements, also when it has none. Such a line has no comment: each one between
+# its first and its last token stands before the line.
+function make_line_codes(maker::WrittenMaker, tokens::Vector{Token}, places::Vector{Int}, codes::Vector{Any})
+    parser = make_parser(get_code_text(maker), maker.names, tokens)
     lines = Any[]
-    statements = Any[]
-    has_sign = false
-    place = 1
-    for index in 1:(length(trees) + 1)
-        # The last token is the end of the text.
-        stop = length(tokens)
-        if index <= length(trees)
-            stop = places[2 * index - 1]
-        end
-        for token in place:(stop - 1)
-            if tokens[token].kind == TOKEN_NEW_LINE
-                add_line_code!(lines, statements, has_sign)
-                statements = Any[]
-                has_sign = false
+    from = 1                                 # the first byte behind the line before
+    index = 1                                # the next statement
+    while skip_to_line!(parser)
+        line = Any[]
+        has_sign = false
+        first = get_token(parser).first
+        while get_token(parser).kind != TOKEN_NEW_LINE && get_token(parser).kind != TOKEN_END_OF_TEXT
+            if index <= length(codes) && parser.place == places[2 * index - 1]
+                parser.place = places[2 * index]
+                push!(line, codes[index])
+                has_sign = has_sign || !is_statement_end(get_token(parser)) || is_block_end(get_token(parser)) && get_token(parser).kind != TOKEN_END_OF_TEXT
+                index = index + 1
             else
                 has_sign = true
+                parser.place = parser.place + 1
             end
         end
-        if index <= length(trees)
-            push!(statements, make_code(maker, trees[index]))
-            place = places[2 * index]
+        last = get_last_byte(parser, parser.place)
+        add_comment_codes!(lines, maker, from, first - 1, false)
+        add_comment_codes!(lines, maker, first, last, true)
+        if has_sign
+            push!(lines, make_code("toplevel", line))
+        else
+            join_values(lines, line)
         end
+        from = last + 1
     end
-    add_line_code!(lines, statements, has_sign)
+    add_comment_codes!(lines, maker, from, ncodeunits(get_code_text(maker)), false)
     return lines
 end
 
-function add_line_code!(lines::Vector{Any}, statements::Vector{Any}, has_sign::Bool)
-    if has_sign
-        push!(lines, make_code("toplevel", statements))
-    else
-        join_values(lines, statements)
+# Go to the next line with code. Return whether there is one.
+function skip_to_line!(parser::Parser)
+    while get_token(parser).kind == TOKEN_NEW_LINE
+        parser.place = parser.place + 1
     end
+    return get_token(parser).kind != TOKEN_END_OF_TEXT
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the comments
+
+# The codes of the statements of a list with an `end`, with the comments of the list. A struct is such a list too, and as in Julia, the text above a field is a part of its own there.
+# When the list has no statement, `place` is in it or at the word before it. The value behind an `->` or an `=` has the form of a list, but no comment stands in it.
+function make_list_codes(maker::WrittenMaker, statements::Vector{Node}, place::Int, is_struct::Bool)
+    text = get_code_text(maker)
+    if length(statements) > 0
+        place = find_statement_start(maker.reader, statements[1])
+    elseif is_word_at(text, place, "begin") || is_word_at(text, place, "quote")
+        place = place + 5
+    end
+    from = find_list_start(maker.reader, place)
+    is_list = from == 1 || !is_byte_in(get_byte(text, from - 1), "=>")
+    codes = Any[]
+    above = 0                                # the last byte of the statement before, when it is a text of a struct
+    for statement in statements
+        part = statement
+        if is_struct && has_description(text, statement)
+            add_comment_codes!(codes, maker, from, statement.first - 1, false)
+            push!(codes, get_description(maker, statement))
+            above = find_quote_end(text, statement.first)
+            from = above + 1
+            part = move_start(statement, find_mark_start(maker.reader, statement))
+        end
+        code = make_code(maker, part)
+        if is_list
+            first = find_statement_start(maker.reader, part)
+            last = find_statement_end(text, part)
+            if above > 0 && is_description_place(text, above + 1, first - 1)
+                description = pop!(codes)
+                add_comment_codes!(codes, maker, from, last, true)
+                push!(codes, description)
+            else
+                add_comment_codes!(codes, maker, from, first - 1, false)
+                add_comment_codes!(codes, maker, first, last, true)
+            end
+            from = last + 1
+        end
+        push!(codes, code)
+        above = 0
+        if is_struct && (part.kind == NODE_TEXT || part.kind == NODE_JOINED_TEXT)
+            above = part.last
+        end
+    end
+    if is_list
+        add_comment_codes!(codes, maker, from, find_list_end(text, from), false)
+    end
+    return codes
+end
+
+# Whether a text describes the statement behind it, when only spaces and comments stand between two places. As in Julia, the statement stands in the same line or in the next one.
+function is_description_place(text::String, first::Int, last::Int)
+    lines = 0
+    place = first
+    while place <= last
+        if get_byte(text, place) == 35
+            place = find_comment_end(text, place)
+        elseif get_byte(text, place) == 10
+            lines = lines + 1
+        end
+        place = place + 1
+    end
+    return lines < 2
+end
+
+# The first place behind the code before a list of statements.
+function find_list_start(reader::NoteReader, first::Int)
+    place = find_code_before(reader, first)
+    while place > 0 && get_byte(reader.text, place) == 59
+        place = find_code_before(reader, place)
+    end
+    return place + 1
+end
+
+# The last place before the code behind a list of statements.
+function find_list_end(text::String, first::Int)
+    place = find_code_after(text, first)
+    while peek_byte(text, place) == 59
+        place = find_code_after(text, place + 1)
+    end
+    return place - 1
+end
+
+# The place of the first `(` around a statement, or of the statement.
+function find_statement_start(reader::NoteReader, statement::Node)
+    first = statement.first
+    place = find_code_before(reader, first)
+    while place > 0 && get_byte(reader.text, place) == 40
+        first = place
+        place = find_code_before(reader, place)
+    end
+    return first
+end
+
+# The place of the last `)` behind a statement, or of its last byte. In a list, each `)` behind a statement belongs to it, also that of a mark such as `@inline(f(x))`.
+function find_statement_end(text::String, statement::Node)
+    last = statement.last
+    place = find_code_after(text, last + 1)
+    while peek_byte(text, place) == 41
+        last = place
+        place = find_code_after(text, last + 1)
+    end
+    return last
+end
+
+# Add the comments between two places that no other list has. `is_inside` is true for those between the parts of a statement.
+function add_comment_codes!(codes::Vector{Any}, maker::WrittenMaker, first::Int, last::Int, is_inside::Bool)
+    comments = maker.reader.comments
+    index = find_comment_index(comments, first)
+    while index <= length(comments) && comments[index].first <= last
+        if !maker.is_taken[index]
+            maker.is_taken[index] = true
+            push!(codes, make_comment_code(maker.reader, comments[index], is_inside))
+        end
+        index = index + 1
+    end
+end
+
+# The number of the first comment that starts at a place or behind it.
+function find_comment_index(comments::Vector{Token}, place::Int)
+    first = 1
+    last = length(comments)
+    while first <= last
+        middle = div(first + last, 2)
+        if comments[middle].first < place
+            first = middle + 1
+        else
+            last = middle - 1
+        end
+    end
+    return first
+end
+
+function make_comment_code(reader::NoteReader, comment::Token, is_inside::Bool)
+    text = reader.text
+    place = "line"
+    code = find_code_before(reader, comment.first)
+    if code > 0 && !is_inside && !has_new_line(text, code + 1, comment.first - 1)
+        place = "behind"
+    end
+    if peek_byte(text, comment.first + 1) == 61 && comment.last > comment.first + 2
+        return make_code("long_comment", Any[get_long_comment_text(text, comment), Symbol(place)])
+    end
+    last = comment.last
+    if get_byte(text, last) == 13
+        last = last - 1
+    end
+    return make_code("comment", Any[get_text_part(text, comment.first + 1, last), Symbol(place)])
+end
+
+# The text between `#=` and `=#`. When the comment is the first thing in its line, each other line loses the spaces that this line has before it.
+function get_long_comment_text(text::String, comment::Token)
+    start = comment.first
+    while start > 1 && is_byte_in(get_byte(text, start - 1), " \t\r")
+        start = start - 1
+    end
+    count = 0
+    if start == 1 || get_byte(text, start - 1) == 10
+        count = comment.first - start
+    end
+    bytes = UInt8[]
+    dropped = count
+    for place in (comment.first + 2):(comment.last - 2)
+        byte = get_byte(text, place)
+        if dropped < count && (byte == 32 || byte == 9)
+            dropped = dropped + 1
+        else
+            append_byte!(bytes, byte)
+            dropped = count
+            if byte == 10
+                dropped = 0
+            end
+        end
+    end
+    return make_text(bytes)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the places in the text
@@ -242,18 +540,8 @@ function make_marked_code(maker::WrittenMaker, node::Node)::Any
     return code
 end
 
-function make_field_codes(maker::WrittenMaker, parts::Vector{Node})
-    codes = Any[]
-    for part in parts
-        if has_description(get_code_text(maker), part)
-            # As in Julia, the text above a field is a part of the block.
-            push!(codes, get_description(maker, part))
-            push!(codes, make_code(maker, move_start(part, find_mark_start(maker.reader, part))))
-        else
-            push!(codes, make_code(maker, part))
-        end
-    end
-    return codes
+function make_field_codes(maker::WrittenMaker, tree::Node, parts::Vector{Node})
+    return make_list_codes(maker, parts, tree.last - 2, true)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- calls and operations
@@ -278,6 +566,8 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return make_update_code(maker, node)
     elseif kind == NODE_BREAK
         return make_code("break", Any[])
+    elseif kind == NODE_BLOCK
+        return make_code("block", make_list_codes(maker, node.children, node.first, false))
     elseif is_maintained_condition(node)
         return make_maintained_code(maker, node)
     elseif is_precompile_line(node)
@@ -371,13 +661,10 @@ end
 # The last place before a place with a byte that is no space and not in a comment, or 0.
 function find_code_before(reader::NoteReader, first::Int)
     place = find_letter_before(reader.text, first)
-    for index in length(reader.comments):-1:1
-        comment = reader.comments[index]
-        if comment.last < place
-            return place
-        elseif comment.first <= place
-            place = find_letter_before(reader.text, comment.first)
-        end
+    index = find_comment_index(reader.comments, place + 1) - 1
+    while index > 0 && reader.comments[index].last >= place
+        place = find_letter_before(reader.text, reader.comments[index].first)
+        index = index - 1
     end
     return place
 end

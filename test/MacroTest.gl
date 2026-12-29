@@ -156,7 +156,7 @@ function test_scoped_value_in_code_has_each_first_value()
     return find_wrong_form([
         ExpectedText("@m const A = ScopedValue( 0 )", "@m const A = ScopedValue(0)\n"), ExpectedText("@m const A = ScopedValue{Int}(f(b))", "@m const A = ScopedValue{Int}(f(b))\n")], "", "", "", "") == "" &&
            are_read(make_quote_texts([":(const A = ScopedValue(\$a))", ":(const \$a = ScopedValue{\$b}(\$(f(a))))"])) &&
-           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue(1, 2)", "@m ScopedValue(1)", "const A = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
+           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m ScopedValue(1)", "const A = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
 end
 
 function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()

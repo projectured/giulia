@@ -6424,8 +6424,12 @@ end
 - **`parse_written_code` gives the text as it was written,** for an editor: the tree of `Meta.parseall` without the numbers of the lines. **The owner** approved it on 2026-12-29 with
   [the plan of the written text](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md). It finds the written form in the text, at the places that each node of the parser has, so the tree of the compiler gets no mark. **Rejected: only
   the written tree,** because a program that runs code must then bring each short form back to its meaning. **Rejected: an option of `parse_code`,** because each executable then holds the code for both trees.
-- **Cost:** a program that takes the parser gets 1,511 definitions, and its executable gets 696,512 bytes larger when it calls `parse_code`, or 733,056 bytes when it calls `parse_written_code`. A program without it has no cost.
-- **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), and random programs with
+- **A comment is a part of the list of statements in the written tree,** so a program that walks over the statements meets it at its place. The tree of the compiler has no comments
+  ([decision 39](#39-a-comment-stands-beside-the-tree)). **Rejected: a list of comments beside the tree,** because `Code` then needs its place in the text, and a name or a number as a statement has no `Code`.
+- **A statement that is not in the language is its text in the written tree,** a `Code` with the head `:error`. **The owner** chose this on 2026-12-29. The parser learns none of these forms. **Rejected: an error for the whole text,** because one
+  `using Dates` then hides each other statement from the reader of the file.
+- **Cost:** a program that takes the parser gets 1,531 definitions, and its executable gets 703,488 bytes larger when it calls `parse_code`, or 753,792 bytes when it calls `parse_written_code`. A program without it has no cost.
+- **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), [WrittenCodeTest.jl](../../test/WrittenCodeTest.jl), and random programs with
   macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
 
 ## 274. An abstract type has methods, and a constant has none

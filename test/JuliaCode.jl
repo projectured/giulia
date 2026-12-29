@@ -122,15 +122,7 @@ function change_head(head)
     return Meta.isexpr(head, :curly) ? Expr(:curly, map(change_parameter, head.args)...) : change_code(head)
 end
 
-"""
-The code of a text as `parse_written_code` gives it, or `nothing` for a text that Julia can not read: the tree of `Meta.parseall` without the numbers of the lines, with a `:quote` for each symbol,
-and with a symbol as the name of a macro.
-"""
-function read_written_code_in_julia(text)
-    tree = drop_lines(Meta.parseall(text))
-    return has_syntax_error(tree) ? nothing : Some(tree)
-end
-
+"A tree without the numbers of the lines, with a `:quote` for each symbol, and with a symbol as the name of a macro."
 drop_lines(value) = value
 drop_lines(value::QuoteNode) = Expr(:quote, drop_lines(value.value))
 drop_lines(value::GlobalRef) = value.name

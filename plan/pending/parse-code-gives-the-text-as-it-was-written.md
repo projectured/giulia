@@ -1,6 +1,6 @@
 # `parse_code` gives the text as it was written
 
-> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 is done on the branch `statements-in-a-text`, and step 2 on the branch `written-tree`. Both wait for their lands. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
+> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 is done on the branch `statements-in-a-text`, and the steps 2 and 3 on the branch `written-tree`. They wait for their lands. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
 
 ## 1. The problem
 
@@ -300,8 +300,29 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     executable got the general code of eight functions beside their exact code. The function now gets a `Vector{Any}`.
   - **Julia accepts what Giulia refuses.** The comparison with the parser of Julia runs the file as code of Julia. Only the build of a program with the function found a loop over `_` and two functions that call themselves without a written result type.
     So a test builds such a program.
-- [ ] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the
+- [x] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the
   same lists as the reader of the editor in Julia; each refused statement is there with exactly its letters, and its end is the one of the parser of Julia for each of the 20,293 statements; and 10,000 texts that a random change broke keep all their letters. *Needs* step 2 and a new seed, because the rule for the end is in the parser of the compiler.
+  **Done on 2026-12-29** on the branch `written-tree`, without the seed and the land.
+  - **The 935 files of the editor** have 41,150 comments. 35,570 of them stand in the tree, and 5,580 in the letters of the 6,691 refused statements. With a name in the place of each refused statement, the tree of each file is that of Julia.
+  - **The lists of the comments are those of the reader of the editor** for 934 files. The reader of the editor can not read the other one, `BoundedSync.jl`, because of a comment in a block such as `(a; b)`. This is a fault of the editor.
+  - **The end of each of the 20,293 statements is that of Julia,** with the new rule in the compiler. It replaces two functions with a rule each, `skip_block!` and `skip_statement!`.
+  - **80,000 random texts** with two seeds, 20,000 of each kind. Each text keeps its letters, also when Julia refuses it:
+
+    | The texts | Equal | Only Giulia refuses a part | Both refuse | Another tree |
+    |---|---|---|---|---|
+    | one to five statements, with comments | 19,694 | 155 | 151 | 0 |
+    | the same with another layout | 8,065 | 2,494 | 9,440 | 1 |
+    | definitions with another layout | 8,007 | 1,823 | 10,170 | 0 |
+    | texts that a random change broke | 3,286 | 1,659 | 15,055 | 0 |
+
+  - **The other tree** is that of `("text")` above a definition. For Julia, the text in parentheses describes the definition too. Nobody writes this, so it is a limit in [the document](../../documentation/package/parser/parser.md#limits-of-today).
+  - **A comment in a line such as `a; b` stands before the line.** A `# …` can not stand between two statements of a line, and the reader of the editor puts it before the line too.
+  - **Two places are better than those of the reader of the editor.** A `#= … =#` before the `end` in the same line stays in the block, and so does a comment behind a `do` without arguments. For the parser of Julia, both are outside, so a comment
+    of the last line of a function would stand before the whole function. No file of the editor has them.
+  - **A comment behind the head of a block is `:behind`,** as the plan says, and the reader of the editor makes a line of its own from it. Step 4 must do this too.
+  - **`parse_written_code` throws no error.** The message of a refused statement is the one of `parse_code`, and its line is that of the error in the whole text.
+  - **The random texts found a fault of `parse_code`:** `:(const A = ScopedValue{Int}(; b))` stopped with an internal error. The parser now refuses it with the message for scoped values.
+  - **The sizes:** a call of `parse_code` adds 703,488 bytes to an executable, 6,976 more than after step 2, because of the new rule for the end. A call of `parse_written_code` adds 753,792 bytes. A program with the parser gets 1,531 definitions.
 - [ ] **Step 4: the editor uses it.** The replacement for `parse_julia` in the converter calls `parse_written_code`, and the source of the editor does not change. *Done when* the two formulas with another form give the document of Julia, the test sets with Julia
   code are counted again in a run, and this plan has the reason of each set that still fails. It also has the time and the memory for the largest file, against Julia. *Needs* step 3. The session "Giulia projectured" does this step.
 

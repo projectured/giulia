@@ -70,6 +70,7 @@ stand two times in the tree. A `break` that ends more than one loop has their co
 - It has no numbers of lines.
 - A symbol such as `:size` is `Code(:quote, Any[:size])`, as in `parse_code`.
 - The name of a macro is a symbol, such as `Symbol("@cmd")` for a command and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
+- The [comments](#comments) are in the tree, and also the [statements that are not in the language](#statements-that-are-not-in-the-language).
 
 So each row of the table above has its own tree here: `x -> x` is another one than `(x,) -> x`, an `elseif` has the head `:elseif`, `a + b + c` is one call with three values, `a < b < c` has the head `:comparison`, and a mark such
 as `@inbounds` is a call of a macro.
@@ -77,8 +78,38 @@ as `@inbounds` is a call of a macro.
 - **The value is always a `Code` with the head `:toplevel`,** also for one statement and for a text without code. The statements of a line with a `;` are a `:toplevel` of their own inside of it, as in Julia.
 - **The definitions of the top level are here,** also those that `parse_code` refuses: a text above a definition, `f(x::T) where {T} = x`, and the lines `maintains(…)`, `precompile(…)` and `keeps(…)`, which are calls in the tree.
   In `parse_code`, `f(x) = x` is a local function, because a macro can put it into a function, and such a function has no `where`.
-- **What the tree of Julia does not have is not there:** comments, empty lines, spaces, parentheses that change nothing, and the spelling of a number such as `1_000`.
-- **Each other text throws a `CodeException`,** as with `parse_code`.
+- **What the tree of Julia does not have is not there:** empty lines, spaces, parentheses that change nothing, and the spelling of a number such as `1_000`. Only the comments are there.
+
+### Comments
+
+A comment is a part of the list of statements where it stands:
+
+```julia
+# The area of a box.
+area(box) = box.width * box.height  # in square meters
+
+Code(:toplevel, Any[Code(:comment, Any[" The area of a box.", :line]), Code(:(=), …), Code(:comment, Any[" in square meters", :behind])])
+```
+
+- **The first part is the text** behind the `#`, with its first space. For `#= … =#`, the head is `:long_comment`. When such a comment is the first thing of its line, each line after the first one loses the spaces that stand before the `#=`.
+- **The second part is the place:** `:line` for a comment in a line of its own, and `:behind` for one behind code. A comment with `:behind` can be the first part of a block. It then stands in the line of the head, as in `if a  # b`.
+- **A comment between the parts of a statement,** such as one between two arguments, stands before this statement, with `:line`.
+- **A line such as `a; b` holds no comment.** Each comment between its first and its last sign stands before the line, with `:line`.
+
+### Statements that are not in the language
+
+`parse_written_code` throws no error. A statement that it can not read is a part of the tree, and the statements around it are read:
+
+```julia
+using Dates
+limit = 10
+
+Code(:toplevel, Any[Code(:error, Any["using Dates", 1, "`using Dates`: this is not in the language"]), Code(:(=), Any[:limit, 10])])
+```
+
+- **The parts are the letters of the statement, the line of the error in the whole text, and the message** that the `CodeException` of `parse_code` has.
+- **Such a statement is one of the top level.** An error in the body of a function makes the whole function such a part, with the comments in it.
+- **It ends where the parser of Julia ends it.** When it has no end, as in a text with a missing `end`, it has the rest of the text.
 
 ## How a program gets it
 
@@ -94,9 +125,9 @@ giulia merge giulia-parser main --only parse_code --with-used
   The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
   A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
-- **The program gets 1,511 definitions,** in the groups `compiler/…`, `parser/Code.gl` and `parser/WrittenCode.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
+- **The program gets 1,531 definitions,** or 1,539 with `parse_written_code`, in the groups `compiler/…`, `parser/Code.gl` and `parser/WrittenCode.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
   [the number of the thing](../compiler/program.md). When it has none, a text with `struct Node` changes the struct of the parser. So give your struct another name, or give the one of the parser another name with `giulia rename`.
-- **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call of `parse_code` adds about 700 KB, one of `parse_written_code` about 730 KB.
+- **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call of `parse_code` adds about 700 KB, one of `parse_written_code` about 750 KB.
 
 ## Why it works in this way
 
@@ -112,10 +143,11 @@ giulia merge giulia-parser main --only parse_code --with-used
 
 ## Limits of today
 
-- An error in one statement is an error for the whole text.
+- An error in one statement is an error for the whole text of `parse_code`.
 - Both functions know no code of Julia that Giulia does not know, such as `a ? b : c` or a `module`.
-- `parse_written_code` gives no comments.
+- For Julia, a text in parentheses, such as `("The size.")`, also describes the definition below it. `parse_written_code` gives two statements.
 - Nothing gives the text of a `Code` back.
 - The names of the parser are names of the program, because the language has no modules.
 
-[ParseCodeTest.jl](../../../test/ParseCodeTest.jl) compares the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the functions in a program of Giulia.
+[ParseCodeTest.jl](../../../test/ParseCodeTest.jl) and [WrittenCodeTest.jl](../../../test/WrittenCodeTest.jl) compare the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the functions in a
+program of Giulia.
