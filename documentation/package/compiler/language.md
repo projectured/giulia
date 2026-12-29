@@ -1524,6 +1524,8 @@ end
   parameter or another rule for a union to find its winner, the call is an error that names both methods.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
 - **A list is what `(items...,)` takes:** a tuple, a tuple with names, an array, a text, a character or a number, and a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate) whose type only the run knows. All values come from left to right, and then the code reads the lists.
+- **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
+  for two lists, with `List <: Doc`.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
   A function that the program does not have is an error of the edit in both cases.
 - **A function with `...` can be a value,** and each call of the value can have another number of values.
@@ -2828,7 +2830,7 @@ Each of them has a plan:
 - The types of an exact code have at most 8 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.
   A method that calls itself with three or more larger types, such as `Box(x)`, `Bag(x)` and `Cup(x)`, has thousands of codes, and an edit with it takes half a minute or more. Write `value::Any` in place of `value::T` there: the
   method then has one code.
-- For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for `Union{Int,Nothing}` beside `Integer`, and for `Type{<:Item}` beside `DataType` or `UnionAll`. A known call is then an error. An open call ends the run, and no `catch` takes this end.
+- For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for some pairs of two unions, and for `Type{<:Item}` beside `DataType` or `UnionAll`. A known call is then an error. An open call ends the run, and no `catch` takes this end.
 - `hasmethod` and `invoke` take no type in braces as the function.
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values), such as one with methods that differ only in the types of tuples.
