@@ -422,7 +422,7 @@ function scan_node!(scan::ClosureScan, node::Node)
             scan.scope = node.children[index].number
             open_branch!(scan)
             open_scan_scope!(scan, node.children[index])
-            if index == 2 && node.name != 0
+            if index == 2 && get_caught_name(scan.names, node) != 0
                 if find_scan_variable(scan, node.name) == 0
                     add_scan_variable!(scan, node.name, 0)
                 end

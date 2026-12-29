@@ -218,22 +218,27 @@ function list_given_places(node::Node)
     return [node.children[1]]
 end
 
-# The names of the variables that an assignment gives a value. A name such as `_` in a tuple is no variable.
+# The names of the variables that an assignment gives a value. A name such as `_` is no variable.
 function list_given_names(names::TextTable, node::Node)
     found = Int[]
     target = node.children[1]
-    if target.kind == NODE_NAME
-        push!(found, target.name)
-        return found
-    elseif target.kind != NODE_TUPLE
+    if target.kind != NODE_NAME && target.kind != NODE_TUPLE
         return found
     end
-    for place in target.children
+    for place in list_given_places(node)
         if place.kind == NODE_NAME && !is_unused_name(names, place.name)
             push!(found, place.name)
         end
     end
     return found
+end
+
+# The name of the variable that gets the exception of a `try`, or 0 for a `catch` without a name and for one with a name such as `_`.
+function get_caught_name(names::TextTable, node::Node)
+    if node.name == 0 || is_unused_name(names, node.name)
+        return 0
+    end
+    return node.name
 end
 
 # Whether a node is an assignment to a variable with a type in the text, `name::Type = value`. Its third child is this type.

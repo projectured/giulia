@@ -1428,7 +1428,7 @@ function parse_generator!(parser::Parser, start::Token, element::Node)::Node
             values = finish_node(parser, start, NODE_CALL, NAME_FILTER, [make_loop_closure(loop, loop.children[2]), values])
         end
         change = make_inner_statement(value, NODE_SYMBOL, Node[])
-        if loop.name != 0 && value.kind == NODE_NAME && value.name == loop.name
+        if loop.name != 0 && value.kind == NODE_NAME && value.name == loop.name && !is_unused_name(parser.names, loop.name)
             change.name = loop.name
         else
             change = make_loop_closure(loop, value)

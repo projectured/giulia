@@ -1842,7 +1842,7 @@ function add_scope_names!(checker::FunctionChecker, node::Node, place::Int)
         for index in 1:length(node.children)
             name = 0
             if index == 2
-                name = node.name
+                name = get_caught_name(checker.program.names, node)
             end
             add_scope!(checker, node.children[index], node.children[index], name)
         end
@@ -1940,7 +1940,7 @@ function check_try!(checker::FunctionChecker, node::Node)::Bool
     if catch_block.kind == NODE_BLOCK
         variable_count = length(checker.variables)
         push!(checker.open_scopes, catch_block.number)
-        if node.name != 0
+        if get_caught_name(checker.program.names, node) != 0
             variable = find_checked_variable(checker, node.name)
             if variable == 0
                 variable = add_assigned_variable!(checker, node.name, NAME_ANY)
@@ -2169,7 +2169,7 @@ function skip_code!(checker::FunctionChecker, node::Node)
         return
     elseif node.kind == NODE_TRY
         skip_scope!(checker, node.children[1], node.children[1], 0)
-        skip_scope!(checker, node.children[2], node.children[2], node.name)
+        skip_scope!(checker, node.children[2], node.children[2], get_caught_name(checker.program.names, node))
         skip_scope!(checker, node.children[3], node.children[3], 0)
         return
     elseif node.kind == NODE_ASSIGNMENT
@@ -2425,6 +2425,10 @@ function check_assignment!(checker::FunctionChecker, node::Node)
         check_taken_apart!(checker, node)
     elseif target.kind != NODE_NAME
         check_place_value!(checker, node, target, 0, 0)
+    elseif is_unused_name(checker.program.names, target.name)
+        # Each `_ = value` has a variable of its own without a name, so its type is that of this one value.
+        type = find_child_type!(checker, node, 2)
+        node.target = add_variable!(checker, 0, hide_missing_type(checker, get_kept_type(checker, node.children[2], type)))
     else
         type = find_child_type!(checker, node, 2)
         node.target = assign_variable!(checker, node, target.name, get_kept_type(checker, node.children[2], type), 0)

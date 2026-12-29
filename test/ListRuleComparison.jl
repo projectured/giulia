@@ -148,12 +148,19 @@ function make_rule_loop!(generator::RuleGenerator)
             # A loop of the method takes no rule of the same method.
             source = generator.has_brackets ? "[$source]" : "($source)"
         end
+        # Nobody can read `_`.
+        has_chance(generator, 0.1) && return add_rule_test(generator, " for _ in $source")
         # A name can hide the one of a loop before it, and each value behind it reads the new one.
         !isempty(generator.variables) && has_chance(generator, 0.1) && (name = first(rand(generator.random, generator.variables)))
         filter!(variable -> first(variable) != name, generator.variables)
         push!(generator.variables, name => type)
         head = " for $name in $source"
     end
+    return add_rule_test(generator, head)
+end
+
+"The head of a loop, with a random test behind it or without one."
+function add_rule_test(generator::RuleGenerator, head)
     has_chance(generator, 0.4) || return head
     condition = make_typed_value(generator, "Bool", 1)
     return "$head if $(has_chance(generator, 0.2) ? "open($condition)" : condition)"

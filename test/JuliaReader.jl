@@ -286,7 +286,8 @@ function describe_part_names(names)
 end
 
 "A name with only the letter `_` stands for a part that nobody uses."
-describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_variable(name)
+describe_part_name(name) = is_unused_name(name) ? string(name) : describe_variable(name)
+is_unused_name(name) = all(==('_'), string(name))
 
 "A place that an assignment gives a value."
 function describe_place(place)
@@ -299,17 +300,17 @@ function describe_argument(expression)
     if Meta.isexpr(expression, :kw, 2)
         typed, value = expression.args
         check(typed isa Symbol || Meta.isexpr(typed, :(::), 2))
-        describe_variable(typed isa Symbol ? typed : typed.args[1])
+        describe_part_name(typed isa Symbol ? typed : typed.args[1])
         return join_parts(describe_typed_parts(typed)..., describe_value(value))
     end
     if Meta.isexpr(expression, :..., 1)
         # `cells::Cell...` is the argument `cells` with the type `Vararg{Cell}`.
         name, type = describe_typed_parts(only(expression.args))
-        name == "-" || describe_variable(name isa Symbol ? name : Symbol(name))
+        name == "-" || describe_part_name(name)
         return join_parts(name, string("Vararg{", type, "}"))
     end
     name = expression isa Symbol ? expression : Meta.isexpr(expression, :(::), 2) ? expression.args[1] : nothing
-    name === nothing || describe_variable(name)
+    name === nothing || describe_part_name(name)
     return describe_typed_name(expression)
 end
 
@@ -317,11 +318,11 @@ end
 function describe_keyword_argument(expression)
     if is_list(expression)
         check(only(expression.args) isa Symbol)
-        describe_variable(only(expression.args))
+        describe_part_name(only(expression.args))
         return join_parts("kw", "...", join_parts(describe_name(only(expression.args)), "NamedTuple"))
     end
     typed = Meta.isexpr(expression, :kw, 2) ? expression.args[1] : expression
-    check(!Meta.isexpr(typed, :(::), 1))
+    check(!Meta.isexpr(typed, :(::), 1) && !is_unused_name(Meta.isexpr(typed, :(::)) ? typed.args[1] : typed))
     return join_parts("kw", describe_argument(expression))
 end
 
@@ -466,7 +467,8 @@ function describe_statement(statement)
             check(!all(==('_'), string(name)))
             return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
-        return join_parts("=", describe_place(args[1]), describe_value(args[2]))
+        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : describe_place(args[1])
+        return join_parts("=", place, describe_value(args[2]))
     elseif head in (:if, :elseif)
         condition = Meta.isexpr(args[1], :block) && head === :elseif ? only(get_parts(args[1])) : args[1]
         other = length(args) == 2 ? "(block)" : Meta.isexpr(args[3], :elseif) ? join_parts("block", describe_statement(args[3])) : describe_block(args[3])
@@ -478,7 +480,7 @@ function describe_statement(statement)
         name, values = args[1].args
         values = describe_value(values)
         name isa Symbol || return join_parts("for", "", values, describe_block(args[2]), describe_part_names(name))
-        return join_parts("for", describe_variable(name), values, describe_block(args[2]))
+        return join_parts("for", describe_part_name(name), values, describe_block(args[2]))
     elseif head === :return
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
@@ -486,7 +488,7 @@ function describe_statement(statement)
     elseif head === :try
         # The parts are the block, the variable and the block of `catch`, and the block of `finally`. A part that is not written is `false`.
         check(length(args) in (3, 4))
-        variable = args[2] === false ? "-" : describe_variable(args[2])
+        variable = args[2] === false ? "-" : describe_part_name(args[2])
         catch_block = args[3] === false ? "-" : describe_block(args[3])
         finally_block = length(args) == 4 && args[4] !== false ? describe_block(args[4]) : "-"
         return join_parts("try", variable, describe_block(args[1]), catch_block, finally_block)
@@ -677,7 +679,8 @@ function describe_value(value)
     value === :end && return "(end)"
     value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
-    value isa Symbol && return get(C_TYPES, value, describe_variable(value))
+    # Julia refuses a read of `_` after its parser.
+    value isa Symbol && return (check(!is_unused_name(value)); get(C_TYPES, value, describe_variable(value)))
     check(value isa Expr)
     (; head, args) = value
     if head in (:&&, :||)
@@ -886,7 +889,7 @@ function describe_rule_loop(heads, inner)
     check(Meta.isexpr(head, :(=), 2) && (head.args[1] isa Symbol || Meta.isexpr(head.args[1], :tuple)))
     name, values = head.args
     name isa Symbol || return join_parts("for", "", describe_value(values), join_parts("block", inner), describe_part_names(name))
-    return join_parts("for", describe_variable(name), describe_value(values), join_parts("block", inner))
+    return join_parts("for", describe_part_name(name), describe_value(values), join_parts("block", inner))
 end
 
 """
@@ -903,10 +906,10 @@ function describe_generator(rule)
     end
     check(Meta.isexpr(head, :(=), 2) && (head.args[1] isa Symbol || Meta.isexpr(head.args[1], :tuple)))
     name, values = head.args
-    name isa Symbol ? describe_variable(name) : describe_part_names(name)
+    name isa Symbol ? describe_part_name(name) : describe_part_names(name)
     make_closure(value) = describe_closure("-", [name], nothing, Expr(:block, value))
     items = condition === nothing ? describe_value(values) : join_parts("Base.Filter", make_closure(condition), describe_value(values))
-    return join_parts("Base.Generator", name === value ? repr(name) : make_closure(value), items)
+    return join_parts("Base.Generator", name === value && !is_unused_name(name) ? repr(name) : make_closure(value), items)
 end
 
 "The parts of `(width = 3,)` or of `(; width, size.height, depth = 4, options...)`. Only behind the `;`, a variable or a field gives its name, and a list can stand."
