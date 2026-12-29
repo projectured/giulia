@@ -1080,7 +1080,30 @@ All four runs stored the same 803,991 states.
 The converter of ProjecturEd needs more, 13.8 GB for its complete job with 33,248 definitions: 4.0 GB of Julia, about 8 GB of the server, and 1.6 GB of file pages. The largest part comes from the copies of a request that make machine code beside each
 other (`start_block_maker` in [Code.gl](../../server/Code.gl)). A `load` does not have this step, so the table says nothing about it.
 
-**The size of an executable.** The smallest executable has 352,347 bytes in place of 331,867 (+6.2 %), and with `--small` 303,195 in place of 286,811 (+5.7 %). 16.6 KB of it are the code for the arenas: 5 KB for the start and the end of a block with the
+**The memory of a complete check of this program,** on 2026-12-29 at 22a83b99f: the request of the converter, `set --whole --all`, into a new store. It checks each definition and makes the machine code of the program. One run for each row, while other
+programs used the computer. The answers of all five runs have the same bytes.
+
+| Setting | Processes that make machine code | All programs of the job, at most | Time |
+| --- | --- | --- | --- |
+| no arenas (as on `main`) | 4 | 9,570 MB | 466 s |
+| arenas, 50 % of the limit | 4 | 8,102 MB (−15 %) | 479 s |
+| no arenas | 2 | 9,496 MB | 633 s |
+| arenas, 50 % of the limit | 2 | 6,859 MB (−28 %) | 704 s |
+| arenas, 50 % of the limit, with the two changes below | 4 | 3,978 MB (−58 %) | 448 s |
+
+In the first row, the process that waits for the machine code has 4,043 MB. Each of the four copies that make it adds 704 to 834 MB, and only 50 to 100 MB of this are the memory of LLVM. The rest is garbage of the server: the process that waits does no search, and a copy
+starts with the late limit of the large program. So fewer copies alone do not help. The owner approved the land of the two changes on 2026-12-29:
+
+- A process searches one time and gives its free pages back to the system before it makes copies of itself and waits for them. It does this only when it wrote 256 MB or more. The number is a proposal: a small request never comes to it, so it does no search more.
+- A copy that makes machine code compiles each block in an arena of its own, so the garbage of a block goes away with the block. Then each copy adds 47 to 141 MB, and the process that waits has 2,203 MB.
+
+About 200 s of the 466 s go to the list of the callers for the answer (`list_callers!`). That is fault 319, which has its own repair.
+
+- [ ] **Open: the same measurement with `GIULIA_LATE_CODE`.** The branch `late-code` compiles functions while the tests run, in processes that `run_with_late_code!` makes. They need the same two changes. The session that merges second adds them, and then `set --all` gets a row with them.
+
+The workers of the check become threads with one memory ([the plan](the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory)). No step there moves the machine code to threads, so the two changes keep their use. Each thread needs its own state of the arenas before two threads can run a block of `run_in_arena`.
+
+**The size of an executable.** The owner accepted the four sizes that grow by more than 2 % on 2026-12-29. The smallest executable has 352,347 bytes in place of 331,867 (+6.2 %), and with `--small` 303,195 in place of 286,811 (+5.7 %). 16.6 KB of it are the code for the arenas: 5 KB for the start and the end of a block with the
 copy of its result, 3 KB for a write that breaks the rule and for a join, 6 KB for the pages and the search of one arena, and the rest in many small functions. The names of these C functions need 3.6 KB more. The ways to leave them out:
 
 | Way | A file without arenas | `giulia` | |
