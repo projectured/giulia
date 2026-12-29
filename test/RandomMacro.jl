@@ -57,6 +57,7 @@ function make_macro_value(place, depth)
     choice == 6 && return string(choose(place, VARIABLES), ".", make_name(place))
     # In an index, `begin` is the first place.
     choice == 7 && return string(choose(place, VARIABLES), "[", make_macro_value(MacroPlace(place.random, false, place.is_in_quote, false), 0), "]")
+    choice == 8 && is_chosen(place, 0.3) && return make_list_rule(place, depth)
     choice == 8 && return string("[", make_values(place, depth, choose(place, 1:3)), "]")
     choice == 9 && return string("(", make_values(place, depth, choose(place, 2:3)), ")")
     choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()", "(x; size)", "(x; size::Int = 2)", "(x, y; size = 2, options...)", "(; size = 2)")), " -> ", make(), ")")
@@ -65,6 +66,12 @@ function make_macro_value(place, depth)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
     choice == 16 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
     return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+end
+
+"A list from a rule with one loop or two, each with or without an `if`."
+function make_list_rule(place, depth)
+    make_loop() = string(" for ", choose(place, ("x", "(x, y)", make_name(place))), " in ", make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
+    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]), "]")
 end
 
 "Code in a `quote`. It has no text above a statement, which Julia reads as a call of a macro of its own."

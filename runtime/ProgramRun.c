@@ -32,6 +32,7 @@ typedef struct {
     int64_t advance_slot, advance_caller;
     int64_t pause;                      // in milliseconds, from the start of one call to the start of the next
     int64_t time_limit;                 // in microseconds of processor time, for each call
+    int64_t search_threads;             // the option `--search-threads`, or 0
     int64_t state_size, value_count, text_size;
     int64_t name_size;                  // of the code file in the folder of the store
 } RunHeader;
@@ -166,14 +167,12 @@ static void print_json_bytes(const char *bytes, int64_t size) {
     }
 }
 
-// The line of one text of the program. The signal of the time limit waits until the line is complete.
+// The line of one text of the program.
 static void print_text(const char *field, const char *bytes, int64_t size) {
-    bool was_held = hold_time_limit();
     printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
-    release_time_limit(was_held);
 }
 
 static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }
@@ -261,6 +260,7 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
+    if (header.search_threads) set_search_threads(header.search_threads);
     set_output(print_output, print_error_output, NULL);
     take_interrupts();
 

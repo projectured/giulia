@@ -86,8 +86,9 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 
 - The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
   page without access ([A full stack](#a-full-stack)).
-- The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it. Its signal ends the call at any instruction. Three kinds of work do not stop half done, so the signal waits for
-  their end (`hold_time_limit`): a search for free memory, the exchange of a question with the server, and a line of the answer. So a call can use the time of one search more than its limit.
+- The time limit counts the processor time of the thread of the call, without the helpers of [a search](memory.md#the-threads-of-a-search), and the time in which all its tasks sleep. The request gives it. Its signal only sets the mark `is_time_over`, and the call ends at its next
+  [check](../compiler/machine-code.md#the-checks) or sleep ([decision 291](../../design/architecture-decisions.md#291-the-time-limit-of-a-run-ends-it-at-a-check)). So no function of the machine and no C function stays half done, and a call can use the time of one such function more than its limit.
+  No `catch` takes this end, and no `finally` runs. A C function without an end never comes to a check, so the signal ends such a call itself after one more second of processor time.
 - A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
 - A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run. What it reads from other files is [an input of its result](#the-inputs-of-a-test).
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
@@ -518,6 +519,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 | Variable | Form | What it does |
 | --- | --- | --- |
 | `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
+| `GIULIA_SEARCH_THREADS` | each run of a function | the largest number of the threads of a search for free memory, from 1 to 64 ([memory.md](memory.md#the-threads-of-a-search)). Another value is an error at the start |
 | `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches at its end ([memory.md](memory.md#the-report-about-the-searches)) |
 | `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` | each run of a function | the first one that exists names the folder for files that nobody needs later: that of `tempdir()`, and the one in which [the folder of a test](#the-files-of-a-test) stands |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
@@ -583,7 +585,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
 | [JoinedType.h](../../../runtime/JoinedType.h) | a part of `Machine.c`: the nearest type above two types that only the run knows, as `typejoin` of Julia |
-| [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia |
+| [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia, and that of a list from a rule, as `promote_typejoin` |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
 | [SymbolText.h](../../../runtime/SymbolText.h) | the classes of the characters in a name and in an operator, and the operators with a sign of ASCII, from the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |

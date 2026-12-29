@@ -1,15 +1,20 @@
-// Takes samples of a run: after each millisecond of processor time of its thread, the list of the calls that wait at this moment. A timer of the system
-// gives a signal, and its handler walks over the calls as the list of a fault does. The code of the program does nothing for this.
+// Takes samples of a run: the list of the calls that wait at this moment. A profile of the time takes one after each millisecond of processor time of its thread. A timer of the system
+// gives a signal, and its handler walks over the calls as the list of a fault does. A profile of the memory takes one when a new value goes over a sample place (`sample_values` of
+// `Machine.c`). The code of the program does nothing for this.
 //
-// A sample stands for the processor time since the last one. So a sample that comes late, as a system with fewer ticks gives it, counts for more.
+// A sample of the time stands for the processor time since the last one. So a sample that comes late, as a system with fewer ticks gives it, counts for more.
 //
 // The machine and a C function have no table. The walk then starts where the program left its code: each entry of the machine keeps the stack pointer of this
 // place. A C function gets such an entry too, but only in a process with samples: the code asks the machine for the address of each C function, and gets the
 // address of its entry.
 
 #include "Samples.h"
+#include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -17,9 +22,6 @@
 #include <ucontext.h>
 #include <unistd.h>
 
-#ifndef sigev_notify_thread_id
-#define sigev_notify_thread_id _sigev_un._tid
-#endif
 
 #define SAMPLE_SIGNAL SIGRTMIN
 enum { SAMPLE_STEP = 1000000 };         // in ns
@@ -82,8 +84,13 @@ __asm__(".pushsection giulia_entries,\"ax\",@progbits\n"
         "\tjmp memmove@PLT\n"
         ".popsection\n");
 
+// With files for the processes: the functions of C that can make a copy of the process, and the ones that a program gets in their place.
+static struct { void *address, *replacement; } copy_functions[2];
+
 static void *find_c_entry(char **table, int64_t slot, const char *library, const char *name) {
     void *address = find_c_function(table, slot, library, name);
+    for (int index = 0; index < 2; index++)
+        if (address == copy_functions[index].address) address = copy_functions[index].replacement;
     unsigned char *entry = slot_entries[slot];
     if (entry && !memcmp(entry + 2, &address, sizeof address)) return entry;
     if (c_entry_size == C_ENTRY_ROOM) fail("the program calls too many C functions for a profile");
@@ -131,8 +138,8 @@ static bool find_code_place(const char **instruction, const char *const **stack,
     return is_program_code(program, *instruction);
 }
 
-// Adds a time to the list with these calls. Gives false when the memory for the lists is full.
-static bool add_time(int64_t time) {
+// Adds a time or bytes to the list with these calls. Gives false when the memory for the lists is full.
+static bool add_amount(int64_t amount) {
     int64_t call_count = calls.count < SAMPLED_CALL_LIMIT ? calls.count : SAMPLED_CALL_LIMIT;
     uint64_t hash = 14695981039346656037u;
     for (int64_t index = 0; index < call_count; index++) {
@@ -145,11 +152,11 @@ static bool add_time(int64_t time) {
     for (; samples->places[place]; place = (place + 1) % PLACE_COUNT) {
         SampledList *list = &samples->lists[samples->places[place] - 1];
         if (list->hash != hash || list->call_count != call_count || memcmp(&samples->calls[list->first_call], calls.calls, call_count * sizeof *calls.calls)) continue;
-        list->time += time;
+        list->amount += amount;
         return true;
     }
     if (samples->list_count == SAMPLED_LIST_ROOM || samples->call_count + call_count > SAMPLED_CALL_ROOM) return false;
-    samples->lists[samples->list_count++] = (SampledList){hash, time, samples->call_count, call_count};
+    samples->lists[samples->list_count++] = (SampledList){hash, amount, samples->call_count, call_count};
     samples->places[place] = (int32_t)samples->list_count;
     memcpy(&samples->calls[samples->call_count], calls.calls, call_count * sizeof *calls.calls);
     samples->call_count += call_count;
@@ -167,9 +174,9 @@ static void take_sample(int number, siginfo_t *information, void *context) {
     const char *const *stack = (const char *const *)registers[REG_RSP];
     enum SampledPart part;
     int64_t time = samples->pending_time + now - start_time;
-    bool is_known = find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, part != PART_CODE, stack) && add_time(time);
+    bool is_known = find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, part != PART_CODE, stack) && add_amount(time);
     if (is_known) samples->part_times[part] += time;
-    else samples->unknown_time += time;
+    else samples->unknown_amount += time;
     samples->sample_count++;
     samples->processor_time += now - start_time;
     samples->pending_time = 0;
@@ -233,4 +240,111 @@ void prepare_samples(Samples *shared_samples) {
     hold_samples(SIGPROF);
     make_c_entries();
     follow_runs(follow_samples);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ the memory
+
+// The machine calls this when it gives a value, so the run left its code at an entry of the machine. The time limit only sets a mark, so it does not end the run
+// while the lists change.
+static void take_value_sample(int64_t bytes) {
+    const char *instruction = NULL;
+    const char *const *stack = __builtin_frame_address(0);
+    enum SampledPart part;
+    const bool is_known = !is_switching && find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, true, stack) && add_amount(bytes);
+    if (!is_known) samples->unknown_amount += bytes;
+    samples->sample_count++;
+}
+
+static void follow_memory(const Program *run_program, bool is_start) {
+    static int64_t bytes_before;
+    char **table = run_program->table;
+    const int64_t bytes = ((const Machine *)table[0])->count_memory(table);
+    if (is_start) {
+        program = run_program;
+        entry_stack = NULL;
+        bytes_before = bytes;
+        is_sampled = true;
+        start_value_samples(table);
+    } else if (is_sampled) {
+        is_sampled = false;
+        end_value_samples(table);
+        samples->taken_bytes += bytes - bytes_before;
+    }
+}
+
+void prepare_memory_samples(Samples *shared_samples, int64_t step) {
+    samples = shared_samples;
+    samples->is_memory = true;
+    prepare_value_samples(step, 1, take_value_sample);
+    follow_runs(follow_memory);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------- the processes of a program
+
+// A server makes copies of its process, and each one can end at any moment, also by a signal. So each process has its samples in a file of its own, which its memory maps, and nobody must write them at
+// an end. A copy that this process makes in the middle of a run goes on with this run, in a new file.
+enum { PROCESS_MEMORY_STEP = 1 << 20 };         // in bytes
+static const char *sample_folder;
+
+static void open_samples(void) {
+    char path[PATH_MAX];
+    int file = -1;
+    // The system can give the number of a process that ended to a new one.
+    for (int number = 1; file < 0; number++) {
+        snprintf(path, sizeof path, "%s/%d-%d", sample_folder, (int)getpid(), number);
+        file = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        if (file < 0 && errno != EEXIST) fail(path);
+    }
+    if (ftruncate(file, sizeof *samples) < 0) fail(path);
+    samples = mmap(NULL, sizeof *samples, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_NORESERVE, file, 0);
+    if (samples == MAP_FAILED) fail(path);
+    close(file);
+    samples->list_place = offsetof(Samples, lists);
+    samples->call_place = offsetof(Samples, calls);
+}
+
+// In a new copy of the process, inside of a run. It has no timer, and its first sample place must not be the one of the first process.
+static void follow_copy(void) {
+    const bool is_memory = samples->is_memory;
+    const int error = errno;
+    munmap(samples, sizeof *samples);
+    open_samples();
+    samples->is_memory = is_memory;
+    if (is_sampled && is_memory) {
+        end_value_samples(program->table);
+        prepare_value_samples(PROCESS_MEMORY_STEP, (uint64_t)getpid(), take_value_sample);
+        start_value_samples(program->table);
+    } else if (is_sampled) {
+        start_samples(program);
+    }
+    errno = error;
+}
+
+static int fork_with_samples(void) {
+    int copy = fork();
+    if (copy == 0) follow_copy();
+    return copy;
+}
+
+static long call_system_with_samples(long number, long first, long second, long third, long fourth, long fifth, long sixth) {
+    long result = syscall(number, first, second, third, fourth, fifth, sixth);
+    if (number == SYS_clone3 && result == 0) follow_copy();
+    return result;
+}
+
+void sample_processes(const char *folder, bool is_memory) {
+    sample_folder = folder;
+    open_samples();
+    if (is_memory) {
+        prepare_memory_samples(samples, PROCESS_MEMORY_STEP);
+        make_c_entries();
+    } else {
+        prepare_samples(samples);
+    }
+    void *library = dlopen("libc.so.6", RTLD_LAZY);
+    if (!library) fail("cannot open the C library");
+    copy_functions[0].address = dlsym(library, "fork");
+    copy_functions[0].replacement = (void *)fork_with_samples;
+    copy_functions[1].address = dlsym(library, "syscall");
+    copy_functions[1].replacement = (void *)call_system_with_samples;
 }

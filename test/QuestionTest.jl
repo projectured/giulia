@@ -248,10 +248,10 @@ end
     check_edit("function measure(shape::Square)\n    return shape.size + 2\nend\n", [], ["measure(Square)"])
     # The list for a call with one value reads whether the second argument has a default value. It stays equal, so no caller is checked again.
     check_edit("function measure(shape::Circle, factor::Int)\n    return shape.size + factor\nend\n", ["measure(Any)", "measure(Shape)"], ["measure(Circle, Int)"])
-    # A new method can change each list of its name. The list for a `Shape` stays equal.
-    check_edit("function measure(label::Label)\n    return 3\nend\n", ["measure(Any)", "measure(Shape)"], ["can_measure(Any)", "measure(Label)", "measure_any(Any)"])
+    # A new method can change each list of its name. The list for a `Shape` stays equal. The body of `measure_any` reads no list, but only that the run can select a method for its call.
+    check_edit("function measure(label::Label)\n    return 3\nend\n", ["measure(Any)", "measure(Shape)"], ["can_measure(Any)", "measure(Label)"])
     check_edit("function draw(shape::Circle; size::Int = 1)\n    return size\nend\n", ["draw()", "draw(Any)", "draw(Any; size::Int)"],
-               ["draw(Circle)", "draw(Circle; size::Int)", "draw_all(Vector{Any})", "draw_any(Any)", "spread draw(Tuple)"])
+               ["draw(Circle)", "draw(Circle; size::Int)", "draw_all(Vector{Any})"])
     check_edit("struct Line <: Shape\n    size::Int\nend\n", [], [])
     # A `Square` is no `Shape` now. The selection of the call in `measure_shape` reads the list, and its result stays an `Int`. So the body of `measure_shape` keeps its answer.
     get_list(call) = split(Compiler.ask(program, Compiler.ASK_POSSIBLE_METHODS, Compiler.get_number!(program.names, call)), '\n')
@@ -259,6 +259,36 @@ end
     check_edit("struct Square\n    size::Int\nend\n", ["measure(Shape)"], ["measure(Square)"])
     @test get_list("measure(Shape)") == ["measure(Circle)"]
     @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
+end
+
+@testset "the bodies with the same call share the answer whether the run can select its method" begin
+    program = Compiler.make_program()
+    text = OPEN_CALLS * "function measure_other(value::Any)\n    return measure(value)\nend\n"
+    "The error that the body in a slot has, or an empty text."
+    function find_body_error(program, slot)
+        answer = Compiler.ask(program, Compiler.ASK_BODY, Compiler.get_number!(program.names, slot))
+        return occursin("only the run knows whether measure(Any) fits measure(Tuple{Int,Int})", answer)
+    end
+    callers = ["measure_any(Any)", "measure_other(Any)"]
+    edit_program!(program, text)
+    checked = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_TUPLE_OBSTACLE]
+    @test count(==("measure(Any)"), checked) == 1
+    @test !any(slot -> find_body_error(program, slot), callers)
+    # A method for a tuple refuses each call with a value that can be one, and the next edit takes the error away again.
+    with_tuple = "function measure(parts::Tuple{Int, Int})\n    return parts[1]\nend\n"
+    computed = edit_program!(program, with_tuple)
+    @test computed(Compiler.ASK_TUPLE_OBSTACLE) == Set(["measure(Any)"])
+    @test all(slot -> find_body_error(program, slot), callers)
+    # The body with this error still counts as a caller of `measure`.
+    questions = Compiler.list_name_questions!(program, Compiler.get_number!(program.names, "measure"))
+    readers = Set(get_name(program, program.questions[reader]) for question in questions for reader in Compiler.load_readers!(program, question))
+    @test issubset(callers, readers)
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "measure(Tuple{Int,Int})"), "")
+    Compiler.update_program!(program)
+    @test !any(slot -> find_body_error(program, slot), callers)
+    # An edit of the body of a method that can fit computes no answer about the selection again.
+    computed = edit_program!(program, "function measure(shape::Square)\n    return shape.size + 3\nend\n")
+    @test isempty(computed(Compiler.ASK_TUPLE_OBSTACLE))
 end
 
 @testset "the search for the callers of a function goes through the lists of the methods that can fit a call" begin

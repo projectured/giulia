@@ -17,6 +17,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
+
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
 
@@ -749,6 +753,7 @@ typedef struct Machine {
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
     // values of open types, with the `types` of `convert_value`. When a field has no value, the value `nothing` stands behind them. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // For a list from a rule whose elements only the run knows, `collect_values` gets the type of an empty list as a negative number, and the array with the elements as `values`.
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
@@ -968,8 +973,7 @@ bool was_stack_full(void);
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
-bool hold_time_limit(void);
-void release_time_limit(bool was_held);
+_Noreturn void end_at_time_limit(void);
 struct pollfd;
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count);
 
@@ -990,6 +994,9 @@ void hold_touched_values(char **table, const TouchedList *list);
 const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
+void set_search_threads(int64_t count);
+void note_copy(void);
+int64_t get_search_threads(void);
 void set_value_print(PrintValue *print_value);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
@@ -1027,6 +1034,7 @@ extern TaskLine main_tasks;
 extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
+extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
 void use_test_clock(bool is_test);
 void note_outside_use(void);
 bool was_outside_used(void);
@@ -1103,6 +1111,7 @@ int64_t get_task_type(const TaskLine *tasks);
 void note_task_failure(char **table, Task *task);
 void stop_at_check(char **table);
 char *make_interrupt(char **table);
+void ask_for_check(void);
 void ask_for_stop(void);
 bool has_stop_ended_run(void);
 char *call_function_value(char **table, char *function);
@@ -1181,6 +1190,9 @@ typedef struct {
 
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes));
+void start_value_samples(char **table);
+void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.

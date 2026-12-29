@@ -67,12 +67,12 @@ static char *make_whole_path(char *path) {
     return result;
 }
 
-// The file of `build` is its third word that is not a part of an option. The options `--safety <level>`, `--processor <name>` and `--small` can stand at
-// each place after the command.
+// The file of `build` is its third word that is not a part of an option. The options `--safety <level>`, `--processor <name>`,
+// `--search-threads <number>` and `--small` can stand at each place after the command.
 static void make_build_path_whole(int argument_count, char **arguments) {
     int count = 0;
     for (int index = 1; index < argument_count; index++) {
-        if (strcmp(arguments[index], "--safety") == 0 || strcmp(arguments[index], "--processor") == 0) {
+        if (strcmp(arguments[index], "--safety") == 0 || strcmp(arguments[index], "--processor") == 0 || strcmp(arguments[index], "--search-threads") == 0) {
             index++;
         } else if (strcmp(arguments[index], "--small") != 0 && ++count == 3) {
             arguments[index] = make_whole_path(arguments[index]);
@@ -124,7 +124,12 @@ static void send_bytes(int connection, const void *bytes, size_t size) {
 }
 
 int run_client(int argument_count, char **arguments) {
-    if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
+    if (argument_count == 3 && strcmp(arguments[0], "save") == 0) arguments[2] = make_whole_path(arguments[2]);
+    if (argument_count >= 3 && strcmp(arguments[0], "write-seed") == 0) arguments[2] = make_whole_path(arguments[2]);
+    // `giulia profile <samples>`, where no name of a function stands behind the folder.
+    if (argument_count == 2 || (argument_count == 3 && strcmp(arguments[2], "--all") == 0)) {
+        if (strcmp(arguments[0], "profile") == 0) arguments[1] = make_whole_path(arguments[1]);
+    }
     if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
     if (argument_count > 1 && (strcmp(arguments[0], "load") == 0 || strcmp(arguments[0], "explain-fault") == 0)) arguments[1] = make_whole_path(arguments[1]);
     if (argument_count == 3 && strcmp(arguments[0], "branch-settings") == 0) make_setting_path_whole(&arguments[2]);

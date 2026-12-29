@@ -84,4 +84,5 @@ Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much o
 - **While the tests run, the garbage of the reads stays.** The holder can search only when no process shares its memory. All tests ran for 133 s, 1,103 reads came, and the holder had 2,450 MB at the end. It was so before for a holder
   whose request runs long. The limit counts when the holder takes its place.
 - **A repeated request spends its time so:** 26 % in the walk over the 123,000 names that the test reaches, 42 % in the names of these functions for the report of an error (`make_run_names`), and the rest in the run and its start. 39 % of all
-  samples are in the system, which copies the pages that the request writes: 372,000 pages, a third of them in `find_answer!`. It wrote `is_open` into each question, also into one with a valid answer. Now it does not.
+  samples are in the system, which copies the pages that the request writes: 372,000 pages, a third of them in `find_answer!`. It wrote `is_open` into each question, also into one with a valid answer. Now it does not: the branch with the build that sorts only its new records has this change
+  too, and its form stays. The numbers in the table are from before this change.
