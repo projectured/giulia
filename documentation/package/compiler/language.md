@@ -1389,6 +1389,12 @@ when they are one closure of the text with the same values of its variables and 
 `make(1) === make("a")` is `true` for `make(value::T) where {T}` that returns `other -> other + 1`, and `false` when it returns `() -> T[]`. A struct with a type parameter, such as `struct Held{F}` with the field `test::F`, takes the exact
 type of a closure: `Held(value -> value < limit)` holds the variables of the closure in itself.
 
+**A type that names a closure can be two types here and one in Julia.** Two machine codes of a method give its closures two types. `===` of two types knows that they are one, and these places do not:
+
+- the selection of a method: `f(a::F, b::F) where {F}` does not take `make(1)` and `make("a")`;
+- `value isa F`, `S <: T` and `typeof(a) <: typeof(b)` for two such types give `false`, and Julia gives `true`;
+- `[make(1), make("a")]` is a `Vector{Function}`, and Julia gives an array of the type of the closure.
+
 **The result of a call of a value:**
 
 - **When the compiler knows the function,** the result has its type. This is so for `add = x -> x + 1` and then `add(1)`, or for `measure = width` and then `measure(box)`.

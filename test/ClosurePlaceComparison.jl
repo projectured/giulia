@@ -22,13 +22,24 @@ const CLOSURE_PAIR_DEFINITIONS = """
     function hide(value)::Any
         return value
     end
+    # Two values that are the same must have one number. Two other values can have one number too, but in Julia they seldom do.
+    function tell_numbers(is_same::Bool, have_one::Bool)::String
+        if is_same == have_one
+            return "right"
+        end
+        if have_one
+            return "one number"
+        end
+        return "two numbers"
+    end
     function tell_same(first, second)::String
         names = Dict{Any, Int}()
         names[first] = 1
         names[second] = 2
         items = Set{Any}()
         push!(items, first)
-        return string(first === second, second === first, first == second, isequal(first, second), objectid(first) == objectid(second), hash(first) == hash(second), " ", length(names), names[first],
+        return string(first === second, second === first, first == second, isequal(first, second), " ", tell_numbers(first === second, objectid(first) == objectid(second)), " ",
+                      tell_numbers(isequal(first, second), hash(first) == hash(second)), " ", length(names), names[first],
                       second in items, " ", (first, 1) === (second, 1), HeldAny(first, 1) === HeldAny(second, 1))
     end
     """
@@ -49,10 +60,10 @@ function make_closure_method(random, name)
            "function through_$name(first, second)\n return $name(first, second)\nend\n"
 end
 
-"A call of the method with an index, whose arguments can be closures of the methods before it."
-function make_closure_call(random, index)
+"A call of the method with an index, whose arguments can be closures of the methods before it. An argument of such a call is a plain value, because the language has at most 8 types inside each other."
+function make_closure_call(random, index; is_argument = false)
     values = map(1:2) do _
-        value = index > 1 && rand(random) < 0.2 ? make_closure_call(random, rand(random, 1:index-1)) : rand(random, CLOSURE_VALUES)
+        value = !is_argument && index > 1 && rand(random) < 0.3 ? make_closure_call(random, rand(random, 1:index-1); is_argument = true) : rand(random, CLOSURE_VALUES)
         rand(random) < 0.4 ? "hide($value)" : value
     end
     return "$(rand(random) < 0.2 ? "through_" : "")make_$index($(join(values, ", ")))"
@@ -67,7 +78,8 @@ function change_closure_call(random, call)
     return rand(random) < 0.3 ? replace(changed, Regex("(?<=[( ])$old(?=[,)])") => rand(random, CLOSURE_VALUES); count = 1) : String(changed)
 end
 
-"The pairs of closures of `count` random methods whose comparison is not that of stock Julia. The language refuses two types of closures that only their values tell apart."
+"The pairs of closures of `count` random methods whose comparison is not that of stock Julia. The language refuses two types of closures that only their values tell apart. `one_number` counts the
+other pairs of closures that are not the same and have one `objectid` or one `hash`."
 function compare_closure_pairs(random, count)
     definitions = CLOSURE_PAIR_DEFINITIONS * join(make_closure_method(random, "make_$index") for index in 1:count)
     pairs = map(1:10count) do _
@@ -75,7 +87,7 @@ function compare_closure_pairs(random, count)
         (call, rand(random) < 0.8 ? change_closure_call(random, call) : make_closure_call(random, rand(random, 1:count)))
     end
     write_run(index, text) = "function run_$index(text::String)::String\n return $text\nend\n"
-    results = [text for (first, second) in pairs for text in ("tell_same($first, $second)", "string($first === $second, $first !== $second, $first == $second, objectid($first) == objectid($second))",
+    results = [text for (first, second) in pairs for text in ("tell_same($first, $second)", "string($first === $second, $first !== $second, $first == $second, tell_numbers($first === $second, objectid($first) == objectid($second)))",
                                                               "string(typeof($first) === typeof($second), typeof(hide($first)) === typeof(hide($second)))")]
     text = definitions * join(write_run(index, result) for (index, result) in enumerate(results))
     refused = find_errors(ask_about(CLOSURE_PAIR_LIBRARY * text))
@@ -83,10 +95,12 @@ function compare_closure_pairs(random, count)
         foreach(((slot, _, message),) -> println("$slot: $message"), refused)
         return (; different = length(refused), compared = 0)
     end
-    not_yet, different = 0, 0
+    not_yet, one_number, different = 0, 0, 0
     for ((name, _), expected, result) in find_differences(text, ["run_$index" => "" for index in eachindex(results)]; known_text = CLOSURE_PAIR_LIBRARY)
         if contains(result.text, "a comparison of the types of two closures")
             not_yet += 1
+        elseif replace(result.text, "one number" => "right") == expected[2]
+            one_number += 1
         else
             different += 1
             call = results[parse(Int, chopprefix(name, "run_"))]
@@ -94,5 +108,5 @@ function compare_closure_pairs(random, count)
                     join(found.match for found in eachmatch(r"^function (make_\d+)\(.*?^end\n"ms, definitions) if contains(call, "$(found[1])(")))
         end
     end
-    return (; different, compared = length(results), not_yet)
+    return (; different, compared = length(results), not_yet, one_number)
 end

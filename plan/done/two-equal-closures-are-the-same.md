@@ -1,6 +1,6 @@
 # Two equal closures are the same
 
-> **Status (2026-12-29):** the owner approved way B on the same day ("I agree with B now and later A if needed"), on a branch, with no land. Way A has no word yet.
+> **Status (2026-12-29):** way B is built. The owner approved it on this day ("I agree with B now and later A if needed"), and then its land ("Land all and push"). Way A has no word yet.
 > The details below are proposals of the assistant.
 
 ## 1. The goal
@@ -49,7 +49,7 @@ The types stay as they are, and the comparison changes. So no name of a type, no
 - **The machine code** gives `false` for two different exact types today. For two types with one place, it asks the run process.
 - **`typeof`.** Two types of one place are the same when the types of all captured values are known and equal, and the used type parameters too. When the compiler and the run can not
   know it, because a variable has an open type, the comparison of the two types ends the run with a message, as `isbitstype` does for such a type today. It never gives a wrong answer.
-- **What stays:** a method `f(a::F, b::F) where {F}` still sees two types. It is so on `main` too.
+- **What stays:** a method `f(a::F, b::F) where {F}` still sees two types. It is so on `main` too. A probe of 17 cases with stock Julia found three more places: `value isa F`, `S <: T` and the type of `[a, b]`.
 
 **A value that is no closure must not get slower.** The new path starts only after the two type numbers differ.
 
@@ -63,8 +63,9 @@ The types stay as they are, and the comparison changes. So no name of a type, no
   parameters has only the types. It ends the run with a message when a variable has an open type, also for two equal type numbers, because Julia can have two types there.
 - [x] 5. A random comparison `closures` with stock Julia: `===`, `isequal`, `hash`, and the keys of a `Dict` and a `Set`, for closures from exact codes and from general ones.
 - [x] 6. The documents: the guide of the language, the description of a type, and decision 314.
-- [ ] 7. The measures: the exact rows against `main`, and a row for `===` of values that are no closures.
-- [ ] 8. The merge of `main` after the common land, and then the seed. The question of the land.
+- [x] 7. The measures. The instructions of one comparison, `main` and then this branch: two numbers 30 and 17, two texts 61 and 49, two small structs 136 and 127, two tuples 322 and 301, two types 112 and 92,
+  `typeof(a) === typeof(b)` 15 and 18, `objectid` of a small struct 244 and 249. Two closures of two codes need 340 to 726, and two structs with such closures 832. `main` gave a wrong answer there. The exact rows of the repository are those of the joined land.
+- [x] 8. The merge of `main` with the common land. The owner gave the word for the land on 2026-12-29, together with the other branches of the language. They land as one branch, `language-joined`, with one seed.
 
 **What the work found:**
 
@@ -72,6 +73,8 @@ The types stay as they are, and the comparison changes. So no name of a type, no
 - **A type as a value** is compared by the mark too. When both types are known and one of them has no mark, the code compares two addresses as before.
 - **Two equal types can have one `objectid` with a third one:** the `objectid` of the type of a closure comes only from its place, because one code can know a type of a variable that another code does not know.
 - **A type parameter that stands only in an argument, in the result or in a default of a closure** ends the run in a general code. The language does not have it yet, so no answer is wrong there.
+- **Two closures that are not the same can have one `objectid`,** for the same reason. The comparison `closures` counts them: 8 of 14,400 comparisons. Each answer of `===`, `isequal`, a `Dict` and a `Set` was that of Julia.
+- **A walk over a tuple in the function of `===`** cost each other comparison a frame of the stack. It has a function of its own now.
 - **For the exact codes on top of it:** each method that can have an exact code then needs a place for its closures, also one without a written type parameter (`has_closure_place`). Then the rule "a method that makes a closure runs its general code" of decision 299 can go away.
 
 ## 5. Later: way A, the type of Julia
