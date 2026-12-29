@@ -1,6 +1,6 @@
 # A build copies what did not change
 
-> **Status (2026-12-29):** approved by the owner on the same day: the plan, step 1, and the store as the only source of a build. Step 1 starts when the branch `six-gaps` is on `main`. Steps 2 to 4 each start and land only with the word of the owner.
+> **Status (2026-12-29):** approved by the owner on the same day: the plan, step 1, and the store as the only source of a build. Step 1 is done, and both of its limits hold. Steps 2 to 4 each start and land only with the word of the owner.
 > The details below are proposals of the assistant. Those of [section 3.1](#31-what-the-store-keeps) came after the approval.
 
 ## 1. The goal
@@ -112,9 +112,42 @@ Calculated from the table in section 2, not measured:
 
 Each step lands alone, after its own word of the owner, and step 1 does not land.
 
-- [ ] **Step 1: the probe.** Two numbers:
+- [x] **Step 1: the probe.** Two numbers:
   how many edits keep the list or only add to it, for 100 edits of one function in the whole editor and for the last 150 commits of the compiler and the server, from the lists in the files that today's `build` makes; and the time to ask each of the 137,291 functions whether its answer changed.
   *Done when* the plan has both numbers. If less than half of the edits of one function keep or only extend the list, or if the question needs more than 1.5 s, the plan goes back to the owner.
+  - **Changed on 2026-12-29:** the commits of the compiler and the server are sorted by their text, and not loaded. The server is not an executable of `build`, so it has no list of its own to compare. The edits of the whole editor give the exact check of the rule.
+  - **Done: the real edits.** The last 120 commits of ProjecturEd and the last 150 commits of the compiler and the server, without merges. The table counts each function whose body changed and whose head stayed. A script compares the names of the calls before and after:
+
+    | What the edit does with the calls of the function | ProjecturEd, 627 bodies | Compiler and server, 966 bodies |
+    | --- | --- | --- |
+    | the same calls | 38 % | 38 % |
+    | only more calls | 12 % | 38 % |
+    | removes a call of a function that has other uses | 14 % | 18 % |
+    | calls a new constructor | 7 % | 1 % |
+    | removes a call of a function that the same commit renames or deletes | 29 % | 5 % |
+    | removes the last call of a function that stays | 0 % | 0.3 % |
+
+    106 of the 184 edits with a renamed or deleted function are in one commit of ProjecturEd. The script sees only names. It does not see a new open call, a new type of a result, or which function is the reason of another one.
+  - **Done: 100 edits in the whole editor**, 20 of each kind, each in one function that a script chose with a fixed seed, and a longer function more often. After each edit the server searched the 124,480 entries of the list again, and a script
+    compared the result with the rule of [section 3.2](#32-when-the-list-of-the-functions-stays).
+
+    | The edit | The list stays | The list only grows | A new search |
+    | --- | --- | --- | --- |
+    | another text or number | 20 | 0 | 0 |
+    | a new function and a call of it | 0 | 20 | 0 |
+    | one more call, with the arguments of the function | 16 | 1 | 3 |
+    | a call less | 13 | 0 | 7 |
+    | a call replaced by one of a random function | 5 | 0 | 15 |
+    | **all** | **54** | **21** | **25** |
+
+    **The rule was right each time:** in all 75 edits without a new search, the list of the rule and that of the complete search had the same entries. 45 more edits of a random call had an error, and the server refused them.
+  - **The causes of the 25 new searches:** the edit removed the only reason of an entry (10), it added a new open call (9), or both (6). In 24 of them the new list differs by one to eight entries, and no type is new or gone. In the last one, 997 entries differ.
+    In only 1 of the 16 edits that removed a reason, the entry stayed in the list, because another function names it too. So a second reason for each entry would save almost no search.
+  - **With the shares of the real edits:** about 55 % of the edits of ProjecturEd and about 80 % of those of the compiler and the server keep or only extend the list. This is calculated: each edit with a new constructor or a renamed function counts as a new search. A replaced call
+    of a real edit is less harsh than one of a random function, so these shares are more likely too low.
+  - **Done: the time of the question.** The server asks each of the 136,229 entries whether its answer changed in **0.67 s**: 0.2 s to load the names of the entries, and 0.47 s for the answers. The whole request needs 0.8 s. Seven runs gave nearly the same times, three of them after a new function,
+    in a job with 3 processors on a computer with other work. The store had the answers of a usual build with the same compiler. Without them, after a change of the compiler, the question needs 16 to 18 s.
+  - **Both limits hold:** 75 of 100 edits need no new search, and the question needs less than 1.5 s. The numbers of [section 4](#4-what-it-gives) stay as they are.
 - [ ] **Step 2: the table of the kept builds, the new order, and the texts and names that stay.** *Done when* a build after another body needs at most 5.7 s in the measure of section 2.
 - [ ] **Step 3: the list that stays or grows.** *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
@@ -166,4 +199,6 @@ Until then, B helps each person who needs the file only on this computer.
 
 - **A wrong rule for the list gives a file without a function that it needs.** The run then ends with an error at this call. The comparison with the complete build is the guard, and it runs each night.
 - **The branch `new-code-in-a-program` changes the same files** (`Build.gl`, `Collect.gl`, `Store.gl`), and both change the form of the store. The two sessions agree on the tables before the first of them lands, so that the form changes one time.
+  - Agreed on 2026-12-29: each branch has a table of its own, `builds` there and the kept builds here. A program that compiles new code reads no list of the file, so the new order in the file does not matter to it.
+  - **A rule for step 2:** the number of a build in `builds` is a hash of the bytes of the file. The build computes it after all parts are in place, and never takes it from a kept build.
 - **The numbers have an error.** Other programs used the computer at the same time, and the parts come from samples of one build.

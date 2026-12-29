@@ -1643,8 +1643,34 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
 
-- [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
-- [ ] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
+- [x] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
+  - [x] **The library:** `library/monitor.gl` has `FolderMonitor` with `wait`, `take!`, `isopen` and `close`, and `FileEvent` ([library.md](../../documentation/package/library/library.md#watched-folders)). `inotify_init1` and `inotify_add_watch` are calls of the C library, as for
+    the connections ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)), so `call_system` gets none of the two names above, and the part needs no new seed.
+  - [x] **All monitors of a program share one open file of `inotify`,** which a line at the start of the program gives them, as the line for the log: `with(WATCH_PLACE => make_watch_place()) do` ([decision 306](../../documentation/design/architecture-decisions.md#306-all-monitors-of-a-program-share-one-open-file-which-its-start-gives-them)). The owner approved it on 2026-12-29. Linux gives a user 128 of these files at one time, the sum over all
+    programs, and the explorer of the editor watches the opened folder and each folder shown in it. With one file for each monitor, a folder with 160 folders in it takes all of them, and no other program of the person gets a watch any more. Without the line, each monitor has a file of its own.
+    *Rejected:* the list of the monitors in the run process, which needs no line, but new code in C, a new seed, and bytes in each executable.
+  - [x] **One task at a time reads the file for all monitors,** and it waits for a second number of this file. The end of a monitor closes this number, so the task wakes up and the file stays open. No task runs in the background, so a monitor in an instance can wait for the next request.
+  - [x] **A fact of stock Julia:** it reads the changes only while a task waits. So Linux joins equal changes that follow each other in the same way for both, and the test needs no wait for a time.
+  - [x] **The tests:** [MonitorTest.jl](../../test/MonitorTest.jl) runs six cases in Giulia and in stock Julia and compares each line: 19 actions in a folder, one of them with 300 new files, the changes of the watched file or folder itself, the end of a monitor while three tasks wait, four monitors with a task for each, two of them of one folder,
+    and the exceptions. The cases with several monitors run with and without a shared place. 200 watched folders use one file of `inotify`. A monitor in an instance gets the changes between two requests, and an executable writes the changes of a folder.
+- [x] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
+  - [x] **The library:** `library/pipe.gl` has the code that the pipe of a program and a connection share, `library/address.gl` the addresses, and `library/socket.gl` the servers, the connections and the search for the address of a name
+    ([library.md](../../documentation/package/library/library.md#connections)). `getpeername`, `nagle` and `quickack` came with them, because a server of the editor uses them.
+  - [x] **A change of the design:** the connections are code of the library, and `call_system` gets none of the seven names above ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)). So an executable
+    that opens no connection has no code for one, and the part needs no new seed.
+  - [x] **A fact of stock Julia:** `close` waits until the writes of other tasks end. The pipes of part 2 closed at once and lost these bytes. Now both wait.
+  - [x] **The tests:** [SocketTest.jl](../../test/SocketTest.jl) runs seven cases in Giulia and in stock Julia and compares each line: the bytes, the states, the prints and the exceptions. It also has 1,200 random addresses, the text of each error of Linux, a server and a client in an instance, and two
+    executables beside a script of stock Julia.
+  - [x] **The numbers,** on the computer of the owner on 2026-12-29. The time is the median of three runs of [the program of the test](../../test/SocketTest.jl): two tasks send each other 100 MB at the same time, through a port and then through a path, 400 MB in total.
+
+    | Measure | Before | Now | Julia |
+    |---|---|---|---|
+    | the time to send the 400 MB and to add up the bytes | | 354 ms | 300 ms |
+    | an executable that connects to a port, sends a line and reads the answer | | 406 kB | |
+    | the same with the search for the name of a computer | | 527 kB | |
+    | an executable that prints a text | 353 kB | 353 kB | |
+    | an executable that reads a file | 453 kB | 458 kB | |
+    | an executable that runs a program and reads its text | 557 kB | 566 kB | |
 - [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:
 
 | Measure | Limit | Julia |

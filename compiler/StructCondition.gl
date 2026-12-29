@@ -102,8 +102,10 @@ function check_held_reads!(checker::FunctionChecker, node::Node)::Int
     program = checker.program
     if node.kind == NODE_NAME && node.target != 0
         return HELD_VALUE
-    elseif node.kind == NODE_NONE
-        # The object of an index, for its `end`. The check of the index says what is wrong with its object.
+    elseif node.kind == NODE_KEPT && length(node.children) == 1
+        return check_held_reads!(checker, node.children[1])
+    elseif node.kind == NODE_NONE || node.kind == NODE_KEPT
+        # The object of an index, for its `end`, or the second use of a value. The check of the index, and that of the first use, say what is wrong with it.
         if !can_change(program, node.type)
             return HELD_NOTHING
         end

@@ -94,8 +94,9 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// The names of the language in the place of a type number before the types in braces. No type has the number 0 or 1.
-enum { FAMILY_VECTOR, FAMILY_ABSTRACT_ARRAY };
+// The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
+// `TypeMatch.h` has -1 and -2.
+enum { FAMILY_VECTOR = 0, FAMILY_ABSTRACT_ARRAY = -3 };
 
 // The types in the braces of a type of the program, such as `Box{Int}`, of a type that leaves the elements of an array open, such as `Vector{<:Item}`, and of an abstract type of the
 // arrays, such as `AbstractVector{Item}`, which is `AbstractArray{Item,1}`.
