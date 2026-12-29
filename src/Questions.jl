@@ -117,7 +117,7 @@ function find_answered_slots!(questions::Questions, previous::Program)
         append!(slots, (program.names.texts[Compiler.get_constant_name(program, name)] for name in names if is_constant(name)))
     end
     empty!(program.answered)
-    empty!(program.asked)
+    Compiler.empty_asked!(program)
     questions.listed = questions.known
     return slots
 end

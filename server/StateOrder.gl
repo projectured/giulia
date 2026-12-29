@@ -55,22 +55,22 @@ function order_records!(program::Program)::Vector{Int}
     end
     found = ReaderPair[]
     mark = start_mark!(program)
-    open = copy(program.asked)
+    open = Int[]
+    for number in program.asked
+        add_open_question!(open, program, number, mark)
+    end
     while length(open) > 0
         number = pop!(open)
-        if program.worker.question_marks[number] != mark && needs_place(program.order_marks, number)
-            program.worker.question_marks[number] = mark
-            if has_new_record(program, number)
-                program.order_marks[number] = UInt8(MARK_RECORDED)
-                push!(found, make_name_pair!(program, number))
-            end
-            load_reads!(program, number)
-            reads = program.questions[number].reads
-            index = 1
-            while index < length(reads)
-                push!(open, reads[index])
-                index = index + 2
-            end
+        if has_new_record(program, number)
+            program.order_marks[number] = UInt8(MARK_RECORDED)
+            push!(found, make_name_pair!(program, number))
+        end
+        load_reads!(program, number)
+        reads = program.questions[number].reads
+        index = 1
+        while index < length(reads)
+            add_open_question!(open, program, reads[index], mark)
+            index = index + 2
         end
     end
     order = Int[]
@@ -78,6 +78,14 @@ function order_records!(program::Program)::Vector{Int}
         push!(order, pair.reader)
     end
     return order
+end
+
+# Let the walk over the new records look at a question later, one time for each question.
+function add_open_question!(open::Vector{Int}, program::Program, number::Int, mark::Int)
+    if program.worker.question_marks[number] != mark && needs_place(program.order_marks, number)
+        program.worker.question_marks[number] = mark
+        push!(open, number)
+    end
 end
 
 # Whether an answer has a record that the store does not have.
@@ -115,7 +123,9 @@ function place_new_answers!(order::StateOrder, program::Program)
         end
     end
     for place in (order.asked_count + 1):length(program.asked)
-        add_needed_question!(needed, order, program, program.asked[place])
+        number = program.asked[place]
+        program.is_asked[number] = UInt8(0)
+        add_needed_question!(needed, order, program, number)
     end
     order.asked_count = length(program.asked)
     for pair in sort_pairs!(needed, copy(needed), length(needed))
@@ -144,23 +154,35 @@ function make_name_pair!(program::Program, number::Int)
     return ReaderPair(place * KIND_ROOM + question.kind, number)
 end
 
-# Give a place to a question and to all that it reads, in the order in which it read them. Only a question that needs a place gets one.
+# Give a place to a question and to all that it reads, in the order in which it read them. Only a question that needs a place gets one. The walk goes into a read at once and comes back for the
+# next one, so `open` has only the questions on the way from the first one to this one. A list of all reads that wait would have a question many times, and more than 0.5 GB for a large program.
 function place_question!(order::StateOrder, program::Program, first::Int)
+    if !needs_place(order.marks, first)
+        return
+    end
     open = [first]
+    indices = [1]                            # for each of them, the next of its reads
+    add_place!(order, program, first)
     while length(open) > 0
-        number = pop!(open)
-        if needs_place(order.marks, number)
-            order.marks[number] = UInt8(MARK_PLACED)
-            push!(order.numbers, number)
-            load_reads!(program, number)
-            reads = program.questions[number].reads
-            index = length(reads) - 1
-            while index > 0
-                if needs_place(order.marks, reads[index])
-                    push!(open, reads[index])
-                end
-                index = index - 2
-            end
+        reads = program.questions[open[length(open)]].reads
+        index = pop!(indices)
+        while index < length(reads) && !needs_place(order.marks, reads[index])
+            index = index + 2
+        end
+        if index < length(reads)
+            push!(indices, index + 2)
+            push!(open, reads[index])
+            push!(indices, 1)
+            add_place!(order, program, reads[index])
+        else
+            pop!(open)
         end
     end
+end
+
+# Give the next place to a question. Its reads are then in the memory.
+function add_place!(order::StateOrder, program::Program, number::Int)
+    order.marks[number] = UInt8(MARK_PLACED)
+    push!(order.numbers, number)
+    load_reads!(program, number)
 end
