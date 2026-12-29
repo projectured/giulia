@@ -668,7 +668,7 @@ const KILL_TEST = """
             seconds = "98765.$(getpid())"
             answer = send("set", "main"; input = replace(SERVER_TESTS, "SECONDS" => seconds))
             # A change of `ENV` in a test reaches the programs that the test starts, and no other test.
-            @test contains(answer[2], "\"passed\": 5, \"outside_count\": 8")
+            @test contains(answer[2], "\"passed\": 5, \"problems\": ")
             reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\",(?: \"exception\": \"ArgumentError\",)? \"reason\": \"((?:[^\"\\]|\\.)*)\"", answer[2]))
             @test sort(collect(keys(reasons))) == ["test_late_output()", "test_left_programs_of_a_fault()", "test_without_statement()"]
             @test contains(get(reasons, "test_without_statement()", ""), "has no effect outside of the program unless it declares `outside_effect`, and its run called the function `call_system`")

@@ -157,7 +157,8 @@ end
         end
     end
 
-    # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file.
+    # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file. The
+    # stack of this test was full, so its result holds for one run, and each edit runs the test.
     @testset "a request that runs its tests" begin
         with_followed_store() do followed
             folder, go, flag = followed.folder, joinpath(followed.folder, "go"), joinpath(followed.folder, "flag")
@@ -168,8 +169,17 @@ end
                     return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
                 end
 
+                function dig(depth::Int)::Int
+                    return depth - dig(depth + 1)
+                end
+
                 function test_wait()
                     declares(outside_effect)
+                    try
+                        dig(1)
+                    catch exception
+                        depth = 0
+                    end
                     while !has_file("$go")
                         ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
                     end
