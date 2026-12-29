@@ -68,3 +68,20 @@ this store need about 6 GB. Above the limit nothing fails: the old holder stays,
 - **The tests:** four in [HolderTest.jl](../../test/HolderTest.jl) for the kept answers, the limit, a test that runs while other requests and an edit come, and two requests at the same time. The kills before
   a system call have the new holder too. A test that reaches 700 functions of one line has fewer than 1,000 new answers, so the programs of the tests have 1,000 functions for each test. The file is at 89 % of its limit.
 - **The first build of the compiler in the exact measures waits up to 600 s,** because 30 s are not enough on a machine with much other work.
+
+## The numbers of step 2
+
+Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much other work. The compiler was new to the store, so the first request also checked the program and compiled 123,263 functions.
+
+| The request | Time |
+| --- | --- |
+| one navigator test, the first request with a new holder and all code in the store | 5.9 to 18.5 s |
+| the same test again | 1.6 to 2.5 s |
+| the same test after a `set` | 1.9 s |
+| a read of the branch while a request plans, compiles and runs, 1,111 and 1,103 reads | 13 and 9 ms, at most 0.26 and 0.65 s |
+
+- **The holder had 1,418 MB** after the navigator test, and 2,034 MB after all tests and an edit. In another run, with all code in the store, it had 915 and 1,267 MB.
+- **While the tests run, the garbage of the reads stays.** The holder can search only when no process shares its memory. All tests ran for 133 s, 1,103 reads came, and the holder had 2,450 MB at the end. It was so before for a holder
+  whose request runs long. The limit counts when the holder takes its place.
+- **A repeated request spends its time so:** 26 % in the walk over the 123,000 names that the test reaches, 42 % in the names of these functions for the report of an error (`make_run_names`), and the rest in the run and its start. 39 % of all
+  samples are in the system, which copies the pages that the request writes: 372,000 pages, a third of them in `find_answer!`. It wrote `is_open` into each question, also into one with a valid answer. Now it does not.

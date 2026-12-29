@@ -337,6 +337,10 @@ end
 # computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
 # over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
 function find_answer!(program::Program, number::Int)::Bool
+    # A walk asks for many answers that are there. A write into each question makes a copy of a request copy the pages of all questions.
+    if get_question_state(program, number) == STATE_VALID
+        return true
+    end
     open = [make_open_question(number)]
     program.questions[number].is_open = true
     while length(open) > 0
