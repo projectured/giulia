@@ -88,10 +88,21 @@ function with_counted_server(action; program = "")
         startswith(readline(counter), "The server is ready.") || error("the server did not start")
         return action(CountedServer(folder, counter, path, 0))
     finally
-        foreach(process -> ccall(:kill, Cint, (Cint, Cint), process.id, SIGNAL_KILL), list_process_tree(getpid(counter)))
-        wait(counter)
+        process_exited(counter) || end_server(counter)
         rm(folder; recursive = true, force = true)
     end
+end
+
+"Stop a server and each process under it."
+function end_server(counter)
+    foreach(process -> ccall(:kill, Cint, (Cint, Cint), process.id, SIGNAL_KILL), list_process_tree(getpid(counter)))
+    wait(counter)
+end
+
+"Stop the server, and return the largest memory in kB that it or a process that it waited for had, with the memory that this process shared."
+function end_with_largest_memory(server::CountedServer)
+    end_server(server.counter)
+    return parse(Int, match(r"largest_kB (\d+)", last(readlines(server.counts_path)))[1])
 end
 
 "The tasks that make the prepared stores, by their program. The first part that needs a store makes it, and the others wait for it."
@@ -240,7 +251,7 @@ const LABELED_PROGRAMS = ["the example" => EXAMPLE; ["$FUNCTION_COUNT functions,
 """
 Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, the time of the first edit, and how many
 functions compiled and how many tests ran. The server makes the program itself: after a load of a program with 10,000 functions from the store, each edit
-of it needs up to 52 % more instructions.
+of it needs up to 52 % more instructions. In a large program, the largest process of the server is a copy of the first edit that makes machine code.
 """
 function measure_cycles(label, program)
     with_counted_server() do server
@@ -253,10 +264,12 @@ function measure_cycles(label, program)
         # `wrap`, and the two functions with a copy of it: `advance` and `test_wrap`. The same edit does the same work in a large program.
         compiled_count = find_count(answer, "compiled_count")
         compiled_count == 3 || push!(CHECK_FAILURES, "the edit of `wrap` compiles $compiled_count functions, and not 3, $label")
-        return [make_request_results("from the edit to its results, $label", samples);
-                MeasureResult("the first edit with its tests, $label", 1000first_time);
-                MeasureResult("functions that the edit compiles, $label", compiled_count);
-                MeasureResult("tests that the edit runs, $label", find_count(answer, "ran_count"))]
+        results = [make_request_results("from the edit to its results, $label", samples);
+                   MeasureResult("the first edit with its tests, $label", 1000first_time);
+                   MeasureResult("functions that the edit compiles, $label", compiled_count);
+                   MeasureResult("tests that the edit runs, $label", find_count(answer, "ran_count"))]
+        program === EXAMPLE || push!(results, MeasureResult("the largest process of the server, $label", end_with_largest_memory(server)))
+        return results
     end
 end
 
