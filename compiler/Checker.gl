@@ -2612,7 +2612,7 @@ end
 # Give a field or an element a value. The part `part` of the value of the assignment has the type `type`. The part 0 is the whole value, whose type the checker finds
 # after the types of the place.
 function check_place_value!(checker::FunctionChecker, node::Node, place::Node, type::Int, part::Int)
-    if place.kind == NODE_INDEX
+    if place.kind == NODE_INDEX || is_typed_array(place)
         check_index_value!(checker, node, place, type, part)
         return
     end
@@ -2676,9 +2676,10 @@ function find_given_type!(checker::FunctionChecker, node::Node, type::Int, part:
     return type
 end
 
-# `object[index] = value` calls `setindex!(object, value, index)`, and nothing reads what this call gives. For an array, it is an instruction.
+# `object[index] = value` calls `setindex!(object, value, index)`, and nothing reads what this call gives. For an array, it is an instruction. In `Item[index] = value`, the first pass
+# of the check makes an array from the place, and each later pass sees that array.
 function check_index_value!(checker::FunctionChecker, node::Node, place::Node, type::Int, part::Int)
-    if change_to_typed_array!(checker, place)
+    if is_typed_array(place) || change_to_typed_array!(checker, place)
         find_typed_array_type!(checker, place)
         find_given_type!(checker, node, type, part)
         add_check_error!(checker, node, combine_texts([get_text(checker.program.names, place.name), " is a type, so this is an array with its elements, and no place for a value"]))
