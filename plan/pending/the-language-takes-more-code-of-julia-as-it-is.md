@@ -1071,17 +1071,28 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     on 2026-12-29. When the program has no error, and only the types of the line stop its code, the warning stays. 9 random programs of the night of 2026-12-29 that had the wrong warning have no difference now.
   - *The land is one land of three branches.* `six-gaps` also holds `faults-286-287` (the repair of the faults 286 and 287) and `keep-lines-of-warnings` (a small edit reads the lines of a warning only in a text that is new). The user approved the land and the push on 2026-12-29 ("I approve
     them"), when all tests pass and no measure is more than 2 % worse.
-  - *The exact measures of 2026-12-29,* with one seed for the three branches and with the branch `tables-out` merged. Three of 120 rows with a record are more than 2 % worse than the record on `main`:
+  - *The exact measures of 2026-12-29,* with one seed for the three branches and with the branch `tables-out` merged. Four of 120 rows with a record are more than 2 % worse than the record on `main`:
 
     | Row | `main` | `tables-out` alone | This branch | Cause |
     |---|---|---|---|---|
     | `CompilerRounds`: memory of the work | 583,700 kB | 581,420 kB | 614,444 kB, 5.3 % more | The program compiles the source of the compiler, which is 0.4 % longer. The compiler of `tables-out` needs the same memory for this longer source (628,176 kB against 628,356 kB), and both need 594,900 kB for the shorter one. The count of the searches for free memory is the same, 35, but they start at other moments. |
     | from the start to the end of a small file, instructions | 198,967 | 202,537 | 203,143, 2.1 % more | 1.8 % is in `tables-out` alone, and 0.3 % comes from this branch, which gave 203,143 in each of four runs. The cause of the 1.8 % is not measured here. |
     | memory that one of 16 programs has alone | 164 kB | 172 kB | 168 kB, 2.4 % more | The spread between runs: one commit gave 160 to 188 kB. |
+    | `load` of one more commit, 10,000 functions, instructions | 6,678,145,097 | 6,705,922,229 | 6,847,616,850, 2.5 % more | It came with the repair of the two lists below. In a series of 12 loads, `main` needs 6.706 G and this branch 6.845 G. When the searches for free memory wait (`GIULIA_SEARCH_RESERVE=0`), they need 6.634 G and 6.637 G. So the searches cost more, and not the new code. Probably a load now starts one more search, but the searches are not counted. |
 
   - *A choice in the tests:* a list in an action of `EndTest` had 2,000,000 numbers. The tests search for free memory after each 100 values, so this list alone needed 321 of the 420 G instructions of the file. It has 20,000 numbers now, which give 200 searches, and the file needs 96 G.
-    The user approved the land and the push with the first two rows on 2026-12-29 ("I approve the 6 points"). The third row is inside the step of its row in the table. The other conditions stay: all tests pass, and no other measure is more than 2 % worse.
-  - *What is still open before the land:* all tests and the random comparisons at GitHub, and the merge with the lands before it.
+    The user approved the land and the push with the first two rows on 2026-12-29 ("I approve the 6 points"). The third row is inside the step of its row in the table. The user accepted the fourth row on 2026-12-29 ("Yes, I accept"). The other conditions stay: all tests pass, and no other measure is more than 2 % worse.
+  - *The repair of the two lists of a write* (`walk-keeps-one-path`) is also in the land. A write keeps a list of the questions that the request asked, and a list of the reads that wait. Both had a question many times, so the first check of a large program needed more memory than on `main`. Now each question is there one time:
+
+    | Largest memory of the first check | `main` | Before the repair | With the repair |
+    |---|---|---|---|
+    | a program with 123,000 functions | 3,909 MB | 4,905 MB | 3,799 MB |
+    | the whole ProjecturEd | 1,302 MB | 3,022 MB | 1,287 MB |
+
+    One program with 5,500 functions needs more memory in its first `set`: 808 to 817 MB, and 690 to 696 MB on `main`. The user approved the repair ("Land: yes") and this loss ("I accept the loss in that one program, land it") on 2026-12-29.
+  - *The land also holds two corrections of the reader comparison* (`reader-texts`): two texts that Giulia and Julia each read by their rules are no difference. The user approved them on 2026-12-29 ("I approve the 8 points above").
+  - *The first land stopped before `main` moved.* All 55 random comparisons were green. Two test files had old expectations: `UnionValueTest` for `supertype(Union)`, and the program `CheckerTest.gl` for an `invoke` with a written `Val`. Both now expect what the parts 3 and 6 give.
+  - *What is still open before the land:* all tests and the random comparisons at GitHub.
   - *What can go away in the converter.* It does not change with this step.
 
     | Part | What the converter has for it today |
