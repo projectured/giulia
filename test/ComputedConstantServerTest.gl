@@ -1,0 +1,474 @@
+# Computed constants in the server: which tests an edit runs again, how each command names a constant, the facts of a computation, and a program that runs, an instance and an executable.
+
+const COMPUTED_CONSTANTS = """
+    struct Color
+        red::Int
+        green::Int
+    end
+
+    const SIZE = make_size()
+
+    const WHITE = Color(SIZE * 50, 255)
+
+    const NAMES = make_names()
+
+    const MANY = NAMES
+
+    function make_size()
+        return 5
+    end
+
+    function make_names()
+        return ["a", "b"]
+    end
+
+    function add_name!(names::Vector{String})
+        push!(names, "c")
+        return length(names)
+    end
+
+    function test_color()
+        return WHITE.red == 250
+    end
+
+    function test_names()
+        return length(NAMES) == 2 && MANY[1] == "a"
+    end
+
+    function test_other()
+        return 1 + 1 == 2
+    end
+    """
+
+function start_constants()::TestServer
+    server = make_test_server()
+    answer = change_good(server, "main", "set", String[], COMPUTED_CONSTANTS)
+    check_parts(answer, ["\"passed\": 3", "\"ran_count\": 3"])
+    # A computed constant has a result type and callers, as a method.
+    check_parts(answer, ["{\"slot\": \"WHITE\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Color\"}, \"callers\": [\"test_color()\"]}"])
+    return server
+end
+
+# The count of the tests that an edit ran, and the names of those that did not pass.
+function show_constant_edit(server::TestServer, input::String)::String
+    answer = set_main(server, input)
+    return combine_texts([make_number_text(read_number_field(answer, "ran_count")), " ", list_field_values(answer, "test")])
+end
+
+function test_commands_with_constant()
+    declares(outside_effect)
+    server = start_constants()
+    check_parts(ask_server(server, ["show", "main", "WHITE", "MANY"]), ["const WHITE = Color(SIZE * 50, 255)"])
+    # A constant with a written value has no result type, because its text says the type.
+    check_parts(ask_server(server, ["show", "main", "SIZE"]), ["\"result\": \"Int\", \"callers\": [\"WHITE\"]"])
+    check_parts(ask_server(server, ["list", "main", "--in", "main.gl"]), ["{\"slot\": \"NAMES\", \"kind\": \"constant\", \"result\": \"Vector{String}\"}"])
+    check_parts(ask_server(server, ["uses", "main", "SIZE"]), ["{\"slot\": \"WHITE\", \"lines\": [\"const WHITE = Color(SIZE * 50, 255)\"]}"])
+    change_good(server, "main", "rename", ["NAMES", "TITLES"], "")
+    check_parts(ask_server(server, ["show", "main"]), ["const TITLES = make_names()", "const MANY = TITLES", "length(TITLES) == 2"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 3"])
+    errors = list_field_values(change_main(server, "delete", ["TITLES"], ""), "slot")
+    end_test_server(server)
+    return check_parts(errors, ["MANY", "test_names()"])
+end
+
+function test_edits_that_change_constant()
+    declares(outside_effect)
+    server = start_constants()
+    # Only `test_color` needs the size, through the value of another constant.
+    check_text(show_constant_edit(server, "function make_size()\n    return 6\nend"), "1 test_color()")
+    check_parts(ask_server(server, ["explain", "main", "test_color()"]), ["make_size()"])
+    # The type stays, so only the method of the constant compiles again.
+    check_text(show_constant_edit(server, "const SIZE = 5"), "1 ")
+    answer = set_main(server, "const SIZE = 2 + 3")
+    check_parts(answer, ["\"problems\": []", "\"ran_count\": 1",
+                         "{\"slot\": \"SIZE\", \"change\": \"changed\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": [\"WHITE\"]}"])
+    check_parts(set_main(server, "const SIZE = 2.0 + 3"),
+                ["{\"slot\": \"SIZE\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Float64\"}, \"callers\": [\"WHITE\"]}"])
+    check_text(show_errors(set_main(server, "const SIZE = \"5\"")), "WHITE: `*` needs two numbers, it gets String and Int")
+    check_parts(ask_server(server, ["show", "main", "WHITE"]), ["`*` needs two numbers, it gets String and Int"])
+    end_test_server(server)
+    return true
+end
+
+# The errors of a circle, also when no function uses the constants, and they go when the circle goes. The error of a constant that no function and no other constant reads.
+function test_errors_of_constants()
+    declares(outside_effect)
+    server = start_constants()
+    check_text(show_errors(set_main(server, "const FIRST::Int = SECOND + 1\n\nconst SECOND::Int = FIRST + 1")),
+               "FIRST: the value of the constant FIRST needs the constant itself through SECOND\nSECOND: the value of the constant SECOND needs the constant itself through FIRST")
+    check_parts(set_main(server, "const SECOND::Int = 1 + 1"), ["\"errors\": []"])
+    wrong = "ALONE: `*` needs two numbers, it gets String and Int"
+    check_text(show_errors(set_main(server, "const ALONE = \"5\" * 2")), wrong)
+    check_text(show_errors(set_main(server, "function make_other()\n    return 7\nend")), wrong)
+    check_parts(change_main(server, "delete", ["ALONE"], ""), ["\"errors\": []"])
+    check_text(show_errors(set_main(server, "function make_size()\n    println(\"loud\")\n    return 5\nend")),
+               "SIZE: make_size() can have an effect outside of the program, and nothing says when a constant computes its value")
+    end_test_server(server)
+    return true
+end
+
+# A report names the constant for the computation of its value.
+function test_report_about_constant()
+    declares(outside_effect)
+    server = start_constants()
+    set_main(server, "struct Checked\n    size::Int\nend\n\nmaintains(Checked, checked -> checked.size > 0)\n\nconst BROKEN = Checked(0)")
+    check_parts(set_main(server, "function test_broken()\n    size = 1\n    return BROKEN.size == size\nend"), ["\"problems\": [{\"test\": \"test_broken()\", \"outcome\": \"stopped\""])
+    answer = ask_server(server, ["explain", "main", "test_broken()"])
+    check_parts(answer, ["\"calls\": [{\"method\": \"BROKEN\", \"expression\": \"Checked(0)\"}, {\"method\": \"test_broken()\", \"expression\": \"BROKEN\"}]",
+                         "\"call\": \"BROKEN\", \"expression\": \"Checked(0)\", \"callers\": [{\"call\": \"test_broken()\", \"expression\": \"BROKEN\"}]"])
+    if has_text_part(answer, "value BROKEN")
+        error(answer)
+    end
+    # A write in a method that gets the value is a fault of the run.
+    answer = set_main(server, "function test_names()\n    return add_name!(NAMES) == 2\nend")
+    check_parts(answer, ["{\"test\": \"test_names()\", \"outcome\": \"stopped\""])
+    check_parts(ask_server(server, ["explain", "main", "test_names()"]), ["\"reason\": \"the run changed the value of the constant `NAMES`\""])
+    end_test_server(server)
+    return true
+end
+
+function test_facts_of_constant()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], """
+        const SURE = make_sure(1)
+
+        const OPEN = make_open(Any[() -> 1])
+
+        const NEXT = OPEN + 1
+
+        function make_sure(x::Int)
+            return [x, x]
+        end
+
+        function make_open(calls::Vector{Any})::Int
+            return calls[1]()::Int
+        end
+        """)
+    for name in ["SURE", "OPEN"]
+        check_parts(ask_server(server, ["explain", "main", name, "--facts"]), ["\"same_result\": {\"value\": \"yes\""])
+    end
+    check_parts(ask_server(server, ["explain", "main", "NEXT", "--facts"]),
+                ["[{\"method\": \"NEXT\", \"line\": 1, \"step\": \"reads the constant OPEN\"}, {\"method\": \"OPEN\", \"line\": 1, \"step\": \"calls make_open(Vector{Any})\"}"])
+    end_test_server(server)
+    return true
+end
+
+const CONSTANTS_IN_RUN = """
+    struct State
+        position::Int
+        size::Int
+    end
+
+    struct Small
+        value::Int
+    end
+
+    mutable struct Box
+        name::String
+        inner::Any
+    end
+
+    const STEP = make_step()
+
+    const DOUBLE = STEP * 2
+
+    const NAMES = ["a", "b"]
+
+    const BOX = Box("box", Any[Small(4), NAMES])
+
+    const SIZES = make_sizes(Any["a", 2, 'c'])
+
+    const TYPES = Any[Box, Small]
+
+    function make_step()
+        return 1
+    end
+
+    function get_size(value)
+        return 1
+    end
+
+    function get_size(value::String)
+        return 2
+    end
+
+    function make_sizes(values::Vector{Any})
+        sizes = Int[]
+        for value in values
+            push!(sizes, get_size(value))
+        end
+        return sizes
+    end
+
+    function make_state()
+        return State(0, length(SIZES))
+    end
+
+    function advance(state::State)
+        return State(state.position + DOUBLE, STEP)
+    end
+
+    function read_all()
+        return string(STEP, " ", DOUBLE, " ", SIZES, " ", BOX.name, " ", length(BOX.inner), " ", TYPES)
+    end
+
+    function count_names(names::Vector{String})::Int
+        for name in names
+            name == "write" && add_name!(NAMES, name)
+        end
+        return 10 * length(names) + length(NAMES) + DOUBLE
+    end
+
+    function add_name!(names::Vector{String}, name::String)
+        push!(names, name)
+        return nothing
+    end
+    """
+
+function start_constants_in_run()::TestServer
+    server = start_test_server()
+    change_good(server, "main", "set", String[], CONSTANTS_IN_RUN)
+    return server
+end
+
+# An edit reaches the values of a program that runs which need the changed function.
+function test_constants_in_program_that_runs()
+    declares(outside_effect)
+    server = start_constants_in_run()
+    run = start_command(server, ["run", "main", "1"])
+    for expected in [0, 2, 4]
+        check_number(read_run_position(run), expected)
+    end
+    change_good(server, "main", "set", String[], "function make_step()\n    return 50\nend")
+    last_position = 4
+    position = read_run_position(run)
+    while position - last_position == 2
+        last_position = position
+        position = read_run_position(run)
+    end
+    check_number(position - last_position, 100)
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+# The position in the next state that a run writes.
+function read_run_position(run::StartedProgram)::Int
+    line = read_line_bytes(run.output)
+    while !is_state_line(line)
+        line = read_line_bytes(run.output)
+    end
+    return read_number_field(line, "position")
+end
+
+# Check that four variables of an instance are, or are not, the objects of the constants.
+function check_constant_objects(server::TestServer, expected::String)
+    check_text(evaluate_code(server, "a", "string(names === NAMES, sizes === SIZES, box === BOX, types === TYPES)"), combine_texts(["\\\"", expected, "\\\""]))
+end
+
+function check_constant_values(server::TestServer, instance::String, expected::String)
+    check_text(evaluate_code(server, instance, "read_all()"), combine_texts(["\\\"", expected, "\\\""]))
+end
+
+function test_constants_in_instance()
+    declares(outside_effect)
+    server = start_constants_in_run()
+    ask_good(server, ["start", "main", "a"], "")
+    check_constant_values(server, "a", "1 2 [2, 1, 1] box 2 Any[Box, Small]")
+    evaluate_code(server, "a", "names = NAMES\nsizes = SIZES\nbox = BOX\ntypes = TYPES")
+    check_constant_objects(server, "truetruetruetrue")
+    check_text(evaluate_code(server, "a", "box.inner[2] === names"), "true")
+    check_text(evaluate_code(server, "a", "add_name!(names, \"c\")"), "the run changed the value of the constant `NAMES`")
+    check_constant_objects(server, "truetruetruetrue")
+    # Each update drops only the values that need the change, and the object of a variable stays.
+    change_good(server, "main", "set", String[], "function make_step()\n    return 3\nend")
+    ask_good(server, ["update", "a"], "")
+    check_constant_values(server, "a", "3 6 [2, 1, 1] box 2 Any[Box, Small]")
+    check_constant_objects(server, "truetruetruetrue")
+    # A new method of a call that selects in the run.
+    change_good(server, "main", "set", String[], "function get_size(value::Char)\n    return 3\nend")
+    ask_good(server, ["update", "a"], "")
+    check_constant_values(server, "a", "3 6 [2, 1, 3] box 2 Any[Box, Small]")
+    check_constant_objects(server, "truefalsetruetrue")
+    check_text(evaluate_code(server, "a", "sizes"), "[2, 1, 1]")
+    # A type gets another description, which the types in an old constant follow.
+    change_good(server, "main", "set", String[], "abstract type Item end\n\nmutable struct Box <: Item\n    name::String\n    inner::Any\nend")
+    ask_good(server, ["update", "a"], "")
+    check_text(evaluate_code(server, "a", "string(types[1] === Box, types[1] <: Item, box isa Item)"), "\\\"truetruetrue\\\"")
+    check_constant_objects(server, "truefalsefalsefalse")
+    # A value inside of an old constant has a type that can not stay.
+    change_good(server, "main", "set", String[], "struct Small\n    value::Int\n    more::Int\nend\n\nconst BOX = Box(\"new\", Any[Small(4, 5), NAMES])")
+    check_parts(ask_server(server, ["update", "a"]), ["\"old_values\": [{\"struct\": \"Small\", \"count\": 1, \"places\": [\"box.inner[1]\"]}]"])
+    check_text(evaluate_code(server, "a", "box.name"), "\\\"box\\\"")
+    ask_good(server, ["forget", "a", "box"], "")
+    check_parts(ask_good(server, ["update", "a"], ""), ["\"changed\""])
+    check_constant_values(server, "a", "3 6 [2, 1, 3] new 2 Any[Box, Small]")
+    # Without a backup, the next request runs in the process whose run a fault ended.
+    ask_good(server, ["start", "main", "b", "--no-backup"], "")
+    check_text(evaluate_code(server, "b", "add_name!(NAMES, \"c\")"), "the run changed the value of the constant `NAMES`")
+    check_constant_values(server, "b", "3 6 [2, 1, 3] new 2 Any[Box, Small]")
+    end_test_server(server)
+    return true
+end
+
+function test_constants_in_executable()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], CONSTANTS_IN_RUN)
+    path = combine_texts([server.folder, "/count-names"])
+    ask_good(server, ["build", "main", "count_names(Vector{String})", path], "")
+    check_number(run_program([path, "a", "b"], UInt8[]).code, 24)
+    check_number(run_program([path, "a"], UInt8[]).code, 14)
+    # The system gives this process fewer addresses.
+    check_number(run_program(["/bin/sh", "-c", combine_texts(["ulimit -c 0; ulimit -v 1000000; exec ", path, " a b"])], UInt8[]).code, 24)
+    ended = run_program([path, "write"], UInt8[])
+    check_parts(ended.message, ["the run changed the value of the constant `NAMES`"])
+    end_test_server(server)
+    return ended.code != 0
+end
+
+const CONSTANT_PAIRS = """
+    mutable struct Part
+        value::Int
+        next::Any
+    end
+
+    function make_parts(count::Int)
+        parts = Part[]
+        for index in 1:count
+            push!(parts, Part(index, nothing))
+        end
+        return parts
+    end
+
+    function change!(list::Vector{Int})
+        list[1] = 0
+        return list[1]
+    end
+
+    function pass_time(count::Int)
+        state = 1
+        for index in 1:count
+            state = (state * 48271) % 2147483647
+        end
+        return state
+    end
+
+    const LIBC = "libc.so.6"
+
+    # The microseconds of processor time that the loop needs.
+    function measure_time(count::Int)
+        start = ccall((:clock, LIBC), Int, ())
+        state = pass_time(count)
+        return ccall((:clock, LIBC), Int, ()) - start + div(state, 1 << 40)
+    end
+
+    """
+
+const PAIR_COUNT = 60
+
+# Pairs of a small constant and one with many objects, whose copy takes more time than their computation. The time of a request ends in the middle of them.
+function test_run_that_ends_in_copy_of_constant()
+    declares(outside_effect)
+    server = start_test_server()
+    parts = [CONSTANT_PAIRS]
+    pairs = ["pass_time("]
+    for index in 1:PAIR_COUNT
+        number = make_number_text(index)
+        push!(parts, combine_texts(["const SMALL_", number, " = [", number, ", 2, 3]\nconst PARTS_", number, " = make_parts(100_000)\n\n"]))
+        push!(pairs, combine_texts([" + SMALL_", number, "[1] + length(PARTS_", number, ")"]))
+    end
+    change_good(server, "main", "set", String[], combine_texts(parts))
+    ask_good(server, ["start", "main", "a", "--no-backup"], "")
+    # The loop takes 0.9 s of the second, so the limit ends the request at one of the pairs.
+    text = evaluate_code(server, "a", "measure_time(20000000)")
+    time = read_integer(text, 1, ncodeunits(text)) + 1
+    pairs[1] = combine_texts(["pass_time(", make_number_text(div(20000000 * 900000, time)), ")"])
+    answer = send_request(server, ["evaluate", "a", "-", "--time", "1"], combine_texts(pairs)).text
+    check_parts(answer, ["\"outcome\": \"time_over\""])
+    for index in 1:PAIR_COUNT
+        number = make_number_text(index)
+        if has_text_part(send_request(server, ["evaluate", "a", "-"], combine_texts(["change!(SMALL_", number, ")"])).text, "\"outcome\": \"passed\"")
+            error(combine_texts(["a run changed SMALL_", number]))
+        end
+        check_text(evaluate_code(server, "a", combine_texts(["SMALL_", number, "[1]"])), number)
+    end
+    end_test_server(server)
+    return true
+end
+
+# A constant shows, stays and moves as a method does.
+function test_merge_and_collect_of_constant()
+    declares(outside_effect)
+    server = make_test_server()
+    # A field has its number in the text only while the compiler does not know the value before it.
+    set_main(server, "struct Box\n    size::Int\n    name::String\nend\n\nconst BOX::Box = Box(3, \"a\")\n\nconst COPY = Box(SIZE, BOX.name)")
+    check_parts(ask_server(server, ["show", "main", "COPY"]), ["const COPY = Box(SIZE, BOX.name)"])
+    set_main(server, "const SIZE = make_size(4)")
+    set_main(server, "function make_size(count::Int)\n    return count\nend")
+    check_parts(ask_server(server, ["show", "main", "COPY"]), ["const COPY = Box(SIZE, BOX.name)"])
+    # A merge of a constant names the methods that its value needs, also one of an operator.
+    ask_good(server, ["branch", "other", "main"], "")
+    change_good(server, "other", "set", String[], combine_texts(["function make_size(name::String)\n    return ncodeunits(name)\nend\n\n",
+        "function Base.:(+)(first::Box, second::Box)\n    return Box(first.size + second.size, first.name)\nend\n\nconst SUM = (BOX + BOX).size + make_size(\"abc\")"]))
+    ask_good(server, ["branch", "target", "main"], "")
+    check_parts(ask_server(server, ["merge", "other", "target", "--only", "SUM"]), ["make_size(String)", "+(Box, Box)"])
+    check_parts(ask_server(server, ["merge", "other", "target", "--only", "SUM", "--with-used"]), ["\"errors\": []"])
+    # The code of a constant stays after a collect, so an edit of a test compiles only the test.
+    check_parts(change_good(server, "target", "set", String[], "function test_sum()\n    return SUM == 9 && SIZE == 4\nend"), ["\"passed\": 1"])
+    ask_good(server, ["collect"], "")
+    check_parts(change_good(server, "target", "set", String[], "function test_sum()\n    return SIZE == 4 && SUM == 9\nend"), ["\"passed\": 1", "\"compiled_count\": 1,"])
+    # A condition of a struct can break in the value of a constant.
+    change_good(server, "target", "set", String[], "struct Even\n    value::Int\nend\n\nmaintains(Even, even -> even.value % 2 == 0)\n\nconst EVEN = Even(make_size(4))")
+    check_parts(ask_server(server, ["explain", "target", "Even", "--facts"]),
+                ["{\"condition\": \"maintains(Even)\", \"can_break\": [{\"method\": \"EVEN\", \"line\": 1, \"step\": \"makes a value of the type Even\"}]}"])
+    end_test_server(server)
+    return true
+end
+
+# Give the test of the table and the constant with a value to `main`.
+function set_table(server::TestServer, value::String)::String
+    return set_main(server, combine_texts(["function test_table()\n    return TABLE >= 1\nend\nconst TABLE::Int = ", value]))
+end
+
+function check_table_passed(answer::String)
+    check_parts(answer, ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], "])
+end
+
+function delete_table(server::TestServer)
+    answer = hide_numbers(change_main(server, "delete", ["TABLE"], ""))
+    check_parts(answer, ["\"errors\": [{\"slot\": \"test_table()\", \"line\": 2, \"message\": \"TABLEₙ was deleted\"}], \"blocked_count\": 0, "])
+end
+
+# The method with a type parameter has an exact code for the type of the closure. The answer about this code stays in the store when the constant leaves the program and comes back.
+function test_constant_of_closure_that_comes_back()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "function call_it(compute::F)::Int where {F}\n    return compute()\nend\n")
+    for value in ["call_it(() -> 1)", "call_it(() -> 2)", "3", "call_it() do\n    add = value -> value + 1\n    return add(3)\nend", "call_it(() -> 1)"]
+        check_table_passed(set_table(server, value))
+        delete_table(server)
+    end
+    # The constant gets an error before it leaves, and then an error in the closure.
+    check_table_passed(set_table(server, "call_it(() -> 1)"))
+    for value in ["missing_size", "call_it(() -> missing_size)"]
+        check_parts(set_main(server, combine_texts(["const TABLE::Int = ", value])), ["\"error_in\": \"TABLE\""])
+        delete_table(server)
+        check_table_passed(set_table(server, "call_it(() -> 1)"))
+    end
+    end_test_server(server)
+    return true
+end
+
+# The same in a store that never had a good value of the constant.
+function test_constant_with_error_in_closure_first()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "function call_it(compute::F)::Int where {F}\n    return compute()\nend\n")
+    check_parts(set_table(server, "call_it(() -> missing_size)"), ["\"error_in\": \"TABLE\""])
+    delete_table(server)
+    check_table_passed(set_table(server, "call_it(() -> 1)"))
+    end_test_server(server)
+    return true
+end

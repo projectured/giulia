@@ -1,0 +1,706 @@
+# An own `==`, `isequal`, `hash` or `iterate`, and the forms of a program that reach it: a call with a known or an open value, a part of an array and of a tuple, a weak
+# reference, a function as a value, and a loop. `isequal` calls `==`, and `hash` asks whether a value has an equality of its own.
+#
+# A form is an expression in a function of its own, with a test that it gives a value. The values are those of stock Julia, which also says that an edit of the own method changes
+# exactly the forms that reach it, and that an error in it stops them. So after an error, the list of the blocked tests has exactly these forms.
+
+struct OwnForm
+    kind::String                             # what the form reaches
+    name::String
+    text::String
+    value::String                            # what it gives with the first program
+end
+
+const OWN_TYPES = """
+    struct Label
+        name::String
+    end
+
+    struct Other
+        size::Int
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    struct Holder
+        value::Any
+    end
+
+    function find_items(value)::Union{Nothing,Vector{Any}}
+        return Any[value]
+    end
+
+    function call_one(action, value)
+        return action(value)
+    end
+
+    function call_two(action, value, other)
+        return action(value, other)
+    end
+
+    function has_item(item, items::Vector{Any})
+        for part in items
+            if isequal(part, item)::Bool
+                return true
+            end
+        end
+        return false
+    end
+    """
+
+# The forms by what they reach for two values of open types: `equal` calls `==`, `same` calls `isequal`, and `hash` calls `hash`. `half` and `half_same` have one known value, and the names
+# with `known` two of them. `==` of two weak references calls `isequal`.
+function list_own_forms()::Vector{OwnForm}
+    return [OwnForm("equal", "equal", "value == other", "false"),
+            OwnForm("equal", "different", "value != other", "true"),
+            OwnForm("equal", "array", "Any[value] == Any[other]", "false"),
+            OwnForm("equal", "array_different", "Any[value] != Any[other]", "true"),
+            OwnForm("equal", "tuple", "(value, 1) == (other, 1)", "false"),
+            OwnForm("equal", "nested", "Any[Any[value]] == Any[Any[other]]", "false"),
+            OwnForm("equal", "deep", "[Any[value]] == [Any[other]]", "false"),
+            OwnForm("equal", "field", "Holder(value).value == Holder(other).value", "false"),
+            OwnForm("equal", "value", "call_two(==, value, other)::Bool", "false"),
+            OwnForm("equal", "value_different", "call_two(!=, value, other)::Bool", "true"),
+            OwnForm("equal", "value_array", "call_two(==, Any[value], Any[other])::Bool", "false"),
+            OwnForm("equal", "closure", "((a, b) -> a == b)(value, other)::Bool", "false"),
+            OwnForm("equal", "union", "find_items(value) == find_items(other)", "false"),
+            OwnForm("equal", "union_different", "find_items(value) != find_items(other)", "true"),
+            OwnForm("same", "same", "isequal(value, other)", "false"),
+            OwnForm("same", "array_same", "isequal(Any[value], Any[other])", "false"),
+            OwnForm("same", "tuple_same", "isequal((value, 1), (other, 1))", "false"),
+            OwnForm("same", "nested_same", "isequal(Any[(value, 1)], Any[(other, 1)])", "false"),
+            OwnForm("same", "deep_same", "isequal([Any[value]], [Any[other]])", "false"),
+            OwnForm("same", "value_same", "call_two(isequal, value, other)::Bool", "false"),
+            OwnForm("same", "list_same", "Any[isequal][1](value, other)::Bool", "false"),
+            OwnForm("same", "closure_same", "((a, b) -> isequal(a, b))(value, other)::Bool", "false"),
+            OwnForm("same", "weak", "WeakRef(value) == WeakRef(other)", "false"),
+            OwnForm("same", "weak_same", "isequal(WeakRef(value), WeakRef(other))", "false"),
+            OwnForm("same", "item", "has_item(value, Any[other])", "false"),
+            OwnForm("same", "union_same", "isequal(find_items(value), find_items(other))", "false"),
+            OwnForm("hash", "hash", "hash(value) == hash(other)", "true"),
+            OwnForm("hash", "seed", "hash(value, UInt64(1)) == hash(other, UInt64(1))", "true"),
+            OwnForm("hash", "array_hash", "hash(Any[value]) == hash(Any[other])", "true"),
+            OwnForm("hash", "tuple_hash", "hash((value, 1)) == hash((other, 1))", "true"),
+            OwnForm("hash", "nested_hash", "hash(Any[(value, 1)]) == hash(Any[(other, 1)])", "true"),
+            OwnForm("hash", "deep_hash", "hash([Any[value]]) == hash([Any[other]])", "true"),
+            OwnForm("hash", "deep_tuple", "hash((Any[value], 2)) == hash((Any[other], 2))", "true"),
+            OwnForm("hash", "value_hash", "call_one(hash, value)::UInt64 == call_one(hash, other)::UInt64", "true"),
+            OwnForm("hash", "list_hash", "Any[hash][1](value)::UInt64 == Any[hash][1](other)::UInt64", "true"),
+            OwnForm("hash", "value_array_hash", "call_one(hash, Any[value])::UInt64 == call_one(hash, Any[other])::UInt64", "true"),
+            OwnForm("hash", "closure_hash", "(a -> hash(a))(value)::UInt64 == hash(other)", "true"),
+            OwnForm("hash", "weak_hash", "hash(WeakRef(value)) == hash(WeakRef(other))", "true"),
+            OwnForm("hash", "union_hash", "hash(find_items(value)) == hash(find_items(other))", "true"),
+            OwnForm("half", "half", "value == Label(\"A\")", "false"),
+            OwnForm("half_same", "half_same", "isequal(Label(\"a\"), other)", "false"),
+            OwnForm("known", "known", "Label(\"a\") == Label(\"A\")", "false"),
+            OwnForm("known", "known_array", "[Label(\"a\")] == [Label(\"A\")]", "false"),
+            OwnForm("known", "known_tuple", "(Label(\"a\"), 1) == (Label(\"A\"), 1)", "false"),
+            OwnForm("known_same", "known_same", "isequal(Label(\"a\"), Label(\"A\"))", "false"),
+            OwnForm("known_same", "known_array_same", "isequal([Label(\"a\")], [Label(\"A\")])", "false"),
+            OwnForm("known_hash", "known_hash", "hash(Label(\"a\")) == hash(Label(\"A\"))", "true"),
+            OwnForm("known_hash", "known_array_hash", "hash([Label(\"a\")]) == hash([Label(\"A\")])", "true"),
+            OwnForm("box", "box", "Box(1) == Box(2)", "false"),
+            OwnForm("box", "box_same", "isequal(Box(1), Box(2))", "false"),
+            OwnForm("box", "box_array", "isequal([Box(1)], [Box(2)])", "false"),
+            OwnForm("box_hash", "box_hash", "hash(Box(1)) == hash(Box(2))", "false"),
+            OwnForm("free", "field_hash", "hash(Holder(value)) == hash(Holder(other))", "false"),
+            OwnForm("free", "text", "string(value)", "\"Label(\\\"a\\\")\""),
+            OwnForm("free", "number", "isequal(1, 1.0)", "true"),
+            OwnForm("free", "number_hash", "hash(1) == hash(1.0)", "true")]
+end
+
+function list_loop_forms()::Vector{OwnForm}
+    return [OwnForm("", "open", "add_open(value)", "18"),
+            OwnForm("", "pairs", "add_pairs(value)", "14148"),
+            OwnForm("", "items", "add_items(Any[value, 1, value])", "504"),
+            OwnForm("", "first", "find_first(value)", "1"),
+            OwnForm("", "value", "call_one(add_open, value)::Int", "18"),
+            OwnForm("", "closure", "(walk -> add_open(walk))(value)::Int", "18"),
+            OwnForm("", "call", "(iterate(value)::Tuple{Int,Int})[1]", "1"),
+            OwnForm("", "next", "(iterate(value, 1)::Tuple{Int,Int})[1]", "2"),
+            OwnForm("", "known", "add_steps(Steps(3))", "18"),
+            OwnForm("", "known_call", "(iterate(Steps(3))::Tuple{Int,Int})[1]", "1"),
+            OwnForm("", "turns", "add_turns(Turns(3))", "18"),
+            OwnForm("", "taken", "add_taken(value)", "5"),
+            OwnForm("", "taken_items", "add_taken_items(value)", "71"),
+            OwnForm("", "passed", "add_passed(value)", "1503"),
+            OwnForm("", "listed", "add_listed(value)", "13"),
+            OwnForm("", "number", "1 + 1", "2")]
+end
+
+# The program with the function and the test of each form. `parameters` are those of the functions, and `values` the arguments of the calls.
+struct FormTable
+    forms::Vector{OwnForm}
+    parameters::String
+    values::String
+end
+
+function make_own_table(name::String)::FormTable
+    forms = list_own_forms()
+    if name == "hash"
+        # No type has an own `hash` at first, so two different values have different hashes.
+        forms = OwnForm[]
+        for form in list_own_forms()
+            value = form.value
+            if form.kind == "hash" || form.kind == "known_hash"
+                value = "false"
+            end
+            push!(forms, OwnForm(form.kind, form.name, form.text, value))
+        end
+    end
+    return FormTable(forms, "value, other", "Label(\"a\"), Label(\"A\")")
+end
+
+function write_forms(table::FormTable)::String
+    parts = String[]
+    for form in table.forms
+        push!(parts, combine_texts(["function write_", form.name, "(", table.parameters, ")\n    return ", form.text, "\nend\n\nfunction test_", form.name, "()\n    return write_", form.name, "(",
+                                    table.values, ") == ", form.value, "\nend\n\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# The names of the forms of some kinds, in the order of the table.
+function list_form_names(table::FormTable, kinds::Vector{String})::String
+    names = String[]
+    for form in table.forms
+        if has_text(kinds, form.kind)
+            push!(names, form.name)
+        end
+    end
+    return join_texts(names, " ")
+end
+
+# The names of the forms whose test has a text behind its name in an answer.
+function find_forms_with(table::FormTable, answer::String, text::String)::String
+    names = String[]
+    for form in table.forms
+        if has_text_part(answer, combine_texts(["{\"test\": \"test_", form.name, "()\", ", text]))
+            push!(names, form.name)
+        end
+    end
+    return join_texts(names, " ")
+end
+
+# What the tests of the forms gave: the names of the tests that failed, of those that stopped, and of those that an error blocks.
+function show_outcomes(failed::String, stopped::String, blocked::String)::String
+    return combine_texts(["failed: ", failed, "; stopped: ", stopped, "; blocked: ", blocked])
+end
+
+function read_form_outcomes(table::FormTable, answer::String)::String
+    return show_outcomes(find_forms_with(table, answer, "\"outcome\": \"failed\""), find_forms_with(table, answer, "\"outcome\": \"stopped\""), find_forms_with(table, answer, "\"error_in\""))
+end
+
+# Give the branch `main` a whole program with the forms, and check the outcome of each test. Return the errors of the program.
+function check_form_program(server::TestServer, table::FormTable, program::String, expected::String)::String
+    answer = change_branch(server, "main", "set", ["--whole", "--all"], combine_texts(["# group main.gl\n", program, write_forms(table)])).text
+    check_parts(answer, ["\"blocked_count\""])
+    check_text(read_form_outcomes(table, ask_server(server, ["test", "main", "--all"])), expected)
+    return show_errors(answer)
+end
+
+# The kept results after all these edits are those of a new run of all tests.
+function check_kept_results(server::TestServer, table::FormTable, expected::String)
+    again = ask_server(server, ["test", "main", "--again", "--all"])
+    check_text(read_form_outcomes(table, again), expected)
+    check_parts(again, ["\"changed\": []"])
+end
+
+const NO_PROBLEMS = "failed: ; stopped: ; blocked: "
+
+# An own equality or an own `hash`. `ending` stands after the parameters of the method: a written result type, or a type parameter.
+function make_equality(name::String, type::String, body::String, ending::String)::String
+    return combine_texts(["function Base.:(", name, ")(a::", type, ", b::", type, ")", ending, "\n    return ", body, "\nend\n"])
+end
+
+function make_hash(type::String, body::String, ending::String)::String
+    return combine_texts(["function Base.hash(a::", type, ", seed::UInt64)", ending, "\n    return ", body, "\nend\n"])
+end
+
+function make_own_method(name::String, type::String, field::String, ending::String)::String
+    if name == "hash"
+        return make_hash(type, combine_texts(["hash(a.", field, ", seed)"]), ending)
+    end
+    return make_equality(name, type, combine_texts(["a.", field, " == b.", field]), ending)
+end
+
+# The program without an own method of `Label`. The own `hash` gives each `Label` one hash, so each own equality keeps the rule that equal values have one hash.
+function make_own_base(name::String)::String
+    base = combine_texts([OWN_TYPES, make_own_method(name, "Other", "size", "")])
+    if name == "hash"
+        return base
+    end
+    return combine_texts([base, make_hash("Label", "hash(1, seed)", ""), make_hash("Other", "hash(a.size, seed)", "")])
+end
+
+# A method with which the forms give other values.
+function make_other_method(name::String)::String
+    if name == "hash"
+        return make_hash("Label", "hash(1, seed)", "")
+    end
+    return make_equality(name, "Label", "ncodeunits(a.name) == ncodeunits(b.name)", "")
+end
+
+# The kinds of the forms that reach the own method of `Label`.
+function list_reaching_kinds(name::String)::Vector{String}
+    if name == "hash"
+        return ["hash", "known_hash"]
+    elseif name == "isequal"
+        return ["same", "half_same", "known_same"]
+    end
+    return ["equal", "same", "half", "half_same", "known", "known_same"]
+end
+
+function get_result_ending(name::String)::String
+    if name == "hash"
+        return "::UInt64"
+    end
+    return "::Bool"
+end
+
+function check_forms_of_own_method(name::String)::Bool
+    server = make_test_server()
+    table = make_own_table(name)
+    base = make_own_base(name)
+    other = show_outcomes(list_form_names(table, list_reaching_kinds(name)), "", "")
+    check_text(check_form_program(server, table, base, NO_PROBLEMS), "")
+    check_text(check_form_program(server, table, combine_texts([base, make_other_method(name)]), other), "")
+    check_text(check_form_program(server, table, combine_texts([base, make_own_method(name, "Label", "name", "")]), NO_PROBLEMS), "")
+    check_text(check_form_program(server, table, combine_texts([base, make_other_method(name)]), other), "")
+    check_kept_results(server, table, other)
+    end_test_server(server)
+    return true
+end
+
+# An error in the own method stands only there. It blocks the tests that can reach the method. A written result type hides the error from the types of the callers.
+function check_errors_in_own_method(name::String, ending::String)::Bool
+    server = make_test_server()
+    table = make_own_table(name)
+    base = make_own_base(name)
+    blocked = show_outcomes("", "", list_form_names(table, list_reaching_kinds(name)))
+    slot = combine_texts([name, "(Label, Label): "])
+    if name == "hash"
+        slot = "hash(Label, UInt64): "
+    end
+    for field in ["nme", "name.size"]
+        errors = check_form_program(server, table, combine_texts([base, make_own_method(name, "Label", field, ending)]), blocked)
+        for line in split_lines(errors)
+            if !starts_with(line, slot)
+                error(errors)
+            end
+        end
+    end
+    check_kept_results(server, table, blocked)
+    check_text(check_form_program(server, table, combine_texts([base, make_own_method(name, "Label", "name", ending)]), NO_PROBLEMS), "")
+    end_test_server(server)
+    return true
+end
+
+function test_forms_of_own_equality()
+    declares(outside_effect)
+    return check_forms_of_own_method("==")
+end
+
+function test_forms_of_own_isequal()
+    declares(outside_effect)
+    return check_forms_of_own_method("isequal")
+end
+
+function test_forms_of_own_hash()
+    declares(outside_effect)
+    return check_forms_of_own_method("hash")
+end
+
+function test_errors_in_own_equality()
+    declares(outside_effect)
+    return check_errors_in_own_method("==", "")
+end
+
+function test_errors_in_own_equality_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("==", get_result_ending("=="))
+end
+
+function test_errors_in_own_isequal()
+    declares(outside_effect)
+    return check_errors_in_own_method("isequal", "")
+end
+
+function test_errors_in_own_isequal_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("isequal", get_result_ending("isequal"))
+end
+
+function test_errors_in_own_hash()
+    declares(outside_effect)
+    return check_errors_in_own_method("hash", "")
+end
+
+function test_errors_in_own_hash_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("hash", get_result_ending("hash"))
+end
+
+# The run process also selects a method with a type parameter for an open value. A type with an own equality needs its own `hash`.
+function check_forms_with_type_parameter(name::String)::Bool
+    server = make_test_server()
+    table = make_own_table(name)
+    base = make_own_base(name)
+    reaching = list_form_names(table, list_reaching_kinds(name))
+    blocked = "box_hash"
+    if name == "hash"
+        blocked = ""
+    end
+    with_parameter = make_own_method(name, "Box{T}", "value", combine_texts([get_result_ending(name), " where {T}"]))
+    errors = [check_form_program(server, table, combine_texts([base, with_parameter]), show_outcomes("", "", blocked)),
+              check_form_program(server, table, combine_texts([base, make_other_method(name), with_parameter]), show_outcomes(reaching, "", blocked))]
+    for text in errors
+        if name == "hash"
+            check_text(text, "")
+        else
+            for line in split_lines(text)
+                check_parts(line, ["write_box_hash(Any, Any): ", "there is no method hash(Box{Int}, UInt64)"])
+            end
+            check_parts(text, ["write_box_hash(Any, Any): "])
+        end
+    end
+    # The value in a `Box` can be a `Box`, so an own `==` that compares it can call itself. A call of `isequal` or `hash` has a written result type.
+    answer = change_branch(server, "main", "set", ["--whole", "--all"], combine_texts(["# group main.gl\n", base, make_own_method(name, "Box{T}", "value", " where {T}"), write_forms(table)])).text
+    has_circle = has_text_part(show_errors(answer), "calls itself and has no written result type")
+    if has_circle != (name == "==")
+        error(show_errors(answer))
+    end
+    if has_circle
+        check_parts(show_errors(answer), ["==(Box{#1}, Box{#1}): "])
+    end
+    check_text(check_form_program(server, table, base, NO_PROBLEMS), "")
+    check_kept_results(server, table, NO_PROBLEMS)
+    end_test_server(server)
+    return true
+end
+
+function test_forms_of_equality_with_type_parameter()
+    declares(outside_effect)
+    return check_forms_with_type_parameter("==")
+end
+
+function test_forms_of_isequal_with_type_parameter()
+    declares(outside_effect)
+    return check_forms_with_type_parameter("isequal")
+end
+
+function test_forms_of_hash_with_type_parameter()
+    declares(outside_effect)
+    return check_forms_with_type_parameter("hash")
+end
+
+# The functions as values that reach an own method for two values of open types. `a <= b` asks for `a < b` and for `a == b`.
+function list_reaching_values(name::String)::Vector{String}
+    if name == "=="
+        return ["==", "!=", "isequal", "<=", ">="]
+    elseif name == "isless"
+        return ["<", ">", "<=", ">=", "isless"]
+    end
+    return [name]
+end
+
+# A request with a function as a value can not run beside an own method with an error that the function reaches.
+function check_requests_with_function(name::String)::Bool
+    server = start_test_server()
+    slot = combine_texts([name, "(Label, Label)"])
+    if name == "hash"
+        slot = "hash(Label, UInt64)"
+    end
+    for ending in ["", get_result_ending(name)]
+        own = make_own_method(name, "Label", "nme", ending)
+        change_main(server, "set", ["--whole"], combine_texts(["# group main.gl\n", OWN_TYPES, own, "function main()\n    return nothing\nend\n"]))
+        ask_good(server, ["start", "main", "work"], "")
+        for value in ["==", "!=", "isequal", "hash", "<", ">", "<=", ">=", "isless"]
+            for request in [combine_texts(["action = ", value]), combine_texts(["Holder(", value, ")"])]
+                answer = send_request(server, ["evaluate", "work", "-"], request)
+                if has_text(list_reaching_values(name), value)
+                    check_parts(answer.text, [combine_texts(["the request can not run, because ", slot, " has an error"])])
+                end
+                if answer.is_good == has_text(list_reaching_values(name), value)
+                    error(combine_texts([request, ": ", answer.text]))
+                end
+            end
+            # Each request has an instance without the values of the others.
+            ask_good(server, ["evaluate", "work", "action = 1"], "")
+        end
+        ask_good(server, ["stop", "work"], "")
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_requests_with_function_that_reaches_equality()
+    declares(outside_effect)
+    return check_requests_with_function("==")
+end
+
+function test_requests_with_function_that_reaches_isequal()
+    declares(outside_effect)
+    return check_requests_with_function("isequal")
+end
+
+function test_requests_with_function_that_reaches_hash()
+    declares(outside_effect)
+    return check_requests_with_function("hash")
+end
+
+function test_requests_with_function_that_reaches_order()
+    declares(outside_effect)
+    return check_requests_with_function("isless")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ an own `iterate`
+
+const LOOP_TYPES = """
+    abstract type Walk end
+
+    struct Steps <: Walk
+        size::Int
+    end
+
+    struct Turns <: Walk
+        size::Int
+    end
+
+    struct Bag{T} <: Walk
+        items::Vector{T}
+    end
+
+    function add_open(walk::Walk)
+        total = 0
+        for item in walk
+            total = 3 * total + item::Int
+        end
+        return total
+    end
+
+    function add_steps(walk::Steps)
+        total = 0
+        for item in walk
+            total = 3 * total + item
+        end
+        return total
+    end
+
+    function add_turns(walk::Turns)
+        total = 0
+        for item in walk
+            total = 3 * total + item
+        end
+        return total
+    end
+
+    function add_pairs(walk::Walk)
+        total = 0
+        for item in walk
+            for other in walk
+                total = 3 * total + (item::Int) * (other::Int)
+            end
+        end
+        return total
+    end
+
+    function add_items(items::Vector{Any})
+        total = 0
+        for item in items
+            if item isa Walk
+                for part in item
+                    total = 3 * total + part::Int
+                end
+            end
+        end
+        return total
+    end
+
+    function find_first(walk::Walk)
+        for item in walk
+            return item::Int
+        end
+        return 0
+    end
+
+    function call_one(action, value)
+        return action(value)
+    end
+
+    function add_all(values...)
+        total = 0
+        for value in values
+            total = 3 * total + value::Int
+        end
+        return total
+    end
+
+    function add_taken(items)
+        first, second = items
+        return add_all(first, second)
+    end
+
+    function add_taken_items(items)
+        total = 0
+        for (first, second) in Any[items, (2, 1), items]
+            total = 3 * total + add_all(first, second)
+        end
+        return total
+    end
+
+    function add_passed(items)
+        return add_all(items..., 1, items...)
+    end
+
+    function add_listed(items)
+        return add_all(length(Any[items...]), length((items..., 1)))
+    end
+    """
+
+const BAG_METHODS = """
+    function Base.iterate(bag::Bag{T}) where {T}
+        if length(bag.items) == 0
+            return nothing
+        end
+        return (bag.items[1], 1)
+    end
+
+    function Base.iterate(bag::Bag{T}, state::Int) where {T}
+        if state >= length(bag.items)
+            return nothing
+        end
+        return (bag.items[state + 1], state + 1)
+    end
+    """
+
+# The first method of `iterate` for a type, whose first element is `first`.
+function make_loop_start(type::String, first::String, field::String, result::String)::String
+    return combine_texts(["function Base.iterate(walk::", type, ")", result, "\n    if walk.", field, " == 0\n        return nothing\n    end\n    return (", first, ", 1)\nend\n"])
+end
+
+# The second method, which gives each next number times `factor`.
+function make_loop_step(type::String, factor::String, field::String, result::String)::String
+    return combine_texts(["function Base.iterate(walk::", type, ", state::Int)", result, "\n    if state >= walk.", field, "\n        return nothing\n    end\n    return ((state + 1) * ", factor,
+                          ", state + 1)\nend\n"])
+end
+
+function make_loop_program(methods::Vector{String})::String
+    return combine_texts([LOOP_TYPES, make_loop_start("Turns", "1", "size", ""), make_loop_step("Turns", "1", "size", ""), combine_texts(methods)])
+end
+
+function make_loop_table()::FormTable
+    return FormTable(list_loop_forms(), "value::Walk", "Steps(3)")
+end
+
+function test_forms_of_own_iterate()
+    declares(outside_effect)
+    server = make_test_server()
+    table = make_loop_table()
+    good = make_loop_program([make_loop_start("Steps", "1", "size", ""), make_loop_step("Steps", "1", "size", "")])
+    check_text(check_form_program(server, table, good, NO_PROBLEMS), "")
+    other = make_loop_program([make_loop_start("Steps", "5", "size", ""), make_loop_step("Steps", "2", "size", "")])
+    check_text(check_form_program(server, table, other, show_outcomes("open pairs items first value closure call next known known_call taken taken_items passed", "", "")), "")
+    # Without the second method, a loop over the known type has an error. A loop over an open value has another method that can fit.
+    errors = check_form_program(server, table, make_loop_program([make_loop_start("Steps", "1", "size", "")]),
+                                show_outcomes("", "open pairs items value closure next taken taken_items passed listed", "known"))
+    check_parts(errors, ["add_steps(Steps): "])
+    check_number(length(split_lines(errors)), 1)
+    check_text(check_form_program(server, table, combine_texts([good, BAG_METHODS]), NO_PROBLEMS), "")
+    check_text(check_form_program(server, table, good, NO_PROBLEMS), "")
+    check_kept_results(server, table, NO_PROBLEMS)
+    end_test_server(server)
+    return true
+end
+
+# An error in one of the two methods blocks each loop that can reach it.
+function test_error_in_own_iterate()
+    declares(outside_effect)
+    server = make_test_server()
+    table = make_loop_table()
+    for result in ["", "::Union{Nothing,Tuple{Int,Int}}"]
+        check_text(check_form_program(server, table, make_loop_program([make_loop_start("Steps", "1", "size", result), make_loop_step("Steps", "1", "size", result)]), NO_PROBLEMS), "")
+        errors = check_form_program(server, table, make_loop_program([make_loop_start("Steps", "1", "sze", result), make_loop_step("Steps", "1", "size", result)]),
+                                    show_outcomes("", "", "open pairs items first value closure call known known_call taken taken_items passed listed"))
+        check_parts(errors, ["iterate(Steps): "])
+        check_number(length(split_lines(errors)), 1)
+        errors = check_form_program(server, table, make_loop_program([make_loop_start("Steps", "1", "size", result), make_loop_step("Steps", "1", "sze", result)]),
+                                    show_outcomes("", "", "open pairs items first value closure next known taken taken_items passed listed"))
+        check_parts(errors, ["iterate(Steps, Int): "])
+        check_number(length(split_lines(errors)), 1)
+    end
+    end_test_server(server)
+    return true
+end
+
+const SHELF_PROGRAM = """
+    struct Shelf
+        size::Int
+    end
+
+    function hide(value)
+        return Any[value][1]
+    end
+
+    function name_all(values...)
+        return string(values)
+    end
+
+    function take_two(items)
+        first, second = items
+        return name_all(first, second)
+    end
+
+    function pass_all(items)
+        return name_all(items...)
+    end
+
+    function test_take()
+        return take_two(hide(Shelf(2))) == "(1, 2)"
+    end
+
+    function test_pass()
+        return pass_all(hide(Shelf(2))) == "(1, 2)"
+    end
+
+    function test_array()
+        return take_two(hide([3, 4])) == "(3, 4)" && pass_all(hide((5, 6))) == "(5, 6)"
+    end
+    """
+
+function make_shelf_iterate(first::String)::String
+    return combine_texts(["function Base.iterate(shelf::Shelf, state::Int = 0)\n    if state == shelf.size\n        return nothing\n    end\n    return (state + ", first, ", state + 1)\nend\n"])
+end
+
+# Check the outcome of the two tests that need the own `iterate`.
+function check_shelf(server::TestServer, outcome::String)
+    answer = ask_server(server, ["test", "main", "--all"])
+    if outcome == "passed"
+        check_parts(answer, ["\"passed\": 3, \"problems\": []"])
+    else
+        check_parts(answer, ["\"passed\": 1, ", combine_texts(["{\"test\": \"test_pass()\", \"outcome\": \"", outcome, "\""]),
+                             combine_texts(["{\"test\": \"test_take()\", \"outcome\": \"", outcome, "\""])])
+    end
+end
+
+# The program has no `iterate` at first. An edit gives the first one, which changes `a, b = items` and `f(items...)`, and another edit deletes it again.
+function test_edit_of_first_iterate()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SHELF_PROGRAM)
+    check_shelf(server, "stopped")
+    for first in ["1", "2", "1"]
+        change_main(server, "set", ["--all"], make_shelf_iterate(first))
+        outcome = "passed"
+        if first == "2"
+            outcome = "failed"
+        end
+        check_shelf(server, outcome)
+    end
+    change_main(server, "delete", ["iterate(Shelf, Int)", "--all"], "")
+    check_shelf(server, "stopped")
+    end_test_server(server)
+    return true
+end
