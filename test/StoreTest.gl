@@ -1,0 +1,136 @@
+# What the store keeps: which functions an edit compiles again, what the number of a machine code depends on, and that an edit changes one branch and nothing else.
+
+# A new branch that starts with the program of `main`, after an edit. Return how many tests pass, how many functions the edit compiled, and how many tests ran.
+function count_results_of_branch(server::TestServer, branch::String, input::String)::String
+    ask_good(server, ["branch", branch, "main"], "")
+    return count_results(change_branch(server, branch, "set", String[], input).text)
+end
+
+# The table of the plan: how many functions an edit of the example compiles. `advance` and `test_wrap` hold copies of `wrap`.
+function test_functions_that_edit_compiles()
+    declares(outside_effect)
+    server = make_test_server()
+    text = make_example_text()
+    check_text(count_results(set_main(server, text)), "4 7 4")
+    check_text(count_results_of_branch(server, "comment", replace_text(text, "    if position", "    # a comment\n\n    if   position")), "4 0 0")
+    check_text(count_results_of_branch(server, "agent-a", replace_text(text, "< 100", "< 50")), "4 3 3")
+    check_text(count_results_of_branch(server, "agent-b", replace_text(text, "State(0, 2)", "State(10, 2)")), "4 3 2")
+    # A merge of two edits needs no new code when each function has the code of one of the two branches. Only the test that uses both edits runs.
+    ask_good(server, ["branch", "merged", "agent-a"], "")
+    merged = ask_good(server, ["merge", "agent-b", "merged"], "")
+    # An edit back finds the code and the results from before.
+    check_text(count_results(change_branch(server, "agent-a", "set", String[], text).text), "4 0 0")
+    # No test reaches the new function, so nothing compiles it.
+    check_text(count_results_of_branch(server, "new-function", "function double(x::Int)\n    return x * 2\nend"), "4 0 0")
+    fields = replace_text(replace_text(text, "    speed::Int\n", "    speed::Int\n    paused::Bool\n"), "State(0, 2)", "State(0, 2, false)")
+    fields = replace_text(replace_text(fields, "), state.speed)", "), state.speed, state.paused)"), "State(5, 2)", "State(5, 2, false)")
+    # Each function but `wrap` and `test_wrap` has a value of the struct.
+    check_text(count_results_of_branch(server, "new-field", fields), "4 5 3")
+    check_text(count_results(merged), "4 0 1")
+    end_test_server(server)
+    return true
+end
+
+const KEY_STRUCTS = "struct A\n    x::Int\n    b::B\nend\n\nstruct B\n    y::Int\nend\n\n"
+const KEY_FUNCTIONS = "function use(a::A)\n    return keep(a)\nend\n\nfunction keep(a::A)\n    return a\nend\n\nfunction test_use()\n    use(A(1, B(1)))\n    return true\nend\n"
+
+# The number of a machine code changes with each thing that the code depends on, and with nothing else.
+function test_number_of_machine_code()
+    declares(outside_effect)
+    server = make_test_server()
+    text = combine_texts([KEY_STRUCTS, KEY_FUNCTIONS])
+    check_text(count_results(set_main(server, text)), "1 3 1")
+    # Another order with a comment.
+    other_order = combine_texts(["# group main.gl\n\n# a comment\n", KEY_FUNCTIONS, "\n", KEY_STRUCTS])
+    check_text(count_results(change_main(server, "set", ["--whole"], other_order)), "1 0 0")
+    check_text(count_results_of_branch(server, "field-of-field", replace_text(text, "y::Int", "y::Int32")), "1 3 1")
+    check_text(count_results_of_branch(server, "constructor", replace_text(text, "return a\n", "return A(a.x, a.b)\n")), "1 2 1")
+    check_text(count_results_of_branch(server, "result", replace_text(text, "return a\n", "return a.x\n")), "1 3 1")
+    end_test_server(server)
+    return true
+end
+
+# The functions in the list `used` of a test that does not pass.
+function find_used_functions(answer::String)::String
+    first = find_text_place(answer, "\"used\": [", 1)
+    last = find_text_place(answer, "]", first)
+    return get_text_part(answer, first + 9, last - 1)
+end
+
+# A call marks each function that ran. A failed test names them, and an edit of another function runs no test, also when the test could reach it.
+function test_marks_of_functions_that_ran()
+    declares(outside_effect)
+    server = make_test_server()
+    text = "function get_large(x::Int)::Int\n    if x < 1000\n        return get_large(x + 100) - 1\n    end\n    return x\nend\n\nfunction get_value(x::Int)\n    if x > 100\n        return get_large(x)\n    end\n    return x\nend\n\nfunction test_value()\n    return get_value(1) == 2\nend\n"
+    check_text(find_used_functions(set_main(server, text)), "\"get_value(Int)\", \"test_value()\"")
+    answer = set_main(server, replace_text(text, "1000", "2000"))
+    check_parts(answer, ["{\"slot\": \"get_large(Int)\", \"change\": \"changed\""])
+    check_text(count_results(answer), "0 0 0")
+    end_test_server(server)
+    return true
+end
+
+# An edit makes a new program for its branch, and the other branches keep theirs. The next request, which opens the store again, reads each letter as it was.
+function test_edit_of_one_branch()
+    declares(outside_effect)
+    server = make_test_server()
+    text = replace_text(make_example_text(), "struct State\n", "# the state, é\nstruct State\n")
+    first = read_number_field(set_main(server, text), "program")
+    main_text = ask_server(server, ["show", "main"])
+    check_parts(main_text, ["# the state, é\nstruct State\n    position::Int\n    speed::Int\nend\n"])
+    ask_good(server, ["branch", "agent", "main"], "")
+    new_wrap = "function wrap(position::Int)\n    return 0\nend\n"
+    second = read_number_field(change_branch(server, "agent", "set", String[], new_wrap).text, "program")
+    check_text(ask_server(server, ["show", "main"]), main_text)
+    check_parts(ask_server(server, ["show", "agent"]), [new_wrap])
+    # The same text again makes no program.
+    check_text(make_number_text(read_number_field(change_branch(server, "agent", "set", String[], new_wrap).text, "program")), make_number_text(second))
+    change_branch(server, "agent", "delete", ["test_wrap"], "")
+    if has_text_part(ask_server(server, ["show", "agent"]), "test_wrap") || !has_text_part(ask_server(server, ["show", "main"]), "test_wrap")
+        error("the delete changed another branch, or not its own one")
+    end
+    change_branch(server, "agent", "set", String[], "function test_wrap()\n    return true\nend")
+    check_parts(ask_server(server, ["show", "agent"]), ["function test_wrap()\n    return true\nend\n"])
+    # The struct, 7 functions with a method each, and a group. Then the new method, and the function that comes back as a new thing with its method.
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM contents")), make_number_text(1 + 2 * 7 + 1 + 1 + 2))
+    end_test_server(server)
+    return first < second
+end
+
+# A request that the server refuses changes no branch and adds no program.
+function test_refused_requests_change_nothing()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_example_text())
+    shown = ask_server(server, ["show", "main"])
+    count = count_in_store(server, "SELECT COUNT(*) FROM programs")
+    wrong = "function wrap(position::Int)\n    return 0\nend\nx = 1"
+    is_good = change_branch(server, "main", "set", String[], wrong).is_good
+    is_good = is_good || change_branch(server, "main", "delete", ["wrap(Bool)"], "").is_good
+    is_good = is_good || send_request(server, ["set", "no-branch", "--from", "2"], make_example_text()).is_good
+    is_good = is_good || send_request(server, ["branch", "main", "main"], "").is_good
+    is_good = is_good || send_request(server, ["branch", "agent", "no-branch"], "").is_good
+    is_good = is_good || send_request(server, ["show", "agent"], "").is_good
+    check_text(ask_server(server, ["show", "main"]), shown)
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM programs")), make_number_text(count))
+    end_test_server(server)
+    return !is_good
+end
+
+# A fault between two writes of a transaction takes all of them back.
+function test_transaction_with_fault()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "const A = 1")
+    process = copy_process()
+    if process == 0
+        store = open_test_store(server)
+        start_writing!(store)
+        run_commands!(store.database, "UPDATE branches SET program = 1")
+        end_process(1)
+    end
+    wait_for_process(process)
+    check_parts(ask_server(server, ["show", "main"]), ["# program 2", "const A = 1"])
+    end_test_server(server)
+    return true
+end
