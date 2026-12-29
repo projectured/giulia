@@ -204,6 +204,7 @@ test/BuildFileTest.gl
 test/ShownNameTest.gl
 test/OwnOperationTest.gl
 test/OperationErrorTest.gl
+test/CallMethodTest.gl
 test/OpenValueServerTest.gl
 test/ExecutableValueTest.gl
 test/WaitingCallsTest.gl
