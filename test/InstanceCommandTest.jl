@@ -364,6 +364,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test (answer["code"], answer["outcome"], answer["value"], answer["type"], answer["changed"]) ==
                   (0, "passed", "Table([1, 2, 3])", "Table", ["table"])
             @test ask_json(send, "evaluate", "a", "push!(table.rows, 4)\nlength(table.rows)")["value"] == "4"
+            @test ask_json(send, "evaluate", "a", "length((table::Table).rows)")["value"] == "4"
             answer = ask_json(send, "evaluate", "a", "push!(table.rows, 5)\nx = 1\nerror(\"no\")")
             @test (answer["code"], answer["outcome"], answer["exception"], answer["reason"], answer["changed"]) == (1, "stopped", "ErrorException", "no", [])
             answer = ask_json(send, "evaluate", "a", "x + 1")

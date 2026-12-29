@@ -520,7 +520,7 @@ end
 function make_blocks(program::Program, works::Vector{CodeWork}, processor::Processor)
     order = list_longest_first(works)
     # The place of this file is the count of the works that the copies took. It has no bytes.
-    list = make_memory_file()
+    list = make_shared_file()
     count = count_processors()
     if length(works) < count
         count = length(works)

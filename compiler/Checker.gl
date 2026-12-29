@@ -141,7 +141,7 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
     written = tree.children[2]
     if is_maintained_condition(tree)
         return get_text(program.names, NAME_BOOL)
-    elseif has_unchecked_argument(program, tree)
+    elseif has_unchecked_argument(program, slot, tree)
         return ""
     elseif get_needed_result(tree) != 0
         return get_text(program.names, get_needed_result(tree))
@@ -189,9 +189,36 @@ function get_needed_result(tree::Node)
     return 0
 end
 
-# Whether the checker refuses the type of an argument of a method, because it has no layout yet.
-function has_unchecked_argument(program::Program, tree::Node)
-    return names_unchecked_argument(program.names, tree)
+# Whether the checker refuses the type of an argument of a method, because the compiler has no layout for it yet, or because its braces do not fit.
+function has_unchecked_argument(program::Program, slot::Int, tree::Node)
+    names = program.names
+    if names_unchecked_argument(names, tree)
+        return true
+    end
+    for argument in tree.children[1].children
+        if has_unfit_braces(program, get_argument(argument).children[1].name)
+            return true
+        end
+    end
+    return is_exact_slot(names, slot) && has_number(get_exact_types(names, slot), 0) && has_unfit_definition(program, get_general_slot(names, get_positional_slot(names, slot)))
+end
+
+# The same for the braces in the text of a method with type parameters. When a call gives the type parameter `T` no type, the argument `row::Union{Nothing,Row{T}}` of its exact code
+# has the type `Nothing`, so only the text has the type `Row{T}`.
+function has_unfit_definition(program::Program, method::Int)
+    names = program.names
+    tree = ask_tree(program, method)
+    if tree.kind != NODE_FUNCTION
+        return false
+    end
+    parameters = get_type_parameters(tree)
+    unknown_types = list_unknown_types(names, parameters)
+    for argument in tree.children[1].children
+        if has_unfit_braces(program, replace_parameters(names, get_argument(argument).children[1].name, parameters, unknown_types))
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a type exists.
@@ -1456,6 +1483,9 @@ function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector
         return false
     elseif is_plain_or_address(names, type)
         return true
+    elseif is_tuple_type(names, type)
+        # A part can be a type that the program does not have. Then the tuple has no layout, and the search ends at the part.
+        types = get_part_types(names, type)
     else
         # A field can name a type that the program does not have. Then its struct has an error.
         if comes_back(names, type, outer_types) || !is_layout_known(checker.program, type)
@@ -5455,7 +5485,7 @@ end
 # Whether an argument of a method has a type whose braces do not fit its definition, such as `Row{T}` for a struct without type parameters.
 function takes_unfit_type(program::Program, method::Int)
     for type in get_method_types(program, method)
-        if describe_parts_fault(program, type) != ""
+        if has_unfit_braces(program, type)
             return true
         end
     end
