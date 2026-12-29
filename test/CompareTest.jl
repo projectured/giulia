@@ -310,6 +310,9 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         ("a method of `==` that takes the hash away", "hash(Label(1)) == hash(Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return first.size === second.size\nend",
          "==(Label, Label)"),
         ("a struct whose field gives an open read another type", "get_small_size(Label(1)) == 1", "struct Wide\n    size::Bool\nend", "Wide"),
+        ("an own property of a value with a known type", "Label(1).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return 2 * getfield(label, name)\nend", "getproperty(Label, Symbol)"),
+        ("an own property of a value of an open type", "open_it(Label(1)).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return 2 * getfield(label, name)\nend", "getproperty(Label, Symbol)"),
+        ("an own property with an error", "open_it(Label(1)).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return find_nothing(label, name)\nend", "getproperty(Label, Symbol)"),
         ("a new type in the list of the types below a type", "length(subtypes(Mark)) == 1", "struct Dot <: Mark\nend", "Dot"),
         ("a new method in the list of the types of an argument", "length(list_argument_types(double, 1)) == 1", "function double(other::Other)\n    return 2\nend", "double(Other)")]
         text = """
