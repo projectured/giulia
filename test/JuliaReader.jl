@@ -562,7 +562,7 @@ is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 
 # The forms of a macro. The parts of a macro call and the code of a `quote` can hold definitions, values that nothing uses, fields with a default value, and texts before them.
 const IS_IN_CODE = Ref(false)
-const MACROS_OF_JULIA = Set(name for owner in (Core, Base) for name in names(owner) if startswith(string(name), "@"))
+const MACROS_OF_JULIA = union(Set(name for owner in (Core, Base) for name in names(owner) if startswith(string(name), "@")), [Symbol("@spawn"), Symbol("@threads")])
 
 function describe_in_code(describe, value)
     was_in_code = IS_IN_CODE[]
