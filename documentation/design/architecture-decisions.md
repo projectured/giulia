@@ -1429,6 +1429,7 @@ the size of each value in a page and the place of each pointer in it.
   adds its places to those of the value. Its own description is that of its box ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 - **A type with an error** has the description of an abstract type, because no value of it can exist. A valid struct can name it: a field that is an address needs
   only the names of its types. The code that needs the number of such a struct, as `x isa Holder` does, reaches the description of each type that the struct names.
+  The error can be a limit of a type parameter or a type above that has no description itself. Such a limit is `Any` in the description, and such a type above is not in it.
 - **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
   what it is.
 - **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
