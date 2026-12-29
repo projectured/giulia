@@ -108,6 +108,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. The repair is on `uses-in-general-codes`. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
+| 303 | a program that gets its input from an `IOBuffer` gets no byte: ``read(pipeline(`cat`; stdin = IOBuffer("abc")), String)`` gives an empty text, and Julia gives "abc" | the random comparison `commands` of "Giulia tasks" |
 | 300 | a type with an open parameter can become a wrong type, by the chance of the numbers in a store: `fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second)` stops with "a value of AbstractArray{Label} has no field second". The right type is `Couple{Label}`. One of 60 seeds of the server shows it, so `NewServerTest` can be red by chance. | the seed 31 of `make_seed_source`, with a script from "Giulia memory management" |
 | 298 | a field `places::Dict{Int,Any}` keeps a `Dict{Int,Int}` when an own method of the struct makes the value, as in `Two() = Two(Dict{Int,Int}())`. A later `two.places[2] = "a"` then stops: "no method changes a value of String into Int64". A direct call `One(Dict{Int,Int}())` is right. | `test_an_empty_dictionary_from_a_constructor`, from "Giulia converter 2" |
 | 297 | a struct with one field `Vector{Any}` and an own method `Compound(operations...)`: `Compound(Move[...])` selects the own method, and Julia selects the default constructor, which converts the list. The rule in `language.md` says that an own method comes first. | a program of 17 lines from "Giulia converter 2". Five chart sets of ProjecturEd stop because of it. |
@@ -145,6 +146,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 299 | `Pair{String,Function}["a" => (() -> 1)]`: a closure in a pair needs a written result type | a program from "Giulia converter 2" |
+| 304 | `readlines(command)`, `eachline(command)` and `addenv(command, "A" => "x")` stop in an instance and in `giulia run` with the message of the limit 106. In an executable and in a test they work. | ``join(readlines(`printf a`), ",")`` with `giulia evaluate`, from "Giulia tasks" |
 | 147, 148 | a method with a parameter `Ptr{T}`, and `unsafe_convert(Type{Ptr{T}}, x)` in an open call | |
 | 158 | `kind(a, b)` with a type in the variable `kind`: step 4.5 of the plan of the calls | |
 | 195 | an edit that brings a missing type and its method again is refused | |
@@ -202,7 +204,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 303 |
+| fault | 305 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
