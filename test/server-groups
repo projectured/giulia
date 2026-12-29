@@ -146,3 +146,4 @@ test/Serving.gl
 test/WholeServerTest.gl
 test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl
+test/ListCallServerTest.gl
