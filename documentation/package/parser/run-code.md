@@ -113,7 +113,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition.
 - A variable of the code can have no type, as in `x::Int = 3`.
 - `y = println(x)` is an error, because the call gives no value. In Julia, `y` is `nothing`.
-- When only the run finds the called function, as in `list[1](3)`, and it gives no value, the code throws an `ErrorException`. In Julia, the value is `nothing`
+- When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws an `ErrorException`. In Julia, the value is `nothing`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - The last value in a closure with more than one statement needs `return`, as in the program itself.
 - A given value does not win over a function of the language in a call: with a value `show`, the code `show(1)` still calls the `show` of the language.

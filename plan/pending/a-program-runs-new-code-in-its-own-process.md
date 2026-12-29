@@ -466,7 +466,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     address of a value with the number of its type before it, and the code of the request takes it out of its box. So the text needs no line for a variable any more, and the open point about a closure that gives no value is solved
     for each function that the code gets by its name.
   - [x] *A limit of the language is an exception after the first new code* (`is_limit` in [Machine.c](../../runtime/Machine.c)), and the run process also writes it to the error output. Else a call through a list, such as
-    `list[1](3)` with a function without a value, ends the program with the unsaved work of the person. Decision 131 says why it is no exception in other programs: a `catch` could hide a wrong result without a message.
+    `cell.compute(3)` with a function without a value, ends the program with the unsaved work of the person. Decision 131 says why it is no exception in other programs: a `catch` could hide a wrong result without a message.
   - [x] *A value that nothing uses* gets a variable, because the language refuses it and Julia does not.
   - **What it can not do:** the last value in a closure with more than one statement needs `return`, and a given value with the name of a function of the language, such as `show`, can not be called.
     `(sleep(1.0); 2)` and `Base.current_task()` are not in the language, and the library has no `map` for a `Vector`. Finished code has the same limits.

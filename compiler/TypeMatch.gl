@@ -1324,18 +1324,28 @@ function accepts_fewer_types(program::Program, signature::MethodSignature, other
 end
 
 # Whether the method with a signature wins against the one with the signature `other` for each call that fits both: it accepts fewer types, or Julia prefers it because of a part
-# that repeats.
+# that repeats or because of a union.
 function wins_against(program::Program, signature::MethodSignature, other::MethodSignature)
     if is_order_of_type_and_value(program.names, signature, other)
         return !takes_each_second_value(program, signature)
     end
-    if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) == 0
-        return accepts_fewer_types(program, signature, other)
-    end
     if is_covered(program, signature, other)
         return !is_covered(program, other, signature)
     end
+    # Without a part that repeats, only a union can win against a type that is not above it.
+    if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) == 0 && !has_union(program.names, signature.types)
+        return false
+    end
     return is_preferred(program, signature, other)
+end
+
+function has_union(names::TextTable, types::Vector{Int})
+    for type in types
+        if is_union_type(names, type)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a signature is that of a method for a type and a value, such as `convert(::Type{Radius}, value::Union{Real,Radius})`, and the other one that of `f(::Type{T}, value::T) where {T}`, as the method
@@ -1365,10 +1375,11 @@ function takes_each_second_value(program::Program, signature::MethodSignature)
     return type == NAME_ANY || is_free_parameter(signature, type) && count_uses(program.names, signature.types[1], type, USE_AT_EACH_PLACE) == 0
 end
 
-# Whether Julia surely prefers the method with a signature to the one with the signature `other`, where one of them has a part that repeats and none accepts fewer types. So
+# Whether Julia surely prefers the method with a signature to the one with the signature `other`, where one of them has a part that repeats or a union, and none accepts fewer types. So
 # `f(::Box...)` wins against `f(::Any)` for `f(Box(1))`. Julia compares the types from the first place on, and a part that repeats has the type of a value at each place:
 #
-# - At each place, the type of the method that wins is the same as the other one or below it, and it is below at one place.
+# - At each place, the type of the method that wins is the same as the other one or below it, and it is below at one place. A union with a member below the other type counts as below
+#   it (`is_preferred_union`), so `f(::Box, ::Union{Box,Nothing})` wins against `f(::Shape, ::Shape)` and against `f(::Shape...)`.
 # - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
 #   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
@@ -1380,7 +1391,7 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
     other_repeated = find_repeated_place(names, other.types)
     count = length(signature.types)
     other_count = length(other.types)
-    if count_last_types(names, signature, other) != 0 || is_covered(program, other, signature)
+    if repeated + other_repeated == 0 && count != other_count || repeated + other_repeated != 0 && count_last_types(names, signature, other) != 0 || is_covered(program, other, signature)
         return false
     end
     is_below = false
@@ -1396,11 +1407,27 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
             return false
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
+        elseif is_preferred_union(program, type, other_type)
+            is_below = true
         else
             return is_below && repeated != 0 && other_repeated != 0 && index >= count && index >= other_count && is_never_preferred(program, other_type, type)
         end
     end
     return is_below || other_repeated != 0 && (repeated == 0 || count > other_count)
+end
+
+# Whether a type is a union that Julia surely prefers to a type that is no union: one of its members is below the other type, and the other type is not below the union.
+function is_preferred_union(program::Program, type::Int, other::Int)
+    names = program.names
+    if !is_union_type(names, type) || is_union_type(names, other) || is_subtype(program, other, type)
+        return false
+    end
+    for member in get_member_types(names, type)
+        if is_subtype(program, member, other)
+            return true                      # it is not the other type itself, which is not below the union
+        end
+    end
+    return false
 end
 
 # Whether Julia surely does not prefer a type to another one. None of the two names a type parameter. Julia compares each member of a union with each member of the other one, so a type
@@ -1600,7 +1627,7 @@ end
 # Whether a name is that of a number, a text or another plain type of the language, of an abstract type above them, or of a struct or an abstract type of the program.
 function names_values(program::Program, name::Int)
     if is_plain_type(name) || is_language_supertype(name)
-        return name != NAME_ANY && name != NAME_TYPE_TYPE && !is_type_of_types(name)
+        return name != NAME_ANY && name != NAME_TYPE_TYPE && name != NAME_ANY_TYPE && !is_type_of_types(name)
     elseif name <= LAST_SIGN
         return false
     end

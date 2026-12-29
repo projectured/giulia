@@ -129,8 +129,8 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
     push!(generator.lines, """
         function ask_open(type::DataType, other::DataType)::String
             shown = string(nameof(type), type <: other, other <: type, isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type), isbitstype(type))
-            # The type above an array, `DataType` or `UnionAll` is no value in the language.
-            while type !== Any && nameof(type) !== :Array && type !== DataType && type !== UnionAll
+            # The type above an array is no value in the language.
+            while type !== Any && nameof(type) !== :Array
                 type = supertype(type)
                 shown = string(shown, ' ', nameof(type))
             end
@@ -152,7 +152,7 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
         if is_value(type)
             append!(questions, ["nameof($type)", "isabstracttype($type)", "isconcretetype($type)", "isstructtype($type)", "ismutabletype($type)", "isbitstype($type)", "(hide($type)::DataType) <: $other",
                                 "get_type_without_braces($type)", "get_type_without_braces(hide($type)::DataType)"])
-            startswith(type, "Vector{") || type in ("DataType", "UnionAll") || push!(questions, "nameof(supertype($type))")
+            startswith(type, "Vector{") || push!(questions, "nameof(supertype($type))")
             is_value(other) && append!(questions, ["$other <: (hide($type)::DataType)", "ask_open($type, $other)", "ask_value($(draw_value(generator, type, 2)), $type)"])
         end
         push!(generator.lines, "    function type_$index(text::String)\n        return string($(join(questions, ", \" \", ")))\n    end\n")
