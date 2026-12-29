@@ -37,7 +37,7 @@ const END_PROGRAM = """
         for index in 1:20
             atexit(() -> push!(values, index))
         end
-        atexit(() -> println(length(collect(1:2000000))))
+        atexit(() -> println(length(collect(1:20000))))
         return nothing
     end
     function wait_in_action()

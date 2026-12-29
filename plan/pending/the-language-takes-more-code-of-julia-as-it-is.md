@@ -1069,7 +1069,19 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     without keywords got a `MethodError`. Now each value that can be a function has the test (`can_select_plain_method`). The new testset of `KeywordValueTest` fails without the repair, and the random programs with the seeds 202612281244 and 202612290055 of `keyword-lists` have no difference with it.
   - *Also on the branch, fault 283:* a line `precompile` had the warning "the code for these types has a step that stops the run" when its method has an error of its own. This error has its own message, so the line has no warning now (`is_line_code_blocked`). The user approved the repair on the branch
     on 2026-12-29. When the program has no error, and only the types of the line stop its code, the warning stays. 9 random programs of the night of 2026-12-29 that had the wrong warning have no difference now.
-  - *What is still open before the question about a land:* the merge of the lands before it, one seed, the random comparisons, and the measures of the builds and the runs.
+  - *The land is one land of three branches.* `six-gaps` also holds `faults-286-287` (the repair of the faults 286 and 287) and `keep-lines-of-warnings` (a small edit reads the lines of a warning only in a text that is new). The user approved the land and the push on 2026-12-29 ("I approve
+    them"), when all tests pass and no measure is more than 2 % worse.
+  - *The exact measures of 2026-12-29,* with one seed for the three branches and with the branch `tables-out` merged. Three of 120 rows with a record are more than 2 % worse than the record on `main`:
+
+    | Row | `main` | `tables-out` alone | This branch | Cause |
+    |---|---|---|---|---|
+    | `CompilerRounds`: memory of the work | 583,700 kB | 581,420 kB | 614,444 kB, 5.3 % more | The program compiles the source of the compiler, which is 0.4 % longer. The compiler of `tables-out` needs the same memory for this longer source (628,176 kB against 628,356 kB), and both need 594,900 kB for the shorter one. The count of the searches for free memory is the same, 35, but they start at other moments. |
+    | from the start to the end of a small file, instructions | 198,967 | 202,537 | 203,143, 2.1 % more | 1.8 % is in `tables-out` alone, and 0.3 % comes from this branch, which gave 203,143 in each of four runs. The cause of the 1.8 % is not measured here. |
+    | memory that one of 16 programs has alone | 164 kB | 172 kB | 168 kB, 2.4 % more | The spread between runs: one commit gave 160 to 188 kB. |
+
+  - *A choice in the tests:* a list in an action of `EndTest` had 2,000,000 numbers. The tests search for free memory after each 100 values, so this list alone needed 321 of the 420 G instructions of the file. It has 20,000 numbers now, which give 200 searches, and the file needs 96 G.
+    The user approved the land and the push with the first two rows on 2026-12-29 ("I approve the 6 points"). The third row is inside the step of its row in the table. The other conditions stay: all tests pass, and no other measure is more than 2 % worse.
+  - *What is still open before the land:* all tests and the random comparisons at GitHub, and the merge with the lands before it.
   - *What can go away in the converter.* It does not change with this step.
 
     | Part | What the converter has for it today |
