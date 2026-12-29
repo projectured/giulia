@@ -123,7 +123,7 @@ Calculated from the table in section 2, not measured:
 
 ## 5. The steps
 
-Each step lands alone, after its own word of the owner, and step 1 does not land.
+Each step lands after its own word of the owner, and step 1 does not land. **Steps 2 and 3 land together** (the owner, 2026-12-29), so the long proofs and the measure in a quiet place run one time, after step 3.
 
 - [x] **Step 1: the probe.** Two numbers:
   how many edits keep the list or only add to it, for 100 edits of one function in the whole editor and for the last 150 commits of the compiler and the server, from the lists in the files that today's `build` makes; and the time to ask each of the 137,291 functions whether its answer changed.
@@ -166,7 +166,7 @@ Each step lands alone, after its own word of the owner, and step 1 does not land
   - **The proof of the comparison itself:** five rules of the code were broken on purpose, one at a time, and the comparison `build-texts` must show a difference for each one. The first form of the comparison found three of them. It had no merge that brings a second definition of a name, and the
     condition of its struct was so short that the compiler copied it into its callers, which changes their code.
   - **Found in the whole editor:** a `set` without the name of a group puts a new function into a new group. The first rule took this group for a definition that can change other texts, so the build made all texts again. A group does not count now.
-- [ ] **Step 3: the list that stays or grows.** *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
+- [ ] **Step 3: the list that stays or grows.** Started on 2026-12-29 with the word of the owner, on the branch `build-copies-parts`. *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
 **What each of the steps 2 to 4 must show:**
