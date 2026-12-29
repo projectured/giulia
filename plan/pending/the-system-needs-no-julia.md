@@ -1210,15 +1210,35 @@ for each Julia program. The assistant did not try it before, and said without a 
 5. A test that asks stock Julia gets its results from a record. The Julia file runs one last time and writes down what Julia answers, as part 3 says.
 6. What the converter refuses is a gap of the converter or of the library, and it closes there.
 
-**The trial so far, only the text and without a check by Giulia:**
+**The trial of the text, without a check by Giulia,** over all 117 files with programs: 498 of 608 test functions convert, and 888 of 930 other definitions. The most frequent causes of the
+others are the random numbers of Julia (`MersenneTwister`, `Xoshiro`, `shuffle`, `randn`), a list from a rule with two `for`, a function or a module as a value, and `enumerate` as a value.
 
-| | Converted | Refused |
-|---|---:|---:|
-| `TypeParameterServerTest.jl`, test functions | 33 | 0 |
-| `ShortFormServerTest.jl`, definitions | 4 | 1 |
-| the first 32 files with programs, test functions | 115 | 29 |
+**The trial with the server in Giulia,** with the library, the compiler, the server and the converted tests in one program: no name collides after the renames, and the program has no error.
 
-The most refusals have few causes: the random numbers of Julia, a list from a rule with two `for`, and names of helpers that the script did not find.
+| File | Test functions | Pass at the first try | Blocked by an error of the checker | Fail |
+|---|---:|---:|---:|---:|
+| `ShortFormServerTest.jl` | 1 | 1 | 0 | 0 |
+| `TypeParameterServerTest.jl` | 33 | 25 | 7 | 1 |
+| `FieldNameServerTest.jl`, from line 913 on | 13 | 4 | 9 | 0 |
+
+- *The test that fails shows a fault of the server that no test in Julia found.* After a new start of the server, an edit loses the error of a method of `convert`, and each test ends with "the machine code of
+  language %placed(Type, Any): the machine code has no function". The server of the Julia test never starts again, so this test passes there. The fault is on `main` too (`cf6d819`). The session "Giulia server
+  faults" has the report.
+- *Most errors of the checker ask for another form,* such as `values::Any = …` at the first value of a variable. The converter writes these forms itself when it asks Giulia (`ask_giulia`), so a conversion
+  always asks. The start branch of its store has the library, the compiler, the server and the helpers.
+- *The function that sends a command has a written type* (`do send::CommandSender`). Without it, `send(first(arguments), "main", rest...)` is the call of a value with a list whose count only the run
+  knows, which the language does not have yet. The script writes the type.
+- *A helper that starts a server has no `finally`.* An exception in a copy of the server, for example in the process that runs the tests, runs the `finally` of the test too. It deleted the folder of the store, and the
+  message of the first error was lost.
+
+**The tests with programs need no server** (a proposal of the assistant). The compiler that they ask is in the same program as the tests, and `run_calls` gives the machine code to `giulia run-functions`, which is
+written in C and stays. So the converter takes the helper file `LanguageRun.jl` as it is. Only these parts get another form: `run_in_julia` reads the record, `get_runtime_path` is `/proc/self/exe`, and
+the server in Giulia compiles the text for LLVM. *Rejected:* a server in each such test, which gets the calls as tests: it costs more, and it loses the facts that `run_calls` checks, such as the
+exceptions that a call can throw.
+
+**The record** is a text with a section for each program and a line for each call: the name, the argument, the outcome, the type of the exception and the result. The key of a section is a hash of the text
+of the program. So a changed program has no results, and its test says that somebody must write the record again. 116 files give 427 programs with 43,726 calls. 22 of the files ask stock Julia nothing through
+`find_differences`, so they have no record.
 
 ### Measure 4 for the server
 
