@@ -3049,6 +3049,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 
 | The difference | Described in | Accepted by |
 | --- | --- | --- |
+| In an executable, a form that Giulia does not have yet throws a `MissingFormError`, a type that Julia does not have. `stop_at_missing_form(text)`, which only the converter writes, throws it too. | [A form that Giulia does not have yet](#a-form-that-giulia-does-not-have-yet) | [317](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable) |
 | A new key in a loop over its dictionary makes the next step of the loop throw. Julia goes on with a wrong list. | [library.md, the dictionaries](../library/library.md#the-dictionaries) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program) |
 | `hash` of a struct with an own `==` and without an own `hash` throws a `MethodError`, also when the struct is a key. | [A key: `isequal` and `hash`](#a-key-isequal-and-hash) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program), [190](../../design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash) |
 | `args` of a `MethodError` has only the values of the program: no keywords, and no `RoundingMode`. | [The exceptions of the faults](#the-exceptions-of-the-faults) | [196](../../design/architecture-decisions.md#196-the-call-that-finds-no-method-gives-its-values-to-the-exception) |
@@ -3063,7 +3064,8 @@ difference, and "no decision yet" stands where nobody accepted it.
 | At a Ctrl-C, a `finally` runs to its end, and the exception comes in each run. | [The stop by a person](#the-stop-by-a-person) | [169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia) |
 | `global_logger(logger)` and a line of the log with `maxlog` throw in a program that does not set `LOG_PLACE` at its start. | [library.md, the log](../library/library.md#the-log) | [295](../../design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives) |
 
-**An end of the run where Julia goes on.** No `catch` takes such an end, so a program never goes another way than in Julia:
+**An end of the run where Julia goes on.** In a test, no `catch` takes such an end, so a program never goes another way than in Julia. In an executable, [a form that Giulia does not have yet](#a-form-that-giulia-does-not-have-yet) throws a `MissingFormError`, which a
+`catch` takes. Four rows end an executable too: the write into the value of a constant, the run in which each task waits, the full memory, and the output that takes no more bytes.
 
 | The difference | Described in | Accepted by |
 | --- | --- | --- |
