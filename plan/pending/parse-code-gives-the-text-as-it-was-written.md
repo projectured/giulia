@@ -294,7 +294,12 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     of their own, `parser/WrittenCode.gl`.
   - **The definitions of the top level are in the written tree,** also `maintains(…)`, `precompile(…)`, `keeps(…)`, and `f(x::T) where {T} = x`. `parse_code` still refuses them, because it reads each statement as code for a macro.
     A program that runs new code needs them too, so [its plan](a-program-runs-new-code-in-its-own-process.md) must decide this.
-  - SIZES
+  - **An executable that calls only `parse_code` is 4,992 bytes larger than before, 0.5 %.** So this part of *done when* is not fully reached. It had 1,044,321 bytes and has 1,049,313. The reason is about 20 small functions that have one
+    method for each tree. To put them back into their callers would mix the rules of both trees again. A call of `parse_written_code` gives 1,085,857 bytes.
+  - **An argument of the type `Any` made it 22,400 bytes larger first.** `make_signature_code(maker::M, name::Any, …)` had a type parameter and an argument of an open type. Such a call selects its method when the program runs, so the
+    executable got the general code of eight functions beside their exact code. The function now gets a `Vector{Any}`.
+  - **Julia accepts what Giulia refuses.** The comparison with the parser of Julia runs the file as code of Julia. Only the build of a program with the function found a loop over `_` and two functions that call themselves without a written result type.
+    So a test builds such a program.
 - [ ] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the
   same lists as the reader of the editor in Julia; each refused statement is there with exactly its letters, and its end is the one of the parser of Julia for each of the 20,293 statements; and 10,000 texts that a random change broke keep all their letters. *Needs* step 2 and a new seed, because the rule for the end is in the parser of the compiler.
 - [ ] **Step 4: the editor uses it.** The replacement for `parse_julia` in the converter calls `parse_written_code`, and the source of the editor does not change. *Done when* the two formulas with another form give the document of Julia, the test sets with Julia

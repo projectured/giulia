@@ -20,12 +20,13 @@ function parse_written_code(text::String)::Code
     reading = make_code_reading(text)
     lexer = read_tokens(text, reading.names)
     maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[]))
-    parts = read_code_parts!(maker, reading, lexer.tokens)
+    places = Int[]
+    trees = read_statements!(maker, reading, lexer.tokens, places)
     lines = Any[]
     if length(reading.error_lines) == 0
         # The check changes the trees.
-        lines = make_line_codes(maker, lexer.tokens, parts)
-        check_read_parts!(reading, parts, false)
+        lines = make_line_codes(maker, lexer.tokens, trees, places)
+        check_text_statements!(reading, trees, false)
     end
     throw_first_error(reading)
     return make_code("toplevel", lines)
@@ -81,16 +82,16 @@ function is_definition_call_start(parser::Parser)
 end
 
 # The codes of the lines of a text. A line with a `;` is a `:toplevel` with its statements, also when it has none.
-function make_line_codes(maker::WrittenMaker, tokens::Vector{Token}, parts::Vector{CodePart})
+function make_line_codes(maker::WrittenMaker, tokens::Vector{Token}, trees::Vector{Node}, places::Vector{Int})
     lines = Any[]
     statements = Any[]
     has_sign = false
     place = 1
-    for index in 1:(length(parts) + 1)
+    for index in 1:(length(trees) + 1)
         # The last token is the end of the text.
         stop = length(tokens)
-        if index <= length(parts)
-            stop = parts[index].first
+        if index <= length(trees)
+            stop = places[2 * index - 1]
         end
         for token in place:(stop - 1)
             if tokens[token].kind == TOKEN_NEW_LINE
@@ -101,9 +102,9 @@ function make_line_codes(maker::WrittenMaker, tokens::Vector{Token}, parts::Vect
                 has_sign = true
             end
         end
-        if index <= length(parts)
-            push!(statements, make_code(maker, parts[index].tree))
-            place = parts[index].next
+        if index <= length(trees)
+            push!(statements, make_code(maker, trees[index]))
+            place = places[2 * index]
         end
     end
     add_line_code!(lines, statements, has_sign)
@@ -575,7 +576,7 @@ function make_closure_code(maker::WrittenMaker, node::Node)
     body = make_body_code(maker, node.children[3])
     has_word = is_word_at(text, node.first, "function")
     if node.name != 0
-        signature = make_signature_code(maker, make_name_code(maker, node.name), arguments.children, node.children[2])
+        signature = make_signature_code(maker, Any[make_name_code(maker, node.name)], arguments.children, node.children[2])
         if has_word
             return make_code("function", Any[signature, body])
         end

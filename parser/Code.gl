@@ -42,17 +42,15 @@ end
 function parse_code(text::String)::Any
     reading = make_code_reading(text)
     maker = MeaningMaker(reading.names, Node[])
-    parts = read_code_parts!(maker, reading, read_tokens(text, reading.names).tokens)
-    if length(parts) == 0 && length(reading.error_lines) == 0
+    trees = read_statements!(maker, reading, read_tokens(text, reading.names).tokens, Int[])
+    if length(trees) == 0 && length(reading.error_lines) == 0
         add_error!(reading, 1, "the text has no code")
     end
     codes = Any[]
     if length(reading.error_lines) == 0
         # The check changes the trees.
-        for part in parts
-            push!(codes, make_code(maker, part.tree))
-        end
-        check_read_parts!(reading, parts, true)
+        codes = make_codes(maker, trees)
+        check_text_statements!(reading, trees, true)
     end
     throw_first_error(reading)
     if length(codes) == 1
@@ -71,25 +69,18 @@ function throw_first_error(reading::Reading)
     end
 end
 
-# An expression, a statement or a definition of a text: its tree, the place of its first token, and the place of the token behind it.
-struct CodePart
-    tree::Node
-    first::Int
-    next::Int
-end
-
-# The parts of a text.
-function read_code_parts!(maker::M, reading::Reading, tokens::Vector{Token}) where {M<:CodeMaker}
+# The trees of the expressions, the statements and the definitions of a text. `places` gets two numbers for each one: the place of its first token and the place of the token behind it.
+function read_statements!(maker::M, reading::Reading, tokens::Vector{Token}, places::Vector{Int}) where {M<:CodeMaker}
     parser = make_parser(reading.text, reading.names, tokens)
-    parts = CodePart[]
+    trees = Node[]
     while skip_to_definition!(parser)
         token = get_token(parser)
         if is_block_end(token)
             fail!(parser, combine_texts(["`", get_text(reading.names, token.name), "` has no start"]))
         else
-            place = parser.place
-            tree = parse_text_statement!(maker, parser)
-            push!(parts, CodePart(tree, place, parser.place))
+            push!(places, parser.place)
+            push!(trees, parse_text_statement!(maker, parser))
+            push!(places, parser.place)
             if !parser.has_fault && !is_statement_end(get_token(parser))
                 fail!(parser, "a new line or `;` is missing between two statements")
             end
@@ -99,11 +90,11 @@ function read_code_parts!(maker::M, reading::Reading, tokens::Vector{Token}) whe
         add_error!(reading, parser.fault_line, parser.fault_message)
     end
     if length(reading.error_lines) == 0
-        for part in parts
-            add_tree_errors!(reading, part.tree)
+        for tree in trees
+            add_tree_errors!(reading, tree)
         end
     end
-    return parts
+    return trees
 end
 
 function parse_text_statement!(maker::MeaningMaker, parser::Parser)::Node
@@ -127,15 +118,13 @@ function add_tree_errors!(reading::Reading, node::Node)
     end
 end
 
-# Check each part as a statement in the code of a `quote`, or as the definition of a macro. In the code of a `quote`, a text stands above no other statement.
-function check_read_parts!(reading::Reading, parts::Vector{CodePart}, refuses_texts::Bool)
+# Check each tree as a statement in the code of a `quote`, or as the definition of a macro. In the code of a `quote`, a text stands above no other statement.
+function check_text_statements!(reading::Reading, trees::Vector{Node}, refuses_texts::Bool)
     reader = make_path_reader(reading, false)
     assigned = Bool[]
-    trees = Node[]
-    for part in parts
-        push!(trees, part.tree)
-        if !is_macro_definition(part.tree)
-            add_block_variables!(reader, assigned, part.tree)
+    for tree in trees
+        if !is_macro_definition(tree)
+            add_block_variables!(reader, assigned, tree)
         end
     end
     block = make_node(NODE_BLOCK, 0, trees)
@@ -500,7 +489,7 @@ function make_closure_code(maker::MeaningMaker, node::Node)
     if node.name == 0
         return make_code("->", Any[make_code("tuple", add_argument_codes!(Any[], maker, arguments, false)), body])
     end
-    return make_code("function", Any[make_signature_code(maker, make_name_code(maker, node.name), arguments, node.children[2]), body])
+    return make_code("function", Any[make_signature_code(maker, Any[make_name_code(maker, node.name)], arguments, node.children[2]), body])
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------------- statements
@@ -686,7 +675,7 @@ function make_function_code(maker::M, node::Node) where {M<:CodeMaker}
             has_mark = true
         end
     end
-    signature = make_signature_code(maker, name, arguments, node.children[2])
+    signature = make_signature_code(maker, Any[name], arguments, node.children[2])
     if length(parameters) > 0
         signature = make_where_code(maker, signature, parameters)
     end
@@ -724,8 +713,8 @@ function make_macro_name(maker::M, name::Int) where {M<:CodeMaker}
     return Symbol(get_text_part(text, 2, ncodeunits(text)))
 end
 
-function make_signature_code(maker::M, name::Any, arguments::Vector{Node}, result_type::Node) where {M<:CodeMaker}
-    call = make_code("call", add_argument_codes!(Any[name], maker, arguments, false))
+function make_signature_code(maker::M, values::Vector{Any}, arguments::Vector{Node}, result_type::Node) where {M<:CodeMaker}
+    call = make_code("call", add_argument_codes!(values, maker, arguments, false))
     if result_type.kind == NODE_NONE
         return call
     end
