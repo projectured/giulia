@@ -9,7 +9,8 @@ request: it looks up the code of each name that the test reaches, reads 54 % fro
 
 A `test` request runs in a copy of the holder. The copy finds the answers in its own memory, and this memory goes away with the copy. Only a `set` gives its memory to the next holder.
 
-**The goal:** the second request for the same test needs about 1 s. This is an estimate: the parts of the profile outside of the plan need about 1.1 s. The first request stays as slow as now.
+**The goal:** the second request for the same test needs at most 2.5 s, also on a computer with other work. The first request stays as slow as now. The first goal was 1.5 s, and the owner changed it on 2026-12-29
+after [the numbers of step 2](#the-numbers-of-step-2): the rest of the time needs a new part of the server, and most of the gain is there without it.
 
 ## The three ways
 
@@ -56,7 +57,7 @@ this store need about 6 GB. Above the limit nothing fails: the old holder stays,
 
 1. ~~Measure how much memory stays after a search, for one test and for all tests~~ (done on 2026-12-29), and set the limit with the owner: 2 GB (done on 2026-12-29).
 2. Build way A, with a test for a request that a person stops, for two requests at the same time, and for an edit during a test. (The code, the documents and the tests are written; [what the work decided](#what-step-2-decided).)
-3. *Done when* the second request needs at most 1.5 s in the large store, a read never waits for a plan, and the exact measures have a row for it.
+3. *Done when* the second request needs at most 2.5 s in the large store (reached: 1.9 to 2.4 s), a read never waits for a plan (reached), and the exact measures have a row for it. The row is in the group `repeated-tests`, and its record comes with the exact run before the land.
 
 ## What step 2 decided
 
@@ -85,7 +86,7 @@ in the table.
 | the same, the holder before it comes from the navigator test | 13.3 s | 68.7 G | 1,041 MB |
 | the same, the holder before it comes from all tests, and once more | 12.6 and 10.7 s | 59.6 and 67.1 G | 1,281 and 1,284 MB |
 
-- **The goal of 1.5 s is not reached under this load.** The request needs about 2.0 s of the processor, in one process. An earlier measure with less other work gave 1.57 s.
+- **The goal of 2.5 s is reached under this load,** and the first goal of 1.5 s was not. The request needs about 2.0 s of the processor, in one process. An earlier measure with less other work gave 1.57 s.
 - **The memory stays below the limit of 2 GB** in each case.
 - **A `set` is not slower after many tests.**
 - **A read does not wait:** 500 reads beside the first request for all tests had a median of 11 ms and at most 32 ms.
@@ -100,7 +101,7 @@ in the table.
   | ask the store for the place of the code of each one (`use_code_for!`) | 15 % | 0.3 s |
   | the rest, with the run of the test | 29 % | 0.6 s |
 
-  30 % of all samples are in the system, spread over these parts. So the names alone bring the request to about 1.3 s, which is calculated. The kept builds of
+  30 % of all samples are in the system, spread over these parts. Without the names, the request needs about 1.3 s, which is calculated. **Not chosen now:** the owner decided on 2026-12-29 to finish this plan without more work on the time. The kept builds of
   the plan "a build copies what did not change" hold the same three lists for an executable.
 - **Two rules for a trial with a copy of a large store,** after three wrong comparisons on 2026-12-29:
   - A trial does not write `user_version` with a number of its own choice, so that the server keeps rows of another form. To start without old answers, it writes a number that no server has, and the server makes its tables again.
