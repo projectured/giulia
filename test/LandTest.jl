@@ -348,6 +348,13 @@ end
         land_file("values", "values")
         @test (finding = read_finding(check_files(check_folder).text); !contains(finding, "| Kind |") && !contains(finding, "| CloneTest |"))
 
+        # A store over its limit is a finding too, also when each file passed.
+        commit = land_file("store", "store")
+        set_answer("the store with the server: 1.4 s, made with 612 G instructions, 102 % of the limit", "CloneTest   9 checks   39.0 s   98 % of the limit", "1 files passed, 9 checks, 48.1 s, 123,456 G instructions",
+                   "the store with the server did not pass: it is over the limit of 600 G instructions")
+        (; code, text) = check_files(check_folder)
+        @test code == 1 && startswith(text, "all test files of main $commit need 123456 G instructions. the store with the server did not pass: it is over the limit of 600 G instructions\n")
+
         land_file("signs", "signs")
         set_answer("ERROR: no build")
         @test all(arguments -> check_files(arguments...).code == 2, [(), ("--limit",), (check_folder, "--limit", "100"), (check_folder,)])

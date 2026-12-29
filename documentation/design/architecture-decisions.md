@@ -5230,7 +5230,7 @@ files. The limit of the jobs is **not built** yet. **Proposals of the assistant*
 
 - **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
   An agent waits for the files that its change reaches, and a land waits for the longest job.
-- **A file has 429 G instructions, and `CloneTest` and `TestProgramTest` have 490 G,** because they compile the whole compiler and grow with it. The owner set the 490 G on 2026-12-25. `ServerProgramTest` has 1,200 G: the check and the machine code of the whole server need 535 G, and each test about 1 G. The owner set this on 2026-12-29. A split of this file would pay the 535 G again for each part. Two files in place of `TestProgramTest` would need 88 % and 79 % of 429 G, because each one compiles the compiler, and nobody would wait less. The limit counts instructions in user mode, because the clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the
+- **A file has 429 G instructions, and `CloneTest` has 490 G,** because it compiles the whole server and grows with it. The owner set the 490 G on 2026-12-25. The files that run the compiler or the server as a program copy [a prepared store](#321-the-test-files-that-hold-the-server-copy-one-prepared-store), which has a limit of its own. The limit counts instructions in user mode, because the clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the
   owner changes a limit.
 - **The line of a file shows its share of its own limit,** so an agent sees how near it is.
 - **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
@@ -7039,3 +7039,23 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 - **Rejected: the tool that limits a job gives the folder.** It would help only the runs that use such a tool, and it would also delete the texts for a person.
 - **Rejected: a removal by the process itself, at a softer signal.** A process that does not answer or has no memory can not do it.
 - **Shown by:** "no temporary file of a job stays" and "the next process removes the folder of a process that a signal ended" in [WorkersTest.jl](../../test/WorkersTest.jl).
+
+## 321. The test files that hold the server copy one prepared store
+
+**Built** in [PreparedStore.jl](../../test/PreparedStore.jl) and [TestFiles.jl](../../test/TestFiles.jl). **The owner** agreed on 2026-12-29 to the change and to the limit of 600 G instructions for the store. The rest is a proposal of the assistant.
+[The testing guide](../guide/testing-guide.md#the-prepared-store) says how it works.
+
+- **Why:** `ServerProgramTest`, `TestProgramTest` and `ReaderProgramTest` each put the server or the compiler into an empty store and compiled it there. That was 1,574 G instructions together, and more than half of it was for this program. Two of the files needed a higher limit than the others.
+- **The branch `server` comes first,** and the program of the compiler tests starts with it, although this program has no store: 31 functions of `compiler/EmptyStore.gl` and `NoStore.gl` take the place of those of the server. All other machine code stays valid. A store
+  with the compiler first would not serve the tests of the server.
+- **Measured, in instructions, in three runs:** the store costs 547 G. Then `ServerProgramTest` needs 339 to 347 G in place of 861 G, `TestProgramTest` 197 G in place of 442 G, and `ReaderProgramTest` 163 G in place of 271 G. The store grows with `main`: three states of `main` on 2026-12-29 gave 547 G, 560 G and 562 G.
+- **The store and its files have the normal settings.** With `copy limit=0`, the store costs 492 G. But the servers in the tests of `server-tests` read the same variable, and six of these tests count the functions that get a copy of another one.
+- **The store stays in `build` under a key,** so a run that repeats a test does not pay for it again. A checkout keeps one store, because it needs some hundred MB.
+- **The store has a limit of its own, 600 G.** The count of the run that made it stays beside it, so each later run checks the limit too. Without a limit, the growth of the server would hide in a step that belongs to no file.
+- **A file over its limit runs one more time, and the second run counts.** In a new checkout, the first run also pays for the work of Julia to compile the tests, 17 points of the limit for `TupleTypeTest`. [The check of each day](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none)
+  runs all files two times for the same reason.
+- **Cost:** the first run of one of these files alone, after a change of the compiler, needs about 300 G more than before. A machine that has to make the store starts its files later.
+- **Rejected: a store with the compiler alone.** It costs 109 G without copies, but the tests of the server can not start with it, and `TestProgramTest` then still pays about 225 G for the machine code of the checker.
+- **Rejected: a store that takes the changed files as an edit.** An edit costs less than a new store. But the outcome of a test could then depend on the history of the store.
+- **Shown by:** "the parts of the files have each file one time" and "a file has a limit, and the sum of all files has none" in [WorkersTest.jl](../../test/WorkersTest.jl), and "each thing that makes the prepared store changes its key" in
+  [ServerProgramTest.jl](../../test/ServerProgramTest.jl).
