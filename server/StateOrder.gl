@@ -123,7 +123,9 @@ function place_new_answers!(order::StateOrder, program::Program)
         end
     end
     for place in (order.asked_count + 1):length(program.asked)
-        add_needed_question!(needed, order, program, program.asked[place])
+        number = program.asked[place]
+        program.is_asked[number] = UInt8(0)
+        add_needed_question!(needed, order, program, number)
     end
     order.asked_count = length(program.asked)
     for pair in sort_pairs!(needed, copy(needed), length(needed))
