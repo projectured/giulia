@@ -1,15 +1,15 @@
 # The addresses of computers, with the names, the texts and the exceptions of the package `Sockets` of Julia.
 
-abstract type IPAddr₉₀₀₅ end
+abstract type IPAddr₉₀₆₄ end
 
-struct IPv4₉₀₀₆ <: IPAddr
-    host₉₁₀₉::UInt32
+struct IPv4₉₀₆₅ <: IPAddr
+    host₉₁₆₈::UInt32
 
-    function IPv4₉₀₀₆(host::UInt32)
+    function IPv4₉₀₆₅(host::UInt32)
         return new(host)
     end
 
-    function IPv4₉₀₀₆(host::N) where {N<:Integer}
+    function IPv4₉₀₆₅(host::N) where {N<:Integer}
         if host < 0
             throw(ArgumentError("IPv4 address must be positive"))
         elseif host > 4294967295
@@ -18,7 +18,7 @@ struct IPv4₉₀₀₆ <: IPAddr
         return new(UInt32(host))
     end
 
-    function IPv4₉₀₀₆(a::Int, b::Int, c::Int, d::Int)
+    function IPv4₉₀₆₅(a::Int, b::Int, c::Int, d::Int)
         host = 0
         for part in (a, b, c, d)
             if part < 0 || part > 255
@@ -30,7 +30,7 @@ struct IPv4₉₀₀₆ <: IPAddr
     end
 
     # The address in a text such as `127.0.0.1`.
-    function IPv4₉₀₀₆(text::S) where {S<:AbstractString}
+    function IPv4₉₀₆₅(text::S) where {S<:AbstractString}
         parts = split_address(text, '.')
         if length(parts) != 4
             throw(ArgumentError("IPv4 addresses must be specified as a dotted quad"))
@@ -43,7 +43,7 @@ struct IPv4₉₀₀₆ <: IPAddr
     end
 end
 
-function split_address₉₀₀₇(text::S, separator::Char)::Vector{String} where {S<:AbstractString}
+function split_address₉₀₆₆(text::S, separator::Char)::Vector{String} where {S<:AbstractString}
     parts = String[]
     for part in split(text, separator)
         push!(parts, String(part))
@@ -51,9 +51,9 @@ function split_address₉₀₀₇(text::S, separator::Char)::Vector{String} whe
     return parts
 end
 
-const WRONG_IPV4_PART₉₀₀₈ = "IPv4 field out of range (must be 0-255)"
+const WRONG_IPV4_PART₉₀₆₇ = "IPv4 field out of range (must be 0-255)"
 
-function read_ipv4_part₉₀₀₉(text::String)::Int
+function read_ipv4_part₉₀₆₈(text::String)::Int
     if text == ""
         throw(ArgumentError("empty field in IPv4 address"))
     elseif ncodeunits(text) > 1 && startswith(text, "0")
@@ -82,22 +82,22 @@ function Base.show(io::IO, address::IPv4)
 end
 
 # An address with 128 bits, as its upper and its lower 64 bits. The language has no `UInt128`, which Julia has in the field `host`.
-struct IPv6₉₀₁₀ <: IPAddr
-    upper₉₁₁₀::UInt64
-    lower₉₁₁₁::UInt64
+struct IPv6₉₀₆₉ <: IPAddr
+    upper₉₁₆₉::UInt64
+    lower₉₁₇₀::UInt64
 
-    function IPv6₉₀₁₀(upper::UInt64, lower::UInt64)
+    function IPv6₉₀₆₉(upper::UInt64, lower::UInt64)
         return new(upper, lower)
     end
 
-    function IPv6₉₀₁₀(host::N) where {N<:Integer}
+    function IPv6₉₀₆₉(host::N) where {N<:Integer}
         if host < 0
             throw(ArgumentError("IPv6 address must be positive"))
         end
         return new(UInt64(0), UInt64(host))
     end
 
-    function IPv6₉₀₁₀(a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int)
+    function IPv6₉₀₆₉(a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int)
         for part in (a, b, c, d, e, f, g, h)
             if part < 0 || part > 65535
                 throw(ArgumentError("IPv6 field out of range (must be 0-65535)"))
@@ -107,7 +107,7 @@ struct IPv6₉₀₁₀ <: IPAddr
     end
 
     # The address in a text such as `::1` or `::ffff:127.0.0.1`.
-    function IPv6₉₀₁₀(text::S) where {S<:AbstractString}
+    function IPv6₉₀₆₉(text::S) where {S<:AbstractString}
         texts = split_address(text, ':')
         if length(texts) > 8
             throw(ArgumentError(TOO_MANY_IPV6_PARTS))
@@ -124,14 +124,14 @@ struct IPv6₉₀₁₀ <: IPAddr
     end
 end
 
-const TOO_MANY_IPV6_PARTS₉₀₁₁ = "too many fields in IPv6 address"
+const TOO_MANY_IPV6_PARTS₉₀₇₀ = "too many fields in IPv6 address"
 
-function join_ipv6_parts₉₀₁₂(a::Int, b::Int, c::Int, d::Int)::UInt64
+function join_ipv6_parts₉₀₇₁(a::Int, b::Int, c::Int, d::Int)::UInt64
     return (UInt64(a) << 48) | (UInt64(b) << 32) | (UInt64(c) << 16) | UInt64(d)
 end
 
 # The eight parts of an address from the texts between its colons, of which `count` can be there. An empty text stands for all parts that lack.
-function read_ipv6_parts₉₀₁₃(texts::Vector{String}, count::Int)::Vector{Int}
+function read_ipv6_parts₉₀₇₂(texts::Vector{String}, count::Int)::Vector{Int}
     if length(texts) > count
         throw(ArgumentError(TOO_MANY_IPV6_PARTS))
     end
@@ -151,7 +151,7 @@ function read_ipv6_parts₉₀₁₃(texts::Vector{String}, count::Int)::Vector{
 end
 
 # Julia also takes a part above `ffff`, and then the address has other bits than its text says.
-function read_ipv6_part₉₀₁₄(text::String)::Int
+function read_ipv6_part₉₀₇₃(text::String)::Int
     if all(isspace, text)
         throw(ArgumentError("input string is empty or only contains whitespace"))
     end
@@ -170,7 +170,7 @@ function read_ipv6_part₉₀₁₄(text::String)::Int
     return number
 end
 
-function list_ipv6_parts₉₀₁₅(address::IPv6)::Vector{Int}
+function list_ipv6_parts₉₀₇₄(address::IPv6)::Vector{Int}
     parts = Int[]
     for half in (address.upper, address.lower)
         for shift in (48, 32, 16, 0)
@@ -204,7 +204,7 @@ function Base.print(io::IO, address::IPv6)
 end
 
 # Where the longest row of at least two zeros starts, and its length.
-function find_zeros₉₀₁₆(parts::Vector{Int})::Tuple{Int,Int}
+function find_zeros₉₀₇₅(parts::Vector{Int})::Tuple{Int,Int}
     first = 0
     longest = 1
     count = 0
@@ -226,24 +226,24 @@ function Base.show(io::IO, address::IPv6)
     print(io, "ip\"", address, "\"")
 end
 
-const localhost₉₀₁₇ = IPv4(127, 0, 0, 1)
+const localhost₉₀₇₆ = IPv4(127, 0, 0, 1)
 
 # An address with the number of a port.
-struct InetAddr₉₀₁₈{T<:IPAddr}
-    host₉₁₁₂::T
-    port₉₁₁₃::UInt16
+struct InetAddr₉₀₇₇{T<:IPAddr}
+    host₉₁₇₁::T
+    port₉₁₇₂::UInt16
 end
 
-function InetAddr₉₀₁₈(host::T, port::N)::InetAddr{T} where {T<:IPAddr, N<:Integer}
+function InetAddr₉₀₇₇(host::T, port::N)::InetAddr{T} where {T<:IPAddr, N<:Integer}
     return InetAddr(host, UInt16(port))
 end
 
-function InetAddr₉₀₁₈(text::S, port::N) where {S<:AbstractString, N<:Integer}
+function InetAddr₉₀₇₇(text::S, port::N) where {S<:AbstractString, N<:Integer}
     return InetAddr(read_address(text), port)
 end
 
 # The address in a text. Only an `IPv6` has a colon.
-function read_address₉₀₁₉(text::S)::IPAddr where {S<:AbstractString}
+function read_address₉₀₇₈(text::S)::IPAddr where {S<:AbstractString}
     if occursin(':', text)
         return IPv6(text)
     end

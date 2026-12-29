@@ -5289,6 +5289,9 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **A type that only the run knows** has no slot in the code. The process goes to its list from `below Any`, along the types above it. A list names the lists of the abstract types in it, so the code needs no table of all types.
 - **The order is the one of the names,** as in Julia. The process sorts, because it has the names of now, and a list in the store has none.
 - **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
+- **The type of a function has a name with `#`,** as in Julia: `nameof(typeof(width))` is `Symbol("#width")`. **The owner** decided on 2026-12-28 that the type of a closure has a stable name of Giulia, such as `#closure 2 of make_page`: the number of the
+  closure and the function that holds it. *This is another name than in Julia,* whose made names have numbers that change with the definitions before the closure and with the session. **Rejected:** a copy of these numbers, because no program can depend on them in
+  Julia either. The name comes from the text that `string(typeof(f))` gives, so a program that does not ask has the same code.
 - **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
   `supertype(Vector{Int})`.
 - **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its
@@ -6715,6 +6718,24 @@ paint((x; size, name = "box") -> string(name, " ", x, " ", size), 1)
 - **Shown by:** [KeywordValueTest.jl](../../test/KeywordValueTest.jl), "an edit of a closure with keywords reaches the calls of the closure" in [ListCallServerTest.jl](../../test/ListCallServerTest.jl), "an executable has the code for calls with keywords of a function that is a value only when its program has such a call" in
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl), and the random comparison `keyword-lists`.
 
+## 288. An empty list from a rule has the type that the compiler knows
+
+`[x + 0.5 for x in items]` is a list from a rule. When it has an element, its type comes from the elements, as in Julia. When it has none, Julia takes the type that its own type analysis finds for the element. **The user** decided on 2026-12-28 that
+Giulia takes the type that its compiler knows. So the two can differ:
+
+| The list, with `items = Any[]` | Julia | Giulia |
+| --- | --- | --- |
+| `[x + 0.5 for x in items]` | `Vector{Any}` | `Vector{Float64}` |
+| `[string(x) for x in items]` | `Vector{Any}` | `Vector{String}` |
+| `[x for x in items for y in 1:2 if x isa Int]` | `Vector{Any}` | `Vector{Int}` |
+| `[x for x in items]`, `[(x, 1) for x in items]`, `[x for x in items if x isa Int]` | the same type in both | |
+
+- **The reason, from the assistant.** The type of Julia comes from its type analysis, which can change with each version of Julia. Giulia would need a copy of this analysis, with the methods and the rules of Julia.
+- **A program that needs one type writes it:** `Any[x + 0.5 for x in items]`.
+- **A test compares the lists with an element with stock Julia,** and the empty lists with a table of the types of Giulia ([ListRuleTest.jl](../../test/ListRuleTest.jl)).
+
+**Rejected:** `Vector{Any}` for each empty list of an open type. It is not the type of Julia for `[(x, 1) for x in items]`.
+
 ## 292. A build keeps its answers as records
 
 **Built** ([Build.gl](../../server/Build.gl), [StoreWrite.gl](../../server/StoreWrite.gl)). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. A build needs answers that the check of a program does not ask for:
@@ -6729,6 +6750,21 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
+
+## 295. The log has one scoped value, which the start of a program gives
+
+**Built** ([log.gl](../../library/library/log.gl)). **The owner** agreed on 2026-12-28 to build the log of Julia in the library, with one global value for the logger of now, and then to the line at the start
+of a program, a proposal of the assistant.
+
+Julia keeps the global logger in a variable of the process. Giulia has no such variable ([decision 11](#11-no-global-state-and-no-macros-for-now)). So `LOG_PLACE` is a scoped value, and the start of a program gives it an object that `global_logger` changes:
+`with(LOG_PLACE => make_log_place()) do … end`.
+
+- **Why one value is enough:** `with_logger` gives the same scoped value another object, which holds the logger of the call and the place of the global logger. A task that starts in it gets this object too.
+- **A test starts with its own place,** so it can not change the logger of another test. In Julia, a test sees the logger that the test before it left.
+- **Without the place,** a line goes to `stderr` as in Julia. `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write, because nothing could keep the change. A silent loss of the change was no choice.
+- **Not chosen: a scoped value whose first value each run computes for itself.** A program would then need no line at its start, as in Julia. But it changes [decision 48](#48-scoped-values-and-no-other-global-state): each program could keep a state that no argument shows.
+- **Rejected: the logger in the environment of the process,** as `ENV` is outside of the program. The environment holds only texts, and a test that logs would need `declares(outside_effect)`.
+- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts and the loggers beside stock Julia.
 
 ## 296. A call that a run repeats finds its row with numbers
 
@@ -6750,6 +6786,38 @@ descriptions of the types, to make the hash of their addresses and to compare th
   fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.
 - **An end of a run at any instruction leaves the rows in order** (fault 282). The time limit can end C code, and the process of a program goes on. Each write that makes a row or a room valid comes after what it needs. Rejected: to hold the
   time limit for each new row, because that needs two calls of the system. Shown by "a run that ends at any instruction leaves the rows in order" in the same file.
+
+## 297. A sample of the memory is the value that goes over a place in the count of the taken bytes
+
+**Built** in step 3 of [the plan of the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) ([Machine.c](../../runtime/Machine.c), [Samples.c](../../runtime/Samples.c), [ProfileRun.c](../../runtime/ProfileRun.c)).
+**The owner** chose that a profile shows the time and the memory, on 2026-12-23. The points below are proposals of the assistant. `giulia profile <branch> <function> --memory` names the methods that make the values of a run, with their share of the bytes
+([profile.md](../package/runtime/profile.md#how-a-sample-of-the-memory-works)).
+
+- **The machine ends the room of the code at the next sample place.** So the code calls the machine there, as at the end of a page, and the program has the same code with and without a profile. A run without a profile pays one test when a page is full.
+- **The distance between two places changes, with the same numbers in each run.** **Rejected: a sample for each page of 64 KB, as the plan said.** A loop whose rounds take a part of a page gives the same value at the end of each page, and the
+  profile then says that this value takes all memory. **Rejected: random numbers of the system,** because two runs then differ.
+- **A run with less than 1,000 samples runs one more time with a smaller step,** and with a sample for each value when it takes at most 4 MB. **Rejected: runs until there are 1,000 samples, as for the time.** Each run takes the same values, so more runs
+  with one step give no new fact. **Rejected: always a sample for each value,** because a walk for each value makes a run with millions of values too slow.
+- **The answer has `taken_bytes` of one run,** which the machine counts. The shares come from the samples.
+- **The innermost call keeps its expression,** because a sample is always at a call that makes a value. A sample of the time can be at each instruction, so its innermost call has none.
+- **A server has a file with samples for each of its processes,** which the memory of the process maps. Only the code of `write-seed --profile` has the tables that a sample needs, so a normal server stays 0.5 MB smaller. **Rejected: each process writes its samples at its end,** because the
+  server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
+- **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.
+
+## 302. The check for a tuple behind an open call is an answer of the store
+
+**Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `compute_tuple_obstacle`). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. The run selects a method by the type numbers of the values, and all tuples have one number.
+So the compiler refuses a call such as `measure(value)` with `value::Any` when a method such as `measure(pair::Tuple{Int,Int})` needs the types of the parts. For this it compares the call with each method that can fit it. Many bodies have the same call, above all the use of a property,
+`getproperty(Any, Symbol)`, and each body made the comparison again. Now the error of a call, or an empty text, is the answer of the question `ASK_TUPLE_OBSTACLE`, whose name is the slot of the call.
+
+- **What the whole editor asked.** Its first check had 378,018 such checks for 23,442 different calls, and they compared 29.6 million methods.
+- **What it gives:** the first check of the whole editor needs 1,348 G instructions and 125 s in place of 1,665 G and 153 s, on one processor. A new own method of `getproperty` for one struct needs 131 G and 15 s in place of 409 G and 38 s, a new method of `print_document` 4.1 G in place of
+  7.4 G, and the edit of a body 0.87 G as before. The answers of the load and of each edit have the same bytes.
+- **An edit checks fewer bodies again.** After a new method of `measure`, the compiler computes the answer for each call of `measure` again. A body whose answer stays equal keeps its own answer, also when the list of the methods changed.
+- **The search for the callers of a function goes through these answers too** (`list_name_questions!`), because a body with this call can read nothing else about the function.
+- **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
+- **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
+- **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
 
 ## 305. The connections are code of the library, and not names of `call_system`
 

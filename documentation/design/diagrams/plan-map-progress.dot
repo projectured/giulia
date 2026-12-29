@@ -17,6 +17,7 @@ digraph plan_map_progress {
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
   P [label="Port of the editor\n2 of 6 done", group=P];
   M [label="Macros\n2 of 6 done", group=M];
+  WT [label="Written text\nof code\n0 of 4 done", group=WT];
   X [label="Executables\n4 of 5 done", group=X];
   NC [label="New code in a program,\nas with eval\n0 of 6 done", group=NC];
   OP [label="Options for the\nmachine code\n0 of 12 done", group=OP];
@@ -36,7 +37,7 @@ digraph plan_map_progress {
   WH [label="Memory without\na search\n1 of 6 done", group=WH];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
-  PF [label="Profile of\na program\n2 of 6 done", group=PF];
+  PF [label="Profile of\na program\n3 of 6 done", group=PF];
   CP [label="Check on all\nprocessors\n3 of 5 done", group=CP];
   JT [label="Tests of Julia\nmeasure the language\n2 of 4 done", group=JT];
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
@@ -53,6 +54,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  PF3 [label="3 · memory", group=PF];
   M2 [label="2 · syntax", group=M];
   CP2 [label="2 · probe of the\ndivided check", group=CP];
   MJ5 [label="5 · own convert", group=MJ];
@@ -154,7 +156,6 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  PF3 [label="3 · memory\n(done on\na branch)", group=PF];
   KA1 [label="1 · measure of\nthe memory", group=KA];
   SA2 [label="2 · each order,\none store\n(done on a branch)", group=SA];
   MJ4 [label="4 · missing,\nUnion{}\n(done on a branch)", group=MJ];
@@ -163,11 +164,12 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  WT1 [label="1 · more than one\nstatement\n(in work)", group=WT];
   PF4 [label="4 · executable,\nserver (in work)", group=PF];
   KA2 [label="2 · the copy\nbecomes the holder\n(in work)", group=KA];
   NC1 [label="1 · measurement\n(in work)", group=NC];
   OP4 [label="4 · words in\nthe compiler\n(in work)", group=OP];
-  A4 [label="4 · texts, print\n2 of 5 parts done\n(3 on a branch)", group=A];
+  A4 [label="4 · texts, print\n3 of 5 parts done", group=A];
   MO2 [label="2 · open arena,\none thread\n(in work)", group=MO];
   MJ7 [label="7 · places with\ntwo types\n(1 message open)", group=MJ];
   P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
@@ -206,6 +208,9 @@ digraph plan_map_progress {
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  WT2 [label="2 · the\nwritten tree", group=WT];
+  WT3 [label="3 · comments,\nunknown statements", group=WT];
+  WT4 [label="4 · the editor\nuses it", group=WT];
   KA3 [label="3 · proof", group=KA];
   CP3 [label="3 · divided\ncheck, with\nthreads", group=CP];
   NC2 [label="2 · program\nfinds its store", group=NC];
@@ -308,7 +313,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> MX -> D -> J -> E -> H -> P -> M -> X -> NC -> OP -> K -> N -> L -> V -> I -> O -> CO -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> KA -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
+    B -> C -> A -> MX -> D -> J -> E -> H -> P -> M -> WT -> X -> NC -> OP -> K -> N -> L -> V -> I -> O -> CO -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> KA -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -320,6 +325,7 @@ digraph plan_map_progress {
   H -> H1 [style=invis]; H1 -> H2 -> H3;
   P -> P1 [style=invis]; P1 -> P2 -> P3 -> P4 -> P5 -> P6;
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
+  WT -> WT1 [style=invis]; WT1 -> WT2 -> WT3 -> WT4;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
   NC -> NC1 [style=invis]; NC1 -> NC2 -> NC3 -> NC4 -> NC5 -> NC6;
   OP -> OP1 [style=invis]; OP1 -> OP2 -> OP3 -> OP4 -> OP5 -> OP6 -> OP7 -> OP8 -> OP9 -> OP10 -> OP11 -> OP12;

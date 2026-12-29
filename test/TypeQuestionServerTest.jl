@@ -108,6 +108,65 @@ end
     end
 end
 
+const FUNCTION_TYPE_PROGRAM = """
+    function make_step(size::Int)
+        return step -> size + step
+    end
+    function get_type_name(value)
+        return string(nameof(typeof(value)))
+    end
+    function test_closure()
+        return get_type_name(make_step(1)) == "#closure 1 of make_step"
+    end
+    function test_known()
+        return nameof(typeof(make_step(1))) === Symbol("#closure 1 of make_step")
+    end
+    function test_function()
+        return get_type_name(get_type_name) == "#get_type_name"
+    end
+    function test_call()
+        return make_step(1)(2) == 3
+    end
+    function show_names(arguments::Vector{String})
+        println(get_type_name(make_step(1)), ", ", get_type_name(get_type_name), ", ", nameof(typeof(make_step(1))))
+        return 0
+    end
+    """
+
+@testset "a test that asked for the name of the type of a function runs again when the name changes" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = FUNCTION_TYPE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
+        rename_and_test(old, new) = (ask("rename", old, new); find_repeated_tests(ask("test")))
+        @test rename_and_test("make_step", "make_stride") == ["test_closure", "test_known"] && rename_and_test("make_stride", "make_step") == []
+        @test rename_and_test("get_type_name", "find_type_name") == ["test_function"] && rename_and_test("find_type_name", "get_type_name") == []
+        # A closure before it comes and goes.
+        make_step_with(line) = "function make_step(size::Int)\n    $(line)return step -> size + step\nend\n"
+        @test find_work(ask("set"; input = make_step_with("first = () -> size\n    first()\n    ")))[3] == ["test_closure", "test_known"]
+        @test find_work(ask("set"; input = make_step_with("")))[3] == []
+    end
+end
+
+@testset "the type of a function has the same name in each store, in an instance and in an executable" begin
+    names = "#closure 1 of make_step, #get_type_name, #closure 1 of make_step"
+    for seed in (1, 2)
+        mktempdir() do folder
+            with_new_server(folder; seed) do send
+                @test contains(last(send("set", "main"; input = FUNCTION_TYPE_PROGRAM)), "\"tests\": {\"passed\": 4,")
+                ask_json(send, "start", "main", "a")
+                @test ask_json(send, "evaluate", "a", "show_names([\"\"])")["output"] == "$names\n"
+                @test ask_json(send, "evaluate", "a", "kept = Any[make_step(1)][1]; get_type_name(kept)")["value"] == "\"#closure 1 of make_step\""
+                send("rename", "main", "make_step", "make_stride")
+                @test ask_json(send, "update", "a")["code"] == 0
+                @test ask_json(send, "evaluate", "a", "get_type_name(kept)")["value"] == "\"#closure 1 of make_stride\""
+                path = joinpath(folder, "show-names")
+                @test first(send("build", "main", "show_names(Vector{String})", path)) == 0
+                @test read(`$path`, String) == replace(names, "make_step" => "make_stride") * "\n"
+                send("stop", "a")
+            end
+        end
+    end
+end
+
 # The types right below a type are an input of the compiler. A compiler from before `subtypes` did not give it.
 @testset "a check by another compiler finds the types below each type again" begin
     mktempdir() do folder
