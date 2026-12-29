@@ -1,0 +1,79 @@
+# A function for each item of a list, in many tasks at the same time.
+
+# The results of a function for the items of a list, in the order of the items. At most `ntasks` calls of the function run at the same time, and at most 100
+# without `ntasks`. When a call throws, the tasks take no more items, and the exception comes out as a `CapturedException` with its calls.
+function asyncmap₉₅₄₄(change::F, items::A; ntasks::Int = 0)::Vector where {F, A<:AbstractVector}
+    if ntasks < 0
+        throw(ArgumentError(string("ntasks must be specified as a positive integer or a 0-arg function. ntasks=",
+                                   ntasks)))
+    end
+    limit = ntasks
+    if limit == 0
+        limit = 100
+    end
+    results = Vector{Any}(undef, length(items))
+    line = Channel(0)
+    workers = Task[]
+    for number in 1:limit
+        push!(workers, @async change_items!(change, results, line))
+        # Without `ntasks`, there are not more tasks than items.
+        ntasks == 0 && number >= length(items) && break
+    end
+    yield()
+    for (place, item) in enumerate(items)
+        try
+            put!(line, (place, item))
+        catch
+            throw_first_exception(workers)
+            rethrow()
+        end
+    end
+    close(line)
+    throw_first_exception(workers)
+    if length(items) != length(results)
+        throw(ArgumentError("a list must keep its length while `asyncmap` works on it"))
+    end
+    return [result for result in results]
+end
+
+# The work of one task: change one item after the other, until the line of the items is closed. An exception of the function closes the line.
+function change_items!₉₅₄₅(change::F, results::Vector{Any}, line::Channel) where {F}
+    try
+        while true
+            entry = take_entry!(line)
+            if entry === nothing
+                return nothing
+            end
+            results[entry[1]] = change(entry[2])
+        end
+    catch exception
+        close(line)
+        return CapturedException(exception, catch_backtrace())
+    end
+end
+
+# The next place with its item, or `nothing` when the line of the items is closed.
+function take_entry!₉₅₄₆(line::Channel)::Union{Nothing,Tuple{Int,Any}}
+    if !isopen(line) && !isready(line)
+        return nothing
+    end
+    try
+        return take!(line)::Tuple{Int,Any}
+    catch exception
+        if exception isa InvalidStateException && exception.state === :closed
+            return nothing
+        end
+        rethrow()
+    end
+end
+
+# Wait for each task, and throw the first exception that one of them gives.
+function throw_first_exception₉₅₄₇(workers::Vector{Task})::Nothing
+    for worker in workers
+        result = fetch(worker)
+        if result isa CapturedException
+            throw(result)
+        end
+    end
+    return nothing
+end

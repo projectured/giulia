@@ -155,6 +155,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
 | | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
+| [library/asyncmap.gl](../../../library/library/asyncmap.gl) | `asyncmap(f, items; ntasks)` | [a function and a list](#a-list-in-many-tasks) |
 
 | [library/path.gl](../../../library/library/path.gl) | `joinpath` | two to six names, or a `Vector{String}` |
 | | `dirname`, `basename`, `splitdir`, `splitext`, `splitpath`, `normpath`, `isabspath`, `isdirpath` | the name of a file or a folder |
@@ -736,7 +737,7 @@ width[] + height[]                           # what C wrote
 
 ## The tasks
 
-The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other. Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
+The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other, and `library/asyncmap.gl` has [a function for a whole list](#a-list-in-many-tasks). Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
 
 ```julia
 function add_all(names::Vector{String}, owned::ReentrantLock, added::Event)
@@ -760,6 +761,25 @@ end
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
+
+### A list in many tasks
+
+`asyncmap(f, items; ntasks)` calls a function for each item of a list, and gives the results in the order of the items. While one call waits, for example for a program, the others go on:
+
+```julia
+function read_versions(names::Vector{String})::Vector{String}
+    return asyncmap(names; ntasks = 8) do name
+        return readchomp(`$name --version`)         # at most 8 programs run at the same time
+    end
+end
+```
+
+- **At most `ntasks` calls run at the same time.** Without it, or with 0, there is a task for each item, and at most 100 tasks. The order in which the calls start is that of Julia.
+- **The type of the list comes from the results,** as for [a list from a rule](../compiler/language.md#a-list-from-a-rule). The compiler knows only that it is a `Vector`, so write the type where the program uses it, as above. An empty list gives an `Any[]`.
+  In an instance, the text of the program must name the type of the list, such as `Vector{Nothing}` for a function that gives `nothing`. Otherwise the request stops.
+- **An exception of the function comes out as a `CapturedException`** with the exception in `ex`. The tasks then take no more items. Calls that wait go on after the exception, as in Julia, so a request of an instance that catches it must give them time to end.
+- **The function must not change the length of the list.** Otherwise the call ends with an `ArgumentError`. Julia throws a `DimensionMismatch`, which the library does not have.
+- **What is missing:** more than one list, a tuple, a text or a set as the items, a function for `ntasks`, `batch_size`, and `asyncmap!`.
 
 ## Files
 
@@ -1225,7 +1245,7 @@ an `IdDict`, in another dictionary, as a key, with a NaN and with open values. T
 [StreamTest.jl](../../../test/StreamTest.jl) does the same for the group `library/stream.gl`, with random actions on two files that open and close again and again.
 [LibraryOutsideTest.jl](../../../test/LibraryOutsideTest.jl) compares the standard streams and the environment with those of stock Julia. An executable and a script of Julia get the same input, from a file or from a pipe that waits in the middle.
 
-[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
+[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares the groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels, or it calls `asyncmap` with a function that yields, throws, and calls `asyncmap` itself. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
 
 ## Limits of today
