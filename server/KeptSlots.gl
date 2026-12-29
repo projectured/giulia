@@ -39,15 +39,6 @@ function is_plain_slot(names::TextTable, slot::Int)
            !is_type_slot(names, slot) && !is_type_list_slot(names, slot)
 end
 
-# The names in the memory of some numbers of the store.
-function load_names!(program::Program, numbers::Vector{Int})
-    names = Int[]
-    for number in numbers
-        push!(names, load_name!(program, number))
-    end
-    return names
-end
-
 # The slots of a kept build. `listed` has its slots in the order of its entries.
 function read_kept_slots!(program::Program, kept::KeptBuild, listed::Vector{Int}, starts::Vector{Int})
     slots = ExecutableSlots(copy(starts), load_names!(program, kept.ended), Int[], kept.table_count, make_number_map(), make_number_map(), Int[], make_number_map(), make_number_map(), true)

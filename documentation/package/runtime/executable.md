@@ -70,26 +70,50 @@ build compiled, the size, the C libraries, the safety level and the processor:
 {"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
 
-### The names and the texts of the last build
+### The parts of the last build
 
-The whole editor has about 130,000 functions, and the texts of their names and of their conditions need more than 2 s. So the store keeps both parts of the file, and the next build makes only the texts of the functions that changed
-([KeptBuild.gl](../../../server/KeptBuild.gl), [decision 315](../../design/architecture-decisions.md#315-a-build-keeps-the-names-and-the-texts-of-its-functions-for-the-next-build)). The file has the same bytes as without them. Both parts have the functions in the
-order of the numbers of their slots, so a build walks one time through the kept functions and through its own.
+The whole editor has about 130,000 functions. The search for them needs more than 4 s, and the texts of their names and of their conditions need more than 2 s. So the store keeps three parts of a build: the list of the functions with a reason for each one, their names, and the texts of their
+conditions. The next build makes only what changed ([KeptBuild.gl](../../../server/KeptBuild.gl), [decision 315](../../design/architecture-decisions.md#315-a-build-keeps-the-list-the-names-and-the-texts-of-its-functions-for-the-next-build)). The file has the same bytes as without them.
 
-A kept build has the same start function, the same safety level and the same compiler. A build takes that of its own branch, or else the newest one of another branch. It compares the two programs, which can be any two programs of the store:
+A kept build has the same start function, the same safety level and the same server. A build takes that of its own branch, or else the newest one of another branch. It compares the two programs, which can be any two programs of the store:
 
-| What the comparison finds | What the build does |
+| What the comparison finds | The list | The texts |
+| --- | --- | --- |
+| a method with another body, and the same name and the same slot | stays, or grows | the build makes those of this method again |
+| a new function with its methods | stays, or grows | the others stay |
+| a new method of an old function, or another new definition whose name no other definition has | a new search | the others stay |
+| a deleted definition whose name no other definition had | a new search | the others stay |
+| any change of a group | stays | all stay |
+| a new name of a definition, another content of a struct or of a constant, another slot of a method | a new search | the build makes all again |
+| a name that two definitions have | as above | the build makes all again |
+
+**The list** stays when each changed code still names what it brought ([KeptSlots.gl](../../../server/KeptSlots.gl)). The store has the reason of each slot and of each type in the list: the first slot whose code named it. The build asks for the code of each function of the list, and reads those that changed:
+
+```julia
+function show_title(stream)
+    title = trim(stream.name)          # show_title is the reason of trim
+    return write_title(title)          # write_title has another reason: show_window named it before
+end
+```
+
+| What the edit does with `show_title` | The list |
 | --- | --- |
-| a method with another body, and the same name and the same slot | it makes the texts of this method again |
-| a new or a deleted method, another new or deleted definition whose name no other definition has, or any change of a group | the other texts stay |
-| a new name of a definition, another content of a struct or of a constant, another slot of a method, or a name that two definitions have | it makes all texts again |
-| other needs: the code looks for a field by its name, or it writes the names of calls, and the other program did not | it makes all texts again |
-| another list of the structs with a condition | it makes all texts again |
+| it does not call `write_title` any more | stays, because the reason of `write_title` is still there |
+| it calls a new function `shorten` | gets `shorten`, and what the code of `shorten` calls |
+| it does not call `trim` any more | a new search, because perhaps no other code needs `trim` |
+| it makes a value of a type that is not in the list, or it has a new open call | a new search, because each open call can then need more methods |
 
-- **The texts of a function stay only with its code.** The entry of a function has the number of the answer with its code, so a function whose code changed gets new texts.
+- **Only a slot whose own code says all that it needs can change.** The code of an open call, a block of methods and the description of a type have rules of their own ([the methods in the file](#the-methods-in-the-file)), so another code of one of them needs a new search.
+- **Two lists never stay.** In the first one, the build left out the function for the text of a value, because it can reach an own `show` with an error: another body can repair this `show`. In the second one, the slot `ended Any` came after other slots `ended …`, whose functions the file then has too.
+- **The reasons cost nothing in a search.** The maps that say whether a list has a slot hold them.
+
+**The texts** of a function stay only with its code. The entry of a function has the number of the answer with its code, so a function whose code changed gets new texts. The kept functions have the order of the numbers of their slots, so a build walks one time through them and through its own.
+
+- **Two more changes make all texts again:** the code looks for a field by its name, or it writes the names of calls, and the other program did not; or the file has the conditions of other structs.
 - **Three kinds of functions get new texts in each build:** a function that can break the condition of a struct, because this text comes from another definition too, a function that a macro defines, because its text is in the call of the macro, and the
   function that computes a constant.
-- **`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all texts again.
+
+**`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all parts again.
 
 ## The methods in the file
 

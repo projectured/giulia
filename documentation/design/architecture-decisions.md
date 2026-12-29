@@ -6928,18 +6928,22 @@ method. It reads the fields by their names, copies each one, and gives them to a
 - **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
 - **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
 
-## 315. A build keeps the names and the texts of its functions for the next build
+## 315. A build keeps the list, the names and the texts of its functions for the next build
 
-**Built** ([KeptBuild.gl](../../server/KeptBuild.gl), the table `kept_builds`). **The owner** decided on 2026-12-29 that a build takes what it can use again from the store, and never from the file of an earlier build. The points below are proposals of the assistant. An executable has the
-name of each type and of each block of methods, and the reason of each condition that its code checks. In the whole editor, a build made these texts for 130,000 functions, also when one body changed. Now the store keeps both parts of the file with the sizes for each function, and a build
-makes only the texts of the functions that changed.
+**Built** ([KeptBuild.gl](../../server/KeptBuild.gl), [KeptSlots.gl](../../server/KeptSlots.gl), the table `kept_builds`). **The owner** decided on 2026-12-29 that a build takes what it can use again from the store, and never from the file of an earlier build. The points below are proposals of the
+assistant. A build of the whole editor searched 130,000 functions, and made the name of each type and the reason of each condition, also when one body changed. Now the store keeps these parts, and a build makes only those of the functions that changed.
 
 - **The file has the same bytes as without a kept build.** So a kept build only saves work, and the store can drop it at each time.
 - **Why not the file of the last build:** a person can move it, strip it or delete it, and a build would have to check each byte that it takes. The rows of the store change only together with the store.
 - **Two programs are compared, and not their numbers.** So the kept build can come from another branch or from a program that is no parent.
+- **The list keeps one reason for each function and each type.** When a code does not name any more what it brought, the build searches again, also when another code needs the same function. In 100 edits of the whole editor, a second reason would save one search of 25.
+- **A new method of an old function needs a new search,** although most of them change no open call of the file. The rule needs no knowledge of the selection.
 - **A change that can reach the text of another function makes all texts again:** a new name, another content of a struct or a constant, another signature, and a name that two definitions have. These edits are rare beside those of a body, and a rule for each of them would be a second place that knows how the server
   writes a text.
+- **A row belongs to the program of the server, and not only to its compiler.** The rules for the list and the texts are code of the server, and a row of another server can have other parts.
 - **An edit has no work with it.** Only a build writes and reads a row.
 - **Cost:** a row for each start function, branch and safety level, and at most 8 rows.
-- **Rejected: a record for the texts of each function,** as for the answers of a question. The records of 130,000 functions need more time to read than the two parts of the file.
-- **Shown by:** the random comparison `build-texts` ([ExecutableComparison.jl](../../test/ExecutableComparison.jl)), and "a build takes the names and the texts of the last build" in [BuildTest.jl](../../test/BuildTest.jl).
+- **Rejected: a record for the texts of each function,** as for the answers of a question. The records of 130,000 functions need more time to read than the parts of the file.
+- **Rejected: to continue the search after a new type or a new open call.** The store must then keep each method that waits for a type.
+- **Shown by:** the random comparisons `build-texts` and `builds` ([ExecutableComparison.jl](../../test/ExecutableComparison.jl)), and "a build takes the names and the texts of the last build" and "a build keeps the list of the functions when an edit changes only bodies or adds functions" in
+  [BuildTest.jl](../../test/BuildTest.jl).
