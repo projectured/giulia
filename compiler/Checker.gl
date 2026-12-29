@@ -5337,8 +5337,8 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         if method == 0
             return 0
         elseif is_made_in_place(program.names, method) && !has_refused_type(program.names, method)
-            # The code makes the value in place, as `new` does.
-            return find_type!(checker, find_function_name(program, get_inner_slot(program.names, method)), node)
+            # The code makes the value in place, as `new` does, and converts each value that is not of the type of its field.
+            return find_struct_type!(checker, node, find_function_name(program, get_inner_slot(program.names, method)), get_slot_types(program.names, slot))
         end
         result = ask(program, ASK_RESULT_TYPE, method)
     end

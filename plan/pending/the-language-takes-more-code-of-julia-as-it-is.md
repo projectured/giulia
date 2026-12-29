@@ -886,6 +886,24 @@ type in the same way.
 
 `skip_code!` in [Checker.gl](../../compiler/Checker.gl) now takes the place from each call and the type from each closure that never runs, so each reader of the tree sees no call there. The library hid the fault for `deepcopy` of a struct, because this call has a method now. `TypeParameterServerTest` has 13 forms, in both servers.
 
+### A call beside an own method put its values into the fields without a change
+
+**A field `Vector{Any}` kept a `Vector{Int}`** (fault 298), so the machine code read numbers as addresses. It needs a struct with an own method, and a call that goes to the default constructor with a value of another type:
+
+```julia
+struct Two
+    places::Vector{Any}
+end
+function Two()
+    return Two([1, 2])
+end
+```
+
+A struct without an own method has a check that places each value into its field, with a call of `convert` around it. For a struct with an own method, the selection gives the default constructor, and the check then only gave the call its type. The code changes numbers itself, so only a value that needs a method of `convert` was wrong. When
+the value has an open type, the run changes it, and the result was right.
+
+`find_called_type!` in [Checker.gl](../../compiler/Checker.gl) now calls the same check of the fields, `find_struct_type!`. `ConvertLibraryTest` compares 20 calls of six structs with stock Julia.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
