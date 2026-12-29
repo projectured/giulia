@@ -416,10 +416,21 @@ end
     # Behind the list, and in the values of the first loop, the name is the one of the program.
     @test count(==("LIMIT" => Compiler.USE_NAME), list_uses("function f()\n list = [LIMIT for LIMIT in 1:LIMIT]\n return LIMIT\nend")) == 2
     @test list_uses("function f(x)\n return [a + b for (a, b) in x for b in a]\nend") == ["f" => Compiler.USE_OWNER]
+    # In code for a macro, each part of a list can hold a block with an assignment. The one of the first loop is a variable around the list.
+    block(name) = "begin\n $name = f(1)\n $name\nend"
+    text = "function f(x)\n @m [$(block("a")) for x in $(block("b")) if $(block("c"))] b\n return x\nend"
+    @test isempty(read_text(text).error_lines)
+    @test list_uses(text) == ["f" => Compiler.USE_OWNER; "@m" => Compiler.USE_CALL; fill("f" => Compiler.USE_CALL, 3)]
+    @test ("c" => Compiler.USE_NAME) in list_uses(replace(text, "] b" => "] c"))
 end
 
 "The print of a function that returns a value."
 print_value(value) = Compiler.print_definitions(read_text("function f(items::Vector{Int})\n return $value\nend"))
+
+@testset "a pair behind the `if` of a list from a rule keeps its parentheses" begin
+    text = "function f(items::Vector{Int})\n    return [x for x in items if (x => 1)]\nend\n"
+    @test Compiler.print_definitions(read_text(text)) == text
+end
 
 @testset "a long list from a rule has a line for each loop and each test" begin
     long = "[combine_two_values(first_value, second_value) for first_value in list_the_first_values(items) if is_wanted_value(first_value) for second_value in list_the_second_values(first_value)]"

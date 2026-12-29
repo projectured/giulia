@@ -17,7 +17,7 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)",
     "(x; size) -> x", "(x; size::Int = 2) -> x", "(x, y = 1; size = 2, options...) -> x", "(; size = 2) -> size", "function (x; size = 2)\n return x\nend", "f(1)(2; b = 3, c...)", "point.draw(x; size = 2)", "x::typeof(f)", "function g(x::Vector{typeof(+)})\n return x\nend",
     "[f(x) for x in items]", "Int[x for x in items if x > 1]", "[a + b for (a, b) in items]", "[x + y + z for x in a for y in b if y > 1 for z in c]", "@m [f(x) for x in items if x > 1] b",
-    ":([\$f(x) for x in \$items])", "[begin\n x\nend for x in items]", "@m(for x in items\n [y for y in x]\nend, 1)"]
+    ":([\$f(x) for x in \$items])", "[begin\n y = x\n y\nend for x in items if f(begin\n z = x\n z\nend)]", "@m(for x in items\n [y for y in x]\nend, 1)"]
 
 "The text of each definition of a program, with the comment above it."
 function split_expressions(program)

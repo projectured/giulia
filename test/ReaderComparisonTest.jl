@@ -110,7 +110,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_readers(definitions).accepted == 8
     # A list from a rule: the text before it, its element, its loops, and the text behind it. In brackets, a new line can stand before each `for` and each `if`.
     loops = [" for x in a", "\n for x in a", " for x in a if b", " for x in a\n if b", " for x in a if x || b", " for (x, y) in a", " for (x, y) in a if x", " for x = a", " for x in a for y in x if y", " for x in a if b for y in x",
-             " for x in a, y in b", " for x in a\n if b\n for y in b", " for x in a:b", " for x in (a, b)", " for x in a if b, a", " for x in a b", " for", " for x", " for x in", " if a", " for x in a if", " for x in a for y in b for z in x if z"]
+             " for x in a, y in b", " for x in a\n if b\n for y in b", " for x in a:b", " for x in (a, b)", " for x in a if b, a", " for x in a b", " for", " for x", " for x in", " if a", " for x in a if", " for x in a for y in b for z in x if z", " for x in a if x => b", " for x in a if (x => b)"]
     elements = ["x", "x + y", "f(x)", "(x, y)", "[x]", "[y for y in x]", "y -> x", "-x", "x -y", "a && x", "x = y", "@async f(x)", "x, y", "", "x ? a : b", "x:y", "x..."]
     rules = ["function f(a, b)\n return $start[$element$loop]$rest\nend" for start in ("", "Int", "Vector{Int}", "a", "f(a)", "Int ") for element in elements for loop in loops for rest in ("", "[1]", ".x", "(a)", " + a")]
     @test compare_readers(rules).different == 0

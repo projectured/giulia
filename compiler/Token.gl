@@ -250,8 +250,8 @@ function read_name!(lexer::Lexer)
         return
     end
     name = get_number!(lexer.names, text)
-    # In Julia, `importé` is a name, and no keyword. The error is about its letter.
-    if name <= LAST_KEYWORD && peek(lexer, 0) < 128
+    # In Julia, `importé` is a name, and no keyword. The error is about its letter. `return÷` is a keyword and an operator.
+    if name <= LAST_KEYWORD && (peek(lexer, 0) < 128 || get_operator_size(lexer, 0) > 0)
         add_token!(lexer, TOKEN_KEYWORD, name, first, lexer.line)
     elseif peek(lexer, 0) == 34 && (name == NAME_IN || is_after_at(lexer, first))
         # Julia reads `in"\$name"` and `@async"\$name"` as a text with the sign `\$`, and not with the value of the name.

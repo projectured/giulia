@@ -91,9 +91,11 @@ function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::No
     elseif node.kind == NODE_LIST_RULE
         part = node.children[2]
         while part.kind != NODE_ADD
+            collect_variables!(variables, names, part.children[1])
             add_loop_variables!(variables, part)
             part = part.children[2].children[1]
         end
+        collect_variables!(variables, names, part.children[1])
     end
     for child in node.children
         add_inner_variables!(variables, names, child)
@@ -283,10 +285,12 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         inner = copy(variables)
         part = node.children[2]
         while part.kind != NODE_ADD
+            collect_variables!(inner, names, part.children[1])
             collect_block_uses!(uses, names, part.children[1], inner)
             add_loop_variables!(inner, part)
             part = part.children[2].children[1]
         end
+        collect_variables!(inner, names, part.children[1])
         collect_block_uses!(uses, names, part.children[1], inner)
         return
     elseif node.kind == NODE_NAME
