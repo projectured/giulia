@@ -1,0 +1,151 @@
+# The changes of a folder or of a file, as the type `FolderMonitor` of the package `FileWatching` of Julia gives them. Linux writes each change into an open file, and the wait for
+# the next one is that of an open file. So the other tasks run while one waits for a change.
+
+# The numbers of Linux: a change of the bytes or of the properties, and all changes that a monitor waits for. The others are a new name, a deleted name and a name that moves.
+const CHANGED_CONTENT₉₃₉₄ = 6
+const WATCHED_CHANGES₉₃₉₅ = 4038
+
+# The watch of the change that says that changes are lost.
+const NO_WATCH₉₃₉₆ = 4294967295
+
+# The bytes of the numbers of a change, which come before its name, and the room for the changes of one read.
+const CHANGE_SIZE₉₃₉₇ = 16
+const CHANGES_ROOM₉₃₉₈ = 4096
+
+# What occurred to a file: a program made, moved or deleted it, or it changed its bytes or its properties. `timedout` says that no change came in a time.
+struct FileEvent₉₃₉₉
+    renamed₉₄₀₆::Bool
+    changed₉₄₀₇::Bool
+    timedout₉₄₀₈::Bool
+
+    function FileEvent₉₃₉₉(renamed::Bool, changed::Bool, timedout::Bool)
+        return new(renamed, changed, timedout)
+    end
+end
+
+function FileEvent₉₃₉₉()::FileEvent
+    return FileEvent(false, false, true)
+end
+
+function FileEvent₉₃₉₉(flags::N)::FileEvent where {N<:Integer}
+    return FileEvent((flags & 1) != 0, (flags & 2) != 0, flags == 0)
+end
+
+function Base.:(|)(first::FileEvent, second::FileEvent)::FileEvent
+    return FileEvent(first.renamed || second.renamed, first.changed || second.changed,
+                     first.timedout || second.timedout)
+end
+
+mutable struct FolderMonitor₉₄₀₀
+    file₉₄₀₉::Int                            # the number of the open file with the changes, or -1 after `close`
+    name₉₄₁₀::String                         # of the folder or the file, for a change of itself
+    events₉₄₁₁::Vector{Pair{String,FileEvent}} # that came and that no `wait` took
+
+    function FolderMonitor₉₄₀₀(folder::S) where {S<:AbstractString}
+        path = String(folder)
+        file = watch_path(path)
+        if file < 0
+            throw_file_error("FolderMonitor (start)", file, "")
+        end
+        return new(file, basename(path), Pair{String,FileEvent}[])
+    end
+end
+
+# The number of the open file that gets the changes of a path, or the number of the error below 0. No program that starts gets the file.
+function watch_path₉₄₀₁(path::String)::Int
+    check_c_text("FolderMonitor (start)", path)
+    place = find_error_place()
+    file = get_c_result(ccall((:inotify_init1, LIBC), Int32, (Int32,),
+                              Int32(CLOSE_AT_START + NEVER_WAIT)), unsafe_load(place))
+    if file < 0
+        return file
+    end
+    result = get_c_result(ccall((:inotify_add_watch, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32),
+                                Int32(file), path, UInt32(WATCHED_CHANGES)), unsafe_load(place))
+    if result < 0
+        call_system(:close, file)
+        return result
+    end
+    return file
+end
+
+function isopen₈₀(monitor::FolderMonitor)::Bool
+    return monitor.file >= 0
+end
+
+# Each task that waits for a change goes on, and its call throws an `EOFError`.
+function close₈₁(monitor::FolderMonitor)::Nothing
+    file = monitor.file
+    monitor.file = -1
+    if file >= 0
+        call_system(:close, file)
+    end
+    return nothing
+end
+
+# Wait for the next change, and return the name of the file in the folder and what occurred to it.
+function Base.wait(monitor::FolderMonitor)::Pair{String,FileEvent}
+    while monitor.file >= 0
+        if length(monitor.events) > 0
+            return popfirst!(monitor.events)
+        end
+        read_changes!(monitor)
+    end
+    throw(EOFError())
+end
+
+function take!₁₁₀(monitor::FolderMonitor)::Pair{String,FileEvent}
+    return wait(monitor)
+end
+
+# Read the changes that came, or wait until one comes or the monitor closes.
+function read_changes!₉₄₀₂(monitor::FolderMonitor)::Nothing
+    part = Vector{UInt8}(undef, CHANGES_ROOM)
+    result = call_system(:pread, monitor.file, part, -1)
+    if result == NOT_READY
+        call_system(:poll, monitor.file, READ_EVENT)
+    elseif result >= 0
+        add_changes!(monitor, part)
+    elseif result != -INTERRUPTED && isopen(monitor)
+        throw_file_error("FolderMonitor", result, "")
+    end
+    return nothing
+end
+
+# Each change has the number of its watch, its bits, a number that joins the two names of a move, the size of the name, and the name with bytes 0 behind it. A change
+# of what the monitor watches itself has no name, so it gets that of the path. When too many changes wait, Linux says so with the watch -1, and Julia skips that too.
+function add_changes!₉₄₀₃(monitor::FolderMonitor, part::Vector{UInt8})::Nothing
+    place = 1
+    while place + CHANGE_SIZE <= length(part) + 1
+        watch = read_c_number(part, place)
+        bits = read_c_number(part, place + 4)
+        size = read_c_number(part, place + 12)
+        name = monitor.name
+        if size > 0
+            name = read_c_name(part, place + CHANGE_SIZE)
+        end
+        if watch != NO_WATCH
+            event = FileEvent((bits & CHANGED_CONTENT) != bits, (bits & CHANGED_CONTENT) != 0,
+                              false)
+            push!(monitor.events, name => event)
+        end
+        place = place + CHANGE_SIZE + size
+    end
+    return nothing
+end
+
+# A number of 32 bits of the machine, whose lowest byte comes first.
+function read_c_number₉₄₀₄(bytes::Vector{UInt8}, place::Int)::Int
+    return Int(bytes[place]) | (Int(bytes[place + 1]) << 8) | (Int(bytes[place + 2]) << 16) |
+           (Int(bytes[place + 3]) << 24)
+end
+
+function read_c_name₉₄₀₅(bytes::Vector{UInt8}, place::Int)::String
+    name = UInt8[]
+    index = place
+    while bytes[index] != UInt8(0)
+        push!(name, bytes[index])
+        index = index + 1
+    end
+    return String(name)
+end

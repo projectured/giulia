@@ -174,6 +174,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/pipe.gl](../../../library/library/pipe.gl) | `Pipe()`, `closewrite`, `readavailable`, `bytesavailable`, and each read and write of a stream | a stream between two programs, and one end of it or of a connection |
 | [library/address.gl](../../../library/library/address.gl) | `IPv4`, `IPv6`, `InetAddr`, `localhost`, `string`, `isless` | an address of a computer |
 | [library/socket.gl](../../../library/library/socket.gl) | `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getpeername`, `getaddrinfo`, `getalladdrinfo`, `nagle`, `quickack` | a server and a connection, at an address with a port or at a path |
+| [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|` | the changes of a folder or of a file |
 | [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
@@ -934,6 +935,34 @@ port, server = listenany(8000)                              # the first free por
 - **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because the language has no `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
   A connection that nobody closes stays open until the process ends, because no code runs when the memory of a value goes back.
 - **What is missing:** the literals `ip"127.0.0.1"`, `parse(IPv4, text)` (`IPv4(text)` does the same), `UDPSocket`, `getnameinfo`, `getipaddr`, and names of computers that are not ASCII.
+
+### Watched folders
+
+The group `library/monitor.gl` has `FolderMonitor` and `FileEvent` of the package `FileWatching` of Julia, without the name of the package:
+
+```julia
+function show_changes(folder::String)
+    monitor = FolderMonitor(folder)
+    timer = Timer(timer -> close(monitor), 60.0)            # the end: `close` ends the wait
+    try
+        while true
+            name, event = wait(monitor)                     # the other tasks run while this one waits
+            println(name, event.renamed ? " came or went" : " has another content")
+        end
+    catch exception
+        exception isa EOFError || rethrow()
+    end
+    close(timer)
+end
+```
+
+- **`wait(monitor)`,** or `take!(monitor)`, gives one change as `name => event`. `renamed` says that the name came, went or moved, and `changed` that the bytes or the properties of the file changed. A new file with bytes gives both events, one after the other.
+- **A monitor of a folder sees its files and its folders,** and not what is inside of these folders. A change of the watched folder or file itself has the last name of its path.
+- **The changes wait in Linux** until a `wait` reads them. Equal changes that follow each other then count as one, and after 16,384 of them the others are lost. Both are so in Julia while no task waits.
+- **After `close`,** each `wait` throws an `EOFError`, also that of a task that waits already.
+- **Linux gives a user 128 monitors at one time,** the sum over all programs. The next `FolderMonitor` throws an `IOError` with `EMFILE`. Julia uses one of the 128 for all monitors of a process.
+- **A test** that uses a monitor needs `declares(outside_effect)`.
+- **What is missing:** `FileMonitor`, `PollingFileWatcher`, `FDWatcher`, `watch_folder`, `watch_file`, `poll_file` and `poll_fd`.
 
 ### The environment
 

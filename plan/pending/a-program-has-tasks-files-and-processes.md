@@ -1643,7 +1643,14 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
 
-- [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
+- [x] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
+  - [x] **The library:** `library/monitor.gl` has `FolderMonitor` with `wait`, `take!`, `isopen` and `close`, and `FileEvent` ([library.md](../../documentation/package/library/library.md#watched-folders)). `inotify_init1` and `inotify_add_watch` are calls of the C library, as for
+    the connections ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)), so `call_system` gets none of the two names above, and the part needs no new seed.
+  - [x] **Each monitor has its own open file of `inotify`,** a proposal of the assistant. Linux gives a user 128 of them at one time, the sum over all programs, and Julia uses one for all monitors of a process. The next monitor throws an `IOError`, and the editor then looks at that folder from time to time.
+    One file for all monitors needs a list that belongs to the process, and the library has no such value today.
+  - [x] **A fact of stock Julia:** it reads the changes only while a task waits. So Linux joins equal changes that follow each other in the same way for both, and the test needs no wait for a time.
+  - [x] **The tests:** [MonitorTest.jl](../../test/MonitorTest.jl) runs four cases in Giulia and in stock Julia and compares each line: 19 actions in a folder, one of them with 300 new files, the changes of the watched file or folder itself, the end of a monitor while three tasks wait, and the exceptions. A monitor in an
+    instance gets the changes between two requests, and an executable writes the changes of a folder.
 - [x] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
   - [x] **The library:** `library/pipe.gl` has the code that the pipe of a program and a connection share, `library/address.gl` the addresses, and `library/socket.gl` the servers, the connections and the search for the address of a name
     ([library.md](../../documentation/package/library/library.md#connections)). `getpeername`, `nagle` and `quickack` came with them, because a server of the editor uses them.

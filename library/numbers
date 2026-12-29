@@ -289,6 +289,7 @@ wait(71) r9cyxkmntw
 wait(73) srten8cebd
 wait(8455, Bool) ipfcr6qwjy
 wait(8456, Bool) hesztb1dqm
+wait(9400) gaion0n53m
 write(7027, String) ml19cuvxpj
 write(7027, UInt8) mwf5tyxrn5
 write(7027, Vector{UInt8}) yot8tncw9k
@@ -315,6 +316,7 @@ write(IO, Union{Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}) wdlc
 write(IO, Union{Vector{Float32},Vector{Float64},Vector{Int16},Vector{Int32},Vector{Int8},Vector{Int},Vector{UInt16},Vector{UInt32},Vector{UInt64}}) c6vgtf8qt6
 write(String, String) q6pywtwscs
 write(String, Vector{UInt8}) bppop5584i
+|(9399, 9399) idotgt3izu
 |>(Any, Any) aurd8t4tj8
 ∘(Any, Any) pi7yg02g7s
 1 ki9946mk5h library/text.gl
@@ -536,6 +538,7 @@ write(String, Vector{UInt8}) bppop5584i
 80(9081) dyk0wwwwqa
 80(9082) uj2za6zbtp
 80(9111) wf3vpgsuyx
+80(9400) xazbsrqi10
 81 hl5s7jdp2v
 81(103) eu81suiwp3
 81(103, Exception) h1te683le5
@@ -546,6 +549,7 @@ write(String, Vector{UInt8}) bppop5584i
 81(9081) po82ye3bui
 81(9082) fgnxzmf59i
 81(9111) rh32fg984v
+81(9400) k0pt2gvljj
 82 jne6rtw6be
 82(Function, Union{Float64,Int}) ld69unxpl8
 83 axg02i744v
@@ -583,6 +587,7 @@ write(String, Vector{UInt8}) bppop5584i
 109(103) qrf4muofm9
 110 nak23772yz
 110(103) j2lfa39zel
+110(9400) jmjr2got9p
 110(IOBuffer) nxaki094h8
 111 lvb8cwx8u3
 111(103) ezhrdwsery
@@ -3160,3 +3165,31 @@ write(String, Vector{UInt8}) bppop5584i
 9204 pp882gh2ko
 9205 zf6xdsxpw3
 9206 pctwckyzyr
+9393 vjmzrgu7u9 library/monitor.gl
+9394 nic01k16s8
+9395 on2atok9ww
+9396 ffxx56bqcn
+9397 ijwcsdhred
+9398 yueycg7r5g
+9399 tumro8wgv0
+9399() c80hsfacbq
+9399(Bool, Bool, Bool) r5nb38uru0
+9399(Integer) o04kwmwoup
+9400 dxh4bl0loa
+9400(AbstractString) ofcta5pctp
+9401 fjs5hxmcgu
+9401(String) k2tik0hvg0
+9402 bqbaiv22eo
+9402(9400) utvxbrai0m
+9403 owb8rx42oi
+9403(9400, Vector{UInt8}) d737jppvqc
+9404 vnuz1qj4nj
+9404(Vector{UInt8}, Int) ngoxrc20cp
+9405 ib3gp89jql
+9405(Vector{UInt8}, Int) rz6ezad6cm
+9406 jzm6ixsbzn
+9407 pz7ussxrjg
+9408 er3rdy6ymz
+9409 x02si3xhuq
+9410 bliw7w1ncl
+9411 krhvs8fto0
