@@ -227,7 +227,8 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     mktempdir() do folder
         store, path = joinpath(folder, "store"), joinpath(folder, "run")
         mkdir(store)
-        with_new_server(store) do send
+        # Only the server searches less often. The program with the new code has the settings of the tests.
+        with_new_server(store; search_each = get_search_of_large_server()) do send
             code, answer = send("set", "main"; input = RUN_CODE_PROGRAM, limit = 120)
             @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch")
             code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "showerror", "--with-used"; limit = 120)

@@ -17,6 +17,12 @@ const get_server_program = OncePerProcess{String}() do
 end
 
 """
+How often a server searches for free memory when it takes in or compiles the whole compiler: as often as that of a person, because the setting `GIULIA_SEARCH_EACH` of the
+tests makes this work 15 to 20 % more expensive. With `GIULIA_SEARCH_IN_SERVER=1`, as in the run of each night, it searches as often as the servers of the other tests.
+"""
+get_search_of_large_server() = get(ENV, "GIULIA_SEARCH_IN_SERVER", "") == "1" ? ENV["GIULIA_SEARCH_EACH"] : nothing
+
+"""
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
 memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults. With `has_one_processor`, the
