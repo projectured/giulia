@@ -137,6 +137,7 @@ end
 
 # What the edits since a kept build leave as it was.
 mutable struct ProgramChanges
+    old_bound::BoundProgram                  # the program of the kept build, or the new one when there is no other
     has_changes::Bool                        # the programs can differ
     keeps_texts::Bool                        # the names and the texts of each function whose definition and code did not change are the same
     keeps_slots::Bool                        # only bodies of methods changed, and functions with new names came
@@ -146,12 +147,12 @@ end
 # What the edits between a kept build and a program changed. A name that two definitions have is shown with a number, so a new definition can change the text of another one.
 function find_program_changes(bound::BoundProgram, number::Int, kept::KeptBuild)
     if kept.program == 0
-        return ProgramChanges(true, false, false, make_number_map())
+        return ProgramChanges(bound, true, false, false, make_number_map())
     elseif number == kept.program
-        return ProgramChanges(false, true, true, make_number_map())
+        return ProgramChanges(bound, false, true, true, make_number_map())
     end
-    changes = ProgramChanges(true, true, true, make_number_map())
     old_bound = open_program(bound.program.store.store, kept.program)
+    changes = ProgramChanges(old_bound, true, true, true, make_number_map())
     for changed in list_changed_numbers(old_bound, bound)
         old = load_thing!(old_bound, get_thing!(old_bound, load_name!(old_bound.program, changed)))
         index = get_thing!(bound, load_name!(bound.program, changed))

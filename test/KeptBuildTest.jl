@@ -107,6 +107,33 @@ load_helpers("NewServerUse")
                 return count
             end
             """
+        # `get_part` gives the value of a field and does not make one. Its call selects the method when the program runs.
+        write_sign(field) = """
+            function get_part(sign::Sign)
+                count = 0
+                while count < 9
+                    count = count + 1
+                    if count > 7
+                        return sign.$field
+                    end
+                end
+                return sign.$field
+            end
+            function get_part(number::Int)
+                return number
+            end
+            function check_sign(sign::Sign)::Int
+                parts = Any[sign]
+                count = 0
+                while count < 9
+                    if get_part(parts[1]) === nothing
+                        return 1
+                    end
+                    count = count + 1
+                end
+                return count
+            end
+            """
         write_stop(name, check) = """
             struct $name <: Exception
                 size::Int
@@ -143,13 +170,16 @@ load_helpers("NewServerUse")
             # Only the code of the open call names the type `Float64`: it makes the open value from the result of the method.
             "another type of a result behind an open call" => (circle_mark("shape.size + 0.5"), false, nothing),
             "a body after it" => (circle_mark("shape.size + 1.5"), true, 0),
+            "a struct with fields of open types" => ("struct Sign\n    held::Any\n    kind::Union{Int,String}\nend\n" * write_sign("held") *
+                                                     write_start("$all_calls + count_marks($size) + check_sign(Sign($size, $size))"), false, nothing),
+            "another open type of a result" => (write_sign("kind"), false, 0),
             "two values that end the run, and no valid text for one of them" => (write_stop("Stop", "check_size") * write_stop("Halt", "check_count") * write_stop_text("get_missing(exception.size)") *
-                                                                                write_start("$all_calls + count_marks($size) + check_size($size) + check_count($size)"), false, nothing),
+                                                                                write_start("$all_calls + count_marks($size) + check_sign(Sign($size, $size)) + check_size($size) + check_count($size)"), false, nothing),
             # The list has no function of the text before this edit.
             "a valid text for the value" => (write_stop_text("exception.size"), false, nothing),
             "a body after the valid text" => (write_stop_text("exception.size + 1"), true, 0),
             # A new search finds the two values in the other order.
-            "the calls that can end the run in the other order" => (write_start("$all_calls + count_marks($size) + check_count($size) + check_size($size)"), true, 0)]
+            "the calls that can end the run in the other order" => (write_start("$all_calls + count_marks($size) + check_sign(Sign($size, $size)) + check_count($size) + check_size($size)"), true, 0)]
         mktempdir() do folder
             with_new_server(folder) do send
                 path = joinpath(folder, "areas")

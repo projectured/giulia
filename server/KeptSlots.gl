@@ -1,5 +1,5 @@
-# The slots of an executable after a small change. The lists of the last build stay when only bodies of functions changed, when functions of new names came, and when each changed code still names what
-# it brought into the lists. The new code can then only add functions that it calls. In each other case the build searches again (`find_executable_slots`). Both ways give the same slots, so a rule
+# The slots of an executable after a small change. The lists of the last build stay when only bodies of functions changed, when functions of new names came, and when each changed function still gives a
+# value of the same type and its code still names what it brought into the lists. The new code can then only add functions that it calls. In each other case the build searches again (`find_executable_slots`). Both ways give the same slots, so a rule
 # here that is too careful costs time and never gives a wrong file.
 
 function make_no_slots()
@@ -18,7 +18,7 @@ function find_kept_slots!(bound::BoundProgram, kept::KeptBuild, changes::Program
         for index in 1:length(listed)
             slot = listed[index]
             if find_question_answer!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot) != kept.entries[KEPT_ENTRY_SIZE * (index - 1) + 2]
-                if !is_plain_slot(program.names, slot)
+                if !is_plain_slot(program.names, slot) || !has_same_result(changes.old_bound.program, kept.slots[index], program, slot)
                     return make_no_slots()
                 end
                 push!(changed, slot)
@@ -37,6 +37,12 @@ function is_plain_slot(names::TextTable, slot::Int)
     return !has_slot_start(names, slot, SELECT_SLOT_START) && !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, PROPERTIES_SLOT_START) &&
            !has_slot_start(names, slot, HAS_SLOT_START) && !has_slot_start(names, slot, FORMS_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START) &&
            !is_type_slot(names, slot) && !is_type_list_slot(names, slot)
+end
+
+# Whether the function in a slot gives a value of the same type as in the program of the kept build, where the name of the slot is loaded by its number. An open call counts the type of the result of
+# each method as made, and its own code does not show each change of an open type.
+function has_same_result(old_program::Program, number::Int, program::Program, slot::Int)
+    return find_question_text!(old_program, ASK_RESULT_TYPE, load_name!(old_program, number)) == find_question_text!(program, ASK_RESULT_TYPE, slot)
 end
 
 # The slots of a kept build. `listed` has its slots in the order of its entries.

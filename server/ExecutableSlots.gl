@@ -24,7 +24,8 @@
 # reason of the end of the run. `left_out` has the slots that a code of the executable names and that it does not hold.
 #
 # The next build can keep these lists when each code still names what it brought (`find_kept_slots!`). So `kept`, `named`, `made` and `outer` hold the lists of `ExecutableLists` with the reason of
-# each entry: the slot whose code brought it first, or `REASON_OTHER`. An entry of `made` can also be there because a method gives such a value, and the reason is then the slot of this method.
+# each entry: the slot whose code brought it first, or `REASON_OTHER`. The methods that an open call selects and the types of their results have no reason of their own, because they stay as long as
+# the code of the call does not change.
 struct ExecutableSlots
     reached::Vector{Int}
     ended::Vector{Int}
@@ -662,9 +663,7 @@ function accept_methods!(program::Program, lists::ExecutableLists)
         if can_select!(program, lists, waiting)
             add_kept!(lists, waiting.method.slot)
             if waiting.method.result != 0
-                lists.reason = waiting.method.slot
                 add_made!(program, lists, waiting.method.result)
-                lists.reason = REASON_OTHER
             end
         else
             push!(lists.waiting_methods, waiting)
