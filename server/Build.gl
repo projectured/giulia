@@ -18,9 +18,9 @@
 #                     and the two texts. The reason has the names of the program of the build, as the server writes it.
 #   the frames        the other sizes of the frames of each block and of the code that calls the start function (`FrameSizes.gl`)
 #   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
+#   the own store     only in a program that compiles new code: the store that built it (`OwnStore.gl`)
 #   the end           the place of the list in the file, and the mark
 
-const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
 const NATIVE_PROCESSOR = "native"            # the option `--processor`: code for the processor of this machine
 const GENERAL_PROCESSOR = "x86-64"           # the same: code for each x86-64 processor
 const PAGE_SIZE = 4096
@@ -43,6 +43,7 @@ end
 # The bytes of an executable, and what the answer says about it, or the reason why there is none.
 struct Executable
     bytes::Vector{UInt8}
+    build::Int                               # the number of the build, when the program opens its own store, or 0
     function_count::Int
     compiled_count::Int                      # the functions whose code this build made
     libraries::Vector{String}
@@ -76,6 +77,9 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     end
     keep_build_answers!(bound)
     write_executable(path, executable.bytes)
+    if executable.build != 0
+        keep_build!(store, executable.build, path, number)
+    end
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
@@ -111,11 +115,11 @@ function keep_build_answers!(bound::BoundProgram)
 end
 
 function refuse_executable(reason::String)
-    return Executable(UInt8[], 0, 0, String[], "", reason)
+    return Executable(UInt8[], 0, 0, 0, String[], "", reason)
 end
 
 # The executable that starts with a function of a program. The same program, function, options and processor give the same
-# bytes.
+# bytes, and a program that opens its own store also needs a store in the same folder.
 function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String, options::BuildOptions)
     program = bound.program
     names = program.names
@@ -207,9 +211,13 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         push!(bytes, UInt8(0))
     end
     append_bytes!(bytes, image.code)
+    build = 0
+    if opens_own_store(bound, reached)
+        build = append_own_store!(bytes, get_working_folder())
+    end
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
-    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
+    return Executable(bytes, build, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
 end
 
 # The number of slots in the table of an executable. The code of an open call also names the methods that the file leaves out. The run process fills their places in the table too, so that a

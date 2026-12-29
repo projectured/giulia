@@ -1,7 +1,7 @@
 # A program runs new code in its own process
 
 > **Status (2026-12-28):** approved by the owner. The owner decided the points of [section 2](#2-what-is-decided) one by one on the same day. The other points are proposals of the assistant, which the owner approved with the plan.
-> Step 1 is done since 2026-12-29 on the branch `new-code-in-a-program`. After its report, the owner said on the same day "I agree with the executable plans". This gave the points 13 and 14 and the start of step 2. Each other step
+> Steps 1 and 2 are done since 2026-12-29 on the branch `new-code-in-a-program`. After its report, the owner said on the same day "I agree with the executable plans". This gave the points 13 and 14 and the start of step 2. Each other step
 > starts only with the word of the owner.
 
 ## 1. The problem
@@ -123,8 +123,11 @@ In the steps of this plan, the program only reads the store, so the agents that 
 
 - **The number is a hash of the file, and not a random number.** A build of the same program in the same store gives the same bytes today, and a test checks this. A random number breaks it. The hash is as safe: a copy of a store that went on
   alone has other programs behind the same numbers, and no build there gives this hash.
-- **In the file,** the part `source` gets three more lines: the folder of the store, the number of the build, and the number of the compiler in the store. Only a file whose program can open its store gets them, so each other file has the same bytes as today.
-- **In the store,** a table `builds` has the number, the path of the file and the program. It is one of the tables that a server with another form makes again, as the table with the numbers of the slots. So the row goes away together with the numbers that the file uses.
+- **In the file,** a part of its own lies between the code and the last 16 bytes: the folder of the store, its size, the number of the build, and the mark `giulia:s`. Only a file whose program calls `open_own_store` gets it, so each
+  other file has the same bytes as today. The program reads the end of `/proc/self/exe`. So the run process does not change, and it does not need to export a name for this.
+  The first design put three lines into the part `source`. Then the program needs a function of the run process, or it must read all names of the file to find the place.
+- **In the store,** a table `builds` has the number, the path of the file, the program and the compiler. It is one of the tables that a server with another form makes again, as the table with the numbers of the slots. So the row goes away together with the numbers
+  that the file uses. The compiler is in the row and not in the file, because the program reads the row anyway.
 - **`collect` keeps the program of a row** when the row is the last one of its path and the path has a file. It deletes each other row. So a program that runs can use the store after a new build at the same path, until the next `collect`.
   A file that a person moved loses its store at the next `collect`. Then `run_code` names the reason, and a build at the new place helps.
 - **The program looks at the row before each new code,** inside of one read transaction that ends with this code. A transaction that stays open would let the file `store.sqlite-wal` of the store grow without an end.
@@ -380,10 +383,17 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - No record of the texts of an agent exists here. The guides and the package documents of ProjecturEd have 404 examples that an agent reads as a model. Of these, 59 have `using` or `import`, 10 have an `if` or `a ? b : c` as a value, 8 have a
     list from a rule, 3 have a rule as an argument, 3 have `r"…"`, and none has `global`.
 
-- [ ] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
+- [x] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
   cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
+  **Done on 2026-12-29** on the branch, not landed. [OwnStore.gl](../../server/OwnStore.gl) has the side of the program and [KeptBuild.gl](../../server/KeptBuild.gl) the side of the build.
+  [OwnStoreTest.jl](../../test/OwnStoreTest.jl) builds a program from these files and lets a process look at its store: after the build, after an edit and a `collect`, after a new build at the same path, after a move of the file, without the store, with another
+  store in the folder, and with a store that has no table `builds`. Three planted faults make the test fail: `collect` does not keep the builds, `collect` keeps each build, and the number of the last slot grows.
+  The near files pass: `BuildTest` without its container part, `CollectTest`, `StoreFormTest`, `NewServerTest`, `CollectBesideRunTest`, `DocumentationTest` and `FaultPlaceTest`. All files together did not run.
+  Not tested: a loss of power between the write of the file and the write of the row. The file then has no row, and the program says to build it again.
 - [ ] **Step 3: `run_code` for an expression with given values.** Check, compile, load, call, the hook and the stop. *Done when* 1,000 random expressions give the same result as a finished executable and as stock Julia, a loop without an
   end stops in less than 100 ms with its `finally`, and an error in new code leaves the program in work. *Needs* step 2.
+  What step 2 leaves for this step: `run_code` must check that the compiler in the program is the one of the row in `builds`. A `collect` can write a new code file and delete the old one, so the program must find the number of the code file in the same read
+  transaction as the places in it. The trial takes each number of a slot from the store, and the new rule of the numbers above the last slot must come into it.
   `parse_code` gives `Code(:toplevel, …)` for a text with more than one statement. The proposal of the assistant for `run_code`: it checks all statements before the first one runs, runs them in their order as one code, and gives the value of the last one.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.

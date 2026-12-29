@@ -68,6 +68,9 @@ list_named_tables(query) = [match[1] for match in eachmatch(r"\b(?:FROM|JOIN|INT
 @testset "each query goes to the connection that has its rows" begin
     folder = joinpath(dirname(@__DIR__), "server")
     sources = Dict(name => read(joinpath(folder, name), String) for name in readdir(folder) if endswith(name, ".gl"))
+    # `OwnStore.gl` runs in a program and not in the server. It has a connection of its own, which only reads, and no file of the server calls its functions.
+    own_functions = [match[1] for match in eachmatch(r"^function (\w+!?)\("m, pop!(sources, "OwnStore.gl"))]
+    @test "open_own_store" in own_functions && [name for (name, source) in sources if any(own -> contains(source, own * "("), own_functions)] == []
     names_shared(query) = (tables = list_named_tables(query); !isempty(tables) && issubset(tables, SHARED_TABLES))
     calls = [(name, call) for (name, source) in sources for call in read_calls(source, "prepare_query!|prepare_shared_query!")]
     # A query of only these tables that goes to the first connection does not see what the request wrote, and no error says so.

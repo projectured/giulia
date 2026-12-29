@@ -6,11 +6,21 @@ const SQLITE = "libsqlite3.so.0"
 const SQLITE_BUSY = 5
 const SQLITE_ROW = 100
 const SQLITE_DONE = 101
+const SQLITE_OPEN_READ_ONLY = 1
 
 function open_database(path::String)
     handle = [0]
     status = ccall((:sqlite3_open, SQLITE), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, handle)
     check_database(handle[1], Int(status))
+    return handle[1]
+end
+
+# The same for a database that exists already, and which this connection only reads. A query waits up to 10 seconds for a lock.
+function open_database_for_reading(path::String)
+    handle = [0]
+    status = ccall((:sqlite3_open_v2, SQLITE), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32, Int), path, handle, Int32(SQLITE_OPEN_READ_ONLY), 0)
+    check_database(handle[1], Int(status))
+    ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), handle[1], Int32(10000))
     return handle[1]
 end
 
@@ -65,6 +75,17 @@ function next_row!(statement::Int)
         check_database(ccall((:sqlite3_db_handle, SQLITE), Int, (Int,), statement), status)
     end
     return false
+end
+
+# The first number of the first row of a query that takes no values, or 0.
+function read_first_number(database::Int, query::String)
+    statement = prepare_statement(database, query)
+    number = 0
+    if next_row!(statement)
+        number = read_number_column(statement, 1)
+    end
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    return number
 end
 
 # End a statement before its last row.

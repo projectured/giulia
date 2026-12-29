@@ -33,6 +33,7 @@ The file is the small run process with a program behind its end:
 | the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
 | the sizes of the frames | for each block whose frame has more than one size, and for the code that calls the start function: the other sizes, each with its place ([below](#the-calls-that-waited-at-a-fault)) |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
+| the own store | only in a program that compiles new code: the store that built it ([below](#the-own-store-of-a-program)) |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
 
 ## The build
@@ -66,6 +67,32 @@ build compiled, the size, the C libraries, the safety level and the processor:
 ```
 {"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
+
+## The own store of a program
+
+A program that compiles new code reads its definitions from the store that built it. The numbers of the functions and of the types in its file hold only in this store. So the file and
+the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) has the side of the program, and [KeptBuild.gl](../../../server/KeptBuild.gl) has the side of the build.
+
+- **In the file,** the build writes a part between the code and the end: the path of the folder of the store, its size, the number of the build, and the 8 bytes `giulia:s`. The number is a
+  hash of all bytes before the part. Only a program that calls `open_own_store` gets the part, and each other file has no byte more. The run process does not know the part: the program
+  reads the last bytes of `/proc/self/exe`, which is its own file also after another file took its path.
+- **In the store,** the table `builds` has a row with the same number, the path of the file, the program and the compiler. The table goes away together with the table `slots`, because a new
+  table `slots` gives other numbers.
+- **`collect` keeps the program of the last build of each path,** with its answers and its machine code, while the path has a file. It deletes the other rows.
+
+The program looks at the row before each new code. The look and all reads for this code are one read transaction, so a `collect` can not take the program away in the middle. The program must
+end the transaction with the code: SQLite can not clean the log of the store while a read is open.
+
+| What happened | What the program finds |
+| --- | --- |
+| edits, tests and a `collect` after the build | its program |
+| a new build at the same path, while the old process runs | its program, until the next `collect` |
+| the file moved | its program, until the next `collect` |
+| the folder of the store is not there | no store, and the reason names the folder |
+| another store is in the folder, or a server of a version with other tables made them again | no store, and the reason says to build the program again |
+
+The program remembers the largest number in the table `slots` at its first look. It gives its own new slots larger numbers, and it uses no larger number of the store. An edit can add slots to
+the store while the program runs, and without this rule one number can mean two functions.
 
 ## The methods in the file
 

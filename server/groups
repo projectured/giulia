@@ -91,6 +91,7 @@ server/Sha256.gl
 server/Sha1.gl
 server/Json.gl
 server/Database.gl
+server/OwnStore.gl
 server/Sort.gl
 server/Store.gl
 server/ProgramStore.gl
@@ -125,6 +126,7 @@ server/FactsAnswer.gl
 server/SavedOrigins.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
+server/KeptBuild.gl
 server/Collect.gl
 server/ComputedTables.gl
 server/Seed.gl
