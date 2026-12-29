@@ -32,8 +32,8 @@ function read_frame_sizes(path)
     read_words(place, count) = collect(reinterpret(Int, bytes[place+1:place+8*count]))
     list = only(read_words(length(bytes) - 16, 1))
     _, block_count, _, start_caller, _, code_place, code_size, source_size, condition_size, _, _, end_text_count, _, frame_size = read_words(list, 14)
-    entries = [read_words(list + 14 * 8, 2 * block_count)[2:2:end]; start_caller]
-    place = list + 14 * 8 + 16 * (block_count + end_text_count)
+    entries = [read_words(list + 15 * 8, 2 * block_count)[2:2:end]; start_caller]
+    place = list + 15 * 8 + 16 * (block_count + end_text_count)
     name_count = only(read_words(place, 1))
     place += 8
     for _ in 1:name_count

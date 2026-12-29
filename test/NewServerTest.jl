@@ -823,6 +823,44 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "the list of warnings has the line in the newest text of each function" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b::Shape)
+                return 1
+            end
+            function combine(a::Shape, b::Box)
+                return 2
+            end
+            function combine_all(a::Shape, b::Shape)
+                return combine(a, b)
+            end
+            """
+        find_warnings(answer) = [(found[1], parse(Int, found[2]), found[3]) for found in
+                                 eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": (\d+), \"message\": \"the call (\w+)", answer)]
+        mktempdir() do folder
+            # One process keeps the program from edit to edit, so it can keep the lines of a text too.
+            with_new_server(folder) do send
+                _, answer = send("set", "main"; input = program)
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 2, "combine")]
+                _, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 2, "combine")]
+                _, answer = send("set", "main"; input = "function combine_all(a::Shape, b::Shape)\n    count = 1\n    return count + combine(a, b)\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "combine")]
+                number = match(r"^\{\"program\": (\d+)", answer)[1]
+                code, _ = send("rename", "main", "--from", number, "combine", "join_shapes")
+                @test code == 0
+                _, answer = send("set", "main"; input = "function other()\n    return 2\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "join_shapes")]
+                _, answer = send("set", "main"; input = "# Join two shapes.\nfunction combine_all(a::Shape, b::Shape)\n    return join_shapes(a, b)\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "join_shapes")]
+            end
+        end
+    end
+
     @testset "an edit of an abstract type changes the order of two methods" begin
         # No value fits both methods of `combine` until each `Shape` is a `Solid`. The names of the types say so before the edit, and the edit changes no method.
         program = """
@@ -1452,6 +1490,40 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 wait(process)
                 send("set", "main"; input = replace(program, "position::Int" => "position::Int\n    act::Function", r"State\((0|next)\)" => s"State(\1, (x::Int) -> x)"))
                 @test contains(last(send("run", "main")), "so it can not hold Function")
+            end
+        end
+    end
+
+    @testset "`giulia run` has the number of the threads of a search that its option gives" begin
+        program = """
+            struct State
+                count::Int
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                texts = String[]
+                for index in 1:20000
+                    push!(texts, string(index))
+                end
+                return State(length(texts))
+            end
+            """
+        # Whether the process of the run has more than one thread at one time in the next seconds. A helper lives only during a search.
+        has_helper(process, seconds) = timedwait(() -> isdir("/proc/$(getpid(process))/task") && length(readdir("/proc/$(getpid(process))/task")) > 1, seconds; pollint = 0.001) == :ok
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                for (options, is_expected, seconds) in ((["--search-threads", "3"], true, 20), (String[], false, 1))
+                    process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 0 $options`); stderr = devnull))
+                    @test startswith(readline(process), """{"program": 2""")
+                    reader = @async foreach(identity, eachline(process))
+                    @test has_helper(process, seconds) == is_expected
+                    kill(process)
+                    wait(process)
+                    wait(reader)
+                end
             end
         end
     end
