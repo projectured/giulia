@@ -15,7 +15,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
 | | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
-| | `repeat` | a text, a part of a text or a `Char` with an `Int` |
+| | `repeat` | a text, a part of a text or a `Char` with a whole number |
 | | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a text or a part of a text |
 | | `first`, `last` | a text or a part of a text, with no count for one character, or with the count of the characters |
 | | `lpad`, `rpad` | [a value that `print` writes](#texts-from-other-values) and the number of columns, with no pad, with a text or with a `Char` |
@@ -26,6 +26,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `chop`, `chopprefix`, `chopsuffix` | a text or a part of a text; `chop` has the keywords `head` and `tail` |
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
+| | `sizeof(units)` | the value of `codeunits` |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect`, `any` and `all`. |
 | | `pairs(text)` | the places and the characters of a text, for a loop |
 | [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
@@ -53,7 +54,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
-| | `isnan`, `isinf`, `isfinite`, `isinteger` | each number |
+| | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `signbit`, `iszero`, `copysign`, `eps` | an `Int` or a `Float64`, `copysign` two floats, and `eps` a `Float64` |
 | | `abs2`, `mul_with_overflow` | a number, and two values of the type `Int`: their product, and whether it is too large for an `Int` |
@@ -68,6 +69,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eltype` | a type, or a value. A tuple and a pair are an error. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
 | | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
+| | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
+| | `ndims` | a list, a matrix, a number or a `Char`, or the type of one |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
@@ -118,7 +121,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `identity` | each value |
 | [library/fold.gl](../../../library/library/fold.gl) | `foldl`, `foldr`, `reduce` | a function of two values and [a list or a tuple](#one-list-from-many-values), with the keyword `init` |
 | [library/sum.gl](../../../library/library/sum.gl) | `sum` | a list or a tuple, or a function and a list. A call with a list has the keyword `init`. |
+| | `prod` | a list of whole numbers, or a tuple of numbers. Small whole numbers get more bits, as in Julia. A list of floats is not there, because the order of the products of Julia depends on the processor. |
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
+| | `oftype` | two values: the second one in the type of the first one |
+| | `unsigned` | a whole number, or a type of whole numbers: the same bits in the type without a sign |
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |

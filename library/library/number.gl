@@ -374,3 +374,8 @@ function mul_with_overflow₈₈₅₂(first::Int, second::Int)::Tuple{Int,Bool}
     end
     return (product, product ÷ first != second)
 end
+
+# Whether a number is 1.
+function isone₉₄₁₅(number::N)::Bool where {N<:Number}
+    return number == 1
+end

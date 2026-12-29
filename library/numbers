@@ -379,7 +379,9 @@ write(String, Vector{UInt8}) bppop5584i
 19(Char) p76mjylkur
 20 ganpfwp5zf
 20(AbstractString, Int) goydt8ry98
+20(AbstractString, Integer) e0eend7x0c
 20(Char, Int) trso7oo9nc
+20(Char, Integer) hch5mbxau2
 21 pa57lw3mau
 22 qaxunw861q
 23 q215l0b73s
@@ -2575,6 +2577,7 @@ write(String, Vector{UInt8}) bppop5584i
 8860(Type{Char}, Int) itamik5ida
 8860(Type{Char}, Union{Int32,UInt32,UInt8}) axzxby29oj
 8861 qb8nvsnn3c
+8861(8781) ve8kndf4ij
 8861(AbstractString) tm253cnnja
 8862 uazmhr7tt2 library/trigonometry.gl
 8863 j8lp4g1o32
@@ -3193,3 +3196,44 @@ write(String, Vector{UInt8}) bppop5584i
 9409 x02si3xhuq
 9410 bliw7w1ncl
 9411 krhvs8fto0
+9412 ipteegm37k
+9412(7139) h7bn3lzlkw
+9412(AbstractVector) si1jbxyvd1
+9412(Type{<:7139{#1,#2}}) yhcbidcr3m
+9412(Type{<:AbstractVector{#1}}) ycbuyh81s4
+9413 f11m447bg9
+9413(7139) dh7lal00wb
+9413(AbstractVector) dscwejztj7
+9413(Type{<:7139{#1,#2}}) srajh04lgw
+9413(Type{<:AbstractVector{#1}}) nzs4826taf
+9414 x7f31eraem
+9414(AbstractMatrix) nbxe5073h2
+9414(AbstractVector) ii65gh0km7
+9414(Type{<:AbstractMatrix{#1}}) p7kv2nvg7q
+9414(Type{<:AbstractVector{#1}}) sh4aaxoour
+9414(Type{<:Union{Char,Number}}) qwvot3llxt
+9414(Union{Char,Number}) ht3iz1jen8
+9415 nhfo44vbcq
+9415(Number) h22b3x0clc
+9416 p5m7d7qf32
+9416(Bool) dqw98lt0eb
+9416(Int) yf8wd8nvut
+9416(Int16) eic3sdeozc
+9416(Int32) ubuzb2rd5p
+9416(Int8) ya1vme5o17
+9416(Type{<:Unsigned}) a50a99kt6c
+9416(Type{Bool}) g3psgmmxl6
+9416(Type{Int16}) c0mn5m5s1f
+9416(Type{Int32}) ktaxbe9yaw
+9416(Type{Int8}) vx8daqyb9b
+9416(Type{Int}) k8b2z02gna
+9416(Unsigned) qyydgyn5ns
+9417 v6mauy7l76
+9417(Any, Any) ts443k6drb
+9418 sanr83pww0
+9418(AbstractVector{<:Integer}) zwj5kzc80q
+9418(Tuple) jo6hanipel
+9419 nxeoeb0p1q
+9419(Any) gb5jx9qfrc
+9420 s8866ldqh1
+9420(Any, Any) nqsqdda7y5
