@@ -90,7 +90,7 @@ instance:    a copy of its process makes the search and the list; the instance t
 - **The cost.** The searches of a program whose living bytes grow all the time cost together about nine times the last one. A run of 0.4 s with 4 million living values needs 6 s, and most programs need less than two times their time. The list needs 16 bytes for each living value.
 - **The walk goes to the nearest values first,** and gives each value the group of its way. An index of an array makes no other way. A value whose type is on its way already belongs to the group of the first value of this type, so a list has one group and not one for each member.
 - **A value on the stack belongs to a call.** The run process reads the stack from the outermost call to the innermost one. A function saves a register of its caller in its own frame, and the walk gives this value to the call that uses the register.
-- **A run with `--live` opens no arenas.** A block of `run_in_arena` is then the plain call of its function, because the two runs must take the same bytes. So `taken_bytes` has no copies of the results of blocks. An instance can have open arenas between two requests, and its list has their values.
+- **A run with `--live` opens no arenas.** A block of `run_in_arena` is then the plain call of its function, because the two runs must take the same bytes. So `taken_bytes` has no copies of the results of blocks. An instance has no open arena between two requests, and its list has the values that came out of one.
 
 ## How it works
 

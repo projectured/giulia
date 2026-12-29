@@ -396,8 +396,9 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 
 The three parts meet at these places:
 
-- **A run with `--live` opens no arenas,** because the two runs must take the same bytes, and an arena opens and ends at another place when a search comes. An instance keeps its open arenas, and its list has their values.
-- **The walk also takes the values that no start reached** and that the search kept, for example a value in the arena of a task that waits. So the sum of `types` stays the number of living bytes.
+- **A run with `--live` opens no arenas,** because the two runs must take the same bytes, and an arena opens and ends at another place when a search comes. An instance has no open arena between two
+  requests, because a request whose task still waits is taken back. Its list has the values that came out of an arena.
+- **The walk also takes the values that only a word of a stack names,** and at the end each value that the search kept and no start reached. So the sum of `types` stays the number of living bytes.
 - **A search notes its time and starts the walk in a function of its own** (`note_search`). The frame of `search_from` has no more words than without them, because an old word there would keep a dead value alive.
 - **A process searches before it makes copies of itself only when it has 256 MB of garbage and free pages.** The holder of the whole ProjecturEd always has more than 256 MB of living values, and a search of it needs 0.4 to 0.7 s, so a rule that counts the written pages would search in each
   repeated test.

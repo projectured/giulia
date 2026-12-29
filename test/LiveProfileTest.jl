@@ -170,23 +170,13 @@ const HOLDER_PROGRAM = """
             return make_waste(1000) > 0 && length(table.rows) == 2000
         end
     end
-    mutable struct Waiter
-        tasks::Vector{Task}
-        changed::Base.Condition
-    end
-    function start_waiter()
-        waiter = Waiter(Task[], Base.Condition())
-        push!(waiter.tasks, @async run_in_arena() do
-            table = make_table(2000)
-            wait(waiter.changed)
-            return length(table.rows)
-        end)
-        yield()
-        return waiter
-    end
-    function end_waiter(waiter::Waiter)
-        notify(waiter.changed)
-        return fetch(waiter.tasks[1])::Int
+    function make_in_arena(table::Table)
+        return run_in_arena() do
+            for index in 1:2000
+                push!(table.names, make_line(index))
+            end
+            return make_table(2000)
+        end
     end
     function sum_rows(rows::Vector{Row}, depth::Int)::Int
         if depth == 0
@@ -297,14 +287,15 @@ const HOLDERS = [
                 @test first(find_rows(last(send("profile", "work", "--live")))) == ("String", "rows[…].text", "the variable rows")
                 send("forget", "work", "rows")
                 @test read_number(last(send("profile", "work", "--live")), "living_bytes") < 2000
-                # A task waits in a block of `run_in_arena`, and the values in its arena live.
-                evaluate("waiter = start_waiter()")
+                # A block of `run_in_arena` made the values of both variables: the texts that it wrote into an older table, and its result.
+                evaluate("older = Table(Row[], String[])\nmade = make_in_arena(older)")
                 answer = last(send("profile", "work", "--live", "--all"))
-                @test ("String", "Vector{Row}[…].text", "a value of start_waiter()") in find_rows(answer)
-                @test sum(read_numbers(first(split(answer, "\"holders\"")), "bytes")) == read_number(answer, "living_bytes") > 100_000
+                @test ("String", "older.names[…]", "the variable older") in find_rows(answer)
+                @test ("String", "made.rows[…].text", "the variable made") in find_rows(answer)
+                @test count("\"type\": \"String\", \"count\": 4003, ", answer) == 1
+                @test sum(read_numbers(first(split(answer, "\"holders\"")), "bytes")) == read_number(answer, "living_bytes") > 200_000
                 @test last(send("profile", "work", "--live", "--all")) == answer
-                @test contains(evaluate("end_waiter(waiter)"), "2000")
-                @test read_number(last(send("profile", "work", "--live")), "living_bytes") < 5000
+                @test contains(evaluate("(length(older.names), length(made.rows))"), "(2000, 2000)")
                 @test contains(last(send("profile", "nobody", "--live")), "{\"error\": \"there is no instance nobody\"}")
                 send("stop", "work")
             end
