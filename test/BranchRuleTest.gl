@@ -497,6 +497,24 @@ function test_deleted_branch_while_tests_run()
     return true
 end
 
+# A new branch with the same name does not get the program of the edit of the deleted one.
+function test_new_branch_with_name_while_tests_run()
+    declares(outside_effect)
+    server = start_waiting_server()
+    ask_good(server, ["branch", "agent", "main"], "")
+    set_rule(server, "agent", "all-pass")
+    edit = start_waiting_edit(server, "agent", make_round(2))
+    ask_good(server, ["delete-branch", "agent"], "")
+    ask_good(server, ["branch", "agent", "main"], "")
+    text = ask_server(server, ["show", "agent"])
+    end_waiting(server)
+    check_refusal(finish_any_edit(edit), "the branch agent went away while the tests of its new program ran")
+    check_text(ask_server(server, ["show", "agent"]), text)
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM kept")), "0")
+    end_test_server(server)
+    return true
+end
+
 # The setting comes while a request is on its way: this test writes it in a transaction for which the request waits.
 function test_setting_while_edit_is_on_its_way()
     declares(outside_effect)
