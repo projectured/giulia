@@ -379,7 +379,12 @@ report of the tests of Julia belong to each step.
   - [x] the near test files after this merge: 44 files pass
   - [x] `run-measures.jl exact` at 05c509093, with the seed of `main`, and `SelfCompileTest` and `QuestionTest`, which pass. The programs of the measures keep their records. The table below has each row that is worse
     by more than 2 %. These rows need the word of the owner before a land.
-  - [ ] the seed, and the complete tests on GitHub
+  - [x] the merge with `main` b988fa84b of 2026-12-29, which has the macros, `parse_code` and the lists from rules. Section 4.6 says how the short forms work in code for a macro
+  - [x] the near test files after this merge, at 9a71f5079: 43 files pass, also `ReaderProgramTest` and `TestProgramTest`, which run the tests in Giulia
+  - [x] the faster notes, after a profile of `set --whole`: see below the table
+  - [ ] the exact measures again, the seed, and the complete tests on GitHub
+
+    These are the rows at 05c509093, before the merge and before the faster notes:
 
     | Row of the exact measures | more than the record |
     | --- | --- |
@@ -393,7 +398,16 @@ report of the tests of Julia belong to each step.
     | the machine code of the compiler as a file: 3,214,481 bytes for 3,148,689 | 2.1 % |
 
     All of them but the first one measure the compiler with its own source, which has 98 more functions now. With a source that stays the same (2bb1785), the compiler needs 1.5 % more. `set --whole` had 6.5 % more
-    at first: the notes compared three words at each node of the tree. They read one byte first now. The cause of the 3.5 % that stay is not measured.
+    at first: the notes compared three words at each node of the tree. They read one byte first now.
+
+    **The cause of the 3.5 %** is the walk that finds the notes, which asked up to nine questions at each node. A profile showed it on 2026-12-29. Now it goes by the kind of the node, it makes no text for an integer with usual
+    digits, and the tokenizer looks for `≤`, `≥` and `≠` only behind the first byte of these letters. A profile of 20 edits then has 27,274 samples for 26,978 on `main`, 1.1 % more, with the start of the server. A sample is a million instructions.
+    The exact measure did not run again yet.
+
+    **The other rows compile the source of the compiler itself,** which has 2.07 % more code than on `main`, without its comments. This part goes away only with less code. For the source of `main`, the `set` and the `build` of the
+    branch have 0.7 % more samples than those of `main`, and both executables have the same bytes. So a program without a short form keeps its machine code.
+
+    **The compiler has 4,105 functions after the merge,** and `main` has 4,000. The build of the server had room for 4,096, so the functions of the server start at the slot 8,193 now ([ServerBuild.jl](../../src/ServerBuild.jl)).
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
 - [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
