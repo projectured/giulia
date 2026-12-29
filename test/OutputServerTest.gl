@@ -1,0 +1,567 @@
+# What a program writes: the text of a print in the answer of a request, in the report of a test and in the lines of `run`, a test that writes into its own `IO`, and the text of an
+# exception with the names of the calls.
+
+const PRINT_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    abstract type Source end
+
+    struct Fixed <: Source
+        count::Int
+    end
+
+    struct Shown <: Source
+        count::Int
+    end
+
+    struct Parent <: Source
+        count::Int
+    end
+
+    function read_source(source::Fixed)
+        return source.count
+    end
+
+    function read_source(source::Shown)
+        println("read \$(source.count)")
+        return source.count
+    end
+
+    function read_source(source::Parent)
+        return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.count
+    end
+
+    function make_source(kind::Int)::Source
+        if kind == 1
+            return Fixed(1)
+        elseif kind == 2
+            return Shown(2)
+        end
+        return Parent(3)
+    end
+
+    function read_quietly(source::Source)
+        declares(no_outside_effect)
+        return read_source(source)
+    end
+
+    function read_same(source::Source)
+        declares(same_result)
+        return read_source(source)
+    end
+
+    # Print the lines `from` to `to`, and return their count.
+    function show_lines(from::Int, to::Int)
+        for index in from:to
+            println("line ", index)
+        end
+        return to - from + 1
+    end
+
+    # Print `count` times `part`.
+    function show_copies(part::String, count::Int)
+        for index in 1:count
+            print(part)
+        end
+        return count
+    end
+
+    function crash_late()
+        println("before the crash")
+        return ccall((:raise, LIBC), Int32, (Int32,), Int32(6))
+    end
+
+    function fail_late()
+        println("before the \\"error\\"")
+        error("too late")
+    end
+
+    function loop_late()
+        println("before the loop")
+        total = 0
+        while total >= 0
+            total = rem(total + 1, 1000)
+        end
+        return total
+    end
+
+    function test_lines()
+        return show_lines(1, 3) == 3
+    end
+
+    mutable struct Tally
+        total::Int
+    end
+
+    # Its `show` prints a line of its own.
+    struct Talker
+        tally::Tally
+    end
+
+    function Base.show(io::IO, talker::Talker)
+        println("shown")
+        return print(io, "talker ", talker.tally.total)
+    end
+
+    function add!(tally::Tally)
+        tally.total = tally.total + 1
+        return tally.total
+    end
+
+    function show_changes()
+        tally = Tally(0)
+        print(tally, " ", add!(tally), "\n")
+        println("\$tally ", tally, " ", add!(tally), "|", string(tally, add!(tally)))
+        println(Talker(tally), " ", add!(tally))
+        return tally.total
+    end
+    """
+
+# The program with more definitions behind it.
+function join_program(first::String, second::String)::String
+    return combine_texts([first, "\n", second])
+end
+
+const WRITER_PROGRAM = """
+    struct Writer <: Source
+        address::Ptr{Int}
+    end
+    function read_source(source::Writer)
+        unsafe_store!(source.address, 1)
+        return 4
+    end
+    function test_shown()
+        return read_source(make_source(2)) == 2
+    end
+    function test_parent()
+        return read_source(make_source(3)) == 3
+    end
+    function test_writer()
+        sources = Source[]
+        push!(sources, Writer(Ptr{Int}(C_NULL)))
+        return read_source(sources[1]) == 4
+    end
+    """
+
+# Each call of `read_source` selects its method when the program runs, so the compiler can not say what it reaches, and only the run can stop the test.
+function test_print_and_c_function_in_test()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, join_program(PRINT_PROGRAM, WRITER_PROGRAM))
+    end_test_server(server)
+    check_parts(answer, ["\"errors\": []", "\"passed\": 2, "])
+    reason = "()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `"
+    check_text(list_field_values(answer, "reason"), combine_texts(["the test `test_parent", reason, "getppid`\nthe test `test_writer", reason, "unsafe_store!`"]))
+    return check_text(list_field_values(answer, "outcome"), "stopped\nstopped")
+end
+
+# A test that prints has a kept result, and its text goes nowhere.
+function test_kept_result_of_print()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, PRINT_PROGRAM)
+    answer = ask_server(server, ["test", "main"])
+    facts = ask_server(server, ["explain", "main", "show_lines", "--facts"])
+    end_test_server(server)
+    check_text(answer, "{\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    for fact in ["no_outside_effect", "same_result"]
+        place = find_text_place(facts, combine_texts(["\"", fact, "\": {\"value\": \"no\", \"cause\": [{"]), 1)
+        cause = get_text_part(facts, place, find_text_place(facts, "}", place))
+        check_parts(cause, ["\"line\": 4, ", "`println` has an effect outside of the program"])
+    end
+    return true
+end
+
+# The value of a code in the instance `first`, or why it has none, and what the code printed.
+function show_evaluation(server::TestServer, code::String)::String
+    answer = send_request(server, ["evaluate", "first", "-"], code).text
+    value = list_field_values(answer, "value")
+    if value == ""
+        value = combine_texts([list_field_values(answer, "outcome"), " ", list_field_values(answer, "reason")])
+    end
+    if !has_text_part(answer, "\"output\": ")
+        return value
+    end
+    return combine_texts([value, " | ", list_field_values(answer, "output")])
+end
+
+function test_output_of_requests()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], PRINT_PROGRAM)
+    ask_good(server, ["start", "main", "first"], "")
+    check_text(show_evaluation(server, "show_lines(1, 2)"), "2 | line 1\\nline 2\\n")
+    # All values of a print come first, and then their texts. An own `show` that prints a line itself does so before the text of the call goes out.
+    check_text(show_evaluation(server, "show_changes()"), "4 | Tally(1) 1\\nTally(1) Tally(3) 2|Tally(3)3\\nshown\\ntalker 4 4\\n")
+    # The text is that of one request.
+    check_text(show_evaluation(server, "1 + 1"), "2")
+    check_text(show_evaluation(server, "test_lines()"), "true | line 1\\nline 2\\nline 3\\n")
+    check_parts(show_evaluation(server, "print(1, \"é\\t\", 'x', 2.0, :a, true, nothing, 1.5f0)\nprintln()\nprint()"), [" | 1é\\u0009x2.0atruenothing1.5\\n"])
+    # A request that stops, and one that ends its process.
+    check_text(show_evaluation(server, "fail_late()"), "stopped too late | before the \\\"error\\\"\\n")
+    check_parts(show_evaluation(server, "crash_late()"), ["crashed ", " | before the crash\\n"])
+    # The instance lives on, and a copy of it has a text of its own.
+    check_text(show_evaluation(server, "println(3)\nreturn 1"), "1 | 3\\n")
+    ask_good(server, ["copy-instance", "first", "second"], "")
+    check_parts(ask_good(server, ["evaluate", "second", "println(\"second\")"], ""), ["\"output\": \"second\\n\""])
+    check_text(show_evaluation(server, "println(\"first\")\nreturn 1"), "1 | first\\n")
+    # A name of the program stands in the text as the program printed it.
+    check_text(show_evaluation(server, "println(:show_lines)\nreturn 1"), "1 | show_lines\\n")
+    # The run of a request says which method broke its promise.
+    check_text(show_evaluation(server, "read_quietly(make_source(2))"), "stopped `read_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`")
+    end_test_server(server)
+    return true
+end
+
+# A request that takes too long shows what it printed before.
+function test_output_of_endless_request()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], PRINT_PROGRAM)
+    ask_good(server, ["start", "main", "first"], "")
+    answer = send_request(server, ["evaluate", "first", "loop_late()", "--time", "1"], "").text
+    end_test_server(server)
+    return check_parts(answer, ["\"outcome\": \"time_over\"", "\"output\": \"before the loop\\n\""])
+end
+
+# Check the text of `count` prints of a part, which is longer than the answer shows: `left_out` bytes behind the first 5000 ones are not there.
+function check_cut_output(server::TestServer, part::String, count::Int, left_out::Int)
+    parts = String[]
+    for index in 1:count
+        push!(parts, part)
+    end
+    text = combine_texts(parts)
+    expected = text
+    if left_out > 0
+        expected = combine_texts([get_text_part(text, 1, 5000), " ⋯ ", make_number_text(left_out), " bytes ⋯ ", get_text_part(text, 5001 + left_out, ncodeunits(text))])
+    end
+    check_text(show_evaluation(server, combine_texts(["show_copies(\"", part, "\", ", make_number_text(count), ")"])), combine_texts([make_number_text(count), " | ", expected]))
+end
+
+# The answer has the start and the end of a long text, cut between two characters. The text comes from many prints and from one.
+function test_long_output_of_request()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], PRINT_PROGRAM)
+    ask_good(server, ["start", "main", "first"], "")
+    check_cut_output(server, "ab", 5000, 0)
+    check_cut_output(server, "ab", 5001, 52)
+    check_cut_output(server, "é", 7777, 5604)
+    check_cut_output(server, "x€", 40000, 150052)
+    digits = String[]
+    letters = String[]
+    for index in 1:1500
+        push!(digits, "0123456789")
+        push!(letters, "éééééé")
+    end
+    check_cut_output(server, combine_texts(digits), 1, 5050)
+    check_cut_output(server, combine_texts(letters), 3, 44050)
+    end_test_server(server)
+    return true
+end
+
+const STEP_PRINT_PROGRAM = """
+    function get_step()
+        return 2
+    end
+    function show_steps(count::Int)
+        sum = 0
+        for index in 1:count
+            sum = sum + get_step()
+            println("sum ", sum)
+        end
+        return sum
+    end
+    function test_steps()
+        sum = show_steps(3)
+        println("the test gives ", sum)
+        return sum == 6
+    end
+    function test_quiet()
+        return get_step() == 2
+    end
+    """
+
+# The output of the two tests of `STEP_PRINT_PROGRAM` in the answers of `explain`, after an edit.
+function explain_output(server::TestServer, old::String, new::String)::String
+    set_main(server, replace_text(STEP_PRINT_PROGRAM, old, new))
+    first = ask_server(server, ["explain", "main", "test_steps()"])
+    return combine_texts([list_field_values(first, "output"), "|", list_field_values(ask_server(server, ["explain", "main", "test_quiet()"]), "output")])
+end
+
+# `explain` shows what the test printed in the program of now. The report of the first program has no program where the test passed, and that of a later one has.
+function test_output_in_explanation()
+    declares(outside_effect)
+    server = make_test_server()
+    check_text(explain_output(server, "sum == 6", "sum == 7"), "sum 2\\nsum 4\\nsum 6\\nthe test gives 6\\n|")
+    # A test that passes and a test without a print have no output.
+    check_text(explain_output(server, "sum == 6", "6 == sum"), "|")
+    check_text(explain_output(server, "return 2", "return 3"), "sum 3\\nsum 6\\nsum 9\\nthe test gives 9\\n|")
+    check_parts(ask_server(server, ["explain", "main", "test_steps()"]), ["\"first_difference\"", "\"output\": \"sum 3\\nsum 6\\nsum 9\\nthe test gives 9\\n\"}\n"])
+    check_text(explain_output(server, "return 2", "return div(2, 0)"), "|")
+    end_test_server(server)
+    return true
+end
+
+const RUN_PRINT_PROGRAM = """
+    struct State
+        position::Int
+    end
+    function make_state()
+        println("start")
+        return State(0)
+    end
+    function advance(state::State)
+        print("from ", state.position)
+        println(" \\"to\\"\\té", String(copy(UInt8[0, 255])))
+        return State(state.position + 1)
+    end
+    """
+
+# `run` writes a line for each print before the line of the state.
+function test_output_of_run()
+    declares(outside_effect)
+    end_of_line = "{\"step\": 1, \"output\": \" \\\"to\\\"\\u0009é\\u0000\\ufffd\\n\"}"
+    return check_run_lines(RUN_PRINT_PROGRAM, ["{\"step\": 0, \"output\": \"start\\n\"}", "{\"step\": 0, \"state\": {\"position\": 0}}", "{\"step\": 1, \"output\": \"from 0\"}",
+                                                end_of_line, "{\"step\": 1, \"state\": {\"position\": 1}}", "{\"step\": 2, \"output\": \"from 1\"}"])
+end
+
+const TASK_PRINT_PROGRAM = """
+    function show_steps(name::String, count::Int)
+        for index in 1:count
+            println(name, " ", index)
+            yield()
+        end
+    end
+    function show_tasks()
+        first = @async show_steps("a", 2)
+        second = @async begin
+            print("b", 1)
+            println(" and 2")
+        end
+        third = @async println("c")
+        println("main 1")
+        println("main 2")
+        wait(first)
+        wait(second)
+        wait(third)
+        println("end")
+        return 3
+    end
+    function show_open_task()
+        task = @async show_steps("open", 2)
+        yield()
+        return 1
+    end
+    # The task has the declaration of the method that makes it, also when this method ended.
+    function start_quietly(source::Source)
+        declares(no_outside_effect)
+        return @async read_source(source)
+    end
+    function test_tasks()
+        return show_tasks() == 3
+    end
+    function test_quiet_task()
+        return fetch(start_quietly(make_source(2)))::Int == 2
+    end
+    function test_parent_task()
+        task = @async read_source(make_source(3))
+        return fetch(task)::Int == 3
+    end
+    function start_all(arguments::Vector{String})::Int
+        return show_tasks()
+    end
+    """
+
+# Tasks print whole lines in the order in which they run, and a print gives no other task a turn.
+function test_output_of_tasks()
+    declares(outside_effect)
+    server = start_test_server()
+    answer = change_good(server, "main", "set", String[], join_program(PRINT_PROGRAM, TASK_PRINT_PROGRAM))
+    check_text(list_field_values(answer, "reason"),
+               combine_texts(["the test `test_parent_task()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\n",
+                              "`start_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`"]))
+    text = "main 1\\nmain 2\\na 1\\nb1 and 2\\nc\\na 2\\nend\\n"
+    ask_good(server, ["start", "main", "first"], "")
+    check_text(show_evaluation(server, "show_tasks()"), combine_texts(["3 | ", text]))
+    # A request whose task did not end fails, and its answer has the text until then.
+    check_text(show_evaluation(server, "show_open_task()"), "stopped 1 task of the request did not end | open 1\\n")
+    # `explain` shows the text of all tasks of a test that does not pass.
+    change_good(server, "main", "set", String[], "function test_tasks()\n    return show_tasks() == 4\nend")
+    check_text(list_field_values(ask_server(server, ["explain", "main", "test_tasks()"]), "output"), text)
+    path = combine_texts([server.folder, "/start-all"])
+    ask_good(server, ["build", "main", "start_all(Vector{String})", path], "")
+    ended = run_program([path], UInt8[])
+    end_test_server(server)
+    return ended.code == 3 && check_text(ended.output, replace_text(text, "\\n", "\n"))
+end
+
+const LINE_PROGRAM = """
+    mutable struct ByteList <: IO
+        bytes::Vector{UInt8}
+    end
+    function Base.write(io::ByteList, byte::UInt8)
+        push!(io.bytes, byte)
+        return 1
+    end
+    function show_name(io::IO, name::String)
+        print(io, "name ", name)
+    end
+    function make_line(name::String)
+        io = IOBuffer()
+        show_name(io, name)
+        return String(Base.take!(io))
+    end
+    function make_list(name::String)
+        io = ByteList(UInt8[])
+        show_name(io, name)
+        return String(copy(io.bytes))
+    end
+    function test_line()
+        return make_line("a") == "name a"
+    end
+    function test_list()
+        return make_list("a") == "name a"
+    end
+    function test_number()
+        return 1 + 1 == 2
+    end
+    """
+# Two edits of `LINE_PROGRAM`: a method for a byte that writes another byte, and a method for a text, which wins over the one of the language.
+const NEXT_BYTE = "function Base.write(io::ByteList, byte::UInt8)\n    push!(io.bytes, byte + UInt8(1))\n    return 1\nend\n"
+const WHOLE_TEXT = """
+    function Base.write(io::ByteList, text::String)
+        for index in 1:ncodeunits(text)
+            push!(io.bytes, codeunit(text, index))
+        end
+        return ncodeunits(text)
+    end
+    """
+
+# An edit of a method for `write` repeats the tests that select it, and `explain` names its call.
+function test_edit_of_write_method()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, LINE_PROGRAM), ["\"passed\": 3, ", "\"ran_count\": 3"])
+    check_parts(set_main(server, NEXT_BYTE), ["\"passed\": 2, ", "\"ran_count\": 1", "\"test\": \"test_list()\""])
+    check_parts(ask_server(server, ["explain", "main", "test_list()"]), ["\"first_difference\"", "\"call\": \"write(ByteList(UInt8[]), UInt8(110))\""])
+    check_parts(set_main(server, WHOLE_TEXT), ["\"passed\": 3, ", "\"ran_count\": 1"])
+    end_test_server(server)
+    return true
+end
+
+# A request that writes into its own buffer prints nothing.
+function test_request_writes_into_buffer()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], LINE_PROGRAM)
+    ask_good(server, ["start", "main", "first"], "")
+    shown = show_evaluation(server, "io = IOBuffer()\nprint(io, 1, \"a\")\nwrite(io, UInt8(66))\nreturn string(String(Base.take!(io)), make_line(\"b\"))")
+    end_test_server(server)
+    return check_text(shown, "\\\"1aBname b\\\"")
+end
+
+const CALL_PROGRAM = """
+    function area(size::Int)
+        return size * size
+    end
+
+    function fail(size::Int)
+        error("no size")
+    end
+
+    function hide(value::Any)::Any
+        return value
+    end
+
+    function test_list()
+        io = IOBuffer()
+        try
+            fail(1)
+        catch exception
+            showerror(io, exception, catch_backtrace())
+        end
+        return length(Base.take!(io)) > 30
+    end
+
+    function test_text()
+        io = IOBuffer()
+        try
+            fail(1)
+        catch exception
+            showerror(io, exception, catch_backtrace())
+        end
+        return String(Base.take!(io)) == "no size\\nStacktrace:\\n [1] fail(::Int64)\\n [2] test_text()"
+    end
+
+    function test_method()
+        io = IOBuffer()
+        try
+            area(hide("a"))
+        catch exception
+            showerror(io, exception)
+        end
+        return length(Base.take!(io)) > 30
+    end
+
+    function count_area(size::T) where {T}
+        return area(size)
+    end
+
+    function test_stop()
+        io = IOBuffer()
+        try
+            count_area("a")
+        catch exception
+            showerror(io, exception)
+        end
+        return length(Base.take!(io)) > 30
+    end
+
+    function test_no_text()
+        try
+            area(hide("a"))
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_no_list()
+        try
+            fail(1)
+        catch exception
+            return exception isa ErrorException
+        end
+        return false
+    end
+    """
+
+# The tests that a rename runs again: those that wrote the name of a call into a text.
+function test_renamed_call_in_text()
+    declares(outside_effect)
+    server = start_test_server()
+    check_parts(change_good(server, "main", "set", String[], CALL_PROGRAM), ["\"errors\": []", "\"passed\": 6, "])
+    change_good(server, "main", "rename", ["fail", "stop_work"], "")
+    check_text(show_tests(server), "5 passed, ran test_list(), test_text()")
+    note = combine_texts(["the test gave the same in both programs when it ran again; a name in a text of the run changed: fail is now stop_work; ",
+                          "a run for an explanation has an empty list of calls"])
+    check_parts(ask_good(server, ["explain", "main", "test_text()"], ""), [note])
+    change_good(server, "main", "rename", ["area", "square"], "")
+    check_text(show_tests(server), "5 passed, ran test_method(), test_stop()")
+    # A later request writes the list that an earlier one kept.
+    ask_good(server, ["start", "main", "first"], "")
+    show_evaluation(server, "kept = Any[]\ntry\n    stop_work(1)\ncatch exception\n    push!(kept, exception)\n    push!(kept, catch_backtrace())\nend")
+    show_evaluation(server, "try\n    square(hide(\"a\"))\ncatch exception\n    push!(kept, exception)\nend")
+    check_text(show_evaluation(server, "io = IOBuffer()\nshowerror(io, kept[1], kept[2])\nreturn String(Base.take!(io))"),
+               "\\\"no size\\\\nStacktrace:\\\\n [1] stop_work(::Int64)\\\"")
+    check_text(show_evaluation(server, "io = IOBuffer()\nshowerror(io, kept[3])\nreturn String(Base.take!(io))"), "\\\"MethodError: no method matching square(::String)\\\"")
+    end_test_server(server)
+    return true
+end
+
+# The number of the tests that pass, and the tests that `test` ran.
+function show_tests(server::TestServer)::String
+    answer = ask_server(server, ["test", "main"])
+    return combine_texts([make_number_text(read_number_field(answer, "passed")), " passed, ran ", read_name_list(answer, "ran")])
+end

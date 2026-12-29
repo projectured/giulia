@@ -169,6 +169,7 @@ test/CollectTest.gl
 test/InstanceCollectTest.gl
 test/TestInputTest.gl
 test/TestFolderTest.gl
+test/OutputServerTest.gl
 test/StoreTest.gl
 test/CodeTest.gl
 test/StoreFormTest.gl
