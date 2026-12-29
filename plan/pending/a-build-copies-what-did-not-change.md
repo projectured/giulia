@@ -115,6 +115,20 @@ Each step lands alone, after its own word of the owner, and step 1 does not land
 - [ ] **Step 1: the probe.** Two numbers:
   how many edits keep the list or only add to it, for 100 edits of one function in the whole editor and for the last 150 commits of the compiler and the server, from the lists in the files that today's `build` makes; and the time to ask each of the 137,291 functions whether its answer changed.
   *Done when* the plan has both numbers. If less than half of the edits of one function keep or only extend the list, or if the question needs more than 1.5 s, the plan goes back to the owner.
+  - **Changed on 2026-12-29:** the commits of the compiler and the server are sorted by their text, and not loaded. The server is not an executable of `build`, so it has no list of its own to compare. The edits of the whole editor give the exact check of the rule.
+  - **Done: the real edits.** The last 120 commits of ProjecturEd and the last 150 commits of the compiler and the server, without merges. The table counts each function whose body changed and whose head stayed. A script compares the names of the calls before and after:
+
+    | What the edit does with the calls of the function | ProjecturEd, 627 bodies | Compiler and server, 966 bodies |
+    | --- | --- | --- |
+    | the same calls | 38 % | 38 % |
+    | only more calls | 12 % | 38 % |
+    | removes a call of a function that has other uses | 14 % | 18 % |
+    | calls a new constructor | 7 % | 1 % |
+    | removes a call of a function that the same commit renames or deletes | 29 % | 5 % |
+    | removes the last call of a function that stays | 0 % | 0.3 % |
+
+    106 of the 184 edits with a renamed or deleted function are in one commit of ProjecturEd. The script sees only names. It does not see a new open call, a new type of a result, or which function is the reason of another one.
+  - **Open: the 100 edits in the whole editor, and the time of the question.**
 - [ ] **Step 2: the table of the kept builds, the new order, and the texts and names that stay.** *Done when* a build after another body needs at most 5.7 s in the measure of section 2.
 - [ ] **Step 3: the list that stays or grows.** *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
