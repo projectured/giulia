@@ -2701,6 +2701,7 @@ end
 | ``write `disable_sigint() do … end` or `disable_sigint(f)` `` | a `disable_sigint` without a function, or with two values |
 | ``wait needs a Task or a Base.Condition, x gives Int`` | a `wait` for another value; `fetch`, `errormonitor` and `Base._wait2` need a task, `notify` and `Base.isempty` a condition |
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
+| ``only the library can call `Base._new_struct`, in its method of `deepcopy_internal` for each value`` | `Base._new_struct` in a program. `deepcopy(value)` makes [a copy of a struct](../library/library.md#a-copy-with-all-that-a-value-holds) |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``` `enumerate(items)` with one value stands only behind the `in` of a `for`, …``` | another use of `enumerate`, and the same for `zip(items, others)` |
 | ``` `zip` takes an array or a tuple behind its first list, …``` | `zip(items, "text")`, where a later list is a text, a number or a struct |

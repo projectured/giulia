@@ -2465,6 +2465,19 @@ function add_list_array_steps!(facts::LocalFacts, checker::FunctionChecker, node
     return array
 end
 
+# `Base._new_struct(value, fields)` reads the type of the value, and the new struct holds the elements of the array.
+function add_copied_struct_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    value = node.children[1]
+    place_value!(facts, checker, add_value_steps!(facts, checker, value), value.type, NAME_ANY, value)
+    held = load_element!(facts, add_value_steps!(facts, checker, node.children[2]), 0, node)
+    add_open_step!(facts, STEP_OPEN_USE, node.name, node.number)
+    add_make!(facts, checker, node.name, node)
+    add_run_change!(facts, checker, node)
+    copied = add_new_value!(facts, 0, node)
+    add_holds!(facts, copied, [held], node)
+    return copied
+end
+
 function add_holds!(facts::LocalFacts, holder::Int, values::Vector{Int}, node::Node)
     for value in values
         if value != 0
@@ -2935,6 +2948,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     if name == NAME_CATCH_BACKTRACE
         # It takes memory, and the `catch` around it has the step for this.
         return add_new_value!(facts, 0, node)
+    elseif name == NAME_NEW_STRUCT
+        return add_copied_struct_steps!(facts, checker, node)
     end
     values = node.children
     if is_print_name(name)

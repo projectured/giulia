@@ -202,6 +202,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | --- | --- |
 | `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
 | `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field; `new` can leave the last fields of a struct that can change [without a value](language.md#a-field-without-a-value) |
+| `Base._new_struct(value, fields)`, only in the library | makes a struct of the type of a value, with the same function of the run process. It gets the elements of the array `fields` as the values, and the last element is `nothing` for the fields without a value |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
 | `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
@@ -944,8 +945,8 @@ The code of a task is the code of a closure, so a task needs no code of its own.
 fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
 wait(condition)               wait_for_notice(table, condition)
 Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
-sleep(seconds)                sleep_task(table, null, seconds, value, types)
 Base._wait2(nothing, waiter)  add_waiter(table, null, waiter, types)
+sleep(seconds)                sleep_task(table, null, seconds, value, types)
 Base._wait2(seconds, waiter)  sleep_task(table, waiter, seconds, value, types)
 Base.isempty(condition)       a load of the first task that waits, and a comparison with 0
 errormonitor(task)            monitor_task(table, task)

@@ -4673,6 +4673,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_type_question_type!(checker, node)
     elseif lists_types(node.name)
         return find_type_list_type!(checker, node)
+    elseif node.name == NAME_NEW_STRUCT
+        return find_copied_struct_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW
@@ -5461,13 +5463,13 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         push!(value_types, types[index])
     end
     value_types = list_selecting_types(program, call.name, call.children, value_types)
-    invoked = find_invoked_slot(program, slot, value_types)
-    if invoked == 0
     for index in 1:length(written_types)
         if is_val_in_braces(names, written_types[index])
             value_types[index] = written_types[index]
         end
     end
+    invoked = find_invoked_slot(program, slot, value_types)
+    if invoked == 0
         return keep_call_type!(call, find_called_type!(checker, call, slot))
     elseif leaves_parameter_open(program, invoked, value_types)
         add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, get_general_slot(names, invoked))), " with a value of an open type",
@@ -5477,8 +5479,6 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
 end
 
-# The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the
-# `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart.
 # Check that a value of an `invoke` can be the written `Val{:dark}`. The code compares the value with it, because each `Val` has the same type in a place.
 function check_invoked_val!(checker::FunctionChecker, value::Node, type::Int, written::Int)
     program = checker.program
@@ -5494,6 +5494,8 @@ function check_invoked_val!(checker::FunctionChecker, value::Node, type::Int, wr
     return false
 end
 
+# The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the
+# `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart.
 function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     names = program.names
