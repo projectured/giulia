@@ -1,7 +1,8 @@
 # A program runs new code in its own process
 
 > **Status (2026-12-28):** approved by the owner. The owner decided the points of [section 2](#2-what-is-decided) one by one on the same day. The other points are proposals of the assistant, which the owner approved with the plan.
-> Step 1 is in work since 2026-12-29 on the branch `new-code-in-a-program`, with the word of the owner. Each other step starts only with the word of the owner.
+> Step 1 is done since 2026-12-29 on the branch `new-code-in-a-program`. After its report, the owner said on the same day "I agree with the executable plans". This gave the points 13 and 14 and the start of step 2. Each other step
+> starts only with the word of the owner.
 
 ## 1. The problem
 
@@ -27,7 +28,7 @@ the program itself.
 
 ## 2. What is decided
 
-The owner decided each of these points on 2026-12-28.
+The owner decided the points 1 to 12 on 2026-12-28, and the points 13 and 14 on 2026-12-29 after the report of step 1.
 
 | | Decision |
 |---|---|
@@ -43,6 +44,8 @@ The owner decided each of these points on 2026-12-28.
 | 10 | New code calls the finished functions and has functions of its own. It does not replace a function of the running program. That can come later. |
 | 11 | On the long run, the machine code of new code stays in the store, as all other code. |
 | 12 | `module`, `using`, `import` and `export` are not part of the language. |
+| 13 | A function gets its machine code at its first call. The types of all new code are still checked before any of it runs. [Section 6.1](#61-a-function-gets-its-machine-code-at-its-first-call) has the numbers. |
+| 14 | The compiler forgets what it read when it holds more than 50 MB. [Section 7](#7-the-memory-of-the-compiler) has the numbers. |
 
 **This plan does not cover:** new code that replaces a finished function or adds a method that finished code then calls, macros, new code on more than one thread, and a trial of new code in a copy of
 the program. A copy with an open window stops when it draws ([a live program takes a changed struct](a-live-program-takes-a-changed-struct.md)).
@@ -136,7 +139,7 @@ A shared name does harm in two ways. With the same types of the arguments, one f
 the first trial, the `find_part` of the compiler came into a JSON editor that does not use the compiler.
 
 In the trial, a script gave each shared name of the compiler a prefix, such as `compiler_find_part`. Then a program that does not use the compiler got the same machine code. A program can define any name, so a list of shared names is
-not enough. The assistant proposes that the part of the library with the compiler has a prefix on **each** name, which the making of this part writes and a test checks.
+not enough. So the part of the library with the compiler has a prefix on **each** name. The making of this part writes the prefix, and a test checks it. This is a choice of the assistant.
 
 ### 4.6 Do new code and finished code give the same result?
 
@@ -213,7 +216,7 @@ What the trial and the code show about the way:
 
 ### 6.1 A function gets its machine code at its first call
 
-This is a proposal of the assistant from step 1. The owner decides about it with the report of step 1.
+This is point 13 of [section 2](#2-what-is-decided). The assistant proposed it with the numbers of step 1.
 
 **The problem.** `sum` with a closure can reach 1,611 functions that the file of the small program does not have: the forms of a range, the texts of the errors, and others. The formula calls few of them. A program that compiles all of them
 before the formula runs needs 3.9 s for `sum(x -> x * rho, 1:3)`.
@@ -247,7 +250,8 @@ What the trials show:
 The compiler held 0.93 GB after the first check of the whole editor. One formula needs a small part of this program, so it must not need such an amount.
 
 - The compiler of a program loads a definition only when a question needs it. It does not load each definition, as a holder of the server does.
-- When `run_code` ends, the compiler gives back what it read. The next code reads it again from the store, or from the memory of the system that holds the file. Step 1 shows that this is necessary, and what it costs:
+- When `run_code` ends and the compiler holds more than 50 MB, it gives back what it read. The next code reads it again from the store, or from the memory of the system that holds the file. This is point 14 of
+  [section 2](#2-what-is-decided). Step 1 shows that it is necessary, and what it costs when the compiler forgets after each formula:
 
   | The small program, functions at their first call | The compiler keeps all | The compiler forgets after each formula |
   |---|---:|---:|
@@ -262,8 +266,8 @@ The compiler held 0.93 GB after the first check of the whole editor. One formula
 
   **Definitions of a session.** `twice(x) = 2x` in one code and `twice(21)` in a later code works, also when the compiler forgets between them. The session keeps the text of its definitions, and the compiler reads all of them
   again as one edit of the program in memory. A name that a definition makes comes from a seed, so `twice` has the same name each time, and the process still has its machine code. The next code that calls it compiles only itself.
-  The price: 0.19 s to 0.25 s for 6 definitions, and 0.23 s to 0.25 s for 100. Most of it, 0.17 s, does not depend on the count. So the compiler must not forget after each code of a session with definitions. The
-  proposal of the assistant: it forgets when it holds more than a limit, such as 50 MB. After 100 formulas it held about 90 MB.
+  The price: 0.19 s to 0.25 s for 6 definitions, and 0.23 s to 0.25 s for 100. Most of it, 0.17 s, does not depend on the count. So the compiler must not forget after each code of a session with definitions, and this
+  is the reason for the limit of 50 MB. A compiler that kept all held about 90 MB after 100 formulas. The trials forgot after each formula, so the limit itself is not measured yet.
 
   A type of a session and its values work in the same way. **A closure that the program keeps,** such as the handler of a button, needs nothing from the session: its name holds the text of its code. In the trial, the finished
   program called such a closure after the compiler forgot, and the closure called a function of the session.
@@ -317,7 +321,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - An editor that does not use the compiler, but whose program has it, has the same machine code and the same names, byte for byte. Only the name of the branch and the number of the program in the file are different.
   - **The start is slower by about 1.5 ms (9 %), and this is over the limit of 2 %.** The instructions grow only by 1.6 %. The cause is found: at the start, the run process reads the names of all functions and types with two small
     reads of the file for each name, 26,141 reads without the compiler and 34,123 with it. A trial read all names in one piece. Then the start needs 12.3 ms without the compiler and 12.8 ms with it, against 15.2 ms and 17.1 ms in the
-    same run. So this change makes the start of **each** executable faster by about 20 %, and the compiler then costs 0.5 ms. The assistant proposes this change for `main`, apart from this plan.
+    same run. So this change makes the start of **each** executable faster by about 20 %, and the compiler then costs 0.5 ms. The branch `names-in-one-piece` has this change for `main`, apart from this plan.
 
   **The whole editor (2026-12-29).** The text of the night, 476,562 lines, without a window on the screen. The computer had other work. The counts of instructions are the middle one of three, a time of the start is the median of 7 starts,
   in three rounds. The other times come from one or two runs.
@@ -365,6 +369,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
 - [ ] **Step 3: `run_code` for an expression with given values.** Check, compile, load, call, the hook and the stop. *Done when* 1,000 random expressions give the same result as a finished executable and as stock Julia, a loop without an
   end stops in less than 100 ms with its `finally`, and an error in new code leaves the program in work. *Needs* step 2.
+  `parse_code` gives `Code(:toplevel, …)` for a text with more than one statement. The proposal of the assistant for `run_code`: it checks all statements before the first one runs, runs them in their order as one code, and gives the value of the last one.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.
 - [ ] **Step 5: the small store for another computer.** `build --with-store` writes it. *Done when* the editor runs all code of step 4 in a system that has only the folder of the program, and the plan has the size of the folder and the time of the
