@@ -480,7 +480,8 @@ function test_reader_refuses_a_name_with_another_letter()
             return false
         end
     end
-    return true
+    return is_rejected(wrap_in_function("return÷a"), 2, "a value is missing before `÷`") && is_rejected(wrap_in_function("return∘a"), 2, "a value is missing before `∘`") &&
+           is_read(wrap_in_function("if a == 1÷2\n return 1\nend\nreturn a÷2"))
 end
 
 function test_reader_refuses_a_name_that_no_thing_can_have()

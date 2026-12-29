@@ -24,7 +24,7 @@ end
 end
 
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
-    program = ask_about(CompilerInJulia.SOURCE)
+    program = move_program!(ask_about(CompilerInJulia.SOURCE))
     methods = list_all_methods(program)
     ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
     ask_summaries()
