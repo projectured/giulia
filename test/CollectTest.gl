@@ -1,0 +1,487 @@
+# `collect`: what it deletes and what it keeps, and a `collect` beside other work: a request that read the store and did not write yet, a program that runs, a test that runs, and an
+# instance.
+
+const STOP_SIGNAL = 19                       # `SIGSTOP`, which a process can not refuse
+const CONTINUE_SIGNAL = 18                   # `SIGCONT`
+
+function send_signal(process::Int, signal::Int)
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(signal))
+end
+
+# A request that read the store and stands still before its write. `process` is the one of the server that waits.
+struct PausedRequest
+    process::Int
+    client::StartedProgram
+end
+
+# The text of a file about a process in `/proc`, or "" when the process ended.
+function read_process_file(process::Int, name::String)::String
+    try
+        return read_file(make_process_path(process, name))
+    catch
+    end
+    return ""
+end
+
+# Add the processes below another one that sleep for a time, as SQLite does it between two tries to write. A process that waits for a file, a message or a child is none of them.
+function add_sleeping_processes!(found::Vector{Int}, process::Int)
+    for child in list_children(process)
+        if has_text_part(read_process_file(child, "wchan"), "nanosleep")
+            push!(found, child)
+        end
+        add_sleeping_processes!(found, child)
+    end
+end
+
+# Wait until a process below another one sleeps that is not in a list, and return it.
+function wait_for_sleeping_process(process::Int, known::Vector{Int})::Int
+    for look in 1:4000
+        found = Int[]
+        add_sleeping_processes!(found, process)
+        for sleeping in found
+            if !has_number(known, sleeping)
+                return sleeping
+            end
+        end
+        wait_shortly()
+    end
+    error("no request waits for its write")
+end
+
+# Send a request, and stop its process after it read the store and before it writes. The request waits for this test, which holds the lock of the one that writes.
+function pause_before_write(server::TestServer, words::Vector{String}, input::String)::PausedRequest
+    # The keeper of the store sleeps too.
+    known = Int[]
+    add_sleeping_processes!(known, server.process)
+    store = open_test_store(server)
+    start_writing!(store)
+    client = start_program(make_command(server, words))
+    write_text(client.input, input)
+    close_file(client.input)
+    process = wait_for_sleeping_process(server.process, known)
+    send_signal(process, STOP_SIGNAL)
+    end_writing!(store)
+    disconnect_store!(store)
+    return PausedRequest(process, client)
+end
+
+# Let a request that stands still go on, and return its answer.
+function finish_request(request::PausedRequest)::String
+    send_signal(request.process, CONTINUE_SIGNAL)
+    answer = read_to_end(request.client.output)
+    close_file(request.client.output)
+    wait_for_process(request.client.process)
+    return combine_texts([answer, read_memory_file(request.client.errors)])
+end
+
+# The words of an edit of a branch from its newest program.
+function make_edit_words(server::TestServer, command::String, branch::String, words::Vector{String})::Vector{String}
+    number = count_in_store(server, combine_texts(["SELECT program FROM branches WHERE name = '", branch, "'"]))
+    all_words = [command, branch, "--from", make_number_text(number)]
+    for word in words
+        push!(all_words, word)
+    end
+    return all_words
+end
+
+function check_number(found::Int, expected::Int)::Bool
+    return check_text(make_number_text(found), make_number_text(expected))
+end
+
+# Run a `collect` that must delete a program.
+function collect_programs_now(server::TestServer)::String
+    answer = ask_good(server, ["collect"], "")
+    if has_text_part(answer, "{\"deleted\": {\"programs\": 0,")
+        error(combine_texts(["no program went away: ", answer]))
+    end
+    return answer
+end
+
+# The count of the programs that a `collect` keeps.
+function count_kept_programs(answer::String)::Int
+    return read_number_field(get_text_part(answer, find_text_place(answer, "\"kept\"", 1), ncodeunits(answer)), "programs")
+end
+
+function set_wrap_limit(server::TestServer, branch::String, limit::Int)
+    change_good(server, branch, "set", String[], combine_texts(["function wrap(x::Int)\n    return x - ", make_number_text(limit), "\nend"]))
+end
+
+function get_code_size(server::TestServer)::Int
+    store = open_test_store(server)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    size = get_file_size(file)
+    close_file(file)
+    disconnect_store!(store)
+    return size
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ what stays
+
+# The program of `main` stays, with a group, a struct, 7 functions with a method each, and 4 results. One block calls the tests. Each edit gives new code to `wrap` and to the two functions with
+# a copy of it.
+function test_collect_deletes_old_programs()
+    declares(outside_effect)
+    server = make_server_with_example()
+    first_size = get_code_size(server)
+    for limit in 1:5
+        set_wrap_limit(server, "main", limit)
+    end
+    check_text(ask_server(server, ["collect"]),
+               "{\"deleted\": {\"programs\": 6, \"contents\": 5, \"code\": 15, \"results\": 15}, \"kept\": {\"programs\": 1, \"contents\": 16, \"code\": 8, \"results\": 4}}\n")
+    for limit in 6:9
+        set_wrap_limit(server, "main", limit)
+        collect_programs_now(server)
+    end
+    if get_code_size(server) >= 2 * first_size
+        error("the code of deleted programs stays in the file")
+    end
+    check_blocks(server)
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2,"])
+    end_test_server(server)
+    return true
+end
+
+# A merge needs the program from which two branches started. It goes when the branches need it no more.
+function test_collect_keeps_program_for_merge()
+    declares(outside_effect)
+    server = make_server_with_example()
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    ask_good(server, ["branch", "agent-b", "main"], "")
+    set_wrap_limit(server, "agent-a", 40)
+    set_wrap_limit(server, "agent-b", 50)
+    set_wrap_limit(server, "agent-b", 60)
+    change_good(server, "main", "set", String[], "function unused()\n    return 1\nend")
+    check_number(count_kept_programs(ask_server(server, ["collect"])), 4)
+    check_parts(ask_good(server, ["merge", "agent-a", "main"], ""), ["wrap(Int)"])
+    check_parts(ask_server(server, ["merge", "agent-b", "main"]), ["\"conflicts\": [{\"slot\": \"wrap(Int)\","])
+    check_text(ask_server(server, ["delete-branch", "agent-b"]), "{\"deleted\": \"agent-b\"}\n")
+    # `main`, and `agent-a` before it.
+    check_number(count_kept_programs(ask_server(server, ["collect"])), 2)
+    ask_good(server, ["delete-branch", "agent-a"], "")
+    check_number(count_kept_programs(ask_server(server, ["collect"])), 1)
+    check_text(ask_server(server, ["delete-branch", "nobody"]), "{\"error\": \"there is no branch nobody\"}\n")
+    check_text(ask_server(server, ["delete-branch", "main"]), "{\"error\": \"main is the only branch\"}\n")
+    end_test_server(server)
+    return true
+end
+
+const CALLS_PROGRAM = """
+    function add_size(size::Int, other::Int = 2)
+        return size + other
+    end
+    function find_first(items::Vector{T}) where {T}
+        return items[1]
+    end
+    function use_calls()
+        return add_size(find_first([1]))
+    end
+    function test_calls()
+        return use_calls() == 3
+    end
+    """
+
+# A function with an error has no code. The slots of its calls that the compiler makes keep their code for the edit that repairs the function: the one that calls the tests, `add_size`,
+# its default value, and the exact code of `find_first`. The repair makes the descriptions of the types again, and the code of the two functions that had none.
+function test_collect_keeps_code_below_error()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, CALLS_PROGRAM), ["\"passed\": 1"])
+    check_parts(set_main(server, "function use_calls()\n    return find_nothing(add_size(find_first([1])))\nend"), ["find_nothing"])
+    collected = ask_server(server, ["collect"])
+    size = get_code_size(server)
+    repaired = set_main(server, "function use_calls()\n    return add_size(find_first([1]))\nend")
+    new_code = list_code_behind(server, size, ["test_calls()"])
+    end_test_server(server)
+    return check_text(new_code, "test_calls(), type Int, type Integer, type Number, type Real, type Signed, type Vector{Int}, use_calls()") && check_parts(collected, ["\"kept\": {\"programs\": 1, \"contents\": 9, \"code\": 4, \"results\": 0}"]) &&
+        check_parts(repaired, ["\"passed\": 1"])
+end
+
+# `collect` makes the table of the readers again from the reads of each record that stays, and a check writes the same rows. The third program has so many rows that the check sorts
+# them before it writes them.
+function test_rows_of_readers()
+    declares(outside_effect)
+    server = make_test_server()
+    many = String[]
+    for index in 1:400
+        number = make_number_text(index)
+        push!(many, combine_texts(["function work_", number, "(x::Int)\n    return wrap(x) + ", number, "\nend\n"]))
+    end
+    for input in [make_example_text(), "function wrap(x::Int)\n    return x - 40\nend", combine_texts(many)]
+        change_good(server, "main", "set", String[], input)
+        store = open_test_store(server)
+        start_writing!(store)
+        run_commands!(store.database, "DROP TABLE IF EXISTS old_readers; CREATE TABLE old_readers AS SELECT question, reader FROM readers")
+        end_writing!(store)
+        disconnect_store!(store)
+        ask_good(server, ["collect"], "")
+        check_number(count_in_store(server, "SELECT COUNT(*) FROM (SELECT question, reader FROM readers EXCEPT SELECT question, reader FROM old_readers)"), 0)
+        if count_in_store(server, "SELECT COUNT(*) FROM readers") < 100
+            error("the table of the readers has too few rows")
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- a program and a test that run
+
+# A function that calls itself so often that a call with 28 needs some milliseconds. Its result is 514229 times `value`.
+function make_count_method(value::Int)::String
+    return combine_texts(["function count_calls(x::Int)::Int\n    if x < 2\n        return ", make_number_text(value), "\n    end\n    return count_calls(x - 1) + count_calls(x - 2)\nend\n"])
+end
+
+# Delete the old code of a store, and compile new code after it.
+function replace_old_code(server::TestServer)
+    ask_good(server, ["collect"], "")
+    tests = String[]
+    for index in 1:30
+        number = make_number_text(index)
+        push!(tests, combine_texts(["function test_", number, "()\n    return ", number, " * 3 == ", make_number_text(3 * index), "\nend\n"]))
+    end
+    check_parts(change_good(server, "other", "set", String[], combine_texts(tests)), ["\"passed\": 30"])
+end
+
+# The process of the program stands still in the middle of a step, and it did not take the edit yet. So it goes on with the old code after the `collect`, whose file stays.
+function test_program_that_runs_keeps_its_code()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, combine_texts([make_count_method(1), "function make_state()\n    return 0\nend\nfunction advance(state::Int)\n    return count_calls(28)\nend"]), "0")
+    ask_good(server, ["branch", "other", "main"], "")
+    check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": 0}")
+    check_number(read_number_field(read_line_bytes(run.output), "state"), 514229)
+    send_signal(run.process, STOP_SIGNAL)
+    old_file = make_code_path(1)
+    change_good(server, "main", "set", String[], make_count_method(2))
+    replace_old_code(server)
+    if !has_file(old_file)
+        error("the code file of the program that runs went away")
+    end
+    send_signal(run.process, CONTINUE_SIGNAL)
+    line = read_line_bytes(run.output)
+    while is_state_line(line)
+        check_number(read_number_field(line, "state"), 514229)
+        line = read_line_bytes(run.output)
+    end
+    check_text(line, "{\"program\": 3, \"changed\": [\"count_calls(Int)\"]}")
+    check_number(read_number_field(read_line_bytes(run.output), "state"), 1028458)
+    # The program uses the new file now, so the next `collect` deletes the old one.
+    ask_good(server, ["collect"], "")
+    if has_file(old_file)
+        error("the old code file stays")
+    end
+    check_number(read_number_field(read_line_bytes(run.output), "state"), 1028458)
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+# A test that says that it runs, and then waits for a file.
+const WAITING_TEST = """
+    const LIBC = "libc.so.6"
+
+    function wait_for_file(started::String, go::String)
+        ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), started, UInt32(448))
+        while ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), go, Int32(0)) != Int32(0)
+            ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(2000))
+        end
+        return 0
+    end
+
+    function get_seven()
+        return 7
+    end
+
+    function test_waiting()
+        declares(outside_effect)
+        return wait_for_file("STARTED", "GO") + get_seven() == 7
+    end
+    """
+
+function test_test_that_runs_keeps_its_code()
+    declares(outside_effect)
+    server = start_test_server()
+    started = combine_texts([server.folder, "/started"])
+    go = combine_texts([server.folder, "/go"])
+    ask_good(server, ["branch", "other", "main"], "")
+    client = start_program(make_command(server, make_edit_words(server, "set", "main", String[])))
+    write_text(client.input, replace_text(replace_text(WAITING_TEST, "STARTED", started), "GO", go))
+    close_file(client.input)
+    wait_for_path(started)
+    change_main(server, "delete", ["test_waiting()", "get_seven()", "wait_for_file(String, String)"], "")
+    replace_old_code(server)
+    replace_old_code(server)
+    write_file(go, "")
+    answer = finish_edit(client)
+    check_blocks(server)
+    end_test_server(server)
+    return check_parts(answer, ["\"passed\": 1, \"problems\": []"])
+end
+
+# ----------------------------------------------------------------------------------------------- a request that read the store before a collect
+
+function write_one_method(value::String)::String
+    return combine_texts(["function get_one()\n    return ", value, "\nend"])
+end
+
+function write_tools(value::String)::String
+    return combine_texts([write_one_method(value), "\n\nfunction use_one()\n    return get_one() + 1\nend\n\nfunction test_one()\n    return use_one() == 2\nend"])
+end
+
+# A branch that goes away again leaves an old text, whose answers go away with the `collect`.
+function leave_old_text(server::TestServer, branch::String, value::String)
+    ask_good(server, ["branch", "old", branch], "")
+    change_branch(server, "old", "set", String[], write_one_method(value))
+    ask_good(server, ["delete-branch", "old"], "")
+end
+
+# Check that the store has each record that a state names, and that `use_one` has a type and its caller.
+function check_sound_store(server::TestServer, branch::String, type::String)::Bool
+    check_number(count_in_store(server, "SELECT COUNT(*) FROM states WHERE record != 0 AND ABS(record) NOT IN (SELECT number FROM records)"), 0)
+    return check_parts(ask_server(server, ["show", branch, "use_one"]), [combine_texts(["\"result\": \"", type, "\", \"callers\": [\"test_one()\"]"])])
+end
+
+# Send a request, with a `collect` after it read the store and before it writes.
+function collect_before_write(server::TestServer, words::Vector{String}, input::String)::String
+    request = pause_before_write(server, words, input)
+    collect_programs_now(server)
+    return finish_request(request)
+end
+
+function test_edit_beside_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", ["tools.gl"], write_tools("1"))
+    leave_old_text(server, "main", "1.0")
+    answer = collect_before_write(server, make_edit_words(server, "set", "main", String[]), write_one_method("1.0"))
+    check_parts(answer, ["\"callers\": [\"use_one()\"]"])
+    check_sound_store(server, "main", "Float64")
+    end_test_server(server)
+    return true
+end
+
+# The merged program needs an answer that only a deleted branch had.
+function test_merge_beside_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", ["tools.gl"], write_tools("1.0"))
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_branch(server, "agent", "set", String[], write_one_method("3"))
+    set_main(server, "function use_one()\n    return get_one() + 2\nend")
+    leave_old_text(server, "main", "3")
+    answer = collect_before_write(server, ["merge", "agent", "main"], "")
+    check_parts(answer, ["\"callers\": [\"use_one()\"]"])
+    check_sound_store(server, "main", "Int")
+    end_test_server(server)
+    return true
+end
+
+# The source of the merge goes away, and the `collect` deletes its program.
+function test_merge_of_deleted_branch_beside_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", ["tools.gl"], write_tools("1"))
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_good(server, "agent", "set", String[], "const A = 1")
+    request = pause_before_write(server, ["merge", "agent", "main"], "")
+    ask_good(server, ["delete-branch", "agent"], "")
+    collect_programs_now(server)
+    check_text(finish_request(request), "{\"error\": \"there is no branch agent\"}\n")
+    check_sound_store(server, "main", "Int")
+    end_test_server(server)
+    return true
+end
+
+# Two commits of another store. `load` reads the second one beside the `collect`, which deletes the answers that only a deleted branch had.
+function test_load_beside_collect()
+    declares(outside_effect)
+    other = make_test_server()
+    folder = make_load_repository(other)
+    change_good(other, "main", "set", ["tools.gl"], write_tools("1"))
+    first = commit_load_program(other, folder, "first")
+    change_good(other, "main", "set", String[], write_one_method("2.0"))
+    commit_load_program(other, folder, "second")
+    server = start_test_server()
+    run_git(folder, ["checkout", "-q", first])
+    check_parts(ask_good(server, ["load", folder, "loaded"], ""), ["\"commits\": 1"])
+    run_git(folder, ["checkout", "-q", "main"])
+    leave_old_text(server, "loaded", "2.0")
+    check_parts(collect_before_write(server, ["load", folder, "loaded"], ""), ["\"commits\": 1"])
+    check_sound_store(server, "loaded", "Float64")
+    end_test_server(server)
+    end_test_server(other)
+    return true
+end
+
+# With other settings of the compiler, the first request checks a program again, and finds the answers of the check of `old`. The server checks the program of `main` at its start.
+function test_new_check_beside_collect()
+    declares(outside_effect)
+    first_server = start_test_server()
+    ask_good(first_server, ["branch", "agent", "main"], "")
+    change_good(first_server, "agent", "set", ["tools.gl"], write_tools("1.0"))
+    ask_good(first_server, ["branch", "old", "agent"], "")
+    change_good(first_server, "old", "set", String[], "const A = 1")
+    send_signal(first_server.process, 9)
+    wait_for_process(first_server.process)
+    set_environment("GIULIA_SETTINGS", "copy limit=0")
+    # A compiler with other settings has another number in the store.
+    store = open_test_store(first_server)
+    start_writing!(store)
+    compiler = store_compiler_hash!(store, "test with other settings")
+    end_writing!(store)
+    disconnect_store!(store)
+    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), first_server.compiler, [compiler], 8)
+    server = start_server_process(first_server, make_memory_file())
+    ask_good(server, ["show", "old", "use_one"], "")
+    ask_good(server, ["delete-branch", "old"], "")
+    check_parts(collect_before_write(server, ["show", "agent", "use_one"], ""), ["\"result\": \"Float64\""])
+    check_sound_store(server, "agent", "Float64")
+    end_test_server(server)
+    return true
+end
+
+# Check that a merge into a branch that follows a git branch gives git the whole program when a `collect` deletes the program with the first line of the store. The `collect` comes before the
+# merge writes, or while git works.
+function check_commit_beside_collect(has_edits::Bool, is_in_git::Bool)::Bool
+    server = make_test_server()
+    repository = make_repository(server)
+    fault = use_git_with_faults(server)
+    server = start_server_process(server, make_memory_file())
+    change_good(server, "main", "set", ["tools.gl"], write_tools("1"))
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_good(server, "agent", "set", ["main.gl"], "const A = 1")
+    change_good(server, "agent", "set", ["main.gl"], "const A = 2")
+    if has_edits
+        change_good(server, "main", "set", ["main.gl"], "const B = 1")
+    end
+    follow_main(server, repository)
+    if is_in_git
+        write_file(fault, "keep\n")
+        merge = start_command(server, ["merge", "agent", "main"])
+        kept = combine_texts([fault, "-kept"])
+        wait_for_path(kept)
+        ask_good(server, ["collect"], "")
+        delete_file(kept)
+        answer = finish_program(merge).output
+    else
+        answer = collect_before_write(server, ["merge", "agent", "main"], "")
+    end
+    check_parts(answer, ["\"tests\": {\"passed\": 1,"])
+    check_newest_files(server, repository, "saved")
+    end_test_server(server)
+    return true
+end
+
+function test_commit_of_merge_beside_collect()
+    declares(outside_effect)
+    return check_commit_beside_collect(false, false)
+end
+
+function test_commit_of_merge_with_edits_beside_collect()
+    declares(outside_effect)
+    return check_commit_beside_collect(true, false)
+end
+
+function test_collect_while_git_works()
+    declares(outside_effect)
+    return check_commit_beside_collect(false, true)
+end

@@ -163,6 +163,10 @@ test/SaveTest.gl
 test/LoadTest.gl
 test/ManyAgentsTest.gl
 test/KeeperTest.gl
+test/ProgramRunTest.gl
+test/LanguageServerTest.gl
+test/CollectTest.gl
+test/InstanceCollectTest.gl
 test/StoreTest.gl
 test/CodeTest.gl
 test/StoreFormTest.gl

@@ -1,0 +1,431 @@
+# `collect` in a store with instances: an instance keeps its program, its code and its types, also when it starts, takes a new program or runs a request beside a `collect`.
+
+function set_next_method(server::TestServer, value::Int)::Int
+    return read_number_field(change_good(server, "main", "set", String[], combine_texts(["function compute_next(value::Int)\n    return value + ", make_number_text(value), "\nend"])),
+                             "program")
+end
+
+# The program of an instance, as `instances` shows it.
+function read_instance_program(server::TestServer, name::String)::Int
+    answer = ask_good(server, ["instances"], "")
+    place = find_text_place(answer, combine_texts(["{\"name\": \"", name, "\""]), 1)
+    if place == 0
+        error(combine_texts(["no instance ", name, " in ", answer]))
+    end
+    return read_number_field(get_text_part(answer, place, ncodeunits(answer)), "program")
+end
+
+# The rows of the requests about an instance, which keep the programs that these requests give to an instance.
+function count_instance_rows(server::TestServer)::Int
+    return count_in_store(server, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")
+end
+
+# Make the rows as after a `collect`, with each program of before.
+function forget_instance_requests(server::TestServer)
+    store = open_test_store(server)
+    start_writing!(store)
+    run_commands!(store.database, "DELETE FROM kept WHERE reason = 'instance'")
+    end_writing!(store)
+    disconnect_store!(store)
+end
+
+# Wait until no request about an instance runs. The process of such a request has a shared lock of the folder of the instances until it ends, and its answer comes before its end.
+function wait_for_instance_requests()
+    file = check_call(open_file(INSTANCE_FOLDER, OPEN_READ), "open the folder of the instances")
+    while !lock_file(file, LOCK_ALONE | LOCK_NO_WAIT)
+        wait_shortly()
+    end
+    close_file(file)
+end
+
+# The count of the programs after a `collect` that no request about an instance is beside.
+function collect_alone(server::TestServer)::Int
+    wait_for_instance_requests()
+    return count_kept_programs(ask_good(server, ["collect"], ""))
+end
+
+# The bytes of unused code that the instances of a store keep, with the names of the instances.
+struct UnusedCode
+    bytes::Int
+    instances::String
+end
+
+function find_unused_code(server::TestServer)::UnusedCode
+    answer = ask_good(server, ["collect"], "")
+    if !has_text_part(answer, "\"unused_code\"")
+        return UnusedCode(0, "")
+    end
+    return UnusedCode(read_number_field(answer, "bytes"), read_name_list(answer, "instances"))
+end
+
+# ------------------------------------------------------------------------------------------------------ a start or an update beside a collect
+
+# Two requests make the program of the tools of the instances at the same time.
+function test_first_start_beside_other_start()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], write_tools("1"))
+    leave_old_text(server, "main", "2.0")
+    request = pause_before_write(server, ["start", "main", "a"], "")
+    ask_good(server, ["start", "main", "b"], "")
+    check_parts(finish_request(request), ["\"instance\": \"a\""])
+    check_text(evaluate_code(server, "a", "get_one()"), "1")
+    end_test_server(server)
+    return true
+end
+
+function test_first_start_beside_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], write_tools("1"))
+    leave_old_text(server, "main", "2.0")
+    check_parts(collect_before_write(server, ["start", "main", "a"], ""), ["\"instance\": \"a\""])
+    check_text(evaluate_code(server, "a", "get_one()"), "1")
+    check_sound_store(server, "main", "Int")
+    end_test_server(server)
+    return true
+end
+
+# `collect` asks each instance for its program, and then it writes. Between the two, a request can give an instance another program. The three programs are those of `main`, of the tools, and
+# of the instance with the tools.
+function test_start_between_two_steps_of_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    program = set_next_method(server, 1)
+    request = pause_before_write(server, ["collect"], "")
+    ask_good(server, ["start", "main", "a"], "")
+    check_number(count_kept_programs(finish_request(request)), 3)
+    check_number(read_instance_program(server, "a"), program)
+    check_number(collect_alone(server), 3)
+    check_number(count_instance_rows(server), 0)
+    check_text(evaluate_code(server, "a", "compute_next(1)"), "2")
+    end_test_server(server)
+    return true
+end
+
+# The program of the update stays, and the one before it goes away.
+function test_update_between_two_steps_of_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    set_next_method(server, 1)
+    ask_good(server, ["start", "main", "b"], "")
+    wait_for_instance_requests()
+    forget_instance_requests(server)
+    program = set_next_method(server, 2)
+    request = pause_before_write(server, ["collect"], "")
+    ask_good(server, ["update", "b"], "")
+    check_number(count_kept_programs(finish_request(request)), 3)
+    check_number(read_instance_program(server, "b"), program)
+    check_number(collect_alone(server), 3)
+    check_text(evaluate_code(server, "b", "compute_next(1)"), "3")
+    end_test_server(server)
+    return true
+end
+
+# The branch moves, and a `collect` deletes the program that the request read. No instance has it.
+function test_start_with_program_that_went_away()
+    declares(outside_effect)
+    server = start_test_server()
+    set_next_method(server, 1)
+    ask_good(server, ["start", "main", "a"], "")
+    ask_good(server, ["stop", "a"], "")
+    wait_for_instance_requests()
+    forget_instance_requests(server)
+    request = pause_before_write(server, ["start", "main", "c"], "")
+    program = set_next_method(server, 3)
+    collect_programs_now(server)
+    check_parts(finish_request(request), ["\"instance\": \"c\""])
+    check_number(read_instance_program(server, "c"), program)
+    check_text(evaluate_code(server, "c", "compute_next(1)"), "4")
+    end_test_server(server)
+    return true
+end
+
+# Another `collect` deletes the same programs first.
+function test_two_collects_at_same_time()
+    declares(outside_effect)
+    server = start_test_server()
+    set_next_method(server, 1)
+    set_next_method(server, 2)
+    request = pause_before_write(server, ["collect"], "")
+    collect_programs_now(server)
+    check_parts(finish_request(request), ["{\"deleted\": {\"programs\": 0,", "\"kept\": {\"programs\": 1,"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the code of an instance
+
+# The code file stays while an instance lives, because an instance knows only the places of this file. The code of a closure of an instance belongs to no program, so its rows go away, and
+# the next request that calls the closure makes its code again.
+function test_instance_takes_new_code_after_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    old_file = make_code_path(1)
+    set_next_method(server, 1)
+    ask_good(server, ["start", "main", "a"], "")
+    evaluate_code(server, "a", "step = (value::Int) -> value * 3")
+    unused = find_unused_code(server)
+    check_text(evaluate_code(server, "a", "step(14)"), "42")
+    check_text(evaluate_code(server, "a", "compute_next(step(1))"), "4")
+    # An update and a copy take new code too, and each `collect` can only find more unused code.
+    set_next_method(server, 2)
+    ask_good(server, ["update", "a"], "")
+    updated = find_unused_code(server)
+    ask_good(server, ["copy-instance", "a", "b"], "")
+    copied = find_unused_code(server)
+    for name in ["a", "b"]
+        check_text(evaluate_code(server, name, "compute_next(step(2))"), "8")
+    end
+    check_blocks(server)
+    is_kept = has_file(old_file)
+    end_test_server(server)
+    return is_kept && unused.bytes > 0 && check_text(unused.instances, "a") && updated.bytes > unused.bytes && check_text(copied.instances, "a, b")
+end
+
+# A process that a signal ended uses no code. The `collect` after the last instance deletes no program, and still writes the small file.
+function test_small_code_file_after_last_instance()
+    declares(outside_effect)
+    server = start_test_server()
+    old_file = make_code_path(1)
+    set_next_method(server, 1)
+    process = read_number_field(ask_good(server, ["start", "main", "a"], ""), "process")
+    evaluate_code(server, "a", "step = (value::Int) -> value * 3")
+    if find_unused_code(server).bytes == 0
+        error("the instance has no code of its own")
+    end
+    size = get_code_size(server)
+    send_signal(process, 9)
+    while has_file(make_process_path(process, "stat"))
+        wait_shortly()
+    end
+    check_number(find_unused_code(server).bytes, 0)
+    small_size = get_code_size(server)
+    is_new = !has_file(old_file)
+    # Another `collect` finds nothing to do.
+    check_number(find_unused_code(server).bytes, 0)
+    if !is_new || small_size >= size || !has_file(make_code_path(2)) || has_file(make_code_path(3))
+        error("the code file is not the small one")
+    end
+    # A request that died left bytes without a row at the end of the file. New code goes behind them, and a `collect` removes them.
+    file = check_call(open_file(make_code_path(2), OPEN_WRITE), "open the code file")
+    write_at(file, small_size, make_bytes(1001))
+    close_file(file)
+    set_next_method(server, 3)
+    ask_good(server, ["start", "main", "c"], "")
+    check_text(evaluate_code(server, "c", "compute_next(1)"), "4")
+    check_blocks(server)
+    if get_code_size(server) <= small_size + 1001
+        error("the new code is not behind the other bytes")
+    end
+    ask_good(server, ["stop", "c"], "")
+    wait_for_instance_requests()
+    check_number(find_unused_code(server).bytes, 0)
+    check_blocks(server)
+    if get_code_size(server) >= small_size + 1001
+        error("the bytes without a row stay")
+    end
+    end_test_server(server)
+    return true
+end
+
+const HELD_TYPES_PROGRAM = """
+    abstract type Item end
+    struct Small
+        size::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    mutable struct Cell
+        cell_type::Type
+    end
+    function open_it(value)::Any
+        return value
+    end
+    function has_type(cell::Cell, value)::Bool
+        return typeof(value) === cell.cell_type
+    end
+    function get_change()
+        return 1
+    end
+    """
+
+# Check that each type which an instance holds as a value is still the type of the program.
+function check_held_types(server::TestServer, name::String)
+    code = """
+        wrong = 0
+        for is_right in Bool[kind === Small, kind == Small, kinds[2] === Box{Int}, kinds[3] === Tuple{Int,Int}, typeof(value) === Small, typeof(value) === kind, value isa Small,
+                             cell.cell_type === Box{Int}, has_type(cell, open_it(Box(3))), kinds == Any[Small, Box{Int}, Tuple{Int,Int}]]
+            if !is_right
+                wrong = wrong + 1
+            end
+        end
+        wrong
+        """
+    check_text(evaluate_code(server, name, code), "0")
+end
+
+function start_with_held_types()::TestServer
+    server = start_test_server()
+    change_good(server, "main", "set", String[], HELD_TYPES_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    evaluate_code(server, "a", "kind = open_it(Small); kinds = Any[Small, Box{Int}, Tuple{Int,Int}]; value = open_it(Small(1)); cell = Cell(Box{Int})")
+    check_held_types(server, "a")
+    return server
+end
+
+function collect_unused_code(server::TestServer)
+    if find_unused_code(server).bytes == 0
+        error("no code is unused")
+    end
+end
+
+# No code of the program names these types as values, so a `collect` deletes the rows of their descriptions, and the next request makes the blocks again. A copy has the values and the
+# descriptions of its instance, and an update brings other code beside them.
+function test_held_types_after_collect()
+    declares(outside_effect)
+    server = start_with_held_types()
+    for round in 1:2
+        collect_unused_code(server)
+        check_held_types(server, "a")
+    end
+    ask_good(server, ["copy-instance", "a", "b"], "")
+    collect_unused_code(server)
+    change_good(server, "main", "set", String[], "function get_change()\n    return 2\nend")
+    ask_good(server, ["update", "a"], "")
+    collect_unused_code(server)
+    check_held_types(server, "a")
+    check_held_types(server, "b")
+    check_blocks(server)
+    end_test_server(server)
+    return true
+end
+
+# An update that is refused changes no description. Another supertype gives a new one, and then the old supertype gives the first one again.
+function test_held_types_after_edit_of_struct()
+    declares(outside_effect)
+    server = start_with_held_types()
+    change_good(server, "main", "set", String[], "struct Small\n    weight::Int\n    size::Int\nend")
+    check_parts(ask_server(server, ["update", "a"]), ["\"update\": \"refused\""])
+    collect_unused_code(server)
+    check_held_types(server, "a")
+    for start in ["struct Small <: Item", "struct Small"]
+        change_good(server, "main", "set", ["main.gl", "--whole"], replace_text(HELD_TYPES_PROGRAM, "struct Small", start))
+        ask_good(server, ["update", "a"], "")
+        check_held_types(server, "a")
+        collect_unused_code(server)
+        check_held_types(server, "a")
+    end
+    check_blocks(server)
+    end_test_server(server)
+    return true
+end
+
+# `collect` asked the instance, and then a request starts in it. The rows of the code of this request go away, and other new code must not go to its places.
+function test_request_in_instance_beside_collect()
+    declares(outside_effect)
+    server = start_test_server()
+    started = combine_texts([server.folder, "/started"])
+    go = combine_texts([server.folder, "/go"])
+    change_good(server, "main", "set", String[], get_text_part(WAITING_TEST, 1, find_text_place(WAITING_TEST, "function get_seven", 1) - 1))
+    ask_good(server, ["branch", "other", "main"], "")
+    # The first `collect` deletes the row of `start`. So the second one writes only after it asked the instance.
+    ask_good(server, ["start", "main", "a"], "")
+    check_text(evaluate_code(server, "a", "1 + 1"), "2")
+    collect_alone(server)
+    paused = pause_before_write(server, ["collect"], "")
+    client = start_program(make_command(server, ["evaluate", "a", "-"]))
+    write_text(client.input, combine_texts(["wait_for_file(\"", started, "\", \"", go, "\")\ntotal = 0\nfor index in 1:9\n    total = total + index\nend\ntotal"]))
+    close_file(client.input)
+    wait_for_path(started)
+    check_parts(finish_request(paused), ["\"unused_code\""])
+    tests = String[]
+    for index in 1:30
+        number = make_number_text(index)
+        push!(tests, combine_texts(["function test_", number, "()\n    return ", number, " * 3 == ", make_number_text(3 * index), "\nend\n"]))
+    end
+    check_parts(change_good(server, "other", "set", String[], combine_texts(tests)), ["\"passed\": 30"])
+    write_file(go, "")
+    answer = finish_edit(client)
+    check_blocks(server)
+    end_test_server(server)
+    return check_parts(answer, ["\"outcome\": \"passed\"", "\"value\": \"45\""])
+end
+
+# ------------------------------------------------------------------------------------------------------- the rows of the requests of instances
+
+# An instance, the backup that takes its place after a request that failed, and a copy have no lock of the request that made them. So the first `collect` that no such request is beside
+# deletes its row.
+function test_rows_of_instance_requests()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], write_one_method("1"))
+    ask_good(server, ["start", "main", "a"], "")
+    check_text(evaluate_code(server, "a", "error(\"no\")"), "no")
+    check_number(count_instance_rows(server), 1)
+    check_number(collect_alone(server), 3)
+    check_number(count_instance_rows(server), 0)
+    for words in [["copy-instance", "a", "b"], ["exchange-instances", "a", "b"]]
+        ask_good(server, words, "")
+        check_number(count_instance_rows(server), 1)
+        check_number(collect_alone(server), 3)
+        check_number(count_instance_rows(server), 0)
+    end
+    ask_good(server, ["stop", "a"], "")
+    ask_good(server, ["stop", "b"], "")
+    # `main` and the tools.
+    check_number(collect_alone(server), 2)
+    end_test_server(server)
+    return true
+end
+
+# `collect` does not wait for a request about an instance. It keeps the program of the row, and a later `collect` deletes it.
+function test_collect_does_not_wait_for_instance_request()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], write_one_method("1"))
+    ask_good(server, ["start", "main", "a"], "")
+    ask_good(server, ["stop", "a"], "")
+    wait_for_instance_requests()
+    file = check_call(open_file(INSTANCE_FOLDER, OPEN_READ), "open the folder of the instances")
+    lock_file(file, LOCK_SHARED)
+    check_number(count_kept_programs(ask_good(server, ["collect"], "")), 3)
+    check_number(count_instance_rows(server), 1)
+    close_file(file)
+    check_number(collect_alone(server), 2)
+    check_number(count_instance_rows(server), 0)
+    end_test_server(server)
+    return true
+end
+
+# End the processes of the requests below another process.
+function kill_requests(process::Int)
+    for child in list_children(process)
+        kill_requests(child)
+        if read_process_file(child, "comm") == "request\n"
+            send_signal(child, 9)
+        end
+    end
+end
+
+# The request dies after its row and before its answer.
+function test_row_of_dead_instance_request()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], write_one_method("1"))
+    ask_good(server, ["start", "main", "b"], "")
+    ask_good(server, ["stop", "b"], "")
+    collect_alone(server)
+    client = start_command(server, ["start", "main", "a"])
+    while count_instance_rows(server) == 0
+        wait_shortly()
+    end
+    kill_requests(server.process)
+    finish_program(client)
+    send_request(server, ["stop", "a"], "")
+    check_number(collect_alone(server), 2)
+    check_number(count_instance_rows(server), 0)
+    end_test_server(server)
+    return true
+end
