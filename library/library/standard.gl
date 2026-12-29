@@ -246,3 +246,27 @@ end
 function iswritable₇₀₃₁(stream::DevNull)::Bool
     return true
 end
+
+# The end of a program. The run process keeps the tasks that wait for no task, and it runs them when the program ends, the last one first.
+#
+# What an action throws goes to `stderr`, and the actions before it still run.
+function run_at_end₉₀₀₅(action::F)::Nothing where {F}
+    try
+        action()
+    catch exception
+        showerror(stderr, exception)
+        println(stderr)
+    end
+    return nothing
+end
+
+function atexit₉₀₀₆(action::F)::Nothing where {F<:Function}
+    Base._wait2(nothing, Task(() -> run_at_end(action)))
+    return nothing
+end
+
+# Ends the program with a code, after the actions of `atexit`. The system takes the last 8 bits of the code.
+function exit₉₀₀₇(code::I = 0) where {I<:Integer}
+    call_system(:exit, Int(Int32(code)))
+    error("the program did not end")
+end

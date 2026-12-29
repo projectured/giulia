@@ -1,8 +1,8 @@
 # A copy of a value with all that it holds.
 
 # A copy of a value and of each value in it that can change. A value that stands at two places of the old value is also one value in the copy.
-function deepcopy₈₇₈₅(value::T) where {T}
-    return deepcopy_internal(value, IdDict())
+function deepcopy₈₇₈₅(value::T)::T where {T}
+    return copy_inner(value, IdDict())
 end
 
 # The method for each type of a value. `copies` has the copy of each value that has one. A program writes such a method for its own struct.
@@ -26,7 +26,7 @@ function deepcopy_internal₈₇₈₆(items::Vector{T}, copies::IdDict{Any,Any}
     result = T[]
     copies[items] = result
     for item in items
-        push!(result, deepcopy_internal(item, copies))
+        push!(result, copy_inner(item, copies))
     end
     return result
 end
@@ -65,4 +65,106 @@ function deepcopy_internal₈₇₈₆(parts::Tuple, copies::IdDict{Any,Any})::T
         push!(copied, deepcopy_internal(part, copies))
     end
     return (copied...,)
+end
+
+# The copy of a value that stands in another one. It has the type of the value, also when a method of the program gives another one: this is a `TypeError`, as in Julia.
+function copy_inner₉₀₀₁(value::T, copies::IdDict{Any,Any})::T where {T}
+    if isbits(value)
+        return value
+    end
+    return deepcopy_internal(value, copies)::T
+end
+
+# The method for each value without a method of its own: a struct, an exception or a closure. No constructor runs. A program can write a method for its own struct,
+# which takes an `IdDict` too. A struct that can change goes into `copies` before its fields, so a value that holds itself has a copy that holds itself.
+function deepcopy_internal₈₇₈₆(value, copies::IdDict)
+    known = copies::IdDict{Any,Any}
+    if isbits(value)
+        return value
+    elseif ismutable(value)
+        if haskey(known, value)
+            return known[value]
+        end
+        result = Base._new_struct(value, Any[nothing])
+        known[value] = result
+        for name in fieldnames(typeof(value))
+            if isdefined(value, name)
+                setfield!(result, name, copy_inner(getfield(value, name), known))
+            end
+        end
+        return result
+    end
+    fields = Any[]
+    for name in fieldnames(typeof(value))
+        push!(fields, copy_inner(getfield(value, name), known))
+    end
+    push!(fields, nothing)
+    return Base._new_struct(value, fields)
+end
+
+# A type, a task and a regular expression are the same value in the copy, as in Julia.
+function deepcopy_internal₈₇₈₆(type::Type, copies::IdDict{Any,Any})::Type
+    return type
+end
+
+function deepcopy_internal₈₇₈₆(task::Task, copies::IdDict{Any,Any})::Task
+    return task
+end
+
+function deepcopy_internal₈₇₈₆(pattern::Regex, copies::IdDict{Any,Any})::Regex
+    return pattern
+end
+
+# The copy of a lock is free, and no task waits for the copy of a condition, as in Julia.
+function deepcopy_internal₈₇₈₆(owned::ReentrantLock, copies::IdDict{Any,Any})::ReentrantLock
+    if haskey(copies, owned)
+        return copies[owned]
+    end
+    result = ReentrantLock()
+    copies[owned] = result
+    return result
+end
+
+function deepcopy_internal₈₇₈₆(condition::Base.Condition, copies::IdDict{Any,Any})::Base.Condition
+    if haskey(copies, condition)
+        return copies[condition]
+    end
+    result = Base.Condition()
+    copies[condition] = result
+    return result
+end
+
+# The index of an `IdDict` and of an `IdSet` has the numbers of the old keys, so the copy gets a new one.
+function deepcopy_internal₈₇₈₆(entries::IdDict{K,V}, copies::IdDict{Any,Any})::IdDict{K,V} where {K,
+        V}
+    if haskey(copies, entries)
+        return copies[entries]
+    end
+    result = IdDict{K,V}()
+    copies[entries] = result
+    for (key, value) in entries
+        result[deepcopy_internal(key, copies)] = deepcopy_internal(value, copies)
+    end
+    return result
+end
+
+function deepcopy_internal₈₇₈₆(items::IdSet{T}, copies::IdDict{Any,Any})::IdSet{T} where {T}
+    if haskey(copies, items)
+        return copies[items]
+    end
+    result = IdSet{T}()
+    copies[items] = result
+    for item in items
+        push!(result, deepcopy_internal(item, copies))
+    end
+    return result
+end
+
+function deepcopy_internal₈₇₈₆(parts::NamedTuple, copies::IdDict{Any,Any})::NamedTuple
+    names = fieldnames(typeof(parts))::Tuple
+    copied = Any[]
+    for name in names
+        push!(copied, copy_inner(getfield(parts, name), copies))
+    end
+    return NamedTuple{names}((copied...,))
 end
