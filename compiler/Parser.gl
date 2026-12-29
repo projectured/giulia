@@ -83,6 +83,7 @@ mutable struct Parser
     kept_count::Int                          # how many values of `keep_value!` the definition has
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, which can hold definitions (`Macro.gl`)
     is_in_quote::Bool                        # in the code of a `quote`
+    has_local::Bool                          # whether the text up to now has a `local`
     has_fault::Bool                          # after a fault, the parser stands at the end of the text
     fault_place::Int
     fault_line::Int
@@ -90,7 +91,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, 0, false, false, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, 0, false, false, false, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -1077,6 +1078,7 @@ end
 # A `local` with the names of new variables, or with an assignment to them.
 function parse_local!(parser::Parser)::Node
     start = take_token!(parser)
+    parser.has_local = true
     if is_statement_end(parser.tokens[parser.place])
         return fail!(parser, "the variable of the `local` is missing")
     end
@@ -3034,6 +3036,7 @@ function parse_text_code!(parser::Parser, code::Lexer)::Node
     end
     value = parse_expression!(inner, false)
     parser.kept_count = inner.kept_count
+    parser.has_local = parser.has_local || inner.has_local
     if inner.has_fault
         parser.has_fault = true
         parser.fault_place = parser.place

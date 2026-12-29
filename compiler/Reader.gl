@@ -26,6 +26,7 @@ mutable struct Reading
     value_parameters::Vector{Int}            # those of them that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, where the rules for the paths do not hold (`Macro.gl`)
     holds_definitions::Bool                  # whether such code can define things: in a `quote`, and in a macro call between the definitions
+    can_have_local::Bool                     # whether a `local` can be in the text; else the reader looks for none in a scope
 end
 
 # What gave a variable its value, up to a place of the text. The name of a local function gets only one.
@@ -82,6 +83,9 @@ end
 
 # Add a variable for each `local` of a scope that stands in a part of it.
 function add_scope_locals!(reader::PathReader, assigned::Vector{Bool}, part::Node, count::Int)
+    if !reader.reading.can_have_local
+        return
+    end
     locals = Int[]
     collect_scope_locals!(locals, reader.reading.names, part)
     for name in locals
@@ -146,7 +150,7 @@ function read_definitions(text::String, names::TextTable)
 end
 
 function read_definitions(text::String, names::TextTable, is_stored::Bool)
-    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false)
+    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true)
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
     has_fault = false
@@ -167,6 +171,7 @@ function read_definitions(text::String, names::TextTable, is_stored::Bool)
             if !is_stored && node.kind == NODE_FUNCTION_NAME && is_julia_name(get_text(names, node.name))
                 add_error!(reading, node.line, describe_julia_name(get_text(names, node.name)))
             end
+            reading.can_have_local = parser.has_local
             check_definition!(reading, node)
             push!(reading.definitions, Definition(0, node, start.line, start.first, parser.tokens[parser.place - 1].last, Note[]))
         end

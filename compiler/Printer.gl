@@ -76,8 +76,9 @@ function make_written_tree(printer::Printer, node::Node)::Node
     end
     is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
     if !is_in_chain
-        for child in node.children
-            if is_conditional(node) && child.kind == NODE_BLOCK && length(child.children) == 1
+        for index in 1:length(node.children)
+            child = node.children[index]
+            if index > 1 && is_conditional(node) && child.kind == NODE_BLOCK && length(child.children) == 1
                 statement = make_written_value(printer, child.children[1])
                 push!(children, Node(NODE_BLOCK, 0, [statement], child.first, child.last, child.line, child.number, 0, 0))
             elseif node.kind == NODE_BLOCK && node.name == 0 || is_struct(node)
@@ -476,7 +477,7 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
     if is_guard(node)
         print_guard!(printer, node, rest)
     elseif node.kind == NODE_CLOSURE && node.name != 0 || is_written_function(node)
-        print_short_function!(printer, node)
+        print_short_function!(printer, node, rest)
     elseif node.kind == NODE_ABSTRACT_TYPE
         print!(printer, "abstract type ")
         print_type_head!(printer, node)
@@ -660,7 +661,7 @@ function print_value_after_sign!(printer::Printer, value::Node, rest::Int)
 end
 
 # Print a method or a local function as `name(x) = value`.
-function print_short_function!(printer::Printer, node::Node)
+function print_short_function!(printer::Printer, node::Node, rest::Int)
     if has_noinline(node)
         print!(printer, "@noinline ")
     end
@@ -668,10 +669,10 @@ function print_short_function!(printer::Printer, node::Node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
     if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) == ""
-        print_assigned_value!(printer, statement.children[1], 0)
+        print_assigned_value!(printer, statement.children[1], rest)
     else
         print!(printer, " = ")
-        print_short_body!(printer, statement, 0)
+        print_short_body!(printer, statement, rest)
     end
 end
 

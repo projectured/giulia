@@ -67,7 +67,7 @@ function parse_code(text::String)::Any
 end
 
 function make_code_reading(text::String)
-    return Reading(text, make_names(), "", Definition[], Int[], String[], Int[], Int[], Int[], false, false)
+    return Reading(text, make_names(), "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true)
 end
 
 # The trees of the expressions, the statements and the definitions of a text.

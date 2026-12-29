@@ -21,17 +21,21 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
         return count
     end
     for index in 1:length(node.children)
-        child = make_plain_statement(names, node.children[index])
-        node.children[index] = child
-        if takes_value(node, index) && (has_paths(child) || child.kind == NODE_ASSIGNMENT)
-            count = count + 1
-            child = make_steps(names, child, count)
-            node.children[index] = child
-        elseif node.kind == NODE_BLOCK && child.kind == NODE_RETURN && child.name == 0 && length(child.children) == 1 && gives_returns(child.children[1])
-            child = make_returns(names, child.children[1])
-            node.children[index] = child
-        end
-        if length(child.children) > 0
+        child = node.children[index]
+        # Most nodes are names and literals, which have no children. An empty block is the only other node without them that this function changes.
+        if length(child.children) > 0 || child.kind == NODE_BLOCK
+            if child.kind == NODE_LET || child.kind == NODE_LOCAL
+                child = make_plain_statement(names, child)
+                node.children[index] = child
+            end
+            if (child.kind == NODE_ASSIGNMENT || has_paths(child)) && takes_value(node, index)
+                count = count + 1
+                child = make_steps(names, child, count)
+                node.children[index] = child
+            elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && gives_returns(child.children[1])
+                child = make_returns(names, child.children[1])
+                node.children[index] = child
+            end
             count = change_block_values!(names, child, count)
         end
     end
