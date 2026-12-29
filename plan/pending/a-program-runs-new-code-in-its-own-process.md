@@ -362,8 +362,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
   - The pictures show each result: the new tab, the new string, the new entries and their new order. The undo is not tried.
   - An exception in the text of an agent and an error of the checker leave the editor in work. The checker needs less than 1 ms for a text with an error in its form.
-  - **The language refuses forms that an agent writes often.** These stopped at the commit of this branch, d2035ab2f: `a ? b : c` as a value, `[f(x) for x in list]` with and without `if`, `sum(x for x in list)`, `r"…"`, `global x`, and `using`. Lists from rules are
-    on `main` since then. `a ? b : c` is a part of [the plan for the simple forms](a-program-keeps-the-simple-forms-of-julia.md). The others need an owner before the assistant runs code.
+  - **The language refuses forms that an agent can write.** These stopped at the commit of this branch, d2035ab2f: `a ? b : c` as a value, `[f(x) for x in list]` with and without `if`, `sum(x for x in list)`, `r"…"`, `global x`, and `using`.
+    Lists from rules are on `main` since then. `a ? b : c` is a part of [the plan for the simple forms](a-program-keeps-the-simple-forms-of-julia.md), and `sum(x for x in list)` is in work. `r"…"` and `global x` have no plan yet.
+    `using` stays out of the language by point 12 of [section 2](#2-what-is-decided), so the guide for an agent must say it.
+  - No record of the texts of an agent exists here. The guides and the package documents of ProjecturEd have 404 examples that an agent reads as a model. Of these, 59 have `using` or `import`, 10 have an `if` or `a ? b : c` as a value, 8 have a
+    list from a rule, 3 have a rule as an argument, 3 have `r"…"`, and none has `global`.
 
 - [ ] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
   cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
