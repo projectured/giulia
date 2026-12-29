@@ -458,12 +458,13 @@ end
 | --- | --- |
 | an assignment | `name = value`, `value.field = other`, `values[index] = other`; `name::Type = value` at the [first value](#the-type-of-a-variable) of a variable |
 | an update | `name += value`, `value.field *= other`, `values[index] -= other`, and the same with `/`, `÷`, `%`, `^`, `&`, `\|`, `<<`, `>>` and `>>>` ([below](#a-value-that-runs-one-time)) |
-| a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
+| a condition | `if` … `elseif` … `else` … `end`. In the place of a value, it gives [the value of its path](#a-block-with-a-value). |
+| a new variable | `local name = value`, `local name`, `local name::Type`, and `let name = value` … `end` for the variables of one block ([below](#let-and-local)) |
 | a loop | `for name in first:last`, `for name in first:step:last`, `for name in eachindex(values)` ([below](#the-places-of-an-array)), `for (index, name) in enumerate(values)` and `for (name, other) in zip(values, others)` ([below](#the-count-and-the-element-and-two-lists-together)), `for name in values`, `for character in text`, `while condition`. `for name in object` with a struct of the program calls its [`iterate`](#a-loop-over-a-value-of-the-program-iterate). |
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value. `return print(…)` and `return println(…)` are the print and then a plain `return`. |
-| an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A statement in the line of a `catch` without a name needs a `;` before it. A `try` is a statement and gives no value. |
+| an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A statement in the line of a `catch` without a name needs a `;` before it. In the place of a value, it gives [the value of its path](#a-block-with-a-value). |
 | a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)` |
 | a call | each call can be a statement, such as `push!(values, 1)` |
 | a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(no_outside_effect)`, at the start of the body. A condition gives a `Bool`; for a value of an open type, the run tests this, as for an `if`. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. A `declares` names a fact of the method: `no_outside_effect` says that the method has no effect outside of the program, and `outside_effect` says that it has one. `same_result` says that the method gives the same result each time, and it says `no_outside_effect` too ([decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). A test declares `no_outside_effect` without a statement. At the safety level 2, the run ends when a method or a test with this declaration reaches a C function without the pure declaration or `unsafe_store!`, with the reason ``… declares `no_outside_effect`, and its run called the function `getppid` `` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). `reads_only` says that the method changes no object of its arguments, and `writes` names all that it can change, as in `declares(writes, counter, Shape.size)`: an argument, which is its object with each part, and a field of a `mutable struct`, which is this field in each object that the method reaches. The values of a `declares` follow its word: first each value without a name, then each value with a name. At the safety level 2, the run ends when a method with one of these two words changed an argument that its declaration keeps, with the reason ``… declares `reads_only`, and its run changed the argument `shapes` ``, or ``… declares `writes`, and its run changed the argument `shapes` at a place that the declaration does not name``. It also ends at `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change, with ``… changed the memory of the run with `GC.gc` ``. A declaration counts where the compiler can not say what the method changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)). `ends` says that each call of the method ends, and it takes a measure, as in `declares(ends, measure = depth)`: an expression of the arguments that gives an `Int`, and that follows the rule of a condition. The measures count for a cycle of calls. When the methods that declare a measure cut each cycle of calls among the methods of a cycle, each method of the cycle ends by the measures, unless a step of its own says another thing: a `while` without a measure of its own, a `for` whose body can change its array, a C function without the pure declaration, or a call of a method that is not known to end. At the safety level 2, the run ends when the measure of a call is not smaller than the measure of the nearest call of the same method that did not end yet, with the reason ``… declares `ends`, and its measure is not smaller than the measure of the call of `count_nodes(Int)` that it runs in``, and when the measure is below 0, with ``… declares `ends`, and its measure is less than 0``. The compiler does not show that a measure gets smaller. A method in no cycle of calls needs no measure, and a `declares(ends, …)` there gets a warning. In the place of the measure, `ends` takes a depth, as in `declares(ends, depth = 50)`: the most calls of this method that can wait inside each other. It is a number from 1 to 1,000,000, or a constant with such a number, and it counts for a cycle of calls as a measure does. At the safety level 2, the run ends at the call that is one too many, with the reason ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A task starts with the whole depth, because it has a stack of its own. A method whose cycle of calls has a cycle without one of the two gets the warning ``the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure or a depth``. `throws_nothing` says that no exception leaves the method, and `throws` names the types of the exceptions that can leave it, as in `declares(throws, BoundsError, NotFound)`. A type stands for each type under it, so `declares(throws, Exception)` names each exception of the language. The exceptions of a `requires` and of a measure are a fault of the caller, so the declaration does not name them, and a full stack is no part of it either. A step that throws is no error in such a method, because the compiler can not say that the run comes to it. At the safety level 2, the run ends when an exception of another type leaves the method, with the reason ``… declares `throws, NotFound`, and its run threw `BoundsError` ``, and no `catch` takes this end ([decision 152](../../design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). `makes_nothing` says that a call which comes back makes no value in the memory of the program: no array, no struct that can change, no text, and no box for a value in a place of an open type. The values of its conditions count too, and a value that only an exception needs does not count. At the safety level 2, the run ends at the end of a method that made such a value, with the reason ``… declares `makes_nothing`, and its run made a value`` ([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)). A call that selects its method when the program runs gives each value of an exact type a box, and also the result when the methods that can fit give different types. `makes` says how many bytes a call that comes back can make at most, as in `declares(makes, bytes = 8 * length(items) + 48)`: an expression of the arguments that gives an `Int`, and that follows the rule of a condition. The run computes it at the start of the call. The bytes are those that the values take when the call makes them, so a value that the call frees counts too. A number is above 0. A number or a constant also counts for each caller, and it gives a method a number where the compiler finds none, such as a method in a cycle of calls. At the safety level 2, the run ends at the end of a method that made more bytes, with the reason ``… declares `makes`, and its run made more bytes than `8 * length(items) + 48` `` ([decision 191](../../design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes)). A declared number that is not smaller than the one that the compiler finds gets the warning ``the compiler finds that a call makes at most 72 bytes, so this `declares` is not needed``. |
@@ -494,6 +495,8 @@ end
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
 | an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type that Julia finds for its values ([below](#an-array-without-a-written-type)). When a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
+| the value of one of two paths | `test ? value : other`, with a space on each side of the `?` and of the `:` ([below](#a-block-with-a-value)) |
+| the value of a block | `(statement; value)`, `begin` … `end`, `let` … `end`, `if` … `else` … `end`, `try` … `catch` … `end`, and an assignment such as `(name = value)` ([below](#a-block-with-a-value)) |
 | a list from a rule | `[f(x) for x in items if test]` and `T[f(x) for x in items]`, with one `for` or more, one after the other ([below](#a-list-from-a-rule)) |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
@@ -611,17 +614,76 @@ A mark says something to the compiler of Julia. Giulia keeps it in the text and 
 
 | Mark | Place |
 | --- | --- |
-| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]` and `total + @inbounds(items[1])` |
+| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])` and `@inbounds begin` … `end` |
 | `@inline`, `Base.@propagate_inbounds` | right before a method |
 | `@simd`, `@simd ivdep` | right before a `for` with one name and without a `break` or a `continue`, also after `@inbounds` |
 | `@nospecialize(x::Type)`, `@nospecialize x` | an argument of a method |
 
-`@noinline` is no such mark: it [says that no caller copies the method](#what-a-program-holds). A mark stands before no block `begin` … `end`, before no other mark, and before no `requires`, `provides`, `declares` or `keeps`.
+`@noinline` is no such mark: it [says that no caller copies the method](#what-a-program-holds). A mark stands before no other mark, and before no `requires`, `provides`, `declares` or `keeps`.
 
 ### A text above a definition
 
 A text stands directly above its definition, with at most one new line between them, and in a struct also with empty lines. The store keeps it with the definition, and the program can not read it. A text with a value, such
 as `"a $b"`, is an error, and so is a text above `maintains(…)` or `precompile(…)`.
+
+## A block with a value
+
+As in Julia, each of these forms can stand in the place of a value: behind a `=`, a `return` or a `->`, as a value of a call, in a text, and as the test of an `if` or of a `while`.
+
+```julia
+size = count > 9 ? "many" : "few"               # the value of the path that runs
+price = begin
+    base = find_cost(item)
+    base - 1                                    # the last statement gives the value of the block
+end
+count = try
+    parse(Int, text)
+catch
+    0
+end
+while (line = read_line!(source)) !== nothing   # an assignment gives the value behind its `=`
+    push!(lines, line)
+end
+total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` in one line
+```
+
+- **The value of a block** is that of its last statement. A loop, a `println` and an empty block give `nothing`, and so does an `if` without an `else` whose test is `false`. A call of a function that gives no value is an error at the end of
+  such a block, as at each other place of a value.
+- **The paths give one type,** by the rule of [a variable](#the-type-of-a-variable): the wider one of two types, or a union with `Nothing`. `test ? 1 : "a"` is an error, and so is `test ? 1 : 2.0`. For two other types, write `value::Any = 1` and then
+  `value = "a"` in the paths of an `if`. A `return` with more than one path has the rule of the result of a function.
+- **A path that ends with `return`, `break`, `continue` or an exception gives no type,** so `size = isempty(items) ? error("no items") : length(items)` is an `Int`.
+- **A `return` in such a block leaves the function,** and a `break` leaves the loop around the block. The test of a `while` and the values of a `for` hold no `break` and no `continue`, because Julia ends the loop of this test or of these values there, and not the one around it.
+- **The check of a test holds in its path,** as in an `if`: `label !== nothing ? label.name : ""`.
+- **The steps run in the order of Julia,** and only one path runs.
+- **An assignment as a value of a call, of a tuple, of an array or of an index** needs a `;`, as in `add((count = 1;), 2)`. Without it, a reader can take it for a keyword or for a name in a tuple, so `add((count = 1), 2)` is an error. Behind a `=`, a `return` and in a
+  test, it needs none: `first = last = 0`.
+- **`a ? b : c` as a statement** needs a statement in each path: `is_open ? close!(box) : open!(box)`.
+- **Behind the `?`, a macro has its parentheses,** as in `is_large ? @async(sort(items)) : nothing`. Without them, the macro takes the `:` too, as in Julia, and the text is an error.
+- **A condition of a method and the default value of an argument** are stricter. A `requires`, a `provides`, a `declares` and a `maintains` hold no block and no `?`. A default value assigns no variable.
+- **A block behind `->` or `=` with lines of its own** is the block of the closure, so an `if`, a `try` or a `begin` there needs a `return` for its value. `x -> x > 0 ? x : -x`, `x -> (y = 2 * x; y + 1)`, `x -> let y = 2 * x` … `end` and `x -> @inbounds begin` … `end` give their value.
+
+### `let` and `local`
+
+A `let` is a block with variables of its own, and a `local` makes a new variable of the block around it. A variable of a `let` or of a `local` hides another one with its name.
+
+```julia
+total = let rate = find_rate(order), count = length(order.items)
+    rate * count
+end
+
+for item in items
+    local size::Float64 = item.size             # a new variable in each pass
+    show_size(size)
+end
+```
+
+- **The variables of a `let`** are `name = value`, `name`, `name::Type`, `name::Type = value`, `(name, other) = value` and a local function `name(x) = value`. Each one sees the ones before it. In `let count = count + 1`, the value names the older `count`.
+- **A name that the block of a `let` assigns** is the variable of the function when the function has one with this name, also when it gets its first value behind the `let`. Else it is a variable of the `let`.
+- **A `let`, a loop, each part of a `try`, a closure and a function are the blocks of a `local`.** A `begin`, an `(a; b)`, an `if` and a `?` are not, so a `local` in them makes a variable of the block around them.
+- **A `local` stands before each use of its name in its block, and one time.** So a `local` behind an assignment of the same name, two of them with one name, and one with the name of an argument or of a variable of the `let` are errors. Julia takes some of them, and
+  the variable then has two meanings in one block.
+- **A variable without a value** has none until its first assignment, and a read of it before is an error on each path, as for each variable.
+- **`let` and `local` stand in no default value of an argument,** and a list from a rule and the top of [a request](../runtime/instance.md) hold no `local`.
 
 ## A list from a rule
 
@@ -636,6 +698,7 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 - **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
 - **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
   each other loop see the variables of the loops before it.
+- **No statement leaves the list.** A block in the list holds no `return`, and no `break` and no `continue` of a loop around the list, as in Julia. To leave a function or a loop there, write a loop with `push!`.
 - **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the list has the exact type of the element when the compiler knows it.
 - **For an element of an open type, such as `Any`, the run finds the type of the list from its elements, as Julia does.** It is the nearest type above them all:
 
@@ -1393,7 +1456,7 @@ end
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
 
-- **The value.** The value after `->` is the value of the closure. A block gives a value only with `return`, as a method does.
+- **The value.** The value after `->` is the value of the closure. A block with lines of its own gives a value only with `return`, as a method does. A [`let`, a `?` and `(a; b)`](#a-block-with-a-value) behind the `->` give their value.
 - **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
   are statements. A closure with such a statement gives no value. So does `x -> show!(x)` when no method of `show!` gives a value.
 - **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
@@ -2571,11 +2634,11 @@ end
 | `macro wrap_at end` | the line of a macro, as `function wrap end` for a function |
 | `macro wrap_at(limit, target) … end` | a method of a macro. It has the arguments of a function, but no keywords and no result type. |
 | `@wrap_at 100 wrap`, `@wrap_at(100, wrap)` | a call. It stands between the definitions, as a statement, or as a value. The two forms have one tree. The printer writes the first one for a definition and for a statement, and the second one for a value. |
-| `quote … end`, `:( … )` | a piece of code as a value. As in Julia, `:(name)` is the symbol `:name`, `:(1)` is the number itself, and `:(begin … end)` is `quote … end`. |
+| `quote … end`, `:( … )` | a piece of code as a value. As in Julia, `:(name)` is the symbol `:name`, `:(1)` is the number itself, and `:(begin … end)` and `:(a; b)` are `quote … end`. |
 | `$name`, `$(f(x))`, `$(list...)` | in a `quote`: the code that a value of the macro holds, or each element of a list. It can stand at each place of a name, as in `function $name(x::$type)`. |
 
 - **The name of a macro starts with `@`,** so a macro and a function can have one word. A macro can not have the name of a macro of Julia, such as `@show`.
-- **The parts of a call and the code of a `quote` are code for a macro.** So they can hold what a function can not: a definition, a value as a statement, a `begin … end` as a value, a constant whose value is an operator, a field with a default value,
+- **The parts of a call and the code of a `quote` are code for a macro.** So they can hold what a function can not: a definition, a value as a statement, a constant whose value is an operator, a field with a default value,
   and a text before a field. The rules for the paths of a function, such as "a variable has a value on each path", do not hold there.
 - **The value of a `$` is code of the function around the `quote`.** The rules of this function hold for it.
 - **A form that a reader can misunderstand is an error,** and the error names the clear form. Examples are `@m a -b`, which has two parts in Julia, and `@m a, b`, which has one part there. A text above a statement is an error too,
@@ -2713,9 +2776,26 @@ end
 | ``a symbol has the form `:name`, `:+` or `:(==)`, or `Symbol(text)` for each other text`` | another form of symbol, such as `:(=)`, `:≤` or `:1` |
 | ``the name of a field is no keyword and no sign: …`` | `getfield(value, :end)`, `setfield!(value, :+, 1)` |
 | ``only a variable, a field or an element can get a value, as `name = value` `` | another place of an assignment or of an update, such as `f(a) += 1` and `(a, b) += (1, 2)` |
-| ``an assignment is a statement and gives no value`` | `a = b = 1`, `a += b += 1`, `[(a = 1)]` |
+| ``write an assignment that gives its value here as `(name = value;)`, with a `;` `` | `f((a = 1))`, `[a = 1]` and `items[(a = 1)]` |
+| ``write `test ? value : other` with a space before and after the `?` and the `:` `` | `a? b : c` and `a ? b: c`, which Julia refuses too |
+| ``the `:` of a `?` is missing`` | `a ? b` |
+| ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |
+| ``no path comes to the end of this block, so it gives no value`` | `x = begin … return 1 end`: the assignment never gets a value |
+| ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break` or a throw, also in a block with a value |
+| ``the test of a `while` holds no `break` and no `continue` of its loop; …``, ``the values of a `for` hold no `break` and no `continue`; …`` | `while (a && break; b)`, `for item in (a && break; items)` |
+| ``a condition and a `declares` hold no block and no `?`; …`` | `requires((a; b))`, `provides(r -> a ? r : b)` |
+| ``the default value of an argument assigns no variable, and this one assigns count; …`` | `area(box, size = (count = 1; count))` |
+| ``the default value of an argument makes no variable; …`` | `area(box, size = let count = 1 … end)` |
+| ``write a new variable of a `let` as `name = value`, …`` | `let items[1] = 2`, `let count += 1` |
+| ``a new line or `;` is missing after the variables of a `let` `` | `let a = 1 b end` |
+| ``write a new variable as `local name = value`, …`` | `local items[1] = 2`, `local count += 1` |
+| ``the variable of the `local` is missing`` | `local` alone |
+| ``a `local` is a statement, so write it in a line of its own`` | `x = local y = 1`, `f(local y = 1)` |
+| `` `local x` makes a new variable of a function, a loop, a `let` or a `try`; …`` | a `local` behind an assignment of its name, a second one in the same block, one with the name of an argument, and one at the top of a request |
+| ``a `local` without a value gives no value; …`` | `x = begin … local y end` |
+| ``a name such as `_` keeps no value, so it has no type`` | `let _::Int = 1` |
 | ``a loop with more than one variable gives `i` its value again in each pass; …`` | `i = 3` in `for i in 1:3, j in 1:2`, where `i` is not the last variable |
-| ``write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, …`` | a mark at another place, such as before a struct, a field, a name, a block `begin` … `end`, another mark or a `requires` |
+| ``write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, …`` | a mark at another place, such as before a struct, a field, a name, another mark or a `requires` |
 | `` `@simd` stands only right before a `for` with one name, …`` | `@simd while`, `@simd for (a, b) in pairs`, and a loop with a `break` |
 | ``write `Base.@propagate_inbounds` right before a method, in the same line`` | `@propagate_inbounds` without `Base.`, which Julia refuses too, and this mark at another place |
 | ``write `@nospecialize` only at an argument of a method, …`` | `@nospecialize x` as a statement, at an argument of a closure or at a keyword in parentheses |
@@ -2745,7 +2825,6 @@ end
 | ``a `quote` in a `quote` is not in the language; make the inner one in a function of its own`` | `:(f(:(a + 1)))` |
 | ``write a value in a `quote` as `$name`, as `$(value)`, or as `$(list...)` for the elements of a list`` | `$1`, `$"text"` or `$(a, b)` in a `quote` |
 | ``write the `$` in the line of the `.` or of the `::` before it, because Julia reads a `$` in the next line as an operator`` | `:([value.` or `:(@log value::` in one line, and `$name])` or `$name)` in the next one |
-| ``` `:( … )` holds one value; write more than one statement as `quote … end` ``` | `:(a; b = 1)`. As in Julia, `:(; a = 1)` is a tuple with names. |
 | ``the code in a text of a `quote` holds no value of the macro; write `string("a ", $name)`, or make the whole text outside of the `quote` `` | `:("$($name)")`. The text `"$name"` in a `quote` has the variable `name` of the made code. |
 | ``Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment`` | a text above a statement in a `begin … end` of a call or in a `quote` |
 | ``write the whole name as one value of the `quote`, as `function $name(value)`, where `name` has the value `:(Base.length)` `` | `function Base.$name(value) … end` in a `quote` |
@@ -2803,11 +2882,10 @@ end
 | ``T is a type parameter, and `typeof(T)` as a type names a function`` | `f(a::T, ::typeof(T)) where {T}` |
 | `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… string is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(string)` |
 | ``there is no function first; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type`` | `f(first, second::typeof(first))` |
-| ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
-| ``a `try` is a statement and gives no value`` | a `try` in the place of a value |
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
 | ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
 | ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
+| ``a list from a rule holds no `return`, and no `break` and no `continue` of a loop around it; …`` | `[(x == 2 && return 5; x) for x in items]` |
 | ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
 | ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
 | ``` `catch_backtrace()` is only in a `catch` block``` | `catch_backtrace()` outside of a `catch`, where Julia gives an empty vector |
@@ -3166,7 +3244,11 @@ Each of them has a plan:
 - A float is written with decimal digits. Julia also reads `0x1p3`.
 - A whole number with another base has at most 64 bits. Julia has `UInt128` and `BigInt` for more digits.
 - `@nospecialize(x) = value` for an argument is an error, and Julia takes it. Write `@nospecialize(x = value)`.
-- `@inbounds begin` … `end` is not in the language yet, because its block can give a value.
+- An `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is refused. Julia reads a sum there.
+- An `if`, a `try` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses. In Julia, they do.
+- [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
+- Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
+- `f((a = 1))` is refused, and `f((a = 1;))` is the form for both languages.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.

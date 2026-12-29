@@ -261,12 +261,14 @@ function test_reader_takes_a_mark_before_a_statement_or_a_value()
         "@inbounds a[1] = 2; @inbounds a[1] += 2; @inline f(a, b); @inbounds return a[1]", "@inbounds for i in a\n @inbounds i == 1 && continue\n @inline break\nend",
         "@simd for i in a\n f(i, b)\nend\n@inbounds @simd ivdep for i = 1:2 a[i] = 1 end\n@simd for i in a\n for j in b\n end\nend", "@inbounds while a[1] > 2\n a[1] -= 1\nend\n@inbounds if a[1] == 1\nend",
         "x = @inbounds a[1] + 1, 2; x = @inbounds(a[1]) + 1; x = (@inbounds a[1]) + 1", "x = f(@inbounds(a[1]), @inbounds a[1]); x = a[@inline f(a, b)]", "x = @inbounds a[1] == 1; @async @inbounds a[1] = 2",
-        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)"]))
+        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)",
+        "@inbounds begin\n a[1] = 2\nend\nx = @inbounds begin\n a[1]\nend", "x = @inline (f(a, b); 1)\ng = x -> @inbounds begin\n f(x, a)\n x[1]\nend\nreturn g(a)", "@inline (f(a, b); f(b, a))", "x = @async @inbounds begin\n f(a, b)\nend",
+        "g(x) = @inbounds begin\n f(x, a)\n x[1]\nend\nreturn g(a)"]))
 end
 
 function test_reader_refuses_a_bad_mark_in_a_method()
     cases = RefusedText[]
-    for statement in ["@inline", "@inline a", "@inbounds 1", "@inline(a, 1)", "@inbounds[a]", "@inbounds begin\n a[1]\nend", "@inline @inbounds a[1]", "@inline f(a, b) -b", "@inbounds(a[1]) = 2", "x = @inline 0x1f", "@async @inline @async f(a, b)"]
+    for statement in ["@inline", "@inline a", "@inbounds 1", "@inline(a, 1)", "@inbounds[a]", "@inline @inbounds a[1]", "@inline f(a, b) -b", "@inbounds(a[1]) = 2", "x = @inline 0x1f", "@async @inline @async f(a, b)"]
         push!(cases, make_refused_body(combine_texts([statement, "\nreturn 1"]), 2, "right before a method, a statement, a call or another operation"))
     end
     for loop in ["while a\nend", "for i in a\n break\nend", "for i in a\n for j in b\n  continue\n end\nend", "for i in a, j in b\nend", "for (i, j) in a\nend", "@inbounds for i in a\nend", "f(a, b)"]
@@ -341,14 +343,14 @@ function test_reader_numbers_the_kept_values_of_two_chains_in_a_text()
 end
 
 function test_reader_refuses_a_bad_update()
-    value = "an assignment is a statement and gives no value"
+    value = "write an assignment that gives its value here as `(name = value;)`"
     place = "only a variable, a field or an element can get a value"
     return are_refused([
         make_refused_body("g(a) += 1", 2, place), make_refused_body("1 += 1", 2, place), make_refused_body("a + 1 += 1", 2, place), make_refused_body("(a, b) += (1, 2)", 2, place),
         make_refused_body("a::Int += 1", 2, place), make_refused_body("a .+= 1", 2, "this is not in the language"), make_refused_body("a := 1", 2, "this is not in the language"),
-        make_refused_body("a += b = 1", 2, value), make_refused_body("a %= b = 1", 2, value), make_refused_body("a += b += 1", 2, value), make_refused_body("g(a += 1)", 2, value),
+        make_refused_body("g(a += 1)", 2, value),
         make_refused_body("g(; a += 1)", 2, "write a keyword of a call as"), make_refused_return("(a += 1,)", value), make_refused_return("(; a += 1)", value), make_refused_return("[a += 1]", value),
-        make_refused_body("return a += 1", 2, value), make_refused_body("c += 1", 2, "a path reads c before it has a value"), make_refused_body("a +=", 3, "a value is missing"),
+        make_refused_body("c += 1", 2, "a path reads c before it has a value"), make_refused_body("a +=", 3, "a value is missing"),
         RefusedText("f(x) += 1", 1, "the top level holds only"), RefusedText("LIMIT += 1", 1, "the top level holds only")])
 end
 
@@ -711,12 +713,92 @@ function test_reader_refuses_a_comparison_behind_the_colon_of_a_range()
 end
 
 function test_reader_refuses_a_statement_that_is_not_in_the_language()
-    for statement in ["global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1"]
+    for statement in ["global x", "@show a", "const x = 1"]
         if !has_error_on_line(wrap_in_function(combine_texts([statement, "\nreturn 1"])), 2)
             return false
         end
     end
     return true
+end
+
+# A block, an `if`, a `try` and an assignment as a value
+
+function test_reader_takes_a_block_in_each_place_of_a_value()
+    short = ["a ? 1 : 2", "a ? b ? 1 : 2 : 3", "a ? (c = 1) : 2", "a ? (return 1) : 2", "(c = 1;)", "(c = 1;;)", "(a += 1)", "(c = a; b)", "(f(a);)", "(c = d = 1;)"]
+    lets = ["(local c = 1; c)", "(f(a); local c = 1; c)", "let c = a, d\n d = c\n d\nend", "let (c, d) = f(a); c end", "let f(x) = x; f(a) end", "let c::Int = 1\n local d = c\n d\nend"]
+    blocks = ["if a\n 1\nelseif b\n c = 2\n c\nelse\n error(a)\nend", "if a\n 1\nend", "try f(a) catch; 0 end", "try\n f(a)\ncatch exception\n return exception\nfinally\n f(b)\nend"]
+    begins = ["begin\n c = 1\n c + 1\nend", "begin for i in 1:2; f(i); end end", "begin a || return 1 end", "begin g(x) = x + 1 end", "begin\n local c = 1\n c\nend"]
+    # In brackets, `begin` is the first index in Julia. Behind an `->`, an `if` and a `begin` are the block of the closure.
+    places = ["x = VALUE", "x = 1\nx += VALUE", "f(VALUE, 1)", "f(a; b = VALUE)", "x = (VALUE, 2)", "a.size = VALUE", "a = 1 + (VALUE)", "x = a && (VALUE)", "if (VALUE) == 1\nend", "for i in (VALUE)\nend", "while (VALUE) == 1\nend",
+              "x = \"\$((VALUE))\"", "let x = VALUE, y = x\n f(y)\nend", "local x = VALUE"]
+    return are_read_in_places(places, short) && are_read_in_places(places, lets) && are_read_in_places(places, blocks) && are_read_in_places(places, begins) &&
+           are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], short) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], blocks) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], lets) &&
+           are_read_in_places(["x = Int[(VALUE) for i in a if (VALUE) == 1]"], ["a ? 1 : 2", "a ? (c = 1) : 2", "c = a; b", "if a\n 1\nelseif b\n c = 2\n c\nelse\n error(a)\nend", "try f(a) catch; 0 end"]) &&
+           are_read_in_places(["f(x -> VALUE)"], short) && are_read_in_places(["f(x -> VALUE)"], lets) &&
+           are_read_in_places(["x = VALUE"], ["1 + (c = 1)", "-(c = 1)", "b == (c = 1)", "(c = f(a)) === nothing || (c = 2)", "f(a; b = (c = 1))", "(b = (c = 1),)", "[(c = i) for i in a]", "\"\$(c = 1)\"", "\"\$((c = 1))\"", "f(a)[1:(c = 1)]", "(c = 1)::Int"])
+end
+
+# Whether the reader takes each value in each place of the body of a function.
+function are_read_in_places(places::Vector{String}, values::Vector{String})
+    texts = String[]
+    for place in places
+        for value in values
+            push!(texts, wrap_in_function(combine_texts([replace_text(place, "VALUE", value), "\nreturn 1"])))
+        end
+    end
+    return are_read(texts)
+end
+
+# The new variables of a `let` and of a `local`
+
+function test_reader_takes_a_let_and_a_local()
+    texts = String[]
+    for body in ["let\nend", "let x = a\n b = x\nend\nreturn b", "let\n y = 1\nend\ny = 2\nreturn y", "local y\nlet x = a\n y = x\nend\nreturn y", "let x = 1\n return x\nend", "let x = 1,\n    y = x\n return x + y\nend", "let a = a\n return a\nend",
+                 "for i in a\n let y = i\n f(y)\n end\n y = 3\nend", "while true\n let x = 1\n break\n end\nend\nreturn 1", "let g(x) = x > 0 ? g(x - 1) : 7\n return g(3)\nend", "for i in a\n local a = 1\n f(a)\nend\nreturn a",
+                 "local x\nif a\n x = 1\nelse\n x = 2\nend\nreturn x", "if a\n local x = 1\nelse\n x = 2\nend\nreturn x", "let x\n x = 1\n return x\nend", "let x = 1\n g = () -> x + 1\n return g()\nend", "g = y -> (local z = y; z + 1)\nreturn g(1)",
+                 "local x, y = 1, 2\nlocal z::Float64\nz = 1\nreturn x + y + z", "local x::Int, y::Int\nx = y = 1\nreturn x", "local g(x) = x\nreturn g(1)", "try\n local y = 1\ncatch y\n let y = y\n f(y)\n end\nend", "let x = (y = 1)\n return x + y\nend",
+                 "return @m let x = 1\n x\nend", "return :(let x = 1\n local y = x\n y\nend)", "let x = x -> x\n return x(1)\nend", "return let x = 1\nend + 1"]
+        push!(texts, wrap_in_function(body))
+    end
+    return are_read(texts)
+end
+
+function test_reader_refuses_a_bad_let_and_a_bad_local()
+    form = "write a new variable of a `let` as"
+    local_form = "write a new variable as `local name = value`"
+    place = "makes a new variable of a function, a loop, a `let` or a `try`; it stands there one time"
+    unset = "a path reads x before it has a value"
+    return are_refused([
+        make_refused_body("let x += 1\nend", 2, form), make_refused_body("let a.x = 1\nend", 2, form), make_refused_body("let a[1] = 1\nend", 2, form), make_refused_body("let 1\nend", 2, form), make_refused_body("let (x, y)\nend", 2, form),
+        make_refused_body("let x = 1 y = 2\nend", 2, "a new line or `;` is missing after the variables of a `let`"), make_refused_body("let x = 1, _ = 2\nend", 2, "`_` can not be a name"),
+        make_refused_body("local x += 1", 2, local_form), make_refused_body("local a.x = 1", 2, local_form), make_refused_body("local 1", 2, local_form), make_refused_body("local", 2, "the variable of the `local` is missing"),
+        make_refused_body("x = local y = 1", 2, "a `local` is a statement"), make_refused_body("(local x = 1)", 2, "a `local` is a statement"), make_refused_body("x = begin\n local y\nend", 3, "a `local` without a value gives no value"),
+        make_refused_body("local a = 1", 2, place), make_refused_body("x = 1\nlocal x", 3, place), make_refused_body("local x\nlocal x", 3, place), make_refused_body("let x = 1\n local x = 2\nend", 3, place), make_refused_body("f(x -> (local x = 1; x))", 2, place),
+        make_refused_body("f([(local x = i; x) for i in a])", 2, place), make_refused_body("local x\nreturn x", 3, unset), make_refused_body("let x\n return x\nend", 3, unset), make_refused_body("local x = x", 2, unset),
+        make_refused_body("for i in a\n f(x)\n local x = 1\nend", 3, unset), make_refused_body("x = 1\nlet x\n f(x)\nend", 4, unset), make_refused_body("let g(x) = x\n g = 1\nend", 3, "g is a local function here"),
+        make_refused_body("let x = 1\n x\nend", 3, "nothing uses this value"), RefusedText("function f(a, b = let c = 1; c end)\n    return 1\nend", 1, "makes no variable"), RefusedText("local x = 1", 1, "the top level holds only"),
+        RefusedText("let x = 1\nend", 1, "the top level holds only")])
+end
+
+function test_reader_refuses_a_bad_block_value()
+    form = "write `test ? value : other` with a space before and after the `?` and the `:`"
+    value = "write an assignment that gives its value here as `(name = value;)`"
+    path = "no path comes to the end of this block, so it gives no value"
+    unused = "nothing uses this value"
+    return are_refused([
+        make_refused_return("a ? 1: 2", form), make_refused_return("a ?1 : 2", form), make_refused_return("a?1:2", form), make_refused_return("a ? 1", "the `:` of a `?` is missing"),
+        make_refused_body("return a ? 1 :", 3, "a value is missing"), make_refused_return("f(a, [b = 1])", value), make_refused_return("[b = 1]", value), make_refused_return("a[b = 1]", value), make_refused_return("(c = d = 1,)", value),
+        make_refused_return("f((b = 1))", value), make_refused_return("f(a, (b = 1))", value), make_refused_return("f((a.b = 1), 2)", value), make_refused_return("((b = 1), 2)", value), make_refused_return("((b = 1),)", value),
+        make_refused_return("[(b = 1), 2]", value), make_refused_return("Int[(b = 1)]", value), make_refused_return("a[(b = 1)]", value), make_refused_return("f((g(x) = x))", value), make_refused_return("+((b = 1), 2)", value),
+        make_refused_return("a ? return 1 : 2", "the `:` of a `?` is missing"),
+        make_refused_body("return begin\n return 1\nend", 2, path), make_refused_return("a ? (return 1) : (return 2)", path), make_refused_body("x = if a\n error(a)\nelse\n return 2\nend\nreturn x", 2, path),
+        make_refused_body("x = if a\n 1\n 2\nend\nreturn x", 3, unused), make_refused_body("x = (1; 2)\nreturn x", 2, unused), make_refused_body("(a; f(b))\nreturn 1", 2, unused), make_refused_body("a ? f(b) : 1\nreturn 1", 2, unused),
+        make_refused_body("x = a ? (c = 1) : 2\nreturn c", 3, "a path reads c before it has a value"), make_refused_body("x = a && (c = 1; b)\nreturn c", 3, "a path reads c before it has a value"),
+        make_refused_body("x = try c = 1; c catch; 2 end\nreturn c", 3, "c before it has a value"), make_refused_body("while (a ? break : b)\nend\nreturn 1", 2, "the test of a `while` holds no `break`"),
+        make_refused_body("for i in a\n for j in (i == 1 && break; a)\n end\nend", 3, "the values of a `for` hold no `break`"), make_refused_body("for i in a, j in (i == 1 && continue; a)\nend", 2, "the values of a `for` hold no `break`"),
+        make_refused_body("f(a ? b : a...)\nreturn 1", 2, "write the value before `...` in parentheses"), make_refused_body("x = a ? @async f(b) : 2", 2, "is missing"), make_refused_body("requires(a ? b : true)\nreturn 1", 2, "hold no block and no `?`"), RefusedText("function f(a, b = (c = 1; c))\n    return 1\nend", 1, "assigns no variable, and this one assigns c"),
+        make_refused_body("x = begin\n return 1\n 2\nend\nreturn x", 4, "this can never run"),
+        make_refused_body("items = a\nitems[(place = 2;)] = place + 1", 3, "a path reads place before it has a value")])
 end
 
 # An expression is in the table of the language
@@ -728,8 +810,7 @@ function test_reader_refuses_a_bad_operator()
         make_refused_return("+a", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("==()", "two values"),
         make_refused_return("*(a)", "two values"),
         make_refused_return("1 < a .< 3", "not in the language"), make_refused_return("1 .< a < 3", "not in the language"), make_refused_return("1 < a >: Int", "not in the language"),
-        make_refused_body("return 1 < a <", 3, "a value is missing"), make_refused_return("1 < a = 3", "gives no value"),
-        make_refused_return("b ? 1 : 2", "gives no value"), make_refused_return("(x = 1)", "gives no value")])
+        make_refused_body("return 1 < a <", 3, "a value is missing"), make_refused_return("1 < a = 3", "only a variable, a field or an element can get a value")])
 end
 
 function test_reader_refuses_a_bad_number()
@@ -766,6 +847,17 @@ function test_reader_refuses_a_call_of_the_language_with_a_list()
         make_refused_return("+(a...)", "write `reduce(+, numbers)`"), make_refused_return("!(a...)", "write `reduce(+, numbers)`"),
         make_refused_return("hasmethod(a...)", "the call of `hasmethod` with a list"), make_refused_return("invoke(a...)", "the call of `invoke` with a list")]) &&
            are_read(wrap_each_in_function(["return (+)(a...)", "return (!)(a...)", "return (-)(1, a...)", "a && (+)(a...)\n return 1"]))
+end
+
+function test_reader_refuses_a_statement_that_leaves_a_list_from_a_rule()
+    leaves = "a list from a rule holds no `return`"
+    return are_refused([
+        make_refused_body("x = [(b && return 5; i) for i in a]\nreturn x", 2, leaves), make_refused_body("x = [i for i in (b && return a; a)]\nreturn x", 2, leaves),
+        make_refused_body("x = [i for i in a for j in (b && return a; a)]\nreturn x", 2, leaves), make_refused_body("x = [i for i in a if (b && return a; true)]\nreturn x", 2, leaves),
+        make_refused_body("for k in a\n x = [(b && break; i) for i in a]\nend", 3, leaves), make_refused_body("while b\n x = [i for i in (b && continue; a)]\nend", 3, leaves),
+        make_refused_body("for k in a\n x = [i for i in a if (b && break; true)]\nend", 3, leaves), make_refused_body("x = [(while b\n return a\nend; i) for i in a]\nreturn x", 3, leaves)]) &&
+           are_read(wrap_each_in_function(["return [(for j in 1:3\n j == 2 && break\n b && continue\nend; i) for i in a]", "return [(f = z -> (return z); f(i)) for i in a]", "return :([(return 1; i) for i in a])", "return :([(break; i) for i in a])",
+                                           "x = try\n 1\nfinally\n y = [(for j in 1:3\n j == 2 && break\nend; i) for i in a]\n f(y)\nend\nreturn x", "for i in a\n x = [j for j in a]\n length(x) == 2 && break\nend\nreturn 1"]))
 end
 
 function test_reader_refuses_a_bad_read_and_write_of_the_memory_of_c()
@@ -840,14 +932,14 @@ function test_reader_refuses_a_bad_sign_for_a_value_in_a_text()
         RefusedPart("\$()", "()", one_value), RefusedPart("\$(a, b)", "(a, b)", one_value), RefusedPart("\$(a; b)", "(a; b)", one_value),
         RefusedPart("\$(a...)", "(a...)", one_value), RefusedPart("\$(x for x in a)", "(x for x in a)", one_value),
         RefusedPart("\$(a #= b =#)", "(a #= b =#)", "write the comment outside of the text"),
-        RefusedPart("\$(a // 2)", "a // 2", "the operators are"), RefusedPart("\$(x = 1)", "x = 1", "an assignment is a statement")])
+        RefusedPart("\$(a // 2)", "a // 2", "the operators are")])
 end
 
 function test_reader_refuses_a_bad_value_in_a_text()
     return are_refused([
         make_refused_body("return \"a\n\$(1 +)\"", 3, "a value is missing before `)`"),
         make_refused_body("return \"a\$(\"", 2, "this text has no end"),
-        make_refused_body("return \"\$(c = c)\"", 2, "gives no value")])
+        make_refused_body("return \"\$((c = c))\"", 2, "a path reads c before it has a value")])
 end
 
 function test_reader_refuses_a_keyword_of_println()
@@ -1056,9 +1148,7 @@ function test_reader_checks_the_block_of_a_closure_as_a_body()
         make_refused_body("try\n f(a)\ncatch\n f(() -> rethrow())\nend\nreturn 1", 5, "`rethrow()` is only in a `catch` block"),
         make_refused_body("f(() -> requires(a > 0))\nreturn 1", 2, "`requires` can not be a name here"),
         make_refused_body("f() do\n requires(a > 0)\n return 1\nend\nreturn 1", 3, "a `requires` stands only at the start of the body of a method"),
-        make_refused_body("f() do\n declares(pure)\n return 1\nend\nreturn 1", 3, "a `declares` stands only at the start of the body of a method"),
-        make_refused_body("return begin\n f(a)\nend", 2, "this is not in the language"),
-        make_refused_body("begin\n f(a)\nend\nreturn 1", 2, "this is not in the language")])
+        make_refused_body("f() do\n declares(pure)\n return 1\nend\nreturn 1", 3, "a `declares` stands only at the start of the body of a method")])
 end
 
 # The variables that a closure assigns first are its own, and it sees only those of the function that have a value where it stands.
@@ -1424,7 +1514,7 @@ function test_reader_refuses_a_bad_part_of_a_tuple_with_names()
         ExpectedText("(x = 1, a)", name), ExpectedText("(1, x = 1)", name), ExpectedText("(a.b = 1,)", name), ExpectedText("(; a[1])", name),
         ExpectedText("(x = 1, z = 3; y = 2)", name), ExpectedText("(a..., b = 1)", "write a list of names behind a `;`"), ExpectedText("(; :a => 1)", pair),
         ExpectedText("(x = 1, x = 2)", "there are two parts with the name x"), ExpectedText("(; a, a = 2)", "there are two parts with the name a"),
-        ExpectedText("(_ = 1,)", "`_` can not be a name"), ExpectedText("(x = y = 1,)", "an assignment is a statement")])
+        ExpectedText("(_ = 1,)", "`_` can not be a name"), ExpectedText("(x = y = 1,)", "write an assignment that gives its value here as `(name = value;)`")])
 end
 
 function test_reader_refuses_a_bad_type_of_a_tuple_with_names()
@@ -1585,7 +1675,6 @@ end
 
 function test_reader_refuses_a_bad_try()
     return are_refused([
-        make_refused_body("x = try\na\ncatch\nend\nreturn x", 2, "a `try` is a statement and gives no value"),
         make_refused_body("try\na = 1\ncatch\na = 2\nelse\na = 3\nend\nreturn a", 2, "an `else` of a `try` is not in the language"),
         make_refused_body("try\na = 1\nend\nreturn a", 4, "a `try` needs a `catch` or a `finally`"),
         make_refused_body("try\na = 1\ncatch b:a\nend\nreturn a", 4, "a new line or `;` is missing after the variable of a `catch`"),

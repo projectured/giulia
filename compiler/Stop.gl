@@ -144,7 +144,7 @@ end
 # Add the nodes from a node to the first one with a number inside of it. Return whether there is one.
 function find_path!(node::Node, number::Int, path::Vector{Node})::Bool
     push!(path, node)
-    if node.number == number
+    if node.number == number && !is_around_value(node)
         return true
     end
     for child in node.children
@@ -154,6 +154,15 @@ function find_path!(node::Node, number::Int, path::Vector{Node})::Bool
     end
     pop!(path)
     return false
+end
+
+# Whether an error with the number of a node is that of the value in it: the check put the node around the value, so both have one number. A value with an error has no type.
+function is_around_value(node::Node)
+    count = length(node.children)
+    if count == 0 || node.children[count].number != node.number
+        return false
+    end
+    return node.kind == NODE_KEPT || (node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && node.children[count].type == 0
 end
 
 # Whether an error is in a statement that has no code here, or in a stop that an earlier check placed.
@@ -195,7 +204,7 @@ end
 
 # Whether a child of a node is a statement or a value, and not a type or a name.
 function is_code_part(checker::FunctionChecker, node::Node, child::Node)
-    if node.kind == NODE_BLOCK || node.kind == NODE_KEYWORD || node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
+    if node.kind == NODE_BLOCK || node.kind == NODE_STEPS || node.kind == NODE_KEYWORD || node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         return true
     elseif is_iteration(node)
         return child === node.children[length(node.children)]

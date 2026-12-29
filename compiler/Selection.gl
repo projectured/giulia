@@ -1385,6 +1385,8 @@ function stops_run(node::Node)::Bool
             end
         end
         return false
+    elseif node.kind == NODE_LET
+        return stops_run(node.children[2])
     elseif node.kind == NODE_IF
         return stops_run(node.children[2]) && stops_run(node.children[3])
     elseif node.kind == NODE_TRY

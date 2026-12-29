@@ -1,0 +1,467 @@
+# The value of a block, of `test ? value : other`, of an `if`, of a `try` and of an assignment. Stock Julia runs the same programs.
+
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
+
+const BLOCK_PROGRAM = """
+    struct Label
+        text::String
+    end
+    mutable struct Counter
+        count::Int
+        name::Union{Nothing, String}
+        value::Any
+    end
+    struct Reader
+        lines::Vector{String}
+        place::Vector{Int}
+    end
+    function count_up!(counter::Counter)::Int
+        counter.count = counter.count + 1
+        return counter.count
+    end
+    function note!(notes::Vector{String}, text::String)::String
+        push!(notes, text)
+        return text
+    end
+    function open_value(value)::Any
+        return value
+    end
+    function read_line!(reader::Reader)
+        if reader.place[1] > length(reader.lines)
+            return nothing
+        end
+        reader.place[1] = reader.place[1] + 1
+        return reader.lines[reader.place[1] - 1]
+    end
+    function read_error(call::F)::String where {F}
+        try
+            return string(call())
+        catch exception
+            io = IOBuffer()
+            showerror(io, exception)
+            return string(nameof(typeof(exception)), ": ", String(Base.take!(io)))
+        end
+    end
+
+    # Each path has its value, and a path that leaves the function or the loop has none.
+    function describe_size(count::Int)
+        return count > 9 ? "many" : count > 3 ? "some" : count == 0 ? "none" : "few"
+    end
+    function find_price(count::Int)
+        price = if count == 0
+            return -1
+        elseif count > 5
+            base = count * 3
+            base - 1
+        else
+            count == 4 && return 44
+            count > 2 || (count = 2)
+            for index in 1:count
+                count = count + index
+            end
+            count
+        end
+        return price + count
+    end
+    function get_or_nothing(count::Int)
+        return if count > 3
+            count
+        end
+    end
+    function run_paths(text::String)
+        count = ncodeunits(text)
+        parts = String[describe_size(count), string(find_price(count)), string(get_or_nothing(count)), string(count > 2 ? 1.5 : 2.5), string(count > 2 ? nothing : "a")]
+        value = begin
+            half = div(count, 2)
+            half * 2
+        end
+        push!(parts, string(value, half, (first = count + 1; first * 2), first))
+        empty = begin end
+        loop = begin
+            for index in 1:3
+                count = count + index
+            end
+        end
+        push!(parts, string(empty, loop, count))
+        found = 0
+        for index in 1:20
+            step = index == 3 ? continue : index > count ? break : index
+            found = found + step
+        end
+        push!(parts, string(found))
+        while true
+            found = found > 40 ? break : found + 7
+        end
+        push!(parts, string(found))
+        guard = begin count > 6 || count == 5 end
+        last = begin count > 6 && note!(parts, "noted") == "" end
+        push!(parts, string(guard, last))
+        named = begin
+            twice(x) = x * 2
+        end
+        push!(parts, string(named(4), twice(5)))
+        return join_texts(parts, "; ")
+    end
+
+    # A path knows what its test says.
+    function add_one(value)::Any
+        return value isa Int ? value + 1 : value isa String ? value * "+1" : 0
+    end
+    function measure(value::Union{Nothing, String})
+        size = value === nothing ? 0 : ncodeunits(value)
+        other = value !== nothing && (value = nothing; true)
+        return (size, other, value)
+    end
+    function measure_all(value::T) where {T}
+        return T === Int ? value * 2 : value isa Label ? ncodeunits(value.text) : string(T, value)
+    end
+    function run_types(text::String)
+        parts = String[string(add_one(ncodeunits(text)), add_one(text), add_one(2.5)), string(measure(nothing), measure(text))]
+        push!(parts, string(measure_all(3), measure_all(Label(text)), measure_all(text), measure_all(2.5), measure_all(nothing)))
+        opened = text == "" ? open_value(1) : open_value(text)
+        push!(parts, string(opened isa String ? ncodeunits(opened) : opened + 1))
+        wide::Union{Nothing, Float64} = ncodeunits(text) > 2 ? nothing : 1
+        push!(parts, string(wide))
+        small::Int8 = text == "" ? 1 : 2
+        push!(parts, string(typeof(small), small, typeof((small = 5;)), small))
+        values = Any[text == "" ? 1 : 2, (count_up!(Counter(1, nothing, nothing)); 'a'), (text = text * "."; text)]
+        push!(parts, string(values, text))
+        return join_texts(parts, "; ")
+    end
+
+    # An assignment gives the value behind its `=`, and not the one that the place has then.
+    function run_assignments(text::String)
+        reader = Reader(String["ab", text, "c"], Int[1])
+        parts = String[]
+        while (line = read_line!(reader)) !== nothing
+            push!(parts, string(ncodeunits(line), line))
+        end
+        push!(parts, string(line))
+        x = y = z = ncodeunits(text)
+        push!(parts, string(x, y, z))
+        counter = Counter(0, nothing, nothing)
+        first = counter.name = text
+        push!(parts, string(first, counter.name))
+        items = Float64[1.0, 2.0]
+        whole = items[1] = 3
+        push!(parts, string(whole, items))
+        whole += (items[2] = 4)
+        push!(parts, string(whole, items))
+        a = (b, c) = (x + 1, text)
+        push!(parts, string(a, b, c))
+        place = 7
+        items[(place = 2;)] = place + 1.0
+        push!(parts, string(items, place))
+        same = (counter.value = Label(text)) === counter.value
+        push!(parts, string(same, (count_up!(counter); counter.count), counter.count))
+        index = 0
+        while (index += 1) < 4
+            index == 2 && continue
+            push!(parts, string(index))
+        end
+        push!(parts, string(index, (index = 10) + index, index + (index = 20)))
+        f(value) = (last = value; last + index)
+        push!(parts, string(f(1), (index = 5;), f(1)))
+        return join_texts(parts, "; ")
+    end
+
+    # The values run from left to right, also when a block stands between them.
+    function join_notes(notes::Vector{String}, a, b, c)
+        return string(a, b, c, notes)
+    end
+    function run_order(text::String)
+        notes = String[]
+        parts = String[join_notes(notes, note!(notes, "a"), (note!(notes, "b"); note!(notes, "c")), note!(notes, "d"))]
+        count = 1
+        push!(parts, string(count, begin count = 2; count end, count, (count = 3;), count))
+        push!(parts, string([count, (count = 4;), count], (count, (count = 5; count), count), count + (count = 6) + count))
+        numbers = Int[7, 8, 9]
+        numbers[(note!(notes, "index"); 2)] = begin note!(notes, "value"); 80 end
+        push!(parts, string(numbers, notes))
+        counter = Counter(1, "a", nothing)
+        other = Counter(2, "b", nothing)
+        counter.count = (counter = other; 5)
+        push!(parts, string(counter.count, other.count))
+        text = text * (text = "x"; text) * text
+        push!(parts, text)
+        push!(parts, string(count > 100 || (note!(notes, "right"); count == 6), count > 100 && (note!(notes, "never"); true), notes[end]))
+        return join_texts(parts, "; ")
+    end
+
+    # A `try` as a value, with the values that run before and behind it.
+    function parse_number(text::String)
+        return try parse(Int, text) catch; -1 end
+    end
+    function run_try(text::String)
+        notes = String[]
+        parts = String[string(parse_number(text), parse_number("12"))]
+        size = ncodeunits(text) * 1.5
+        list = Int[1, 2]
+        push!(parts, string(size + 1, list, note!(notes, "before"), try
+            note!(notes, "in")
+            string(list[ncodeunits(text)])
+        catch exception
+            note!(notes, "catch")
+            string(exception isa BoundsError)
+        finally
+            note!(notes, "finally")
+        end, note!(notes, "behind"), size, notes))
+        for index in 1:4
+            value = try
+                index == 1 && continue
+                index == 4 ? break : list[index]
+            catch
+                index == 3 ? 30 : 0
+            finally
+                push!(notes, string(index))
+            end
+            push!(parts, string(value))
+        end
+        push!(parts, string(notes))
+        changed = 1
+        value = try
+            changed = 2
+            error("no")
+        catch
+            changed = changed + 10
+            changed
+        end
+        push!(parts, string(value, changed))
+        push!(parts, read_error(() -> begin
+            x = try
+                list[7]
+            finally
+                push!(notes, "last")
+            end
+            return x
+        end))
+        push!(parts, read_error(() -> list[5] > 1 ? 1 : 2))
+        push!(parts, read_error(() -> open_value(1) ? 1 : 2))
+        push!(parts, read_error(() -> begin
+            small::Int8 = text == "" ? 1000 : 1
+            return small
+        end))
+        push!(parts, string(notes))
+        return join_texts(parts, "; ")
+    end
+    function leave_try(count::Int)
+        value = 1 + try
+            count > 2 ? (return "left") : count
+        catch
+            0
+        end
+        return string(value)
+    end
+
+    # A closure keeps the variables of its path.
+    function change_items(change::F, items::Vector{Int})::Vector{Int} where {F}
+        return [change(item) for item in items]
+    end
+    function visit_items(visit::F, items::Vector{Int})::Int where {F}
+        for item in items
+            visit(item)
+        end
+        return length(items)
+    end
+    function run_closures(text::String)
+        count = ncodeunits(text)
+        add = count > 2 ? x -> x + count : x -> x - count
+        parts = String[string(add(10))]
+        pick = if count > 2
+            step = count * 2
+            () -> (step = step + 1; step)
+        else
+            step = 100
+            () -> step
+        end
+        push!(parts, string(pick(), pick(), step))
+        actions = Any[]
+        for index in 1:3
+            push!(actions, begin
+                own = index * 10
+                () -> (own += 1; own)
+            end)
+        end
+        push!(parts, string(actions[1](), actions[1](), actions[2](), actions[3]()))
+        push!(parts, string(change_items(x -> x > 1 ? x * 2 : (y = x + 5; y), Int[1, 2, 3]), Int[(y = x + 1; y * 2) for x in 1:4 if (x == 2 ? false : true)], [x > 2 ? "a" : "b" for x in 1:3]))
+        total = 0
+        visit_items(x -> (total += x), Int[1, 2, 3])
+        push!(parts, string(total, leave_try(1), leave_try(3)))
+        return join_texts(parts, "; ")
+    end
+
+    # The new variables of a `let` and of a `local` hide the older ones with their names.
+    function find_in_let(items::Vector{Int}, wanted::Int)
+        for index in 1:length(items)
+            let item = items[index], twice = item * 2
+                item == 0 && continue
+                item < 0 && break
+                if twice == wanted
+                    return string("found ", index)
+                end
+            end
+        end
+        return let count = length(items)
+            count > 3 ? "none of many" : (count = count + 1; string("none of ", count))
+        end
+    end
+    function run_let(text::String)
+        count = ncodeunits(text)
+        parts = String[]
+        size = let count = count + 1, count = count * 2, half::Float64 = count
+            count = count + 1
+            string(count, half / 2)
+        end
+        push!(parts, string(size, count))
+        let count
+            count = "inner"
+            push!(parts, count)
+        end
+        let size = 1.5, (first, other) = (count, text), _other = 3
+            other = string(other, first, size)
+            count = count + 1
+            push!(parts, other)
+        end
+        let late = count
+            behind = late + 1
+            count = behind
+        end
+        behind = 7
+        push!(parts, string(count, behind, size))
+        let power(base, level)::Int = level == 0 ? 1 : base * power(base, level - 1), limit = power(2, 5)
+            push!(parts, string(power(3, 2), limit))
+        end
+        actions = Any[]
+        for index in 1:3
+            let index = index
+                push!(actions, () -> (index += 1; index))
+            end
+            let
+                index = index * 10
+                push!(actions, () -> index)
+            end
+        end
+        push!(parts, string(actions[1](), actions[1](), actions[3](), actions[2](), actions[6]()))
+        step = 0
+        while step < 10
+            let old = step
+                step = old + 3
+                old == 3 && break
+            end
+        end
+        nothing_here = let
+        end
+        push!(parts, string(step, nothing_here === nothing, let; end === nothing, let deep = 1
+            let deep = deep + 1, more = deep
+                deep + more
+            end + deep
+        end))
+        push!(parts, string(try
+            let list = Int[1]
+                string(list[count])
+            end
+        catch exception
+            let exception = nameof(typeof(exception))
+                string(exception)
+            end
+        end))
+        push!(parts, string([let twice = index * 2; twice + 1 end for index in 1:3 if let odd = index % 2; odd == 1 end]))
+        push!(parts, string(find_in_let(Int[1, 0, 4], 8), find_in_let(Int[1, -1, 4], 8), find_in_let(Int[1, 2, 3, count], 60)))
+        return join_texts(parts, "; ")
+    end
+    function run_local(text::String)
+        count = ncodeunits(text)
+        parts = String[]
+        local late::Float64
+        for index in 1:3
+            local count = index * 2
+            local half::Float64 = count
+            count = count + 1
+            push!(parts, string(count, half / 2))
+        end
+        late = count
+        push!(parts, string(late, count))
+        if count > 1
+            local size, other = count, text
+        else
+            size, other = 0, "short"
+        end
+        push!(parts, string(size, other))
+        local twice(value) = value * 2
+        add = let count = 5
+            value -> begin
+                local sum = value + count
+                count = count + 1
+                return sum + twice(count)
+            end
+        end
+        push!(parts, string(add(1), add(1), count))
+        try
+            local count = 1
+            push!(parts, string(count))
+            local missing_one = parts[100]
+        catch
+            local count = "caught"
+            push!(parts, count)
+        end
+        steps = 0
+        while (local next = steps + 1; next < 4)
+            local steps_of_loop = next
+            steps = steps_of_loop
+        end
+        push!(parts, string(steps, next, (local last_one = 3; last_one * 2), begin
+            local name, value = "a", 2.5
+            string(name, value)
+        end))
+        change() = (local count = 100; count = count + 1; count)
+        push!(parts, string(change(), count))
+        return join_texts(parts, "; ")
+    end
+
+    # The search for free memory runs while the values of a call wait for a block.
+    function make_row(count::Int)
+        row = String[]
+        for index in 1:count
+            push!(row, string("row ", index))
+        end
+        return row
+    end
+    function run_memory(text::String)
+        kept = 0
+        for round in 1:300
+            line = string(Label(string("a", round)).text, begin
+                rows = make_row(40)
+                rows[round % 40 + 1]
+            end, (label = Label(string("b", round));).text, label.text, round % 2 == 0 ? make_row(20)[3] : try make_row(20)[30] catch; string("none ", round) end)
+            kept = kept + ncodeunits(line)
+        end
+        return string(kept)
+    end
+    const LIMIT = begin
+        base = 6
+        base * 7
+    end
+    const SMALL_LIMIT = let base = LIMIT, half = div(base, 2)
+        half - 1
+    end
+    const WORD = LIMIT > 40 ? "large" : "small"
+    function add_default(count::Int, other::Int = count > 2 ? 10 : 20; name::String = other == 10 ? "ten" : "other")
+        return string(count, other, name)
+    end
+    function run_definitions(text::String)
+        count = ncodeunits(text)
+        return string(LIMIT, SMALL_LIMIT, WORD, add_default(count), add_default(count, 3), add_default(count; name = count == 0 ? "zero" : "more"))
+    end
+    """
+
+const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
+
+@testset "a block, an `if`, a `try` and an assignment give the values of stock Julia" begin
+    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_definitions") for text in BLOCK_TEXTS]
+    push!(calls, "run_memory" => "")
+    for is_direct in (false, true)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct)
+        differences = find_differences(program, TEXT_FUNCTIONS * BLOCK_PROGRAM, calls)
+        @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
+    end
+end

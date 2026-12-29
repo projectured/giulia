@@ -1,0 +1,400 @@
+# The value of a block, of an `if`, of a `try` and of an assignment.
+#
+# In Julia, each of them gives a value: a block gives the value of its last statement, an `if` and a `try` give that of the path that the run takes, and an assignment gives what stands behind its
+# `=`. The tree of the text keeps such a node in the place of the value. The check works on a tree where a `NODE_STEPS` stands there: some statements, and then the value.
+#
+#     size = count > 9 ? "many" : "few"          # size = STEPS[if count > 9; V = "many" else V = "few" end, V]
+#     price = begin base = cost(item); base - 1 end    # price = STEPS[base = cost(item), base - 1]
+#     while (line = read_line!(source)) !== nothing    # while STEPS[line = KEPT(read_line!(source)), KEPT] !== nothing
+#
+# `V` is a hidden variable. Its name has a space in it, so no text can use it. So the rules for a value of more than one path are those of a variable: each path knows what its test says, a path that ends
+# with a `return` or an exception gives no type, and two types that no variable can have are an error. The statements run in the function itself, so a `return` leaves the function, and a `break` its loop.
+#
+# A `return` of an `if` or of a block needs no hidden variable: each path returns its own value, so the paths have the types that the results of a function can have. That of a `try` keeps one,
+# because the change of the value into the type of the result stands outside of the `try`.
+#
+# A new node has the number of the node that it comes from, so an error, a stop and a line of a call find their place in the text.
+
+# Put a `NODE_STEPS` into each place of a value where a block, an `if`, a `try` or an assignment stands. `count` is how many hidden names the tree has. Return this number after the change.
+function change_block_values!(names::TextTable, node::Node, count::Int)::Int
+    if node.kind == NODE_QUOTE || node.kind == NODE_MACRO_CALL
+        return count
+    end
+    for index in 1:length(node.children)
+        child = node.children[index]
+        # Most nodes are names and literals, which have no children. An empty block is the only other node without them that this function changes.
+        if length(child.children) > 0 || child.kind == NODE_BLOCK
+            if child.kind == NODE_LET || child.kind == NODE_LOCAL
+                child = make_plain_statement(names, child)
+                node.children[index] = child
+            end
+            if (child.kind == NODE_ASSIGNMENT || has_paths(child)) && takes_value(node, index)
+                count = count + 1
+                child = make_steps(names, child, count)
+                node.children[index] = child
+            elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && gives_returns(child.children[1])
+                child = make_returns(names, child.children[1])
+                node.children[index] = child
+            end
+            count = change_block_values!(names, child, count)
+        end
+    end
+    return count
+end
+
+# ---------------------------------------------------------------------------------------------------------------- `let` and `local`
+
+# A statement or a value without the kinds that only the text has: a `let` and a `local` are blocks in the check.
+function make_plain_statement(names::TextTable, node::Node)
+    if node.kind == NODE_LET
+        return make_let_block(names, node)
+    elseif node.kind == NODE_LOCAL && node.name == 0
+        return make_local_block(names, node)
+    end
+    return node
+end
+
+# The block for a `let`. It is a scope with variables of its own: `let count = count + 1` is
+#
+#     W = count + 1; LOCAL count; count = W
+#
+# where `W` is a hidden variable, because the value sees the older `count`. The block of the text stands at the end, so it gives the value.
+function make_let_block(names::TextTable, node::Node)
+    steps = Node[]
+    for variable in get_new_variables(node)
+        add_variable_steps!(steps, names, variable)
+    end
+    push!(steps, node.children[2])
+    return make_place_node(node, NODE_BLOCK, NAME_LET, steps)
+end
+
+# The block for a `local`. Its variables belong to the scope around it, so this block is no scope.
+function make_local_block(names::TextTable, node::Node)
+    steps = Node[]
+    for variable in node.children
+        add_variable_steps!(steps, names, variable)
+    end
+    return make_place_node(node, NODE_BLOCK, 0, steps)
+end
+
+# Add the statements that make a new variable: a `NODE_LOCAL` for each name, which has the written type, and then its first value.
+function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::Node)
+    given = list_new_names(names, variable)
+    types = Node[]
+    assignment = variable
+    if variable.kind == NODE_TYPED_NAME
+        push!(types, variable.children[1])
+    elseif variable.kind == NODE_ASSIGNMENT && has_written_type(variable)
+        push!(types, variable.children[3])
+        assignment = make_place_node(variable, NODE_ASSIGNMENT, 0, [variable.children[1], variable.children[2]])
+    end
+    if variable.kind == NODE_ASSIGNMENT && has_one_name(variable.children[2], given)
+        value = variable.children[2]
+        hidden = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(variable.number)]))
+        push!(steps, make_place_node(variable, NODE_ASSIGNMENT, 0, [make_place_node(variable, NODE_NAME, hidden, Node[]), value]))
+        assignment = make_place_node(variable, NODE_ASSIGNMENT, 0, [variable.children[1], make_place_node(value, NODE_NAME, hidden, Node[])])
+    end
+    for name in given
+        push!(steps, make_place_node(variable, NODE_LOCAL, name, types))
+    end
+    if variable.kind != NODE_NAME && variable.kind != NODE_TYPED_NAME
+        push!(steps, assignment)
+    end
+end
+
+# Whether a part of a node has one of some names, as a variable or as a function that it calls.
+function has_one_name(node::Node, names::Vector{Int})::Bool
+    if node.kind != NODE_FIELD && !is_literal(node) && has_number(names, node.name)
+        return true
+    end
+    for child in node.children
+        if has_one_name(child, names)
+            return true
+        end
+    end
+    return false
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the value of a path
+
+# The steps that give the value of a node. `number` is that of the hidden name, which only one node of the tree can have.
+function make_steps(names::TextTable, node::Node, number::Int)
+    if node.kind == NODE_BLOCK && !is_let_block(node)
+        steps = list_value_steps(names, node)
+        if ends_path(steps[length(steps)])
+            push!(steps, make_nothing(node))
+        end
+        return make_place_node(node, NODE_STEPS, 0, steps)
+    elseif node.kind == NODE_ASSIGNMENT
+        return make_assignment_steps(names, node, number)
+    end
+    name = get_hidden_name(names, number)
+    give_path_values!(names, node, name)
+    return make_place_node(node, NODE_STEPS, name, [node, make_place_node(node, NODE_NAME, name, Node[])])
+end
+
+const HIDDEN_NAME_START = "value "
+
+function get_hidden_name(names::TextTable, number::Int)
+    return get_number!(names, combine_texts([HIDDEN_NAME_START, make_number_text(number)]))
+end
+
+# Whether a name is that of the hidden variable of some steps.
+function is_hidden_name(names::TextTable, name::Int)
+    return starts_with(get_text(names, name), HIDDEN_NAME_START)
+end
+
+# A node for the check at the place of another one in the text.
+function make_place_node(node::Node, kind::Int, name::Int, children::Vector{Node})
+    return Node(kind, name, children, node.first, node.last, node.line, node.number, 0, 0)
+end
+
+function make_nothing(node::Node)
+    return make_place_node(node, NODE_NAME, NAME_NOTHING, Node[])
+end
+
+# The statements of a block, and then its value. When its last statement is no value, such as a loop, the value comes behind it. Behind a jump and an exception comes none.
+function list_value_steps(names::TextTable, block::Node)
+    count = length(block.children)
+    if count == 0
+        return [make_nothing(block)]
+    end
+    steps = copy(block.children)
+    last = make_plain_statement(names, steps[count])
+    steps[count] = last
+    if last.kind == NODE_CLOSURE && last.name != 0
+        push!(steps, make_place_node(last, NODE_NAME, last.name, Node[]))
+    elseif is_guard(last)
+        steps[count] = change_guard(last)
+    elseif gives_no_last_value(last)
+        push!(steps, make_nothing(last))
+    end
+    return steps
+end
+
+# Whether a statement at the end of a block has no value of its own, so that the block gives `nothing`.
+function gives_no_last_value(node::Node)
+    return node.kind == NODE_FOR || node.kind == NODE_WHILE || gives_nothing(node)
+end
+
+# A guard such as `x > 0 || return 0` as an `if`. When its statement does not run, Julia gives the value of the condition: `true` for `||`, and `false` for `&&`.
+function change_guard(guard::Node)
+    value = 0
+    block = guard.children[3]
+    if guard.name == NAME_OR
+        value = 1
+        block = guard.children[2]
+    end
+    block.children = [make_place_node(guard, NODE_BOOL, value, Node[])]
+    return make_place_node(guard, NODE_IF, 0, guard.children)
+end
+
+# Let each path through a statement give its last value to a hidden variable.
+function give_path_values!(names::TextTable, node::Node, name::Int)
+    if node.kind == NODE_IF
+        give_last_value!(names, node.children[2], name)
+        give_last_value!(names, node.children[3], name)
+    elseif node.kind == NODE_TRY
+        give_last_value!(names, node.children[1], name)
+        if node.children[2].kind == NODE_BLOCK
+            give_last_value!(names, node.children[2], name)
+        end
+    else
+        give_last_value!(names, node, name)
+    end
+end
+
+function give_last_value!(names::TextTable, block::Node, name::Int)
+    requires(block.kind == NODE_BLOCK)
+    steps = list_value_steps(names, block)
+    count = length(steps)
+    last = steps[count]
+    if has_paths(last)
+        give_path_values!(names, last, name)
+    elseif !ends_path(last)
+        steps[count] = make_place_node(last, NODE_ASSIGNMENT, 0, [make_place_node(last, NODE_NAME, name, Node[]), last])
+    end
+    block.children = steps
+end
+
+# Whether each path through a value can return its own value.
+function gives_returns(value::Node)
+    return value.kind == NODE_BLOCK || value.kind == NODE_LET || value.kind == NODE_IF && !is_guard(value)
+end
+
+# The statement that returns the value of each path.
+function make_returns(names::TextTable, value::Node)::Node
+    if value.kind == NODE_LET || is_let_block(value)
+        block = make_plain_statement(names, value)
+        return make_place_node(value, NODE_BLOCK, NAME_LET, list_returned_steps(names, block))
+    elseif value.kind == NODE_BLOCK
+        return make_place_node(value, NODE_BLOCK, 0, list_returned_steps(names, value))
+    elseif gives_returns(value)
+        value.children[2].children = list_returned_steps(names, value.children[2])
+        value.children[3].children = list_returned_steps(names, value.children[3])
+        return value
+    end
+    return make_place_node(value, NODE_RETURN, 0, [value])
+end
+
+function list_returned_steps(names::TextTable, block::Node)
+    steps = list_value_steps(names, block)
+    count = length(steps)
+    if !ends_path(steps[count])
+        steps[count] = make_returns(names, steps[count])
+    end
+    return steps
+end
+
+# An assignment as a value: the place gets the value, and then the value stands there again. A literal stands there two times.
+function make_assignment_steps(names::TextTable, node::Node, number::Int)
+    value = node.children[2]
+    again = make_place_node(value, value.kind, value.name, Node[])
+    if !is_literal(value)
+        name = get_hidden_name(names, number)
+        node.children[2] = make_place_node(value, NODE_KEPT, name, [value])
+        again = make_place_node(value, NODE_KEPT, name, Node[])
+    end
+    return make_place_node(node, NODE_STEPS, 0, [node, again])
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the check
+
+# The type of the value behind some steps, or `NEVER` when no path comes to the value.
+function find_steps_type!(checker::FunctionChecker, node::Node)::Int
+    if node.name == NAME_NOTHING
+        return find_last_call_type!(checker, node)
+    end
+    variable = 0
+    if node.name != 0
+        variable = add_variable!(checker, node.name, 0)
+    end
+    count = length(node.children)
+    continues = true
+    for index in 1:(count - 1)
+        if continues
+            continues = check_statement_types!(checker, node.children[index])
+        else
+            skip_code!(checker, node.children[index])
+        end
+    end
+    value = node.children[count]
+    type = NEVER
+    if !continues
+        skip_code!(checker, value)
+    else
+        type = find_value_type!(checker, value)
+        if value.kind == NODE_STOP
+            type = NEVER
+        elseif keeps_unknown_type(checker, value, type)
+            type = value.type
+        end
+    end
+    if variable != 0
+        # Only these steps read the variable, so a request does not give it back.
+        checker.variables[variable] = 0
+    end
+    return type
+end
+
+# The type of a call at the end of a path through the last statement of a request (`change_request_value!`). When the call gives no value, `nothing` stands behind it.
+function find_last_call_type!(checker::FunctionChecker, steps::Node)
+    call = steps.children[1]
+    check_statement_types!(checker, call)
+    if call.type != NAME_NOTHING
+        return call.type
+    end
+    if length(steps.children) == 1
+        push!(steps.children, make_nothing(call))
+    end
+    return find_value_type!(checker, steps.children[2])
+end
+
+# The variable that gets a value which stands there again, as `line` in `(line = read_line!(source)) !== nothing`, or 0.
+function find_given_variable(steps::Node)
+    first = steps.children[1]
+    if length(steps.children) == 2 && first.kind == NODE_ASSIGNMENT && first.children[1].kind == NODE_NAME && (steps.children[2].kind == NODE_KEPT || is_literal(steps.children[2]))
+        return first.target
+    end
+    return 0
+end
+
+# Whether a part of a node, outside the closures in it, gives a variable a value.
+function assigns_variable(node::Node)::Bool
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind != NODE_FIELD && node.children[1].kind != NODE_INDEX || node.kind == NODE_LET
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return node.name != 0
+    end
+    for child in node.children
+        if length(child.children) > 0 && assigns_variable(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Give each variable that a node assigns its type of now from before.
+function return_assigned_types!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    if node.kind == NODE_ASSIGNMENT
+        for name in list_given_names(checker.program.names, node)
+            variable = find_checked_variable(checker, name)
+            if variable != 0 && variable <= length(types)
+                checker.now_types[variable] = types[variable]
+            end
+        end
+    elseif node.kind == NODE_CLOSURE
+        return
+    end
+    for child in node.children
+        return_assigned_types!(checker, child, types)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------- the steps without what never runs
+
+# Take the code that never runs out of some steps. Without a path to the value, only the statements stay.
+function cut_steps!(checker::FunctionChecker, node::Node)
+    kept = Node[]
+    count = length(node.children)
+    for index in 1:(count - 1)
+        if !cut_statement!(checker, node.children[index], kept)
+            node.children = kept
+            return
+        end
+    end
+    push!(kept, cut_value!(checker, node.children[count]))
+    node.children = kept
+end
+
+# Add a value whose steps can have an effect to the statements of a block. A variable, a literal and the second use of a value have none.
+function add_value_statements!(kept::Vector{Node}, value::Node)
+    if value.kind == NODE_STEPS
+        for index in 1:(length(value.children) - 1)
+            push!(kept, value.children[index])
+        end
+        add_value_statements!(kept, value.children[length(value.children)])
+    elseif value.kind != NODE_NAME && !is_literal(value) && !(value.kind == NODE_KEPT && length(value.children) == 0) && !is_name_test(value)
+        push!(kept, value)
+    end
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the code
+
+# Write some steps, and return their value. Without a path to the value, the code after them needs a block, which never runs.
+function write_steps!(writer::LlvmWriter, node::Node)::String
+    count = length(node.children)
+    if node.type != NAME_NOTHING
+        count = count - 1
+    end
+    for index in 1:count
+        statement = node.children[index]
+        writer.node = statement.number
+        if !write_statement!(writer, statement)
+            add_label!(writer, "after", make_label_number!(writer))
+            return "poison"
+        end
+    end
+    writer.node = node.number
+    return write_value!(writer, node.children[length(node.children)])
+end

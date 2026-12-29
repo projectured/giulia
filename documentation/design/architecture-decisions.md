@@ -6280,10 +6280,28 @@ const NAMES::Vector{String} = String[]
 - **Both forms are right, and the guide of the agent prefers none.** `show` and the files in git have the written form. **Rejected:** only the long form in the store, so that an author gets another text back than the one they wrote.
 - **A side part of a method keeps its form too.** The store has a `requires` as a text with a mark for each argument, and the compiler finds the marks with its own lexer. `2x` is `2(e1)` for the name `e1`, so the printer writes such a definition
   again when it gets its parts back.
-- **Some forms stay refused,** each with a message of its own: `- 2x` and `!2x`, which Julia reads as `(-2) * x` and `(!2) * x`; `≤` as a function; `0x1p3`; two marks in one place; `@inbounds begin` … `end`, whose block can give a value; and a
+- **Some forms stay refused,** each with a message of its own: `- 2x` and `!2x`, which Julia reads as `(-2) * x` and `(!2) * x`; `≤` as a function; `0x1p3`; two marks in one place; and a
   text with a value above a definition.
 - **Shown by:** [SimpleFormTest.jl](../../test/SimpleFormTest.jl), which runs each form in Giulia and in stock Julia, [PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) for the order of a place and its new value, [ShortFormServerTest.jl](../../test/ShortFormServerTest.jl), where an edit of the form alone compiles nothing, the tests of the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), and the random
   comparisons `reader`, `printer` and `language`.
+
+## 243. A block as a value is some steps before a hidden variable
+
+**Built** in step 3 of [the plan of the simple forms](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) ([BlockValue.gl](../../compiler/BlockValue.gl), [Checker.gl](../../compiler/Checker.gl), [Parser.gl](../../compiler/Parser.gl),
+[Reader.gl](../../compiler/Reader.gl)). **The owner approved the plan with its proposals.** A block, an `if`, a `?`, a `try`, a `let` and an assignment stand in the place of a value, as in Julia ([a block with a value](../package/compiler/language.md#a-block-with-a-value)).
+
+- **The tree of the text keeps the block at its place,** so the printer writes what the author wrote. The check works on a second tree, which has a `NODE_STEPS` there: the statements of the block, and then the value. The machine code writes the
+  steps, and it learns nothing else.
+- **Each path writes its value into one hidden variable.** So the rules for the types of the paths are those of a variable, and each path knows what its test says. A path that ends with a `return`, a `break` or an exception writes nothing and gives
+  no type. **Rejected: a node with a type of its own for the paths.** It needs the same rules a second time, in the check, in the facts and in the machine code.
+- **Paths with two types that no variable can have are an error,** and the message names both. **Rejected: `Any`,** as Julia computes it. Then a wrong path is found only in a run, and each use of the value is slow.
+- **The steps are no closure.** A `return` leaves the function and a `break` leaves the loop, as in Julia, and the block costs no object.
+- **An assignment in a call, a tuple, an array or an index needs a `;`,** as in `f((a = 1;))`. Both languages read this form in the same way. **Rejected: `f((a = 1))`.** One pair of parentheses less makes it a keyword, and a reader does not see it.
+- **A `let` and a `local` make new variables, and the check gives each one a place of its own.** `let count = count + 1` reads the older `count` first. A `local` stands before each use of its name in its block, so one name has one meaning in a block.
+  **Rejected: each order that Julia takes.** Julia looks at the whole block for a `local`, so a use before it reads a variable without a value.
+- **A block behind `->` or `=` with lines of its own stays the block of the closure,** and it needs a `return` for its value until the last value of a function is its result. A block with a mark there gives its value, because the mark stands before a value.
+- **Shown by:** [BlockValueTest.jl](../../test/BlockValueTest.jl), which runs the forms in Giulia and in stock Julia, the tests of the blocks in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [RequestTest.gl](../../test/RequestTest.gl), and
+  the random comparisons `reader`, `printer` and `language`.
 
 ## 268. A call that selects its method in the run takes the exact code of a line
 
