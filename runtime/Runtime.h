@@ -959,8 +959,8 @@ typedef struct {
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
 
 // How a call ended. A test passes when its call is complete and gives `true`. `STOPPED` is a program that ended its run, such as
-// with `error` or with an index outside of an array.
-enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED };
+// with `error` or with an index outside of an array. `UNMADE` is a run that called a function whose machine code the server could not make (`LateCode.c`).
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE };
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
@@ -981,6 +981,20 @@ void read_names(Program *program, int file);
 bool is_program_code(const Program *program, const char *address);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
+char *make_room_for_late_code(Program *program, size_t size, int late_file);
+const char *get_late_code(const Program *program, int64_t place);
+
+// The memory that the processes of the tests share with the compile processes of the server, which make the code of a function at its first call (`LateCode.c`).
+typedef struct Exchange Exchange;
+Exchange *open_exchange(int file);
+int64_t count_late_functions(const Exchange *exchange);
+int64_t get_late_slot(const Exchange *exchange, int64_t index);
+int64_t wait_for_late_code(Exchange *exchange, int64_t index);
+int64_t get_ready_function(Exchange *exchange, int64_t number);
+int64_t get_late_place(const Exchange *exchange, int64_t index);
+size_t compute_late_entry_size(int64_t count);
+const char *get_late_entry(const char *entries, int64_t index);
+void make_late_entries(char *entries, int64_t count, const char *(*find)(int64_t index));
 
 void prepare_calls(size_t memory_size);
 // Lets each run of the process make types (`MadeType.h`), and says whether a run made one.
@@ -1020,6 +1034,7 @@ const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_search_threads(int64_t count);
+int64_t read_count(const char *text);
 void note_copy(void);
 int64_t get_search_threads(void);
 void set_value_print(PrintValue *print_value);
@@ -1266,7 +1281,7 @@ void keep_output(KeptOutput *output, const char *bytes, int64_t size);
 // Copies the kept bytes after the start in their order, and gives their count.
 int64_t copy_output_end(const KeptOutput *output, char *bytes);
 
-void run_tests(const char *code_path, const char *agent_folder);
+void run_tests(const char *code_path, const char *agent_folder, int exchange_file, int late_file);
 void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
 // The next part of a walk over a tuple. Returns false after the last one.

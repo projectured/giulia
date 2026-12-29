@@ -489,7 +489,7 @@ static bool has_julia_keywords(const char *type_name) {
 
 // The number at the start of a text, such as a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
-static int64_t read_count(const char *text) {
+int64_t read_count(const char *text) {
     int64_t count = 0;
     for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
     return count;

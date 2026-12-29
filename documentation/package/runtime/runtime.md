@@ -383,6 +383,21 @@ such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kep
 The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
 it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.
 
+### The late code of a test
+
+The server can start the run process while some functions have no machine code ([decision 309](../../design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). Then `run-tests` gets two more arguments, the numbers of two
+open files in memory: the exchange and the file with the late blocks ([LateCode.c](../../../runtime/LateCode.c)).
+
+- **The table has an entry of 16 bytes for each late function** (`make_late_entries` in [Call.c](../../../runtime/Call.c)). It takes the number of the function to `enter_late_call`. This code waits for the block, writes its address into the table, and goes to its start with all registers of the call. All
+  entries lie before the code, so the walk over the calls that wait never takes one for a block.
+- **A wait uses no signal and no stack of the run.** A test can take each signal away with a C function. And a call at the end of the stack must need no byte more than one of a function that is there, because a test can see how deep it can call.
+- **The exchange has a state for each late function:** missing, wished, in work, ready, or refused. A test changes the first one, and a compile process of the server the others. Each change is one instruction of the processor. A test waits with `futex` for the next state.
+- **A list of the wishes is only the fast way to a compile process.** A process that signal 9 ends can leave a wish out of this list. A compile process without work looks at all states after a second, so it finds this function too.
+- **The late file is the second half of the range of the code.** The first half is the code file of the store. So a late block is a block like each other one, also for the calls that wait.
+- **Before each test, the run process takes the ready functions into its table.** So the next test does not ask for them. A process that a test makes has a table of its own and shares the exchange, so it can ask too.
+- **A test that calls a refused function has the outcome `UNMADE`,** also when one of its processes made the call. The server then says which function blocks the test.
+- **The steady clock stands still during a wait** ([decision 310](../../design/architecture-decisions.md#310-the-steady-clock-of-a-test-stands-still-while-the-test-waits-for-machine-code)).
+
 ### The files of a test
 
 A run with the clock of a test makes each call of `call_system` for files with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
@@ -571,6 +586,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Command.c](../../../runtime/Command.c) | what a run of the server adds for the programs that a program starts: where their output goes, and the end of those that a test leaves behind ([below](#the-programs-that-a-program-starts)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
+| [LateCode.c](../../../runtime/LateCode.c) | the memory that the tests and the compile processes share, for the functions whose machine code comes at their first call ([above](#the-late-code-of-a-test)) |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
 | [File.h](../../../runtime/File.h) | the numbers of the functions of `call_system`, and what a test and each other run have in common |
 | [TestFolder.c](../../../runtime/TestFolder.c) | `call_system` in a run with the clock of a test: the folder of the test, the paths in it, and the values that `stat` gives there |
