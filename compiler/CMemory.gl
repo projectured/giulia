@@ -1,6 +1,6 @@
 # The memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string`. An address comes from C, so the store does not see what lies there. Each of
 # the three functions has a slot with its own name, and this slot counts as that of a C function without the pure declaration. The code of a function
-# that uses one of them marks the slot at its start. So a test that ran such a function runs each time, also with an address that no C function gave,
+# that uses one of them marks the slot at its start. So the result of a test that ran such a function can be old, also with an address that no C function gave,
 # such as `C_NULL + 8`. The read or the write itself is one instruction, without a check, as in Julia.
 
 # Whether a slot is that of a function for the memory of C.

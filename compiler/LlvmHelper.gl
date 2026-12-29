@@ -170,7 +170,8 @@
 #   165    make_struct(table, type, values, count, types)   gives a struct of a type from the `count` values of its first fields, which are values of open types; when a
 #                                                        field has no value, `nothing` stands behind the values
 #   166    make_array(table, type, count, filler)        gives an array of a type with some elements without a value
-#   167    collect_values(table, type, values, count, types)   gives an array of a type with some values
+#   167    collect_values(table, type, values, count, types)   gives an array of a type with some values; with a negative type, `values` is the array with the elements
+#                                                        of a list from a rule, and their nearest type gives the type of the list
 #   168    selected_types                                the types that the last selection of a method found for its type parameters, or null
 # `isa` and the place of a tuple whose count of parts only the run knows use this one too:
 #   169    holds_value(table, type, value)               whether a value of an open type is one of a type
@@ -217,6 +218,7 @@ const FAULT_NUMBER = 4                       # the number that does not fit, and
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
+const FAULT_MEMORY = 8                       # no memory for an object of the program
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
 const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and two times the place of the
                                              # other type after `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`

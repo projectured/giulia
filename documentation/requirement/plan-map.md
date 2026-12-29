@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-29, 10:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-29, 11:08. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 40 open plans in the pictures have 227 steps: 97 are done and on `main`, and 130 are open. The port of the editor is a
+The 41 open plans in the pictures have 230 steps: 97 are done and on `main`, and 133 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -116,7 +116,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the start of a holder, the tests of a land on GitHub, the limits of the tests, the tests of Julia, the simple forms of Julia, the loop over an array, and the smaller executables](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the start of a holder, the tests of a land on GitHub, the limits of the tests, the kept answers of a test request, the tests of Julia, the simple forms of Julia, the loop over an array, and the smaller executables](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -133,6 +133,7 @@ These plans are outside of the roadmap.
 | A holder again | [a holder starts again from the store](../../plan/pending/a-holder-starts-again-from-the-store.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
+| Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 1 s in place of 10 to 16 s |
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
 | Loop over an array | [a loop over an array is as fast as in Julia](../../plan/pending/a-loop-over-an-array-is-as-fast-as-in-julia.md) |
@@ -196,7 +197,7 @@ those of `main`.
 | on `main` | Macros 2, A5 | Done: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`. No macro runs yet. It also brings a faster search for the row of a call (`selection-rows`): 16 % fewer cycles in three slow test sets of the editor. It also holds `String(bytes)`, `IOBuffer(text)` and the other functions for bytes. |
 | `lists-in-brackets` | A4 | Built on the branch, and the owner approved the land: `[f(x) for x in items if …]` makes a list as in Julia. `nameof(typeof(f))` and the log of Julia land with it, on the branches `names-of-function-types` and `library-log`. |
 | `library-log` | A5 | Built on the branch: the log of Julia with its levels, `ConsoleLogger`, `global_logger` and `with_logger`. The macros `@info` and `@warn` come after the macros of the language. The owner approved the land. |
-| `tests-after-a-change` | outside of the pictures | Built on the branch, and the owner approved the land: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |
+| on `main` | outside of the pictures | Done: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |
 | `time-limit-sets-a-mark` | Own memory 2 | Built on the branch: the search for free memory on many threads, and a repair of the time limit of a test. The owner approved the land. |
 | `open-arenas` | Own memory 2 | In work: the memory that one piece of work needs goes away in one step at its end. |
 | `memory-profile` | Profile 3 and 4 | Built on the branch: `giulia profile --memory` names the functions that take the memory, and a server writes a profile of its own. In the first check of the whole editor, 42 % of all bytes are short parts of texts. The list of the values that stay alive is a proposal. |

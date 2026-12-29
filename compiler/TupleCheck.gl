@@ -621,14 +621,25 @@ function opens_tuple(program::Program, methods::Vector{Int}, place::Int)
 end
 
 # Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type
-# parameters. A written type of an `invoke` selects itself. Return whether the call is not one.
+# parameters. Return whether the call is not one.
 function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
-    names = program.names
-    types = get_selecting_types(names, call)
-    if !has_run_tuple(program, types)
+    if !has_run_tuple(program, get_selecting_types(program.names, call))
         return true
     end
+    obstacle = ask(program, ASK_TUPLE_OBSTACLE, call)
+    if obstacle != ""
+        add_check_error!(checker, node, obstacle)
+        return false
+    end
+    return true
+end
+
+# The error of `check_tuple_selection!` for the slot of a call, or "". It compares the call with each method that can fit it, and many bodies of a program have the same call, such as
+# `getproperty(Any, Symbol)`. So it is a question of its own. A written type of an `invoke` selects itself.
+function compute_tuple_obstacle(program::Program, call::Int)
+    names = program.names
+    types = get_selecting_types(names, call)
     written = list_written_places(names, call)
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
@@ -637,18 +648,15 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
             needs_type = names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) && needs_tuple_type(program, method, place)
             needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
             if needs_type || needs_test && has_slot_mark(names, [method_types[place]])
-                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ",
-                    get_text(names, types[place]), NOT_IN_RUN_YET]))
-                return false
+                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET])
             elseif needs_test
-                add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
+                return combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
                     " fits ", get_text(names, get_shown_method(names, method)), ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place),
-                    " with `isa ", get_text(names, method_types[place]), "` first"]))
-                return false
+                    " with `isa ", get_text(names, method_types[place]), "` first"])
             end
         end
     end
-    return true
+    return ""
 end
 
 # Whether the call of a function as a value would select a method by the types in a tuple: two methods take the same count of values, and one of them takes a tuple.

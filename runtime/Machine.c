@@ -46,10 +46,14 @@ static void clear_fault(void) {
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
-// The name of the type with a number, or "" in a process that does not have it.
+static void record_slot_name(char **table, int64_t slot, const Text *text);
+
+// The name of the type with a number, or "" in a process that does not have it. The name is for a text of the run, so it goes into the record of a test.
 static const char *name_type(char **table, int64_t type) {
     Text *const *names = get_machine(table)->names;
-    return names && names[type] ? names[type]->bytes : "";
+    if (!names || !names[type]) return "";
+    record_slot_name(table, type, names[type]);
+    return names[type]->bytes;
 }
 
 // The float with the bits `bits`.
@@ -71,6 +75,8 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
+// In a profile of the memory, `sample_value`; else NULL. It comes after each place where `end` of the machine becomes the end of the room, and after bytes that count without a call of the machine.
+static void (*follow_taken_bytes)(char **table);
 static int64_t count_memory(char **table);
 
 // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
@@ -797,7 +803,11 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
                                "the count of a new array is negative or too large"));
         break;
     case FAULT_UNDEFINED:
-        if (first > 0) write_undefined_text(table, first, get_machine(table)->names[second]->bytes, get_machine(table)->names[second]->count);
+        if (first > 0) {
+            const Text *name = get_machine(table)->names[second];
+            record_slot_name(table, second, name);
+            write_undefined_text(table, first, name->bytes, name->count);
+        }
         else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
@@ -833,13 +843,12 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
     case FAULT_TYPE: {
-        Text *const *names = get_machine(table)->names;
-        const Text *type = names && second > 0 ? names[second] : NULL;
+        const char *type = second > 0 ? name_type(table, second) : "";
         if (second < 0)
             snprintf(fault_text, sizeof fault_text, "non-boolean (%s) used in boolean context", get_type_name(table, first));
         else
             snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
-                     type ? type->bytes : "of an unknown type");
+                     *type ? type : "of an unknown type");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
         break;
@@ -1301,6 +1310,7 @@ static void grow_array(char **table, Array *array, int64_t size) {
     allocate_memory(table, added);
     set_room(array, room);
     machine->touched_values->uncounted -= ELEMENTS_START + old;
+    if (follow_taken_bytes) follow_taken_bytes(table);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
@@ -2635,8 +2645,6 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
-static void record_slot_name(char **table, int64_t slot, const Text *text);
-
 // Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
 // name of the function decides this, so the names of the call go into the record of a test, also for another function.
 static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
@@ -2839,51 +2847,54 @@ static void append_record_row(char **table, int64_t select_slot, const int64_t *
     selection_record[0] = used + 2 + count;
 }
 
-// A symbol with another character than a letter, a digit, `_` and `!` can have a text that no slot can hold.
+// Whether the name of a type can have a symbol in its braces, by the same rule as `can_be_symbol_part` in `compiler/Type.gl`. The record leaves a very long one out too.
 enum { LONGEST_SYMBOL_NAME = 1 << 10 };
 
-static bool has_plain_name(const Text *symbol) {
-    if (symbol->count == 0 || symbol->count > LONGEST_SYMBOL_NAME) return false;
+static bool can_be_in_braces(const Text *symbol) {
+    if (symbol->count > LONGEST_SYMBOL_NAME) return false;
     for (int64_t index = 0; index < symbol->count; index++) {
         unsigned char byte = symbol->bytes[index];
-        if (!isalnum(byte) && byte != '_' && byte != '!' && byte < 128) return false;
+        if (byte < 32 || byte == 127 || strchr("{},\"\\$", byte)) return false;
     }
     return true;
 }
 
 static bool has_unnamed;
 
-// Whether a test selected a method by a symbol that its record can not name. The test then runs at each request.
-bool has_unnamed_selection(void) { return has_unnamed; }
+// Whether the result of a test depends on something that its record can not name: a symbol by which it selected a method, or that no text of the program names a type. The test then
+// runs at each request.
+bool has_unnamed_need(void) { return has_unnamed; }
 
-// Adds the types of a selection to the record of a test. A row has a word for each type. A `Val` with a symbol has more: the word has the count of the bytes in the place of the
-// address, and the bytes follow. The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
+// Writes the words of a type in the record of a test. A type has one word, and a type that the run made has the number that its own row gives (`record_made_types`). A `Val` with
+// a symbol has more: the word has the count of the bytes in the place of the address, and the bytes follow. Returns the count of the words, or 0 for a symbol that the record can not name. `words` can be NULL.
+static int64_t write_type_words(int64_t *words, int64_t type) {
+    if (words) words[0] = type;
+    if (!is_part_value(type) || get_val_kind(type) != VAL_SYMBOL) return 1;
+    const Text *symbol = (const Text *)get_val_word(type);
+    if (!can_be_in_braces(symbol)) return 0;
+    int64_t count = (symbol->count + 7) / 8;
+    if (words) {
+        words[count] = 0;
+        words[0] = make_val_word(VAL_SYMBOL, symbol->count);
+        memcpy(words + 1, symbol->bytes, symbol->count);
+    }
+    return 1 + count;
+}
+
+// Adds the types of a selection to the record of a test.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
     int64_t size = 0;
     for (int64_t index = 0; index < count; index++) {
-        size++;
-        if (!is_part_value(types[index])) {
-            if ((uint32_t)types[index] > SLOT_LIMIT) return;
-        } else if (get_val_kind(types[index]) == VAL_SYMBOL) {
-            const Text *symbol = (const Text *)get_val_word(types[index]);
-            if (!has_plain_name(symbol)) {
-                has_unnamed = true;
-                return;
-            }
-            size += (symbol->count + 7) / 8;
+        int64_t added = write_type_words(NULL, types[index]);
+        if (added == 0) {
+            has_unnamed = true;
+            return;
         }
+        size += added;
     }
     if (size > selection_record_size) stop_full_record(table);
     int64_t words[size + 1], place = 0;
-    for (int64_t index = 0; index < count; index++) {
-        words[place++] = types[index];
-        if (!is_part_value(types[index]) || get_val_kind(types[index]) != VAL_SYMBOL) continue;
-        const Text *symbol = (const Text *)get_val_word(types[index]);
-        words[place - 1] = make_val_word(VAL_SYMBOL, symbol->count);
-        words[place + (symbol->count - 1) / 8] = 0;
-        memcpy(words + place, symbol->bytes, symbol->count);
-        place += (symbol->count + 7) / 8;
-    }
+    for (int64_t index = 0; index < count; index++) place += write_type_words(words + place, types[index]);
     append_record_row(table, select_slot, words, size);
 }
 
@@ -3186,7 +3197,7 @@ static RARE Selection *add_selection_row(const int64_t *methods, int64_t count, 
 
 // Puts the slot whose name is in a text of a test into the record, one time, as its row without types: a type, a method in a list of calls, or a block of methods.
 // So a kept result of the test goes when a thing in the name gets another name. The row in the table has the address of the name as its methods. A type that the
-// run made has no slot, and its test runs at each request.
+// run made has no slot, and the row that says what it is stands for its name too.
 static void record_slot_name(char **table, int64_t slot, const Text *text) {
     if (!selection_record || slot > SLOT_LIMIT) return;
     const int64_t *name = (const int64_t *)text;
@@ -3197,7 +3208,7 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
     add_selection_row(name, 1, 0, NULL, NULL);
 }
 
-static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
+void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
 static const int64_t *get_kept_types(const int64_t *selected);
@@ -3654,7 +3665,7 @@ static void check_julia_fields(char **table, int64_t type, const Text *fields) {
 
 // Adds a name that is a value to the record of a test. No field has a name with a line end, so such a name needs no row.
 static void record_field_name(char **table, int64_t slot, int64_t type, const Text *name) {
-    if (type > SLOT_LIMIT || memchr(name->bytes, '\n', name->count)) return;
+    if (memchr(name->bytes, '\n', name->count)) return;
     if (name->count > LONGEST_FIELD_NAME) stop_full_record(table);
     int64_t words[2 + LONGEST_FIELD_NAME / 8 + 1] = {type, name->count};
     memcpy(words + 2, name->bytes, name->count);
@@ -3955,9 +3966,11 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK || find_julia_part((const TypeDescription *)table[type])->kind == VALUE_FUNCTION)
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
     const char *asked = table[type];
-    if (entry == (int64_t)asked)
+    if (entry == (int64_t)asked) {
+        has_unnamed = true;
         stop_field(table, "the language does not find the type of the field %s of %s, which leaves a type parameter open, because no text of the program names this type", name->bytes,
                    name_type(table, type));
+    }
     int64_t field_type = ((const int64_t *)entry)[1];
     if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
     const TypeDescription *description = (const TypeDescription *)table[field_type];
@@ -5595,6 +5608,59 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
     return first;
 }
 
+// The samples of the memory (`Samples.c`). A sample place is a number of taken bytes, and the value that goes over it is the sample. The distance from one place to the next one changes, from a half
+// of the step to one and a half of it. With equal distances, a loop whose values take a part of the step would give the same value each time. The distances are the same in each run.
+static struct {
+    int64_t step;                       // the middle distance in bytes, or 1 when each value is a sample
+    int64_t next;                       // the next place
+    int64_t rest;                       // between two runs: the bytes up to the next place
+    uint64_t random;
+    void (*take)(int64_t bytes);        // gets the bytes that a sample stands for
+} value_samples;
+
+static int64_t make_sample_distance(void) {
+    value_samples.random = value_samples.random * 6364136223846793005u + 1442695040888963407u;
+    return value_samples.step / 2 + (int64_t)((value_samples.random >> 33) % (uint64_t)value_samples.step);
+}
+
+// Takes a sample when the last value went over a place, and ends the room of the machine at the next place, so that the code calls the machine there.
+static void sample_value(char **table) {
+    Machine *run = get_machine(table);
+    const int64_t taken = count_memory(table);
+    int64_t bytes = 0;
+    if (value_samples.step == 1 && value_samples.next < taken) {
+        bytes = taken - value_samples.next;
+        value_samples.next = taken;
+    }
+    while (value_samples.next < taken) {
+        const int64_t distance = make_sample_distance();
+        value_samples.next += distance;
+        bytes += distance;
+    }
+    if (bytes > 0) value_samples.take(bytes);
+    if (run->next && run->end - run->next > value_samples.next - taken) run->end = run->next + (value_samples.next - taken);
+}
+
+// Says how the runs of this process take the samples of their values. Processes with other numbers for `random` have other places.
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes)) {
+    value_samples.step = step;
+    value_samples.random = random;
+    value_samples.take = take;
+    value_samples.rest = step > 1 ? make_sample_distance() : 0;
+}
+
+// Starts the samples of a run, at its start or in a new copy of its process. The distance to the first place goes on from the run before it, so many short runs have samples too.
+void start_value_samples(char **table) {
+    value_samples.next = count_memory(table) + value_samples.rest;
+    follow_taken_bytes = sample_value;
+}
+
+void end_value_samples(char **table) {
+    const int64_t rest = value_samples.next - count_memory(table);
+    value_samples.rest = rest > 0 ? rest : 0;
+    follow_taken_bytes = NULL;
+}
+
 // The `allocate` of a run of `call_function`. The code calls it when the room has no space for `size` bytes, and for each value when the
 // setting counts values.
 static char *allocate_in_pages(char **table, int64_t size) {
@@ -5607,6 +5673,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
         int64_t first = take_pages(table, (size + PAGE_SIZE - 1) / PAGE_SIZE, PAGE_LARGE_FIRST);
         memory.pages[first].used = size;
         memory.taken += size;
+        if (follow_taken_bytes) follow_taken_bytes(table);
         return get_page_start(first);
     } else {
         close_room(run);
@@ -5616,6 +5683,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
     }
     run->next = value + size;
     run->end = memory.values_between_searches ? run->next : memory.room_end;
+    if (follow_taken_bytes) follow_taken_bytes(table);
     return value;
 }
 

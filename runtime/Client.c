@@ -124,7 +124,12 @@ static void send_bytes(int connection, const void *bytes, size_t size) {
 }
 
 int run_client(int argument_count, char **arguments) {
-    if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
+    if (argument_count == 3 && strcmp(arguments[0], "save") == 0) arguments[2] = make_whole_path(arguments[2]);
+    if (argument_count >= 3 && strcmp(arguments[0], "write-seed") == 0) arguments[2] = make_whole_path(arguments[2]);
+    // `giulia profile <samples>`, where no name of a function stands behind the folder.
+    if (argument_count == 2 || (argument_count == 3 && strcmp(arguments[2], "--all") == 0)) {
+        if (strcmp(arguments[0], "profile") == 0) arguments[1] = make_whole_path(arguments[1]);
+    }
     if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
     if (argument_count > 1 && (strcmp(arguments[0], "load") == 0 || strcmp(arguments[0], "explain-fault") == 0)) arguments[1] = make_whole_path(arguments[1]);
     if (argument_count == 3 && strcmp(arguments[0], "branch-settings") == 0) make_setting_path_whole(&arguments[2]);

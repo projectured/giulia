@@ -134,6 +134,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
+| [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |
+| | `ConsoleLogger`, `SimpleLogger`, `NullLogger`, `AbstractLogger`, `LogLevel` with `Debug`, `Info`, `Warn`, `Error`, `BelowMinLevel` and `AboveMaxLevel` | the loggers and the levels of `Base.CoreLogging` |
+| | `min_enabled_level`, `shouldlog`, `handle_message`, `catch_exceptions` | the functions that a logger of a program extends |
 | [library/exception.gl](../../../library/library/exception.gl) | `CapturedException(exception, calls)` | an exception and the value of `catch_backtrace()`, to throw it later |
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
@@ -929,7 +932,7 @@ end
   No `catch` takes this end. A link and a `..` can name another place too.
 - **The folders above,** `/tmp` and `/`, exist for `stat` and its questions, such as `isdir`, and for `realpath`, so that `mkpath` and `cp` work.
 - **A test can write 1 GB,** and the write that comes above it ends the test. The folder can lie in the memory of the machine.
-- **A test that declares `outside_effect`** uses the files of the machine. It runs each time.
+- **A test that declares `outside_effect`** uses the files of the machine. Its result can be old then.
 
 ### The files of the machine in a test
 
@@ -949,6 +952,49 @@ end
   `realpath`, has a result for one folder.
 - **A read gives a copy of the file** at the time of its `open`. When another process changes the file while the test runs, the result has two answers for one question, and it holds for no later request.
 - **What ends the test:** a file in `/proc`, `/sys` or `/dev`, a pipe and a socket, because they give something else at each read, and more than 1 GB from all files that it reads.
+
+## The log
+
+A program writes a line of the log with `log_message`, and a logger decides what happens with it:
+
+```julia
+function read_settings(path::String)
+    if !isfile(path)
+        log_message(Warn, :Main, :settings, :settings_1, "settings.gl", 3) do
+            return ("the settings file is missing", (; path = path))
+        end
+    end
+end
+
+function main()::Int
+    with(LOG_PLACE => make_log_place()) do
+        read_settings("settings.toml")
+    end
+    return 0
+end
+```
+
+```
+┌ Warning: the settings file is missing
+│   path = "settings.toml"
+└ @ Main settings.gl:3
+```
+
+- **A line has** a level, the name of its module, its group, its own name, the name of the file and the number of the line. The `do` block gives the message and a tuple with the names and the values. **Nobody calls the block of a line that no logger takes,**
+  so such a line computes nothing. In Julia, `@warn "the settings file is missing" path` makes all this from its place in the text.
+- **`with_logger(work, logger)`** gives the lines of `work` to `logger`, also those of a task that starts in it.
+- **`global_logger()`** is the logger of the lines outside of each `with_logger`, and `global_logger(logger)` changes it and gives the one from before. **The start of the program gives it its place,** with `with(LOG_PLACE => make_log_place()) do`, because
+  Giulia has no variable of the whole program ([decision 295](../../design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). `LOG_PLACE` is the only value of the library that needs this, and Julia has neither the line nor the name.
+  So a test starts with its own place, and it can not change the logger of another test.
+- **Without the place,** each line goes to a `ConsoleLogger` on `stderr` from `Info` on, as in Julia. `global_logger(logger)` and a line with `maxlog` then throw an error that names the line to write, because there is nothing that could keep the change.
+- **`ConsoleLogger(stream, level)`** writes the text of Julia, with the keywords `right_justify` and `show_limited`. A value `maxlog = 3` of a line says how often this line comes. An exception has the text of its `showerror`, and `exception = (exception, catch_backtrace())` adds the calls.
+- **`SimpleLogger(stream, level)`** writes each value as `print` does, and the place of each line. An exception in the code of a line leaves the call.
+- **An own logger** is a struct below `AbstractLogger` with methods of `min_enabled_level`, `shouldlog` and `handle_message`. The values of a line are the keywords of `handle_message`. A method that asks another logger, as `min_enabled_level(logger.previous)`, needs its result type
+  `::LogLevel` or `::Bool`.
+- **An exception in the code of a line** becomes a line of the level `Error`, and the program goes on. When `catch_exceptions(logger)` is `false`, the exception leaves the call.
+- **A test can write lines** without a `declares`, because a text for `stderr` is no effect of a test.
+- **What is different:** a list, a dictionary, a set, a `Char` and a function have the print of `show`, where Julia writes them as its REPL does. A long text is whole, where Julia leaves out its middle. The text has no colors, and a path stays as it is, where Julia writes `~` for the home folder.
+- **What is missing:** `disable_logging`, the keyword `meta_formatter`, the variable `JULIA_DEBUG`, and `+` and `-` of a level. A level compares with a level, and not with a number.
 
 ## A program takes the library
 
@@ -1040,6 +1086,8 @@ that all have one hash has a limit of time.
 
 [RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
 fields, of the items, of the sum and of parts of the range, the prints and the texts of the exceptions.
+
+[LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
 
 [OwnCollectionTest.jl](../../../test/OwnCollectionTest.jl) and [OwnEntryTest.jl](../../../test/OwnEntryTest.jl) compare a dictionary and a set of the program with stock Julia. The first one has `==`, `isequal` and `hash` in both orders, with a `Dict`, with
 an `IdDict`, in another dictionary, as a key, with a NaN and with open values. The second one has the loops, the reads and the copies.

@@ -87,11 +87,11 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 return read_open([1, 2], 1) == 1
             end
             """
-        # The input of each edit, with the count of the tests that pass, and the counts of `find_edit_counts`. A test that ended because the language lacks an operation runs again in each edit
-        # of a method that its call can select.
-        edits = [("isless(a::Tuple, b::Tuple)\n    return length(a) == 2", 3, (4, 4)), (":<(a::Tuple, b::Tuple)\n    return length(a) == 2", 4, (3, 3)),
-                 (":<(a::Tuple, b::Tuple)\n    return length(a) == 3", 3, (2, 3)), ("isless(a::String, b::String)\n    return ncodeunits(a) == 1", 4, (3, 2)),
-                 ("isless(a::String, b::String)\n    return ncodeunits(a) == 2", 3, (2, 2)), ("getindex(items::Vector{Int}, places::Vector{Int})\n    return [items[places[1]]]", 4, (3, 1)),
+        # The input of each edit, with the count of the tests that pass, and the counts of `find_edit_counts`. Each edit runs one test: the one whose call takes the method. The result of a test that
+        # ended because the language lacks an operation stays until then.
+        edits = [("isless(a::Tuple, b::Tuple)\n    return length(a) == 2", 3, (2, 1)), (":<(a::Tuple, b::Tuple)\n    return length(a) == 2", 4, (5, 1)),
+                 (":<(a::Tuple, b::Tuple)\n    return length(a) == 3", 3, (2, 1)), ("isless(a::String, b::String)\n    return ncodeunits(a) == 1", 4, (3, 1)),
+                 ("isless(a::String, b::String)\n    return ncodeunits(a) == 2", 3, (2, 1)), ("getindex(items::Vector{Int}, places::Vector{Int})\n    return [items[places[1]]]", 4, (3, 1)),
                  ("getindex(items::Vector{Int}, places::Vector{Int})\n    return Int[]", 3, (2, 1))]
         with_both_servers() do ask
             is_missing(answer) = contains(answer, "\"slot\": \"test_known()\", \"line\": 2, \"message\": \"`isless` needs two numbers or two characters")
@@ -962,9 +962,9 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 problem = ask("explain", name)
                 @test all(part -> contains(problem, part), parts) && !contains(problem, "::(")
             end
-            # The three tests that ran the method run again, and so do the two that stop, whose results no store keeps. A report names the first difference.
+            # The three tests that ran the method run again, and the results of the two others that stop stay. A report names the first difference.
             answer = set("function (below::Below)(value::Int, factor::Int = 3)\n    return value * factor < below.bound\nend")
-            @test find_edit_counts(answer)[2] == 5
+            @test find_edit_counts(answer)[2] == 3
             @test get_outcome.(answer, ["test_known", "test_above", "test_outside"]) == ["failed", "failed", "failed"]
             @test contains(ask("explain", "test_known"), "Below(5, ")
             # A method with fewer types does not win, so it changes no selection of a test. A test that can meet a value of the struct compiles its new entry.
