@@ -862,7 +862,6 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
 
     @testset "the programs use each function that Julia has" begin
         names = unique(String(m.captures[1]) for m in eachmatch(r"^(?:mutable )?(?:function|struct) (?:Base\.)?([\w!]+)"m, TASK_LIBRARY))
-        # `SocketTest` compares the print of an `EOFError`.
         names = filter(name -> isdefined(Base, Symbol(name)) && name != "showerror", names)
         @test length(names) == 25
         @test filter(name -> !occursin(Regex("\\b$name(?!\\w)"), LOCK_PLAY * CHANNEL_PLAY * TIMER_TEXT), names) == []

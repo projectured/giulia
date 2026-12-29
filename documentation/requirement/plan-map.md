@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-28, 23:37. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-29, 10:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 40 open plans in the pictures have 227 steps: 96 are done and on `main`, and 131 are open. The port of the editor is a
+The 40 open plans in the pictures have 227 steps: 97 are done and on `main`, and 130 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -18,12 +18,11 @@ picture does not show which other plan.
 ## What can start now
 
 The JSON editor is done since 2026-12-27: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia, and a person tested it in a real window. The owner decided that it gets no new
-feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-28, 558 of 656 test sets of the kernel pass, 1,334 of 1,485 of the platform, and 394 of 591 of the 16 formats. With two branches that land next, it is 1,352 of the platform. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
+feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 601 of 657 test sets of the kernel pass, and on 2026-12-28, 1,359 of 1,485 of the platform and 394 of 591 of the 16 formats. A new count of the platform and the formats runs on 2026-12-29. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
 
 | Step | Plan |
 | --- | --- |
-| the measurement for new code in an executable, as with `eval` in Julia: the compiler goes into the JSON editor and into the whole editor, and both run 100 formulas. The owner decided that it starts on 2026-12-29 | [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), step 1 |
-| the measurement of the options for the machine code: what direct calls, the facts and the missing checks give, in the compiler and in the server. The words `requires` and `provides` in the source of the compiler can start beside it | [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md), steps 1, 2, 4 and 5 |
+| the measurement of the options for the machine code: what direct calls, the facts and the missing checks give, in the compiler and in the server | [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md), steps 1, 2 and 5 |
 | a struct takes a number as a type parameter, such as `Point{2,Int}` | [a matrix is a type of the library](../../plan/pending/a-matrix-is-a-type-of-the-library.md), step 1 |
 | the size of three executables becomes a measure, and the answer of `giulia build` says how many methods it left out | [an executable has only the methods that its values can reach](../../plan/pending/an-executable-has-only-the-methods-that-its-values-can-reach.md), step 3 |
 | each night, a run counts the checks of Julia that pass with the text of Julia, and compares the number with that of the night before | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md), step 3 |
@@ -194,7 +193,7 @@ those of `main`.
 | on `main` | outside of the pictures | Done: ten more repairs of faults with one new seed, such as a wrong `x ^ 2` near zero, a print of a union, and a store that a new `giulia` makes ready again. |
 | `exact-codes-for-each-method` | B5 | The owner decided on 2026-12-28 that each method gets exact machine code without a mark in the text, as in Julia. A trial with the JSON editor: a draw needs 11 % fewer instructions and a key 8 % fewer, and the file is not larger. With the whole ProjecturEd, a key needs 8 % and a draw 11 % fewer instructions, and the first check needs 10 % more time. The branch is in work. |
 | `store-without-order` | Shared answers 2 | Built on the branch, and the owner approved the land: two preparations for a check with threads. The store has the same rows in each order of the work, and a check has an object of its own for what a thread needs. |
-| `macro-forms-next` | Macros 2, A5 | Built on the branch, and the owner approved the land: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`. No macro runs yet. It also brings a faster search for the row of a call (`selection-rows`): 16 % fewer cycles in three slow test sets of the editor. It also holds `String(bytes)`, `IOBuffer(text)` and the other functions for bytes. It lands after `functions-and-keywords`. |
+| on `main` | Macros 2, A5 | Done: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`. No macro runs yet. It also brings a faster search for the row of a call (`selection-rows`): 16 % fewer cycles in three slow test sets of the editor. It also holds `String(bytes)`, `IOBuffer(text)` and the other functions for bytes. |
 | `lists-in-brackets` | A4 | Built on the branch, and the owner approved the land: `[f(x) for x in items if …]` makes a list as in Julia. `nameof(typeof(f))` and the log of Julia land with it, on the branches `names-of-function-types` and `library-log`. |
 | `library-log` | A5 | Built on the branch: the log of Julia with its levels, `ConsoleLogger`, `global_logger` and `with_logger`. The macros `@info` and `@warn` come after the macros of the language. The owner approved the land. |
 | `tests-after-a-change` | outside of the pictures | Built on the branch, and the owner approved the land: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |

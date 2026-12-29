@@ -138,6 +138,18 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
 
                 const LIMIT = 3
 
+                struct Room
+                    count::Int
+
+                    function Room(count::Int)
+                        return new(count)
+                    end
+
+                    function Room(is_open::Bool)
+                        return new(1)
+                    end
+                end
+
                 function f(x::Int)
                     return x + LIMIT
                 end
@@ -157,10 +169,12 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             short_number(name) = something(match(Regex("\\b$name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)))[1]
             digits(name) = join(Char(character - '₀' + '0') for character in short_number(name))
             line_starts = Dict("f(Int)" => digits("f") * "(Int)", "f(Bool)" => digits("f") * "(Bool)", "g(Int)" => digits("g") * "(Int)", "g" => digits("g"), "Box" => digits("Box"),
-                               "Box(Bool)" => digits("Box") * "(Bool)", "size" => digits("size"), "LIMIT" => digits("LIMIT"), "main.gl" => match(r"^(\d+) \S+ main\.gl$"m, read(path, String))[1])
+                               "Box(Bool)" => digits("Box") * "(Bool)", "Room(Int)" => digits("Room") * "(Int)",
+                               "Room(Bool)" => digits("Room") * "(Bool)", "size" => digits("size"), "LIMIT" => digits("LIMIT"), "main.gl" => match(r"^(\d+) \S+ main\.gl$"m, read(path, String))[1])
             find_long_number(name) = match(Regex("^\\Q$(line_starts[name])\\E (\\S+)", "m"), read(path, String))[1]
             pairs = [("f(Int)", "f(Bool)"), ("f(Int)", "g(Int)"), ("f(Int)", "size"), ("g", "size"), ("LIMIT", "size"), ("Box", "size"), ("Box", "g"), ("Box(Bool)", "size"),
-                     ("Box(Bool)", "f(Bool)"), ("Box", "Box(Bool)"), ("main.gl", "f(Int)"), ("main.gl", "Box"), ("main.gl", "size"), ("LIMIT", "g")]
+                     ("Box(Bool)", "f(Bool)"), ("Box", "Box(Bool)"), ("main.gl", "f(Int)"), ("main.gl", "Box"), ("main.gl", "size"), ("LIMIT", "g"),
+                     ("Room(Int)", "Room(Bool)"), ("Room(Int)", "f(Int)"), ("Room(Bool)", "size")]
             for (first_name, second_name) in pairs
                 first_number, second_number = find_long_number(first_name), find_long_number(second_name)
                 write(path, replace(read(path, String), first_number => second_number, second_number => first_number)), write_hash(folder), commit_folder(folder, "$first_name and $second_name")

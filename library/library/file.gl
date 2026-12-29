@@ -163,7 +163,7 @@ function throw_file_error₆₇₈₈(call::String, result::Int, path::String, o
     throw(make_file_error(call, result))
 end
 
-function make_file_error₉₀₀₂(call::String, result::Int)::IOError
+function make_file_error₉₀₀₄(call::String, result::Int)::IOError
     return IOError(string(call, ": ", describe_error(-result)), Int32(result))
 end
 
