@@ -95,7 +95,11 @@ end
 
 # The same with a file for the log of the server.
 function start_test_server_with_log(errors::Int)::TestServer
-    server = make_test_server()
+    return start_server_process(make_test_server(), errors)
+end
+
+# Start the process of a server that `make_test_server` made. It has the environment of the test.
+function start_server_process(server::TestServer, errors::Int)::TestServer
     ccall((:alarm, LIBC), UInt32, (UInt32,), UInt32(SERVER_TEST_LIMIT))
     outputs = make_pipe()
     process = copy_process()
@@ -150,7 +154,8 @@ function open_test_store(server::TestServer)::Store
     return store
 end
 
-# The answer of a request with its words and its input, as a new connection of an agent gets it.
+# The answer of a request with its words and its input, as a new connection of an agent gets it. A lock that lasts until the end of the process of a request, such as that of
+# `delete-branch`, lasts here until the end of the test.
 function send_request(server::TestServer, words::Vector{String}, input::String)::Answer
     if server.process == 0
         store = open_test_store(server)

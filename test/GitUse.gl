@@ -1,0 +1,265 @@
+# The helpers of the tests with git: a repository beside the program of a store, what the commits of the store must have, another writer, and a `git` with faults.
+
+# Set a variable of the environment of this process, and of all programs that it starts later.
+function set_environment(name::String, value::String)
+    ccall((:setenv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), name, value, Int32(1))
+end
+
+# Run git in a folder, and return what it writes without the last line end.
+function run_git(folder::String, words::Vector{String})::String
+    command = ["git", "-C", folder]
+    for word in words
+        push!(command, word)
+    end
+    ended = run_program(command, UInt8[])
+    if ended.code != 0
+        error(combine_texts(["git ", join_texts(words, " "), ": ", ended.message]))
+    end
+    size = ncodeunits(ended.output)
+    if size > 0 && get_byte(ended.output, size) == 10
+        return get_text_part(ended.output, 1, size - 1)
+    end
+    return ended.output
+end
+
+# Make an empty repository without a folder of files in the folder of a test, whose person for git is Bob. Return its path.
+function make_repository(server::TestServer)::String
+    settings = combine_texts([server.folder, "/git-settings"])
+    write_file(settings, "[user]\nname = Bob Miller\nemail = bob@example.com\n")
+    set_environment("GIT_CONFIG_GLOBAL", settings)
+    set_environment("GIT_CONFIG_SYSTEM", "/dev/null")
+    repository = combine_texts([server.folder, "/shop.git"])
+    run_git(server.folder, ["init", "-q", "--bare", "-b", "main", repository])
+    return repository
+end
+
+# The setting with which a branch of the store writes its files into the folder `program` of the branch `main`.
+function make_git_setting(repository::String)::String
+    return combine_texts(["git=", repository, ":main:program"])
+end
+
+# The answer of a request that must be a good one.
+function ask_good(server::TestServer, words::Vector{String}, input::String)::String
+    answer = send_request(server, words, input)
+    if !answer.is_good
+        error(combine_texts([join_texts(words, " "), ": ", answer.text]))
+    end
+    return answer.text
+end
+
+# The answer of a command that changes a branch, which must have no error.
+function change_good(server::TestServer, branch::String, command::String, words::Vector{String}, input::String)::String
+    answer = change_branch(server, branch, command, words, input)
+    if !answer.is_good || !has_text_part(answer.text, "\"errors\": []")
+        error(combine_texts([command, " ", branch, ": ", answer.text]))
+    end
+    return answer.text
+end
+
+# Let the branch `main` of a repository follow the branch `main` of a server.
+function follow_main(server::TestServer, repository::String)
+    ask_good(server, ["branch-settings", "main", make_git_setting(repository)], "")
+end
+
+function read_newest_commit(repository::String)::String
+    return run_git(repository, ["rev-parse", "refs/heads/main"])
+end
+
+# The commit in the answer of a move, or "" when the move made none.
+function read_commit(answer::String)::String
+    return list_field_values(answer, "commit")
+end
+
+# A file that another writer commits.
+struct OtherFile
+    path::String
+    text::String
+end
+
+# Let another writer commit files to the branch, without a folder. Return the commit.
+function commit_other(repository::String, files::Vector{OtherFile})::String
+    parts = ["commit refs/heads/main\ncommitter Eve <eve> 1800000000 +0000\ndata 6\nother\n\nfrom refs/heads/main^0\n"]
+    for file in files
+        push!(parts, combine_texts(["M 100644 inline ", file.path, "\ndata ", make_number_text(ncodeunits(file.text)), "\n", file.text, "\n"]))
+    end
+    input = UInt8[]
+    append_text!(input, combine_texts(parts))
+    ended = run_program(["git", "-C", repository, "fast-import", "--quiet"], input)
+    if ended.code != 0
+        error(combine_texts(["the other writer makes no commit: ", ended.message]))
+    end
+    return read_newest_commit(repository)
+end
+
+# Write the files of a branch with `giulia save` into a new folder, and return its path.
+function save_branch(server::TestServer, branch::String, name::String)::String
+    folder = combine_texts([server.folder, "/", name])
+    ask_good(server, ["save", branch, folder], "")
+    return folder
+end
+
+# The files of a folder and of its folders, with their paths from this folder on.
+function list_files_below(folder::String, start::String)::Vector{OtherFile}
+    files = OtherFile[]
+    for entry in list_folder(folder)
+        path = combine_texts([folder, "/", entry.name])
+        if entry.is_folder
+            for file in list_files_below(path, combine_texts([start, entry.name, "/"]))
+                push!(files, file)
+            end
+        else
+            push!(files, OtherFile(combine_texts([start, entry.name]), read_file(path)))
+        end
+    end
+    return files
+end
+
+# Let another writer commit the program of a branch of the store.
+function commit_program(server::TestServer, repository::String, branch::String, name::String)::String
+    return commit_other(repository, list_files_below(save_branch(server, branch, name), "program/"))
+end
+
+# The number that git gives to a folder with these files, as a commit would have it.
+function find_folder_id(server::TestServer, repository::String, folder::String)::String
+    set_environment("GIT_INDEX_FILE", combine_texts([folder, "-index"]))
+    git_folder = combine_texts(["--git-dir=", repository])
+    run_git(folder, [git_folder, "--work-tree=.", "add", "-A", "."])
+    id = run_git(folder, [git_folder, "write-tree"])
+    ccall((:unsetenv, LIBC), Int32, (Ptr{UInt8},), "GIT_INDEX_FILE")
+    return id
+end
+
+# Check that the newest commit has the same files as `giulia save` writes for the branch `main` into a new folder with some name.
+function check_newest_files(server::TestServer, repository::String, name::String)::Bool
+    id = find_folder_id(server, repository, save_branch(server, "main", name))
+    found = run_git(repository, ["rev-parse", "main:program"])
+    if id != found
+        error(combine_texts(["the files of the commit:\n", run_git(repository, ["ls-tree", "-r", found]), "\nand of the branch:\n", run_git(repository, ["ls-tree", "-r", id])]))
+    end
+    return true
+end
+
+# A commit that the store made.
+struct MadeCommit
+    id::String
+    program::Int
+    author::String
+    message::String
+end
+
+# The parts of a text between a byte.
+function cut_at_byte(text::String, byte::Int)::Vector{String}
+    parts = String[]
+    first = 1
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == byte
+            push!(parts, get_text_part(text, first, place - 1))
+            first = place + 1
+        end
+    end
+    push!(parts, get_text_part(text, first, ncodeunits(text)))
+    return parts
+end
+
+# The program that the store has for a commit. A commit with two programs, or with none, is a fault.
+function read_commit_program(store::Store, commit::String)::Int
+    rows = combine_texts([" FROM commits WHERE id = '", commit, "'"])
+    if read_first_number(store.database, combine_texts(["SELECT COUNT(*)", rows])) != 1
+        error(combine_texts(["the store has not one program for the commit ", commit]))
+    end
+    return read_first_number(store.database, combine_texts(["SELECT program", rows]))
+end
+
+# The commits that the store made, from the first one on. A commit outside of the line of the first parents is a fault, because the store then made its entry again.
+function read_made_commits(server::TestServer, repository::String)::Vector{MadeCommit}
+    store = open_test_store(server)
+    commits = MadeCommit[]
+    for text in cut_at_byte(run_git(repository, ["log", "--first-parent", "--reverse", "--format=%H%x02%an <%ae>%x02%cn%x02%B%x01", "main"]), 1)
+        parts = cut_at_byte(text, 2)
+        if length(parts) == 4 && parts[3] == "Giulia"
+            id = remove_spaces(parts[1])
+            push!(commits, MadeCommit(id, read_commit_program(store, id), parts[2], parts[4]))
+        end
+    end
+    disconnect_store!(store)
+    count = 0
+    for name in split_lines(run_git(repository, ["log", "--format=%cn", "main"]))
+        if name == "Giulia"
+            count = count + 1
+        end
+    end
+    if count != length(commits)
+        error(combine_texts(["the store made ", make_number_text(count), " commits, and ", make_number_text(length(commits)), " of them are the history of the branch"]))
+    end
+    return commits
+end
+
+# The first line of the message of each commit of the store, one in a line.
+function list_made_subjects(server::TestServer, repository::String)::String
+    subjects = String[]
+    for commit in read_made_commits(server, repository)
+        push!(subjects, cut_at_byte(commit.message, 10)[1])
+    end
+    return join_texts(subjects, "\n")
+end
+
+# Check that the store made one commit for each answer of a move, after the first commit, in the order of the answers.
+function check_commits_of_answers(server::TestServer, repository::String, answers::Vector{String})::Bool
+    commits = read_made_commits(server, repository)
+    if length(commits) != length(answers) + 1
+        error(combine_texts(["the store made ", make_number_text(length(commits)), " commits for ", make_number_text(length(answers)), " answers"]))
+    end
+    for place in 1:length(answers)
+        commit = commits[place + 1]
+        check_text(read_commit(answers[place]), commit.id)
+        check_text(make_number_text(read_number_field(answers[place], "program")), make_number_text(commit.program))
+    end
+    return true
+end
+
+function count_waiting(server::TestServer)::Int
+    store = open_test_store(server)
+    count = read_first_number(store.database, "SELECT COUNT(*) FROM waiting_commits")
+    disconnect_store!(store)
+    return count
+end
+
+# The `git` of the tests with faults. When the file with the fault has a line, the next text for git gets this fault.
+#   cut <size>      git gets only the first bytes of the text
+#   other <path>    another writer makes a commit with this file just before git reads the text
+#   keep            git has the commits, and it does not end while there is a file with the ending `-kept`, which it makes
+const GIT_WITH_FAULTS = """
+#!/bin/sh
+case "\$*" in
+*fast-import*) ;;
+*) exec "\$REAL_GIT" "\$@";;
+esac
+read -r fault value < "\$GIT_FAULT" 2> /dev/null || exec "\$REAL_GIT" "\$@"
+: > "\$GIT_FAULT"
+case \$fault in
+cut) head -c "\$value" | "\$REAL_GIT" "\$@";;
+other)
+    printf 'commit refs/heads/main\\ncommitter Eve <eve> 1800000000 +0000\\ndata 6\\nother\\n\\nfrom refs/heads/main^0\\nM 100644 inline %s\\ndata 2\\nx\\n\\n' "\$value" | "\$REAL_GIT" -C "\$2" fast-import --quiet
+    exec "\$REAL_GIT" "\$@";;
+keep)
+    "\$REAL_GIT" "\$@"
+    : > "\$GIT_FAULT-kept"
+    while [ -e "\$GIT_FAULT-kept" ]; do sleep 0.01; done;;
+esac
+"""
+
+# Let this process and all that it starts use the `git` with faults. Return the path of the file that takes a fault.
+function use_git_with_faults(server::TestServer)::String
+    found = run_program(["/bin/sh", "-c", "command -v git"], UInt8[])
+    set_environment("REAL_GIT", remove_spaces(found.output))
+    fault = combine_texts([server.folder, "/git-fault"])
+    write_file(fault, "")
+    set_environment("GIT_FAULT", fault)
+    programs = combine_texts([server.folder, "/programs"])
+    make_folder(programs)
+    program = combine_texts([programs, "/git"])
+    write_file(program, GIT_WITH_FAULTS)
+    allow_running(program)
+    set_environment("PATH", combine_texts([programs, ":", get_environment("PATH")]))
+    return fault
+end

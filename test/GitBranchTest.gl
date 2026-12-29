@@ -1,0 +1,433 @@
+# A git branch that follows a branch of the store: a commit for each move, the commits of other writers, and faults of git and of the server.
+
+# Each move of a branch makes a commit with its author, its text and its program.
+function test_commit_of_each_move()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    change_good(server, "main", "set", ["main.gl"], "const A = 1")
+    check_parts(ask_server(server, ["branches"]), ["\"program\": 2, \"settings\": {}, \"tests\""])
+    follow_main(server, repository)
+    answers = [change_good(server, "main", "set", String[], "const B = 2"),
+               change_good(server, "main", "set", ["main.gl", "--whole"], "const A = 1\n\nconst B = 3\n"),
+               change_good(server, "main", "rename", ["B", "C", "--message", "a better name\n\nThe old one said nothing.\n"], ""),
+               change_good(server, "main", "move", ["C", "other.gl"], ""),
+               change_good(server, "main", "set", String[], "function use()\n return A\nend"),
+               change_good(server, "main", "bind", ["A", "C"], ""),
+               change_good(server, "main", "delete", ["A"], "")]
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_good(server, "agent", "set", String[], "const D = 4")
+    push!(answers, ask_good(server, ["merge", "agent", "main"], ""))
+    change_good(server, "agent", "set", String[], "const D = 5\nconst E = 5")
+    push!(answers, change_good(server, "main", "set", String[], "const F = 6"))
+    push!(answers, ask_good(server, ["merge", "agent", "main", "--only", "E", "--message", "only E"], ""))
+    push!(answers, ask_good(server, ["merge", "agent", "main"], ""))
+    check_commits_of_answers(server, repository, answers)
+    messages = String[]
+    for commit in read_made_commits(server, repository)
+        check_text(commit.author, "Bob Miller <bob@example.com>")
+        push!(messages, commit.message)
+    end
+    check_text(join_texts(messages, "---\n"), join_texts(["the program of the branch main\n", "set: B\n\nchanged: B\n", "set: B\n\nchanged: B\n",
+        "a better name\n\nThe old one said nothing.\n\nchanged: B to C\n", "move: C, other.gl\n\nchanged: C, other.gl\n", "set: use()\n\nchanged: use()\n",
+        "bind: use()\n\nchanged: use()\n", "delete: A\n\nremoved: A\n", "merge agent: D\n\nfrom: agent\nchanged: D\n", "set: F\n\nchanged: F\n",
+        "only E\n\nfrom: agent\nchanged: E\n", "merge agent: D\n\nfrom: agent\nchanged: D\n"], "---\n"))
+    check_newest_files(server, repository, "saved")
+    end_test_server(server)
+    return true
+end
+
+# An edit that changes nothing makes no commit, and a branch without a git branch has none.
+function test_edit_without_commit()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    commit = read_commit(change_good(server, "main", "set", String[], "const A = 1"))
+    check_text(read_newest_commit(repository), commit)
+    check_text(read_commit(change_good(server, "main", "set", String[], "const A = 1")), "")
+    ask_good(server, ["branch", "agent", "main"], "")
+    check_text(read_commit(change_good(server, "agent", "set", String[], "const A = 2")), "")
+    check_text(read_newest_commit(repository), commit)
+    check_parts(ask_server(server, ["branches"]), [combine_texts(["\"commit\": \"", commit, "\", \"tests\""])])
+    end_test_server(server)
+    return true
+end
+
+# The store knows the program of each of its commits, and another store reads the whole history.
+function test_history_in_other_store()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    for value in 1:5
+        change_good(server, "main", "set", String[], combine_texts(["const A = ", make_number_text(value)]))
+    end
+    clone = combine_texts([server.folder, "/clone"])
+    run_git(server.folder, ["clone", "-q", repository, clone])
+    program_folder = combine_texts([clone, "/program"])
+    for commit in read_made_commits(server, repository)
+        branch = combine_texts(["old-", make_number_text(commit.program)])
+        answer = ask_good(server, ["load", program_folder, branch, commit.id], "")
+        check_text(make_number_text(read_number_field(answer, "program")), make_number_text(commit.program))
+    end
+    # The new server is in a folder of its own, which is the working folder from now on.
+    other = make_test_server()
+    check_parts(ask_good(other, ["load", program_folder, "main"], ""), ["\"commits\": 6, \"errors\": []"])
+    end_test_server(other)
+    end_test_server(server)
+    return true
+end
+
+# The commit of a merge of some definitions has the file `origins`, which names the program that they come from.
+function test_origins_of_small_merge()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    change_good(server, "main", "set", String[], "const A = 1\nconst B = 1")
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_good(server, "agent", "set", String[], "const A = 2\nconst B = 2")
+    hash = remove_spaces(read_file(combine_texts([save_branch(server, "agent", "agent"), "/hash"])))
+    ask_good(server, ["merge", "agent", "main", "--only", "A"], "")
+    check_newest_files(server, repository, "first")
+    origins = run_git(repository, ["show", "main:program/origins"])
+    lines = split_lines(origins)
+    for line in lines
+        if !ends_with(line, combine_texts([" ", hash]))
+            error(combine_texts(["the file `origins` has a line without the source: ", line]))
+        end
+    end
+    # The next commit keeps the file, and a merge of the whole branch takes it away.
+    change_good(server, "main", "set", String[], "const C = 1")
+    check_text(run_git(repository, ["show", "main:program/origins"]), origins)
+    ask_good(server, ["merge", "agent", "main"], "")
+    check_newest_files(server, repository, "second")
+    check_text(run_git(repository, ["ls-tree", "--name-only", "main", "program/origins"]), "")
+    # A commit of another writer that changes only this file is a change of the program. The server does not write over it.
+    other = commit_other(repository, [OtherFile("program/origins", origins)])
+    answer = change_good(server, "main", "set", String[], "const C = 2")
+    check_parts(answer, [combine_texts(["has the commit ", other, " of another writer"])])
+    check_text(read_newest_commit(repository), other)
+    end_test_server(server)
+    return length(lines) > 0
+end
+
+# Some agents edit one branch at the same time. Each edit gets its own commit, in the order of the programs.
+function test_agents_with_one_git_branch()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    server = start_server_process(server, make_memory_file())
+    agents = StartedProgram[]
+    for agent in 1:16
+        number = make_number_text(agent)
+        words = ["set", "main", "--from", "1", combine_texts(["agent", number, ".gl"]), "--message", combine_texts(["agent ", number])]
+        started = start_program(make_command(server, words))
+        write_text(started.input, combine_texts(["const AGENT", number, " = ", number]))
+        # The program sends its request at the end of its input.
+        close_file(started.input)
+        push!(agents, started)
+    end
+    answers = String[]
+    for program in 2:17
+        push!(answers, "")
+    end
+    subjects = ["the program of the branch main"]
+    for program in 2:17
+        push!(subjects, "")
+    end
+    for agent in 1:16
+        started = agents[agent]
+        answer = read_to_end(started.output)
+        close_file(started.output)
+        if wait_for_process(started.process) != 0
+            error(combine_texts(["the edit of an agent failed: ", answer]))
+        end
+        program = read_number_field(answer, "program")
+        answers[program - 1] = answer
+        subjects[program] = combine_texts(["agent ", make_number_text(agent)])
+    end
+    check_commits_of_answers(server, repository, answers)
+    check_text(list_made_subjects(server, repository), join_texts(subjects, "\n"))
+    check_text(make_number_text(length(split_lines(run_git(repository, ["ls-tree", "--name-only", "main:program"])))), "18")
+    end_test_server(server)
+    return true
+end
+
+# A commit without a file of the program: the store goes on from it, and `load` knows it.
+function test_other_commit_outside_of_program()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    fault = use_git_with_faults(server)
+    follow_main(server, repository)
+    change_good(server, "main", "set", ["a.gl"], "const A = 1")
+    other = commit_other(repository, [OtherFile("README.md", "hi"), OtherFile("program/.hidden/x.gl", "no program")])
+    commit = read_commit(change_good(server, "main", "set", String[], "const A = 2"))
+    check_text(run_git(repository, ["rev-parse", combine_texts([commit, "^"])]), other)
+    check_text(run_git(repository, ["show", "main:README.md"]), "hi")
+    clone = combine_texts([server.folder, "/clone"])
+    run_git(server.folder, ["clone", "-q", repository, clone])
+    loaded = ask_good(server, ["load", combine_texts([clone, "/program"]), "readme", other], "")
+    check_text(make_number_text(read_number_field(loaded, "program")), "2")
+    # The same at the moment when the store writes.
+    write_file(fault, "other notes.txt\n")
+    check_text(read_commit(change_good(server, "main", "set", String[], "const A = 3")), read_newest_commit(repository))
+    check_text(run_git(repository, ["log", "-1", "--format=%an", "main^"]), "Eve")
+    end_test_server(server)
+    return true
+end
+
+# Bring the newest program of the other writer into the store with a clone, and merge it into `main`. Return the answer of the merge.
+function bring_in_other_program(server::TestServer, repository::String, branch::String)::String
+    clone = combine_texts([server.folder, "/clone-", branch])
+    run_git(server.folder, ["clone", "-q", repository, clone])
+    ask_good(server, ["load", combine_texts([clone, "/program"]), branch], "")
+    return ask_good(server, ["merge", branch, "main"], "")
+end
+
+# A change of the program in git stops the commits, and not the moves. After a merge, the edits of both are in git. One text for git has all commits with the merge, although each other
+# text has at most 50.
+function test_program_of_other_writer()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    change_good(server, "main", "set", ["a.gl"], "const A = 3")
+    ask_good(server, ["branch", "other", "main"], "")
+    change_good(server, "other", "set", ["b.gl"], "const B = 1")
+    other = commit_program(server, repository, "other", "others")
+    check_parts(change_good(server, "main", "set", String[], "const A = 4"),
+                [combine_texts(["\"waiting_commits\": {\"count\": 1, \"reason\": \"the branch main of ", repository, " has the commit ", other, " of another writer"])])
+    check_parts(change_good(server, "main", "set", String[], "const A = 5"), ["\"waiting_commits\": {\"count\": 2,"])
+    check_text(read_newest_commit(repository), other)
+    check_parts(ask_server(server, ["branches"]), ["\"waiting_commits\": {\"count\": 2,"])
+    check_parts(ask_server(server, ["delete-branch", "main"]), ["2 commits of the branch main are not in git yet"])
+    for value in 6:56
+        change_good(server, "main", "set", String[], combine_texts(["const A = ", make_number_text(value)]))
+    end
+    # `collect` keeps the programs of the commits that wait.
+    ask_good(server, ["collect"], "")
+    merge = read_commit(bring_in_other_program(server, repository, "theirs"))
+    check_text(merge, read_newest_commit(repository))
+    check_text(run_git(repository, ["rev-parse", "main^2"]), other)
+    check_text(run_git(repository, ["log", "--format=%s", "--first-parent", "-3", "main"]), "merge theirs: B, b.gl\nset: A\nset: A")
+    check_text(run_git(repository, ["rev-parse", "main:program/b.gl"]), run_git(repository, ["rev-parse", combine_texts([other, ":program/b.gl"])]))
+    check_text(make_number_text(length(read_made_commits(server, repository))), "56")
+    end_test_server(server)
+    return true
+end
+
+# Another writer changes the program so that it is none. When git takes this back, the store knows the commit and goes on from it, without a merge of git.
+function test_other_change_that_goes_back()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    change_good(server, "main", "set", ["a.gl"], "const A = 1")
+    good_hash = run_git(repository, ["show", "main:program/hash"])
+    commit_other(repository, [OtherFile("program/hash", "no hash\n")])
+    check_parts(change_good(server, "main", "set", String[], "const A = 2"), ["\"waiting_commits\": {\"count\": 1,"])
+    back = commit_other(repository, [OtherFile("program/hash", combine_texts([good_hash, "\n"]))])
+    answer = bring_in_other_program(server, repository, "back")
+    if has_text_part(answer, "waiting_commits")
+        error(answer)
+    end
+    check_text(run_git(repository, ["rev-parse", "main^"]), back)
+    check_text(make_number_text(count_waiting(server)), "0")
+    store = open_test_store(server)
+    kept = read_first_number(store.database, "SELECT COUNT(*) FROM kept")
+    disconnect_store!(store)
+    check_text(make_number_text(kept), "0")
+    end_test_server(server)
+    return true
+end
+
+# A text for git that ends too early: git makes no commit, and the commit waits for the next move.
+function test_git_text_without_end()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    fault = use_git_with_faults(server)
+    follow_main(server, repository)
+    first = read_newest_commit(repository)
+    for size in [20, 150, 300]
+        write_file(fault, combine_texts(["cut ", make_number_text(size), "\n"]))
+        check_parts(change_good(server, "main", "set", ["a.gl"], combine_texts(["const A = ", make_number_text(size)])), ["\"waiting_commits\""])
+        check_text(read_newest_commit(repository), first)
+    end
+    check_text(read_commit(change_good(server, "main", "set", String[], "const A = 1")), read_newest_commit(repository))
+    check_text(list_made_subjects(server, repository), "the program of the branch main\nset: A, a.gl\nset: A\nset: A\nset: A")
+    end_test_server(server)
+    return true
+end
+
+# Wait until there is a file. The time limit of the test ends a wait that is too long.
+function wait_for_path(path::String)
+    while !has_file(path)
+        wait_some_time(5)
+    end
+end
+
+# The process of a request ends after git has its commit, and before the store knows this. Another writer adds a commit, and the next move finds the first one.
+function test_commit_that_store_does_not_know()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    fault = use_git_with_faults(server)
+    follow_main(server, repository)
+    change_good(server, "main", "set", ["a.gl"], "const A = 1")
+    write_file(fault, "keep\n")
+    process = copy_process()
+    if process == 0
+        change_main(server, "set", String[], "const A = 2")
+        end_process(0)
+    end
+    kept = combine_texts([fault, "-kept"])
+    wait_for_path(kept)
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(9))
+    wait_for_process(process)
+    delete_file(kept)
+    check_text(make_number_text(count_waiting(server)), "1")
+    check_text(run_git(repository, ["log", "-1", "--format=%s", "main"]), "set: A")
+    commit_other(repository, [OtherFile("README.md", "hi")])
+    check_text(read_commit(change_good(server, "main", "set", String[], "const A = 3")), read_newest_commit(repository))
+    check_text(list_made_subjects(server, repository), "the program of the branch main\nset: A, a.gl\nset: A\nset: A")
+    check_text(run_git(repository, ["log", "--format=%an", "main"]), "Bob Miller\nEve\nBob Miller\nBob Miller\nBob Miller")
+    end_test_server(server)
+    return true
+end
+
+# A git that ended with the lock of the branch. The commits wait for a person, but a lock file from a time before the start of the computer goes away.
+function test_lock_of_git()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    lock = combine_texts([repository, "/refs/heads/main.lock"])
+    head_lock = combine_texts([repository, "/HEAD.lock"])
+    write_file(lock, "")
+    write_file(head_lock, "")
+    reason = combine_texts(["git finds the lock ", lock, " and ", head_lock, ";"])
+    check_parts(change_good(server, "main", "set", String[], "const A = 4"), [reason])
+    check_parts(ask_server(server, ["branches"]), [reason])
+    run_program(["touch", "-d", "2001-01-01", lock, head_lock], UInt8[])
+    check_text(read_commit(change_good(server, "main", "set", String[], "const A = 5")), read_newest_commit(repository))
+    if has_file(lock) || has_file(head_lock)
+        error("an old lock file of git is there")
+    end
+    check_text(make_number_text(length(read_made_commits(server, repository))), "3")
+    end_test_server(server)
+    return true
+end
+
+# A server makes the commits that wait when it starts.
+function test_waiting_commit_of_last_server()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    lock = combine_texts([repository, "/refs/heads/main.lock"])
+    write_file(lock, "")
+    change_good(server, "main", "set", String[], "const A = 6")
+    delete_file(lock)
+    check_text(make_number_text(count_waiting(server)), "1")
+    server = start_server_process(server, make_memory_file())
+    while count_waiting(server) > 0
+        wait_some_time(5)
+    end
+    check_text(list_made_subjects(server, repository), "the program of the branch main\nset: A, main.gl")
+    check_newest_files(server, repository, "saved")
+    end_test_server(server)
+    return true
+end
+
+# Check that a command gets a refusal with a part of its text.
+function check_refused_setting(server::TestServer, branch::String, setting::String, part::String)::Bool
+    answer = send_request(server, ["branch-settings", branch, setting], "")
+    return !answer.is_good && check_parts(answer.text, [part])
+end
+
+# A setting of a branch that does not exist, and settings that name no branch of a repository.
+function test_refused_git_settings()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    check_parts(ask_server(server, ["branch-settings", "none"]), ["there is no branch none"])
+    is_good = check_refused_setting(server, "main", "color=red", "has no setting color=red")
+    is_good = check_refused_setting(server, "main", "git=shop.git", "is <repository>:<branch>:<folder>") && is_good
+    is_good = check_refused_setting(server, "main", combine_texts(["git=", server.folder, ":main:"]), "not a git repository") && is_good
+    is_good = check_refused_setting(server, "main", combine_texts(["git=", repository, ":a..b:"]), "no name of a branch") && is_good
+    for folder in ["../x", "/x", "a*"]
+        is_good = check_refused_setting(server, "main", combine_texts(["git=", repository, ":main:", folder]), "no folder") && is_good
+    end
+    check_parts(ask_server(server, ["set", "main", "--from", "1", "--message"]), ["the option --message takes one text"])
+    end_test_server(server)
+    return is_good
+end
+
+# A repository with a folder of files: its open branch takes no commits of the store, and a new branch does.
+function test_repository_with_open_branch()
+    declares(outside_effect)
+    server = make_test_server()
+    make_repository(server)
+    work = combine_texts([server.folder, "/work"])
+    run_git(server.folder, ["init", "-q", "-b", "main", work])
+    run_git(work, ["commit", "-q", "--allow-empty", "-m", "edit"])
+    is_good = check_refused_setting(server, "main", combine_texts(["git=", work, ":main:"]), combine_texts(["the folder ", work, " has the branch main open"]))
+    check_parts(ask_good(server, ["branch-settings", "main", combine_texts(["git=", work, ":giulia:"])], ""),
+                [combine_texts(["\"settings\": {\"git\": \"", work, "/.git:giulia:\"}, \"commit\""])])
+    check_text(run_git(work, ["ls-tree", "--name-only", "giulia"]), "hash\nnumbers")
+    end_test_server(server)
+    return is_good
+end
+
+# Two branches of the store write different folders of one git branch, and each one goes on from the commits of the other.
+function test_two_folders_of_git_branch()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    value = combine_texts([repository, ":main:program"])
+    check_text(ask_server(server, ["branch-settings", "main"]),
+               combine_texts(["{\"branch\": \"main\", \"program\": 1, \"settings\": {\"git\": \"", value, "\"}, \"commit\": \"", read_newest_commit(repository), "\"}\n"]))
+    ask_good(server, ["branch", "other", "main"], "")
+    is_good = check_refused_setting(server, "other", combine_texts(["git=", repository, ":main:"]), combine_texts(["the branch main has the setting git=", value]))
+    ask_good(server, ["branch-settings", "other", combine_texts(["git=", repository, ":main:tools"])], "")
+    change_good(server, "main", "set", ["a.gl"], "const A = 1")
+    change_good(server, "other", "set", ["b.gl"], "const B = 1")
+    change_good(server, "main", "set", String[], "const A = 2")
+    check_text(run_git(repository, ["log", "--format=%s", "main"]),
+               "set: A\nset: B, b.gl\nset: A, a.gl\nthe program of the branch other\nthe program of the branch main")
+    end_test_server(server)
+    return is_good
+end
+
+# Without the setting, a move makes no commit. The setting can come back when the branch has all edits of git.
+function test_end_of_git_setting()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    follow_main(server, repository)
+    ask_good(server, ["branch", "other", "main"], "")
+    change_good(server, "main", "set", ["a.gl"], "const A = 1")
+    commit = read_newest_commit(repository)
+    check_text(ask_server(server, ["branch-settings", "main", "git="]), "{\"branch\": \"main\", \"program\": 2, \"settings\": {}}\n")
+    check_text(read_commit(change_good(server, "main", "set", String[], "const A = 2")), "")
+    check_text(read_newest_commit(repository), commit)
+    setting = make_git_setting(repository)
+    answer = ask_good(server, ["branch-settings", "main", setting], "")
+    check_text(read_commit(answer), read_newest_commit(repository))
+    is_good = read_newest_commit(repository) != commit && check_refused_setting(server, "other", setting, "the branch main has the setting")
+    ask_good(server, ["branch-settings", "main", "git="], "")
+    is_good = check_refused_setting(server, "other", setting, "has a program that the branch other does not have") && is_good
+    ask_good(server, ["delete-branch", "other"], "")
+    store = open_test_store(server)
+    rows = read_first_number(store.database, "SELECT (SELECT COUNT(*) FROM branch_settings) + (SELECT COUNT(*) FROM git_branches)")
+    disconnect_store!(store)
+    check_text(make_number_text(rows), "0")
+    end_test_server(server)
+    return is_good
+end
