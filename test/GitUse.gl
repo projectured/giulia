@@ -225,7 +225,7 @@ function count_waiting(server::TestServer)::Int
 end
 
 # The `git` of the tests with faults. When the file with the fault has a line, the next text for git gets this fault.
-#   cut <size>      git gets only the first bytes of the text
+#   cut <size>      git gets only the first bytes of the text, or with `-5` all but the last 5
 #   other <path>    another writer makes a commit with this file just before git reads the text
 #   keep            git has the commits, and it does not end while there is a file with the ending `-kept`, which it makes
 const GIT_WITH_FAULTS = """

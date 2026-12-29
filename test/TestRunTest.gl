@@ -391,7 +391,7 @@ end
 function test_help_without_server()
     declares(outside_effect)
     # The program finds the store of its own folder. So the test copies the program into a folder without a store.
-    folder = make_test_folder()
+    folder = make_test_folder("/tmp")
     write_file("giulia", read_file("/proc/self/exe"))
     ccall((:chmod, LIBC), Int32, (Ptr{UInt8}, UInt32), "giulia", UInt32(FOLDER_MODE))
     general = combine_texts(["0\n", write_usage("giulia")])

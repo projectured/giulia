@@ -595,6 +595,32 @@ function test_report_of_moved_field()
                                 "\"last_calls\": [{\"call\": \"get_size(Item(1, 2))\", \"result\": \"2\"}, {\"call\": \"add_part(2)\", \"result\": \"3\"}]"])
 end
 
+# The run ends inside of the call that differs. The report has the calls around this one a single time, as its callers.
+function test_callers_of_end_inside_difference()
+    declares(outside_effect)
+    server = make_test_server()
+    program = """
+        function check_value(x::Int)
+            if x > 1
+                error("too large")
+            end
+            return x
+        end
+        function get_inner(x::Int)
+            return x
+        end
+        function get_outer(x::Int)
+            return get_inner(x + 1) + 1
+        end
+        function test_outer()
+            return get_outer(1) == 3
+        end
+        """
+    answer = explain_edit(server, program, "test_outer()", replace_text(program, "get_inner(x::Int)\n    return x\n", "get_inner(x::Int)\n    return check_value(x)\n"))
+    end_test_server(server)
+    return check_parts(answer, ["\"first_difference\": {\"call\": \"get_inner(2)\"", "\"ended\": {", "\"call\": \"check_value(2)\"", "\"more_callers\": 2"])
+end
+
 function test_report_of_new_test()
     declares(outside_effect)
     server = make_test_server()

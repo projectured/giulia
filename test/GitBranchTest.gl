@@ -168,6 +168,7 @@ function test_other_commit_outside_of_program()
     commit = read_commit(change_good(server, "main", "set", String[], "const A = 2"))
     check_text(run_git(repository, ["rev-parse", combine_texts([commit, "^"])]), other)
     check_text(run_git(repository, ["show", "main:README.md"]), "hi")
+    check_text(run_git(repository, ["show", "main:program/.hidden/x.gl"]), "no program")
     clone = combine_texts([server.folder, "/clone"])
     run_git(server.folder, ["clone", "-q", repository, clone])
     loaded = ask_good(server, ["load", combine_texts([clone, "/program"]), "readme", other], "")
@@ -245,7 +246,7 @@ function test_other_change_that_goes_back()
     return true
 end
 
-# A text for git that ends too early: git makes no commit, and the commit waits for the next move.
+# A text for git that ends too early: git makes no commit, and the commit waits for the next move. The last text lacks only its end, `done` and a new line.
 function test_git_text_without_end()
     declares(outside_effect)
     server = make_test_server()
@@ -253,13 +254,13 @@ function test_git_text_without_end()
     fault = use_git_with_faults(server)
     follow_main(server, repository)
     first = read_newest_commit(repository)
-    for size in [20, 150, 300]
+    for size in [20, 150, 300, 0 - 5]
         write_file(fault, combine_texts(["cut ", make_number_text(size), "\n"]))
-        check_parts(change_good(server, "main", "set", ["a.gl"], combine_texts(["const A = ", make_number_text(size)])), ["\"waiting_commits\""])
+        check_parts(change_good(server, "main", "set", ["a.gl"], combine_texts(["const A = ", make_number_text(size + 5)])), ["\"waiting_commits\""])
         check_text(read_newest_commit(repository), first)
     end
     check_text(read_commit(change_good(server, "main", "set", String[], "const A = 1")), read_newest_commit(repository))
-    check_text(list_made_subjects(server, repository), "the program of the branch main\nset: A, a.gl\nset: A\nset: A\nset: A")
+    check_text(list_made_subjects(server, repository), "the program of the branch main\nset: A, a.gl\nset: A\nset: A\nset: A\nset: A")
     end_test_server(server)
     return true
 end

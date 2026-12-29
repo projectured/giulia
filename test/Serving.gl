@@ -14,8 +14,8 @@ end
 
 # Make a new folder with a name that no other process has, and make it the working folder. The process of the test has a lock of its folder until its end. A test that stops leaves
 # its folder, so a person can look at its store. The next test deletes it, because its lock is free then.
-function make_test_folder()::String
-    place = combine_texts(["/tmp/giulia-server-tests-", make_number_text(Int(ccall((:getuid, LIBC), UInt32, ())))])
+function make_test_folder(root::String)::String
+    place = combine_texts([root, "/giulia-server-tests-", make_number_text(Int(ccall((:getuid, LIBC), UInt32, ())))])
     make_folder(place)
     # One test at a time makes and deletes folders here, so no other test finds a new folder before its lock.
     turn = check_call(open_file(place, OPEN_READ), "open the folder of the tests")
@@ -57,9 +57,14 @@ function delete_test_folder(folder::String)
     delete_folder(folder)
 end
 
-# Make a server with an empty program in the branch `main`, as `prepare_store` does it. A test has no folder with a seed, so the compiler has a name in the place of its hash.
+# Make a server with an empty program in the branch `main`. `/tmp` is mostly in memory, so its store is faster than one on a disk.
 function make_test_server()::TestServer
-    folder = make_test_folder()
+    return make_test_server_in("/tmp")
+end
+
+# The same with the folder of the store in another one. It works as `prepare_store`, but a test has no folder with a seed, so the compiler has a name in the place of its hash.
+function make_test_server_in(root::String)::TestServer
+    folder = make_test_folder(root)
     open_llvm()
     database = open_database(STORE_FILE)
     run_commands!(database, "PRAGMA journal_mode = WAL")

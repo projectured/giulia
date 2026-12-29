@@ -146,6 +146,7 @@ test/Reading.gl
 test/Serving.gl
 test/Explaining.gl
 test/GitUse.gl
+test/StoreUse.gl
 test/WholeServerTest.gl
 test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl
@@ -157,3 +158,5 @@ test/OpenValueTest.gl
 test/ExplanationTest.gl
 test/RequestEndTest.gl
 test/GitBranchTest.gl
+test/ManyAgentsTest.gl
+test/KeeperTest.gl
