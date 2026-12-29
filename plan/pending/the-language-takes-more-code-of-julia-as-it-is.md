@@ -939,6 +939,25 @@ fields in it.
 
 `ConstructorConvertTest` compares 25 structs with stock Julia, with seven values at each field, for known and for open types.
 
+### The uses of a method left out a call behind an error
+
+**`uses wrap(Int)` did not name `count_first`** (fault 301), although the guide says that a call with an error counts for each method:
+
+```julia
+function count_first(count::P) where {P}
+    first = find_nothing()          # no function has this name
+    return wrap(first)
+end
+function count_two()
+    return count_first(1)
+end
+```
+
+Without `count_two`, the answer had the call. `count_two` gives `count_first` an exact code for `Int`. This code stops at the error of the method and has no error of its own, and `find_definition_calls` in [Query.gl](../../compiler/Query.gl) took it as the whole truth. Now the error of the method itself counts too. A call whose
+method one of the codes knows is still a use of this method only.
+
+`compare_error_uses` in [QueryComparison.jl](../../test/QueryComparison.jl) writes a random method with an error between its calls, once with a type and twice with a type parameter. Before the repair, 106 of 240 programs had a difference, and none has one now. `GeneralAnswerServerTest` has four forms, in both servers.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
