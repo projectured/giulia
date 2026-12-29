@@ -137,8 +137,9 @@ this program, and reads from the store only what the holder does not have.
   whether the memory of its program can read this state (`is_program_current` in [OpenProgram.gl](../../../server/OpenProgram.gl)). A write asks in its transaction, and begins again. The process of the tests, the
   print for a commit in git and `explain` open the program again.
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
-  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name are the same functions, so the
-  search reads the answer about a function one time for all changes of the edit (`ReachedLists` in [Query.gl](../../../compiler/Query.gl)). `end_change_answer` runs the tests after the transaction, because a process of its own
+  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name read the same questions about this
+  name, so the search goes over them once for each name, and writes down what each one calls ([decision 320](../../design/architecture-decisions.md#320-the-search-for-callers-goes-over-the-readers-of-a-name-once)). `ReachedLists` in
+  [Query.gl](../../../compiler/Query.gl) has the callers of now, and `OldReachedLists` in [ShowAnswer.gl](../../../server/ShowAnswer.gl) those from before the edit. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. This process also counts the tests of each open use that the change leaves behind. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
   to a program that the store has.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
