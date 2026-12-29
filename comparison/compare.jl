@@ -28,6 +28,8 @@
 #              an executable and in an instance
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
+#   commands   in each round 18 random functions that start programs, connect them, talk to them and stop them, and that talk to themselves through a port or a path: the words, the
+#              results, the ends and the exceptions of stock Julia
 #   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
 #              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
 #
@@ -55,6 +57,7 @@ const COMPARISONS = (
     types = (; file = "TypesComparison", compare_chosen = () -> compare_chosen_types(), rounds = 4, land = (38, 38), compare = random -> compare_random_types(random, 4000)),
     code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, land = (14, 14), compare = random -> compare_random_code(random, 20)),
     compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, land = (7, 8), compare = random -> compare_compilers(random, 20)),
+    commands = (; file = "CommandsComparison", compare_chosen = () -> nothing, rounds = 2, land = (4, 4), compare = random -> compare_random_commands(random, 1)),
     var"julia-tests" = (; file = "JuliaTestsComparison", compare_chosen = () -> compare_julia_tests(TESTS_FOLDER, ONLY_TEST), rounds = 0, land = (0, 0), compare = nothing))
 const KINDS = map(string, keys(COMPARISONS))
 "The kinds that run when the arguments name none. The tests of Julia give a number and no yes or no."
