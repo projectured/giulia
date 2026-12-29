@@ -224,8 +224,8 @@ function test_output_of_endless_request()
     return check_parts(answer, ["\"outcome\": \"time_over\"", "\"output\": \"before the loop\\n\""])
 end
 
-# Check the text of `count` prints of a part, which is longer than the answer shows: `left_out` bytes behind the first 5000 ones are not there.
-function check_cut_output(server::TestServer, part::String, count::Int, left_out::Int)
+# Check the text of `count` prints of a part, which is longer than the answer shows: `left_out` bytes behind the first `start_size` ones are not there.
+function check_cut_output(server::TestServer, part::String, count::Int, start_size::Int, left_out::Int)
     parts = String[]
     for index in 1:count
         push!(parts, part)
@@ -233,7 +233,7 @@ function check_cut_output(server::TestServer, part::String, count::Int, left_out
     text = combine_texts(parts)
     expected = text
     if left_out > 0
-        expected = combine_texts([get_text_part(text, 1, 5000), " ⋯ ", make_number_text(left_out), " bytes ⋯ ", get_text_part(text, 5001 + left_out, ncodeunits(text))])
+        expected = combine_texts([get_text_part(text, 1, start_size), " ⋯ ", make_number_text(left_out), " bytes ⋯ ", get_text_part(text, start_size + left_out + 1, ncodeunits(text))])
     end
     check_text(show_evaluation(server, combine_texts(["show_copies(\"", part, "\", ", make_number_text(count), ")"])), combine_texts([make_number_text(count), " | ", expected]))
 end
@@ -244,18 +244,19 @@ function test_long_output_of_request()
     server = start_test_server()
     change_good(server, "main", "set", String[], PRINT_PROGRAM)
     ask_good(server, ["start", "main", "first"], "")
-    check_cut_output(server, "ab", 5000, 0)
-    check_cut_output(server, "ab", 5001, 52)
-    check_cut_output(server, "é", 7777, 5604)
-    check_cut_output(server, "x€", 40000, 150052)
+    check_cut_output(server, "ab", 5000, 5000, 0)
+    check_cut_output(server, "ab", 5001, 5000, 52)
+    check_cut_output(server, "é", 7777, 5000, 5604)
+    check_cut_output(server, "x€", 40000, 5000, 150052)
+    check_cut_output(server, "xé", 5000, 4999, 5051)
     digits = String[]
     letters = String[]
     for index in 1:1500
         push!(digits, "0123456789")
         push!(letters, "éééééé")
     end
-    check_cut_output(server, combine_texts(digits), 1, 5050)
-    check_cut_output(server, combine_texts(letters), 3, 44050)
+    check_cut_output(server, combine_texts(digits), 1, 5000, 5050)
+    check_cut_output(server, combine_texts(letters), 3, 5000, 44050)
     end_test_server(server)
     return true
 end

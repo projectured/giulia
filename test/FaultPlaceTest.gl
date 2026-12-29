@@ -325,6 +325,29 @@ function check_no_names(server::TestServer, path::String, input::String, reason:
     check_parts(answer.text, [reason])
 end
 
+# A number gets a name only when the program has a function with it and the file has its code. The program has some functions that the file does not need.
+function test_fault_with_other_numbers()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], FAULT_PLACES)
+    path = build_main(server, "native", String[])
+    first_refused = 0
+    last_named = 0
+    for number in 1:160
+        answer = send_request(server, ["explain-fault", path], combine_texts([path, ": made from program 2 of main; calls ", make_number_text(number), ":1\n"]))
+        if answer.is_good
+            last_named = number
+        else
+            check_parts(answer.text, [" is not the one of this store"])
+            if first_refused == 0
+                first_refused = number
+            end
+        end
+    end
+    end_test_server(server)
+    return first_refused > 1 && first_refused < last_named && last_named < 160
+end
+
 # A file with other code gets no names, and after an edit the names are still those of the program of the file.
 function test_fault_of_other_file()
     declares(outside_effect)
@@ -335,13 +358,21 @@ function test_fault_of_other_file()
     calls = list_fault_calls(explain_kind(server, path, "deep"))
     check_no_names(server, path, "no line\n", "the input is the output of a run")
     check_no_names(server, combine_texts([server.folder, "/absent"]), message, "can not read ")
-    check_no_names(server, combine_texts([server.folder, "/", STORE_FILE]), message, " is no file of `giulia build`")
+    small = combine_texts([server.folder, "/small"])
+    write_file(small, "x")
+    for file in [small, combine_texts([server.folder, "/", STORE_FILE])]
+        check_no_names(server, file, message, " is no file of `giulia build`")
+    end
     check_no_names(server, path, replace_text(message, "program 2", "program 3"), " is made from program 2, and the input from program 3")
     new_program = replace_text(FAULT_PLACES, "value + 1 + read_item", "value + 2 + read_item")
     change_good(server, "main", "set", String[], new_program)
     check_text(join_texts(list_fault_calls(explain_kind(server, path, "deep")), "\n"), join_texts(calls, "\n"))
     other = make_test_server()
+    check_no_names(other, path, message, "the store has no program 2")
     change_good(other, "main", "set", String[], new_program)
+    check_no_names(other, path, message, " is not the one of this store")
+    # After the same build, the other store has the same numbers for its functions, so only the code says that the file is not its own.
+    build_main(other, "native", String[])
     check_no_names(other, path, message, " is not the one of this store")
     end_test_server(other)
     delete_test_folder(server.folder)
