@@ -24,7 +24,8 @@ function check_load(random, checked, old, questions = old.questions; places = Di
         error("another program came back: $differences\n", join(("$name:\n$text" for (name, text) in files), "\n"))
     end
     if places === checked.program.places
-        groups = find_split_groups(checked.program)
+        # The files of two programs with another order of such a group are the same, so a load over the old one can keep the order of the old one.
+        groups = union(find_split_groups(checked.program), find_split_groups(old.program))
         differences = [(thing, place, edited.program.places[thing]) for (thing, place) in places if edited.program.places[thing] != place && !(Giulia.get_group(checked.program, thing) in groups)]
         isempty(differences) || error("a thing has another place than the one that the load got for it: $differences\n$(Giulia.write_program(checked))")
     end

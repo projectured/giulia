@@ -6,8 +6,9 @@
 #   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, the size of the conditions, the numbers of the types of the
-#                     arguments, the number of the functions for the texts of values, the instruction sets of the processor that the code is for, and the size of
-#                     the part `the frames`; then a slot and a place for each block. The highest 32 bits of a place in the code are the number of the first frame.
+#                     arguments, the number of the functions for the texts of values, the instruction sets of the processor that the code is for, the size of the
+#                     part `the frames`, and the number of `--search-threads`; then a slot and a place for each block. The highest 32 bits of a place in the code
+#                     are the number of the first frame.
 #   the texts         for each function that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and
 #                     the slot of the function
 #   the names         the names of the types and of the blocks of methods that the function reaches, as the program of the build shows them, for the texts
@@ -55,6 +56,7 @@ struct BuildOptions
     level::Int                               # the safety level, or `PROCESS_LEVEL`
     is_small::Bool                           # the file has no names for a debugger
     is_general::Bool                         # the code is for each x86-64 processor
+    search_threads::Int                      # the largest number of the threads of a search for free memory, or 0
 end
 
 # `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
@@ -98,7 +100,11 @@ end
 function keep_build_answers!(bound::BoundProgram)
     program = bound.program
     store = program.store.store
-    if program.store.safety_level >= 0 || length(program.answered) == 0
+    if program.store.safety_level >= 0
+        return
+    elseif length(program.answered) == 0
+        # The next check has no state for a code only because this build asked it.
+        empty_asked!(program)
         return
     end
     start_writing!(store)
@@ -181,9 +187,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 14 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions) + length(frames.others))
+    code_place = round_to_page(list_place + 15 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions) + length(frames.others))
     for word in [count_table_slots!(program, image, slots.left_out), length(image.numbers), image.slot_numbers[1], image.callers[1] | frames.first[length(image.offsets) + 1] << 32, form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others)]
+                 length(conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others), options.search_threads]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
