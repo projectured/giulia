@@ -1,5 +1,5 @@
 # Compares random lists from a rule with stock Julia: `[f(x) for x in items if test(x)]`, with and without a type before the bracket, and the rule without brackets as an argument of the
-# functions of the library. The values, the type of the list and the exceptions must be equal. The items have types that the compiler knows, or types that only the run knows.
+# functions of the library and before the `...` of a call. The values, the type of the list and the exceptions must be equal. The items have types that the compiler knows, or types that only the run knows.
 
 using Random
 
@@ -25,6 +25,9 @@ const LIST_RULE_DEFINITIONS = GENERATOR_PROGRAM * """
         optional::Vector{Union{Nothing,Int}}
         shapes::Vector{Shape}
         pairs::Vector{Tuple{Int,String}}
+    end
+    function gather(rest...; size = 1)
+        return (rest, size)
     end
     function make_shape(number::Int)::Shape
         if is_odd(number)
@@ -161,7 +164,7 @@ const RULE_CALLS = Dict("Bool" => ["any(" => ")", "all(" => ")", "count(" => ")"
                         "Int" => ["sum(" => ")", "sum(take((" => "), 3))", "sum((" => "); init = 0.5)", "maximum(" => ")", "minimum((" => "); init = 2)", "foldl(-, (" => "))", "count(is_odd, (" => "))", "3 in (" => ")"],
                         "Float64" => ["sum((" => "); init = 0)", "maximum(" => ")", "minimum(" => ")", "reduce(+, (" => "); init = 1)"], "String" => ["maximum(" => ")", "length(Set(" => "))"])
 const LIST_CALLS = ["collect(" => ")", "collect(" => ")", "[z for z in open(" => ")]", "unique(" => ")", "first(" => ")", "last(" => ")", "only(" => ")", "isempty(" => ")", "collect(take((" => "), 2))", "append!(Any[0], (" => "))",
-                    "join((" => "), \", \")"]
+                    "join((" => "), \", \")", "Tuple(" => ")", "gather(0, (" => ")...)", "gather((" => ")..., take(lists.numbers, 1)...; size = 2)", "Any[(" => ")..., 1]"]
 
 "A random list from a rule in brackets, or a call that takes the rule."
 function make_list_from_rule(random)
@@ -194,8 +197,8 @@ compiler of stock Julia 1.14: it stops for a few lists with a loop behind a test
 """
 compare_list_rules(random, count) = compare_lists(unique(make_list_from_rule(random) for _ in 1:count); is_direct = rand(random, Bool))
 
-function compare_lists(lists; is_direct = false, definitions = LIST_RULE_DEFINITIONS)
-    program = definitions * join("function run_$index(text::String)\n lists = make_lists(text)\n return read_result(() -> $list)\nend\n" for (index, list) in enumerate(lists))
+function compare_lists(lists; is_direct = false)
+    program = LIST_RULE_DEFINITIONS * join("function run_$index(text::String)\n lists = make_lists(text)\n return read_result(() -> $list)\nend\n" for (index, list) in enumerate(lists))
     whole = GENERATOR_LIBRARY * "\n" * program
     compiled = try
         compile_program(whole; is_direct)
