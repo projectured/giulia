@@ -743,7 +743,7 @@ join((string(x) for x in items if x > 1), ", ")
 
 - **It is a call of a method,** as in Julia: `Base.Generator(x -> x * x, items)`, with `Base.Filter(x -> x > 1, items)` around `items` for an `if`, and with `Base.Flatten` for a second `for`. The structs and their functions stand in
   [the library](../library/library.md#the-rules-without-brackets), so a program with such a rule needs the group `library/generator.gl`. `(x for x in items)` calls no function for its elements.
-- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too.
+- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too, and a `return`, a `break` or a `continue` that leaves the rule.
 - **`f(x) for x in items` stands in parentheses, or as an argument of a call.** `f(a, x for x in items)` has a rule as its second argument, and `f(x for x in items; key = 1)` a keyword behind it. `[a, x for x in items]` is an array
   with two elements, of which the second one is a rule.
 - **The variable of the loop has the type of the items.** The functions of a rule are closures. The argument of another closure without a written type is `Any`, but here the compiler knows the list that gives the argument.
@@ -1486,7 +1486,7 @@ make_rows(count::Int) = [Row() for _ in 1:count]
 get_name(_, name) = name
 ```
 
-- **It stands as the variable of a loop,** of a list from a rule and of a rule without brackets, as an argument of a method, of a closure and of a `do`, in [a value that is taken apart](#tuples), as `_, name = pair`, in `_ = value`, and in `catch _`. An argument can have a type, a default value and `...`:
+- **It stands as the variable of a loop,** of a list from a rule and of a rule without brackets, as an argument of a method, of a closure and of a `do`, in [a value that is taken apart](#tuples), as `_, name = pair`, in `_ = value`, also behind a `let` or a `local`, and in `catch _`. An argument can have a type, a default value and `...`:
   `_::Int`, `_ = 2`, `_...`. As the last keyword, `_...` takes each other keyword and forgets it.
 - **More than one such name can stand in one list,** as in `(_, _, name) -> name`. Each other name can stand there one time.
 - **A read of such a name is an error,** also in a method that nobody calls. Julia has one exception, which the language does not have: `[_ for _ in items]` gives the items there.
@@ -3187,8 +3187,9 @@ difference, and "no decision yet" stands where nobody accepted it.
 | The last bit of a `cos` or of another function of angles differs for about 30 of a million values where Julia compiles the function into its caller. | [library.md, the angles](../library/library.md#the-angles) | no decision yet |
 | A number that no code wrote is 0, in a new array, behind the old end after a `resize!` and in an empty field. Julia gives any bits. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | [153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it), [204](../../design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language), [206](../../design/architecture-decisions.md#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check) |
 | An empty field with a union of numbers, such as `Union{Int,Float64}`, throws an `UndefRefError`, and `isdefined` is `false`. Julia gives any bits and `true`. | [A field without a value](#a-field-without-a-value) | [206](../../design/architecture-decisions.md#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check) |
-| An empty list from a rule, whose element has an open type, has the type that the compiler of Giulia knows. | [A list from a rule](#a-list-from-a-rule) | [288](../../design/architecture-decisions.md#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows) |
+| An empty list from a rule, whose element has an open type, has the type that the compiler of Giulia knows. An empty `collect(rule)`, `Set(rule)` and `Dict(rule)` has `Any` in its type there. | [A list from a rule](#a-list-from-a-rule), [A rule without brackets](#a-rule-without-brackets) | [288](../../design/architecture-decisions.md#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows), [307](../../design/architecture-decisions.md#307-a-list-from-a-rule-without-brackets-is-a-call-of-the-library) |
 | A list from a rule reads the length of its values in each pass. Julia reads it one time. | [A list from a rule](#a-list-from-a-rule) | no decision yet |
+| `last(rule)` with an `if` calls the test for the items from the first one on. Julia starts at the last one. | [library.md, the rules without brackets](../library/library.md#the-rules-without-brackets) | no decision yet |
 | A struct with a method inside it that does not call `new` keeps its default constructor. | [Limits of today](#limits-of-today) | [110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text) |
 | A default value of a method in a struct can call `new`. Julia throws an `UndefVarError` when the program needs the value. | [Limits of today](#limits-of-today) | no decision yet |
 | The closures of all passes of a loop share a variable of the function. Julia gives another value in some forms. | [Closures and functions as values](#closures-and-functions-as-values) | no decision yet |
@@ -3239,6 +3240,8 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `Ref{String}()` throws its `UndefRefError` at once. Julia throws it at the first read. | [library.md, `Ref`](../library/library.md#ref) | no decision yet |
 | `==(1)()` throws a `MethodError`. Julia 1.14 throws an `ArgumentError`. | [Limits of today](#limits-of-today) | no decision yet |
 | `iterate(text, state)` with a state inside of a character throws a `StringIndexError`. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
+| `Tuple(items)` takes a value with an own `iterate` and no `length`. Julia throws a `MethodError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
+| `last` of a rule over a `take` or a `drop` gives the last item. Julia throws a `MethodError`. | [library.md, the rules without brackets](../library/library.md#the-rules-without-brackets) | no decision yet |
 | A tuple in a place of the type `NamedTuple` throws a `MethodError`. Julia throws a `BoundsError` or a `TypeError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
 | `append!` of an array that has a place without a value throws an `UndefRefError`. Julia copies the place. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
 | `summary` of a function throws an `ArgumentError`. | [library.md, texts from other values](../library/library.md#texts-from-other-values) | no decision yet |
