@@ -1,7 +1,6 @@
 # An instance takes new code after a `collect`
 
-> **Status (2026-12-24):** in work on the branch `collect-keeps-instances`. The owner agreed on 2026-12-24 to the work on a branch. The design is a proposal of the
-> assistant. The land needs the word of the owner.
+> **Status (2026-12-29):** done, and on `main` (338221185). The owner agreed on 2026-12-24 to the work. The design is a proposal of the assistant.
 
 ## 1. The goal
 
@@ -54,7 +53,7 @@ without an instance writes the new file, also when it deletes no row itself.
 
 | Rejected | Why |
 |---|---|
-| The instance takes the new file beside the old one. | This is decision 14 of [the plan of the live program](a-live-program-takes-a-changed-struct.md), for an instance that lives for days. It changes the run process: each entry of its table then needs the file of its place. This plan does not prevent it. |
+| The instance takes the new file beside the old one. | This is decision 14 of [the plan of the live program](../pending/a-live-program-takes-a-changed-struct.md), for an instance that lives for days. It changes the run process: each entry of its table then needs the file of its place. This plan does not prevent it. |
 | `collect` keeps the old places in the new file. | The new file is as large as the old one, and a request must still know that both files agree. |
 | A free place in the file takes new code. | The store can not know whether an instance still runs the code there. |
 | `collect` is refused while an instance lives. | An agent that forgets an instance then stops the deletion of the programs for all others. |
@@ -65,7 +64,7 @@ without an instance writes the new file, also when it deletes no row itself.
 1. **Done.** The code, with a test for each row of the table of the cases, and for a write behind the last block of the store.
 2. **Done.** The random comparison `instances` makes a `collect` before a third of its requests. The rules of the next request hold too: 10 rounds with 150 requests and 58 collects have no difference.
 3. **Done.** The documents: decision 213 with a line in decision 80, `store.md`, `server.md`, `instance.md`, `agent-tools.md`, `debugging-guide.md`, `testing-guide.md`.
-4. The checks:
+4. **Done.** The checks:
    - **Done:** all test files without `KeptAnswerTest`, which needs 6 GB, and the comparisons `collect` with 6 rounds and `servers` with 2 rounds, without a difference.
-   - `CloneTest` uses 15.2 % of the budget, which is over its limit, because the server is another one than that of the seed. So the branch goes into the next entry that makes a seed.
-   - With this entry: the seed, `CloneTest`, `KeptAnswerTest` and the exact measures.
+   - `CloneTest` uses 15.2 % of the budget, which was over its limit, because the server was another one than that of the seed. So the branch went into the next entry that made a seed.
+   - **Done** with this entry: the seed, `CloneTest`, `KeptAnswerTest` and the exact measures.

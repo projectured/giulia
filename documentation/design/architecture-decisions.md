@@ -20,11 +20,8 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
 - **Rejected:** a new syntax, because agents have no examples of it. Equal syntax with another meaning,
   because an agent then makes errors that nobody sees.
 - **Cost:** the language can not correct a rule of Julia. It can only forbid its use.
-- **The decided exceptions:** the order of the entries of a dictionary ([decision 52](#52-a-dictionary-gives-its-entries-in-the-order-of-the-program)), the
-  numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
-  `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
-  ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
-  without a `return`, at a call for which only Julia finds a winner, and at the two places of a dictionary that decision 52 names. A difference that is not in this list is a fault.
+- **The exceptions** stand in one list, [the differences from Julia](../package/compiler/language.md#the-differences-from-julia), each with the decision that accepted it. A difference that is not in this list is a fault. A row with
+  "no decision yet" is known, and nobody accepted it.
 - **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## 2. The program is in a database
@@ -210,7 +207,7 @@ last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-o
 
 ## 13. Algorithms from Julia, where they are stable
 
-**Planned. The owner allowed copies; the choice is a proposal.** What is hard and does not change comes from
+**Built** for the print of the numbers, the tables of Unicode and the power of two floats; [decision 56](#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) has the rule for the library. **The owner allowed copies; the choice is a proposal.** What is hard and does not change comes from
 Julia, with its tests and its notice: rules of names and operators, the print of numbers, Unicode, sorting,
 the C call rules of a processor. Inference, the selection of methods and the memory are our own.
 
@@ -289,7 +286,7 @@ other calls go through the table, also those in the copy.
 
 ## 19. A slot is named by what the caller knows
 
-**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**Built** by [decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs).
 **A proposal.** A call of `width` with an `Item` goes to the slot "`width`
 for an `Item`". What is behind the slot is one method, or the code that selects one when the program runs.
 
@@ -346,7 +343,7 @@ Data that can change, and a struct of more than two words, is behind a pointer.
 
 ## 22. The compiler finds the type of an open call, and a promise is possible
 
-**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**Built** for the type of the call, by [decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs). The promise is **planned** in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
 **The owner**, who agreed to it. A call is open when the program selects its
 method. Its type is the one that all methods give, or `Any` when they differ. An agent can write a promise: each
 method of the function gives this type.
@@ -637,7 +634,7 @@ one code for each type with a type parameter: `f(a::A) where {A<:Item}` in place
 
 ## 42. A type that the compiler did not know runs general code
 
-**Planned** in the same plan. **The owner.** A method with a type parameter has an exact code for each type that the text
+**Built** by [decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows). **The owner.** A method with a type parameter has an exact code for each type that the text
 of the program or its tests use, and one general code for all others. The general code reads the types while it runs.
 
 - **Why:** a program never waits for the compiler, and it needs no compiler when a user gets it. Which codes can exist depends only on the
@@ -735,7 +732,7 @@ are beside the data. A search starts only after the program used a set amount of
 
 ## 48. Scoped values, and no other global state
 
-**Planned** in the same plan. **The owner.** A function reads its arguments and the scoped values that its callers set. The program declares each scoped value
+**Built** by [decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set). **The owner.** A function reads its arguments and the scoped values that its callers set. The program declares each scoped value
 with its type and its first value. Only `with` sets it, for the call inside. A new task gets the values of the task that started it.
 
 - **Why:** a cell of projectured must know which cell computes now. Between the two are functions that know nothing about it.
@@ -828,7 +825,7 @@ stayed, and the agent writes an expression for the rest ([its plan](../../plan/p
 
 ## 52. A dictionary gives its entries in the order of the program
 
-**Planned** in the same plan. **The owner.** `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of
+**Built** by [decision 218](#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes) and [decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key). **The owner.** `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of
 the key. `==` ignores the order.
 
 **Two rules of the owner, 2026-12-22.** A loop can remove entries from its dictionary, and after a new key its next step throws an exception. A struct with its own `==` and without its own
@@ -965,7 +962,7 @@ Julia with many random arguments.
 ## 58. A float has the bits that it has in Julia
 
 **Built** for the operations, `^`, `sqrt`, `round` and the print in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [FloatArithmetic.c](../../runtime/FloatArithmetic.c) and
-[FloatText.c](../../runtime/FloatText.c); `sum` is **planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
+[FloatText.c](../../runtime/FloatText.c), and for `sum` in [sum.gl](../../library/library/sum.gl). **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
 are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
@@ -986,7 +983,7 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
 
 ## 59. A thread stops at a check
 
-**Built in part** for [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): the compiler places the checks, and no stop uses them yet. **The owner.** A thread looks for a
+**Built** for the stop by a person ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and for the time limit ([decision 291](#291-the-time-limit-of-a-run-ends-it-at-a-check)). The stop of more than one thread is **planned** in [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md). **The owner.** A thread looks for a
 stop at the start of each function, in each loop, and when it takes memory. A short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a
 person use the same places. A stop by a person is an `InterruptException`, and `disable_sigint` protects a part of the code. A check counts down a word of the thread, and a stop writes 0 into
 the word (the owner, 2026-12-20, after the probe). The compiler checks at the start of a function only when the function calls a function, because a function that calls
@@ -1001,7 +998,7 @@ has the places.
 
 ## 60. An instance keeps its background tasks
 
-**Planned** in the same plan. **The owner.** All tasks stop for the copy before a request, and then they continue. When the request fails, the backup continues all tasks from the time of the copy. A task
+**Planned** in [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#10-background-tasks-in-an-instance). **The owner.** All tasks stop for the copy before a request, and then they continue. When the request fails, the backup continues all tasks from the time of the copy. A task
 that was inside a C function gets an exception there, and the answer names it.
 
 - **Why:** a copy of a process has only one thread. After one request that fails, the editor would lose each watcher and each connection.
@@ -1012,12 +1009,12 @@ that was inside a C function gets an exception there, and the answer names it.
 
 ## 61. Each test is deterministic
 
-**Planned** in the same plan. **The owner,** who asked if all tests can be deterministic. A test that reaches a process, the network or an environment variable fails, unless it declares
+**Built** by [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement), [decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia), [decision 180](#180-a-test-has-a-clock-of-its-own) and [decision 193](#193-a-test-has-files-of-its-own). **The owner,** who asked if all tests can be deterministic. A test that reaches a process, the network or an environment variable fails, unless it declares
 this. The system gives each test a fixed order of its tasks, a clock of its own and a fixed start for random numbers.
 
 - **Why:** the store can then keep the result of nearly each test, and the report of a fault compares two runs that are equal but for the change.
 - **Rejected:** only the tests change, and nobody checks them. A test can not order the tasks that the code under test starts. **Rejected:** a test with a clock or a second thread runs each time.
-- **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
+- **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which is **planned** with the threads and keeps no result.
 - **The form of the declaration, built:** the statement `declares(outside_effect)` at the start of the test, with the reason in a comment
   ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). It is built for
   the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and for the clock and the random numbers ([decision 180](#180-a-test-has-a-clock-of-its-own)).
@@ -1026,7 +1023,7 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 
 ## 62. A file that a test reads is an input of its result
 
-**Built** in part 3 of the same plan, with the form of [decision 201](#201-the-record-of-a-test-holds-its-questions-about-files). **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
+**Built** in part 3 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md), with the form of [decision 201](#201-the-record-of-a-test-holds-its-questions-about-files). **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
 temporary folder, and what is in it is no input.
 
 - **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
@@ -1038,7 +1035,7 @@ temporary folder, and what is in it is no input.
 
 ## 63. The waits are our own code on the functions of Linux
 
-**Planned** in the same plan. **The owner.** One list holds each task that waits for a timer, a process, a socket or a file. The functions of the library keep the names and the meaning of Julia.
+**Built** by [decision 220](#220-a-task-waits-for-an-open-file-and-the-kernel-gets-the-list-at-each-wait). **The owner.** One list holds each task that waits for a timer, a process, a socket or a file. The functions of the library keep the names and the meaning of Julia.
 
 - **Why:** the same code serves the tasks, the backup of an instance and the clock of a test.
 - **Rejected:** the library libuv, which Julia uses. It gives each result through a call from C into Giulia, and its copy in a backup needs a special function.
@@ -5258,7 +5255,7 @@ system each time, and `flush` does nothing. Julia collects up to 32,768 bytes an
 
 ## 213. `collect` keeps the code file while an instance lives
 
-**Built** in [the plan](../../plan/pending/an-instance-takes-new-code-after-a-collect.md) ([Collect.gl](../../server/Collect.gl), [Code.gl](../../server/Code.gl)). **The owner** agreed on 2026-12-24 to the
+**Built** in [the plan](../../plan/done/an-instance-takes-new-code-after-a-collect.md) ([Collect.gl](../../server/Collect.gl), [Code.gl](../../server/Code.gl)). **The owner** agreed on 2026-12-24 to the
 work. **The form is a proposal.** `collect` deletes the rows of the blocks that nobody needs, and the bytes of these blocks stay in the file as long as an instance lives. The first `collect` without an
 instance writes the new file.
 
@@ -5814,8 +5811,9 @@ the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 
 - **`[value]` with an open `value`** makes an array in the run whose type comes from its values, in the way that the general code of a method already had. For the compiler, the array is a `Vector`.
 - **The code of `[value]` names the open type of its array,** `Vector` or `Vector{<:Item}`. So the builder of an executable knows that the program can make each array type below it, and the file
   has the methods that take one.
-- **The limits of a general code hold here too:** values of two types that are not both numbers end the run, and an instance makes no type that no text of its program names
-  ([decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). No `catch` takes such an end, because Julia gives a value there.
+- **Values of two types** give the array the type of Julia ([decision 285](#285-the-array-and-the-variable-whose-values-have-two-types)).
+- **The limits of a general code hold here too:** an instance makes no type that no text of its program names
+  ([decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). No `catch` takes this end, because Julia gives a value there.
 - **`getproperty`, `setfield!`, `isdefined` and the other functions of a field keep the error,** because no program needs an open name there yet. The message says to test the name with `isa`.
 - **Cost:** nothing for a program without these forms. Each form was an error of the checker.
 - **Shown by:** [FieldNumberTest.jl](../../test/FieldNumberTest.jl), [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl) and [OpenArrayTest.jl](../../test/OpenArrayTest.jl) beside stock Julia, and [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).

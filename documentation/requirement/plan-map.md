@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-29, 19:06. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-29, 20:34. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 44 open plans in the pictures have 242 steps: 101 are done and on `main`, and 141 are open. The port of the editor is a
+The 44 open plans in the pictures have 242 steps: 105 are done and on `main`, and 137 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -77,7 +77,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Name | Plan |
 | --- | --- |
 | Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text |
+| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text. Its steps 1 to 3 are on `main`, and the editor uses them next. |
 | Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), [a fault in an executable names its place](../../plan/pending/a-fault-in-an-executable-names-its-place.md) |
 | New code in a program | [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), as `eval` does in Julia: a formula in a document, the code of a person, and the code of the assistant in the editor. The executable holds the compiler, and the store is a file beside it. The owner approved the plan on 2026-12-28. Its step 6 needs `parse_code` of the macros. It is only in the first two pictures. |
 | Options for the machine code | [the options decide the code, and the facts make it faster](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): ten options, such as direct calls and no check for Ctrl-C, more conditions in the source of the compiler and the server, and proofs that leave out a check which can not fail. The owner approved the plan on 2026-12-28, and each step starts with the word of the owner. Step 4 is in work. Its steps 6 to 8 wait until `exact-codes-for-each-method` and `open-arenas` are on `main`. It is only in the first two pictures. |
@@ -130,11 +130,11 @@ These plans are outside of the roadmap.
 | Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
 | Check on all processors | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md) |
 | Less garbage | [the compiler makes less garbage](../../plan/pending/the-compiler-makes-less-garbage.md) |
-| A holder again | [a holder starts again from the store](../../plan/pending/a-holder-starts-again-from-the-store.md) |
+| A holder again | [a holder starts again from the store](../../plan/done/a-holder-starts-again-from-the-store.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
 | Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 2 s in place of 10 to 16 s |
-| A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. |
+| A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. Step 2 is done on a branch: this edit needs 41 s of the processors in place of 455 s. |
 | Faster build | [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md): a build of the whole editor after a small change needs at most 2 s in place of 8 s. Step 1, the probe, is done: 75 of 100 real edits need no new search, and the question which answers changed needs 0.67 s. The owner approved the start of step 2 on a branch. |
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |

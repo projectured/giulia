@@ -1,7 +1,6 @@
 # A first start is whole, or it leaves nothing
 
-> **Status (2026-12-24):** in work on the branch `first-start-is-whole`. The owner agreed on 2026-12-24 to the form of section 3, on a local branch. The land and the push need the word of the
-> owner.
+> **Status (2026-12-29):** done, and on `main` since 2026-12-25 (5944dd10c). The owner agreed on 2026-12-24 to the form of section 3.
 
 ## 1. The fault
 
@@ -61,7 +60,7 @@ leaves the empty branch. Each later start finds a branch with this name, and tak
 2. [x] The change in [Seed.gl](../../server/Seed.gl), [Tools.gl](../../server/Tools.gl) and [Instance.gl](../../server/Instance.gl).
 3. [x] The documents: [seed.md](../../documentation/package/server/seed.md), [the debugging guide](../../documentation/guide/debugging-guide.md),
    [agent-tools.md](../../documentation/design/agent-tools.md), and decisions 82 and 87.
-4. [ ] The test files that the change reaches, then all of them. A changed server needs a new seed, which comes with the land.
+4. [x] The test files that the change reaches, then all of them. A changed server needs a new seed, which comes with the land.
    - All test files pass, except `KeptAnswerTest`, which did not run, and `CloneTest`: its 10 checks pass, but it needs 111 % of its limit with the old seed.
    - The comparisons `collect` (6 rounds) and `servers` (2 rounds) have no difference. The comparison `instances` needs a job of 6 GB, and did not run.
    - The whole server of a clone starts again after an end of its first start at 1, 2 and 6 seconds.
