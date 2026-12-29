@@ -1169,6 +1169,8 @@ them with known and with open types, and in a loop that reads the array.
 
 [ConvertLibraryTest.jl](../../../test/ConvertLibraryTest.jl) gives 30 values to a place of each of 24 types and to a written call of `convert`, with known and with open types, and compares each text with stock Julia. It also shows which places keep the value itself. Its last test puts tuples whose parts only the run knows into fields, arrays and results with the types of exact tuples.
 
+[ConstructorConvertTest.jl](../../../test/ConstructorConvertTest.jl) gives values to structs with an own method beside the default constructors, with known and with open types, and compares with stock Julia which one takes the call.
+
 [ConversionTest.jl](../../../test/ConversionTest.jl) compares `String(value)` for known and for open types with stock Julia. The random comparison does not have it, because it runs the code of the library in Julia, and a `Base.String` of
 the library would replace the one of Julia there.
 

@@ -591,6 +591,10 @@ function find_called_slot(program::Program, method::Int, name::Int, types::Vecto
     end
     signature = ask_signature(program, method)
     if length(signature.parameters) == 0
+        if has_slot_start(names, method, NEW_SLOT_START)
+            # The call changes each value into the type of its field, so the second default constructor `new Row(Any)` has no code of its own there.
+            return find_default_constructor(program, find_function_name(program, get_inner_slot(names, method)))
+        end
         return method
     end
     found = find_parameter_types(program, add_called_type(names, types, name), signature, Int[], false)
@@ -1383,6 +1387,7 @@ end
 # - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
 #   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
+# - A method with type parameters and a part that repeats loses against one with `Any` at each place when it takes each value there too (`takes_each_value_at_places`), and wins when it does not.
 #
 # Julia has more rules, for unions and for type parameters. Where one of them can decide, the answer is `false`.
 function is_preferred(program::Program, signature::MethodSignature, other::MethodSignature)
@@ -1393,6 +1398,10 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
     other_count = length(other.types)
     if repeated + other_repeated == 0 && count != other_count || repeated + other_repeated != 0 && count_last_types(names, signature, other) != 0 || is_covered(program, other, signature)
         return false
+    elseif repeated != 0 && other_repeated == 0 && length(signature.parameters) > 0 && has_only_any(other.types)
+        return !takes_each_value_at_places(names, signature, other_count)
+    elseif repeated == 0 && other_repeated != 0 && length(other.parameters) > 0 && has_only_any(signature.types)
+        return takes_each_value_at_places(names, other, count)
     end
     is_below = false
     for index in 1:get_larger(count, other_count)
@@ -1414,6 +1423,32 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
         end
     end
     return is_below || other_repeated != 0 && (repeated == 0 || count > other_count)
+end
+
+function has_only_any(types::Vector{Int})
+    for type in types
+        if type != NAME_ANY
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a signature with a part that repeats takes each value at each of the first `count` places, when a comparison looks at one place after the other: the types there are `Any` and type parameters without
+# a limit, and no type parameter stands in two arguments. So it is true for `f(::T...) where {T}`, and false for `f(::Vector{T}...) where {T}` and for `f(::T, ::T...) where {T}`.
+function takes_each_value_at_places(names::TextTable, signature::MethodSignature, count::Int)
+    free = Int[]
+    for index in 1:length(signature.types)
+        if index <= count
+            type = get_value_type(names, signature.types, index)
+            if is_free_parameter(signature, type) && !has_number(free, type)
+                push!(free, type)
+            elseif type != NAME_ANY
+                return false
+            end
+        end
+    end
+    return true
 end
 
 # Whether a type is a union that Julia surely prefers to a type that is no union: one of its members is below the other type, and the other type is not below the union.
