@@ -11,6 +11,7 @@ This guide says which command to run after a change, how the test command works,
 | a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the comparison `library` of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
 | the parser, the reader or the printer, for example for a new form of the language | `PrinterTest`, `ReaderProgramTest` and `ReaderComparisonTest`. A new form also needs a case in `compiler/Printer.gl`, a case in `test/JuliaReader.jl`, which reads the same text with the parser of Julia, and texts in `test/LanguageText.jl`, with the same texts in `test/LanguageText.gl` |
+| a test in Giulia, or a function that it reaches | `test/give-tests.sh <store> <branch>` ([The tests in Giulia](#the-tests-in-giulia)) |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | a part of the compiler, the server or the run process, before a land | the comparison of the part, which GitHub runs when the land names it, such as `--compare proof,language`: a short [random comparison](#the-random-comparisons), or a kind of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
@@ -327,6 +328,21 @@ There are five programs of tests. Each one has its own branch, and a file that n
 | `full-stack-tests` | [full-stack-groups](../../test/full-stack-groups) | a program that fills the stack on each way that a program has, and goes on |
 | `server-tests` | [server-groups](../../test/server-groups) | the whole server, its helpers, and the [tests of the server](#a-test-of-the-server-in-giulia) |
 | `program-tests` | [program-groups](../../test/program-groups) | the whole server, its helpers, and the [tests of programs that run](#a-test-of-a-program-in-giulia) |
+
+**A new test is a test in Giulia.** The test files in Julia go away with [step 5](../../plan/pending/the-system-needs-no-julia.md#15-the-design-of-step-5), so a Julia file of `test/` gets
+corrections, but no new test set. There are two exceptions, because no test in Giulia can have them: the start from a seed, and the runtime in C. A check that asks stock Julia goes into
+[comparison/](#the-comparison-with-stock-julia-by-commands).
+
+While you work, [give-tests.sh](../../test/give-tests.sh) runs a program of tests in a store that stays open:
+
+```
+./giulia start /var/tmp/test-store &
+test/give-tests.sh /var/tmp/test-store server-tests
+```
+
+The first call gives all files to the branch. Each later call gives only the files that changed in the checkout, so the store compiles only what changed, and runs only the tests that this
+change reaches. The script prints the errors of a file and the answer of `giulia test` when a test does not pass. `/var/tmp/test-store/giulia explain server-tests 'test_…()'` then shows the last calls of a test. When a
+file leaves the list, start with an empty store. The script does not set how often the programs search for free memory, so the test files below still decide before a land.
 
 - A file `<Name>Test.gl` holds the tests of one subject, and mostly takes the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as
   `Reading.gl`.
