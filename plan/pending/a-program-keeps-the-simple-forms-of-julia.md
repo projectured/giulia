@@ -146,6 +146,24 @@ The reader puts the `return` in front of the last value, and a note says that no
 - **The facts** of a method do not change, because the calls are the same. The compiler finds one result type more for each function that ends with a call. The compiler itself has 542 such places in 2,631 functions, and 10 of them
   call their own function.
 
+**What the assistant found on 2026-12-29, before any code of step 2.** The rule above needs a decision of the owner, because it refuses programs that Giulia takes today.
+
+- **A circle of calls** (the counts are by the text of the compiler). `add_left!` ends with a call of `add_right!`, which ends with a call of `add_left!`, and nobody uses a value. Today both functions give nothing. With a `return` before each last call, the check says "add_left!(Tree) calls itself through
+  add_right!(Tree), and none of them has a written result type". In the compiler, 34 of the 505 functions that end with a call are in such a circle, and 9 of them call themselves there.
+- **`push!` and the other changes of an array** give no value in Giulia, and their array in Julia. With this value, about 390 of the 505 functions of the compiler get a result that they do not have today.
+- **Today, `add_two!(shop) = add_line!(shop, "a")` is an error** when `add_line!` gives nothing, because a short function needs a value. Each way below repairs it.
+
+| | A: a `return` before each last value, as above | B: A, and a circle without a written type gives no value | C: a second code only for a use of the value |
+|---|---|---|---|
+| a circle of calls for the effect | refused | as today; only a use of the value is an error | as today; only a use of the value is an error |
+| the codes of a function that ends with a call | one, and it gives the value | one, and it gives the value | the one of today, and one more when a caller uses the value |
+| a program that Giulia takes today | gets other machine code, or is refused | gets other machine code | keeps its machine code |
+| more codes in the compiler | none | none | none, because no function uses a value that does not exist |
+| more codes in ProjecturEd | none | none | at most 440 for 16,519 methods, counted by the names in its text |
+| what an agent sees | one result type | one result type; "no value" for a circle | "no value" until a caller uses it, then a second line |
+
+Nobody measured how much larger the machine code of the compiler gets with A or B. This needs a build of the compiler with a trial of B.
+
 ### 4.3 A block with a value
 
 ```julia
