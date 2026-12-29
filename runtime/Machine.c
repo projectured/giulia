@@ -1033,6 +1033,15 @@ static void check_stack(void) {
     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
 }
 
+static void forget_unfinished_types(char **table);
+
+// The same in the work on the types that the run makes.
+static void check_type_stack(char **table) {
+    if ((const char *)__builtin_frame_address(0) >= stack_limit) return;
+    forget_unfinished_types(table);
+    read_limit_page();
+}
+
 // The texts of Julia 1.14 in its exceptions.
 static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argument but will only return a complex result if called with a complex "
                                    "argument. Try sqrt(Complex(x)).";
@@ -2481,7 +2490,7 @@ static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || k
 
 // Whether no part of a tuple type leaves its type to the run.
 static bool has_exact_parts(char **table, const JuliaPart *part, TypeReads *reads) {
-    check_stack();
+    check_type_stack(table);
     for (int64_t index = 0; index < part->count; index++) {
         const TypeDescription *description = read_type(table, part->fields[2 * index + 1], reads);
         const JuliaPart *inner = find_julia_part(description);
@@ -2536,7 +2545,7 @@ static bool has_members(const TypeDescription *description) {
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
     if (type == other) return true;
     if (is_part_value(other)) return false;
-    check_stack();
+    check_type_stack(table);
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;

@@ -361,10 +361,11 @@ end
 # a method changes and keeps. Then come the values of the facts and their reasons, and then the promises. No part of the answer depends on the order of the
 # methods in the cycle, which is the order of their names. A method of the cycle is not known to end from the start, unless the methods that declare a measure cut
 # each cycle of calls among them: then each method starts as one that ends, and a yes at the end is a yes by the declaration. The answer is "" when a question that
-# it needs waits for it: then nothing is known.
+# it needs waits for it: then nothing is known. The answer is also "" for a method that is not the first one of a cycle. An edit that joins cycles leaves such a question
+# for each of them, and no summary reads its answer.
 function compute_cycle_facts(program::Program, slot::Int)
     members = read_lines(program, ask(program, ASK_CYCLE, slot))
-    if program.worker.needed != 0
+    if program.worker.needed != 0 || length(members) == 0 || members[1] != slot
         return ""
     end
     texts = ask_each(program, ASK_LOCAL_FACTS, members)
