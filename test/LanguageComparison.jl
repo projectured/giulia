@@ -18,8 +18,10 @@ const FORM_RULES = r"write a keyword of a call as|write the code of a macro call
 const STRICTER_TEXTS = r"@\d|\.\s+\.\.|\.\.\s+\.|(\b|\d)(in|isa)\b|@\w+\.\.\.|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?(\s*<:\s*[\w.]+(\{[^\n]*\})?)?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|([-+*/÷%&|^]|<<|>>)=>|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b|@\(|(^|\n)\(\s*@\w"
 # A condition or a declaration is a statement of its own, so nothing follows it in its last line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)(\(.*\)|(\(([^()]|(?3))*\)))[^\n;#]*[^\s;#)]"
-# After the comma of a condition stands its level.
-const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
+# A condition has a value, and after its comma stands its level.
+const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\((.*,)?\s*\)"
+# The values of a `declares` stand behind a `,`, and Julia also takes a `;` before those with a name.
+const DECLARATION_WITH_SEMICOLON = r"\bdeclares\(([^();]|(\(([^()]|(?2))*\)))*;"
 
 # In a struct of a macro call, the text about a field stands in a line of its own.
 const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?[\w\"]"
@@ -63,6 +65,7 @@ is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> o
                               any(message -> occursin(ENCLOSED_DEFINITION, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
+                              occursin(DECLARATION_WITH_SEMICOLON, text) && any(contains("is missing in a `declares`"), messages) ||
                               occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(NAME_BEHIND_QUOTED_OPERATOR, text) && any(contains(VALUE_ENDS_BEFORE_NAME), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages

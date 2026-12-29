@@ -28,6 +28,19 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
         @test compare_readers(make_text.(values)) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(make_text.(statements)) == (; accepted = 0, rejected = length(statements), stricter = 0, different = 0)
     end
+    @testset "a struct in the call of a macro has no statement of the loop around it" begin
+        make_text(statement) = "macro m(b)\n return quote\n for x in a, y in c\n $statement\n end\n end\nend"
+        values = ["z = @log(struct Entry\n \$(b...)\n end, 2)", "z += @log(mutable struct Entry\n x::Int = \$b\n \$b\n end)"]
+        statements = ["\$(b...)", "if z\n \$b\n end", "z = @log(begin\n \$b\n end)"]
+        @test compare_readers(make_text.(values)) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(statements)) == (; accepted = 0, rejected = length(statements), stricter = 0, different = 0)
+    end
+    @testset "Julia reads the wrong form of a condition, a declaration or a restriction as a call" begin
+        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f(x))", "declares(writes, x; y = 1)", "declares(writes, f(x); y = 1)", "requires()", "provides( )", "requires(x, )", "requires(x, 1, 2)"]
+        texts = [["function f(x)\n $part\n return x\nend" for part in parts]; "keeps(f(x))"; "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
+        @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
+        @test compare_readers(["function f(x)\n $part\n return x\nend" for part in ("declares(writes, x y)", "requires(x y)", "keeps(A")]) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
+    end
     @testset "behind the `for` of a list, `begin` starts a block and `end` is no place" begin
         block, place = "begin\n a\n end", "end"
         make_text(value) = "macro m(x)\n return quote\n y = $value\n end\nend"

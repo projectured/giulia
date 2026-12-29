@@ -139,9 +139,12 @@ function write_long_loop(heads, block)
     return foldr((head, inner) -> Expr(:for, head, Meta.isexpr(inner, :for) ? Expr(:block, inner) : inner), heads; init = inner_block)
 end
 
-"Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none."
+"""
+Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none. A struct in the
+call of a macro has fields and constructors, and no statement of the loop.
+"""
 function has_made_statement(node)
-    node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote)) && !is_short_method(node) || return false
+    node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote, :struct)) && !is_short_method(node) || return false
     ends_with_macro(part) = is_macro_call(part) || Meta.isexpr(part, (:&&, :||)) && ends_with_macro(part.args[2])
     return node.head === :block && any(part -> Meta.isexpr(part, VALUE_HEAD) || ends_with_macro(part), node.args) || any(has_made_statement, node.args)
 end
