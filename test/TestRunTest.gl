@@ -1,0 +1,418 @@
+# The run process that runs the tests of a program: the outcome of each test, the functions that ran for it, its limits, its clock and its random numbers.
+
+# The functions that ran for a test that does not pass, as the answer of an edit lists them.
+function find_used_functions(answer::String, test::String)::String
+    start = "\"used\": ["
+    place = find_text_place(answer, combine_texts(["{\"test\": \"", test, "\""]), 1)
+    if place == 0
+        return "the test passes"
+    end
+    first = find_text_place(answer, start, place) + ncodeunits(start)
+    return replace_text(get_text_part(answer, first, find_text_place(answer, "]", first) - 1), "\"", "")
+end
+
+function test_used_functions_of_tests()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, replace_text(replace_text(replace_text(make_example_text(), "speed == 2", "speed == 3"), "wrap(100) == 0", "wrap(100) == 1"), "position == 7", "position == 8"))
+    check_text(find_used_functions(answer, "test_make_state()"), "make_state(), test_make_state()")
+    check_text(find_used_functions(answer, "test_wrap()"), "test_wrap(), wrap(Int)")
+    check_text(find_used_functions(answer, "test_advance()"), "advance(State), test_advance(), wrap(Int)")
+    check_text(find_used_functions(answer, "test_second_step()"), "advance(State), make_state(), test_second_step(), wrap(Int)")
+    end_test_server(server)
+    return read_number_field(answer, "ran_count") == 4
+end
+
+# `count_calls` waits for each call of itself, and LLVM can make no loop from it, so the stack grows. A test can wait longer than 1 s, because only its processor time has a limit.
+const OUTCOME_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    function count_calls(x::Int)::Int
+        return 0 - count_calls(x + 1)
+    end
+
+    function spin(x::Int)::Int
+        return spin(x + 1)
+    end
+
+    function get_unused(x::Int)
+        return x
+    end
+
+    function choose(x::Int)
+        if x < 0
+            return get_unused(x)
+        end
+        return x
+    end
+
+    function test_pass()
+        return choose(1) == 1
+    end
+
+    function test_fail()
+        return choose(1) == 2
+    end
+
+    function test_stop()
+        if choose(1) == 1
+            error("a reason")
+        end
+        return true
+    end
+
+    function test_stack()
+        return count_calls(choose(1)) == 1
+    end
+
+    function test_time()
+        return spin(choose(1)) == 1
+    end
+
+    function test_crash()
+        declares(outside_effect)
+        ccall((:raise, LIBC), Int32, (Int32,), Int32(choose(4)))
+        return true
+    end
+
+    function test_wait()
+        declares(outside_effect)
+        return ccall((:poll, LIBC), Int32, (Ptr{Cvoid}, UInt64, Int32), C_NULL, UInt64(0), Int32(1100)) == Int32(0)
+    end
+    """
+
+function test_each_outcome()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, OUTCOME_PROGRAM)
+    end_test_server(server)
+    check_parts(answer, ["\"passed\": 2, ", "\"test_fail()\", \"outcome\": \"failed\", \"signal\": 0", "\"test_stop()\", \"outcome\": \"stopped\", \"exception\": \"ErrorException\", \"reason\": \"a reason\"",
+                         "\"test_stack()\", \"outcome\": \"stack_full\"", "\"test_time()\", \"outcome\": \"time_over\"", "\"test_crash()\", \"outcome\": \"crashed\", \"signal\": 4"])
+    # The marks of a test that did not end are there too.
+    check_text(find_used_functions(answer, "test_fail()"), "choose(Int), test_fail()")
+    check_text(find_used_functions(answer, "test_stack()"), "choose(Int), count_calls(Int), test_stack()")
+    check_text(find_used_functions(answer, "test_time()"), "choose(Int), spin(Int), test_time()")
+    return check_parts(find_used_functions(answer, "test_crash()"), ["choose(Int)", "test_crash()"])
+end
+
+# More tests than processes that run them at the same time.
+function test_run_of_many_tests()
+    declares(outside_effect)
+    text = UInt8[]
+    for number in 1:300
+        expected = number * number
+        if rem(number, 7) == 0
+            expected = 0
+        end
+        append_text!(text, combine_texts(["function test_", make_number_text(number), "()\n    return ", make_number_text(number), " * ", make_number_text(number), " == ", make_number_text(expected), "\nend\n\n"]))
+    end
+    server = make_test_server()
+    answer = change_main(server, "set", ["--all"], make_text(text))
+    end_test_server(server)
+    for number in 1:300
+        test = combine_texts(["test_", make_number_text(number), "()"])
+        expected = "the test passes"
+        if rem(number, 7) == 0
+            expected = test
+        end
+        check_text(find_used_functions(answer, test), expected)
+    end
+    return read_number_field(answer, "passed") == 258
+end
+
+const OUTPUT_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    function write_text(text::String)
+        return ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+    end
+
+    function test_write()
+        declares(outside_effect)
+        return write_text("hello from a test\\n") == 18
+    end
+
+    function test_puts()
+        declares(outside_effect)
+        return ccall((:puts, LIBC), Int32, (Ptr{UInt8},), "hello from a test") >= Int32(0) && ccall((:fflush, LIBC), Int32, (Ptr{Cvoid},), C_NULL) == Int32(0)
+    end
+
+    function test_read()
+        declares(outside_effect)
+        return ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(0), "        ", 8) == 0
+    end
+
+    function test_plain()
+        return 1 + 1 == 2
+    end
+    """
+
+# The standard files of a test are empty, and what it writes there is not in the answer.
+function test_standard_files_of_test()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, OUTPUT_PROGRAM)
+    end_test_server(server)
+    return check_parts(answer, ["\"tests\": {\"passed\": 4, "]) && !has_text_part(answer, "hello")
+end
+
+# The largest size of the stack of this process and of the programs that it starts, in bytes, or -1 for no limit.
+function limit_stack(size::Int)
+    limits = [0, 0]
+    ccall((:getrlimit, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(3), limits)
+    limits[1] = size
+    if ccall((:setrlimit, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(3), limits) != Int32(0)
+        error("the process can not change the limit of its stack")
+    end
+end
+
+# 100 tests with depths from 100,000 to 700,000 calls. The number of the tests that pass says where the stack is full.
+function test_machine_does_not_change_depth()
+    declares(outside_effect)
+    text = UInt8[]
+    append_text!(text, "function count_calls(x::Int)::Int\n    if x == 0\n        return 1\n    end\n    return 0 - count_calls(x - 1)\nend\n\n")
+    depth = 100000
+    for number in 1:100
+        append_text!(text, combine_texts(["function test_", make_number_text(number), "()\n    return count_calls(", make_number_text(depth), ") < 2\nend\n\n"]))
+        depth = depth + div(depth, 50)
+    end
+    server = make_test_server()
+    count = read_number_field(set_main(server, make_text(text)), "passed")
+    if count < 1 || count > 99
+        error(combine_texts([make_number_text(count), " of 100 tests pass, so they do not show where the stack is full"]))
+    end
+    limit_stack(262144)
+    small = ask_server(server, ["test", "main", "--again"])
+    limit_stack(-1)
+    # The variables of a program stand on its stack. A program keeps the signals that its parent ignores: here `SIGPROF` and `SIGSEGV`.
+    bytes = UInt8[]
+    for count in 1:100000
+        append_byte!(bytes, 97)
+    end
+    long_text = make_text(bytes)
+    for name in ["A", "B", "C", "D", "E", "F"]
+        ccall((:setenv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), combine_texts(["LARGE_", name]), long_text, Int32(1))
+    end
+    ccall((:signal, LIBC), Int, (Int32, Int), Int32(27), 1)
+    ccall((:signal, LIBC), Int, (Int32, Int), Int32(11), 1)
+    large = ask_server(server, ["test", "main", "--again"])
+    end_test_server(server)
+    check_text(make_number_text(read_number_field(small, "passed")), make_number_text(count))
+    return check_text(make_number_text(read_number_field(large, "passed")), make_number_text(count))
+end
+
+# A large frame can not jump over the end of the stack. Each struct holds two of the one before it, so `Large9` has 8 kB, and a page has 4 kB. The small calls before the
+# large ones move the place where the stack becomes full. A subtraction keeps LLVM from a loop in the place of the calls.
+function test_large_frame_at_end_of_stack()
+    declares(outside_effect)
+    text = UInt8[]
+    value = "x"
+    field_type = "Int"
+    for number in 0:9
+        name = combine_texts(["Large", make_number_text(number)])
+        append_text!(text, combine_texts(["struct ", name, "\n    first::", field_type, "\n    second::", field_type, "\nend\n\n"]))
+        value = combine_texts([name, "(", value, ", ", value, ")"])
+        field_type = name
+    end
+    append_text!(text, combine_texts(["function fill_large(x::Int)\n    return ", value, "\nend\n\n"]))
+    append_text!(text, "function change(large::Large9, x::Int)\n    return Large9(large.second, fill_large(x).first)\nend\n\n")
+    append_text!(text, "function descend(large::Large9, x::Int)::Int\n    next = change(large, x)\n    return next.first.first.first.first.first.first.first.first.first.first + large.second.second.second.second.second.second.second.second.second.second - descend(next, x + 1)\nend\n\n")
+    append_text!(text, "function descend_after(count::Int)::Int\n    if count == 0\n        return descend(fill_large(1), 1)\n    end\n    return 1 - descend_after(count - 1)\nend\n\n")
+    for number in 1:50
+        append_text!(text, combine_texts(["function test_", make_number_text(number), "()\n    return descend_after(", make_number_text(16 * number), ") == 1\nend\n\n"]))
+    end
+    server = make_test_server()
+    answer = change_main(server, "set", ["--all"], make_text(text))
+    end_test_server(server)
+    count = 0
+    for first in 1:ncodeunits(answer)
+        if has_text_at(answer, first, "\"outcome\": \"stack_full\"")
+            count = count + 1
+        end
+    end
+    return count == 50 && check_text(find_used_functions(answer, "test_7()"), "change(Large9, Int), descend(Large9, Int), descend_after(Int), fill_large(Int), test_7()")
+end
+
+const CLOCK_PROGRAM = """
+    function test_steps()
+        start = time_ns()
+        return time() == 1.767225600000001e9 && time_ns() - start == UInt64(2000)
+    end
+
+    function test_long_sleep()
+        start = time()
+        sleep(1.0e9)
+        pause = time() - start
+        return pause >= 1.0e9 && pause < 1.0e9 + 0.001
+    end
+
+    function test_loop()
+        limit = time_ns() + UInt64(1000000)
+        count = 0
+        while time_ns() < limit
+            count = count + 1
+        end
+        return count == 999
+    end
+
+    function test_order()
+        log = Int[]
+        for number in [300, 100, 200]
+            @async begin
+                sleep(number)
+                push!(log, number)
+            end
+        end
+        sleep(301)
+        return log == [100, 200, 300]
+    end
+
+    function test_yields()
+        is_done = false
+        count = 0
+        @async begin
+            sleep(0.001)
+            is_done = true
+        end
+        while !is_done
+            yield()
+            count = count + 1
+        end
+        return count == 1001
+    end
+
+    function test_no_end()
+        sleep(1.0e12)
+        return true
+    end
+
+    function test_system()
+        declares(outside_effect)
+        start = time_ns()
+        sleep(0.01)
+        return time() > 1.78e9 && time_ns() - start < UInt64(1000000000)
+    end
+    """
+
+# A test has a clock of its own, which jumps when no task can run. A test with an effect outside has the clock of the machine.
+function test_clock_of_test()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, CLOCK_PROGRAM)
+    end_test_server(server)
+    return check_parts(answer, ["\"tests\": {\"passed\": 6, ", "{\"test\": \"test_no_end()\", \"outcome\": \"time_over\""])
+end
+
+const RANDOM_PROGRAM = """
+    function test_first()
+        return rand() == 0.4056994708920292
+    end
+
+    function test_second()
+        return rand() == 0.4056994708920292
+    end
+
+    function test_tasks()
+        first = rand()
+        second = fetch(@async rand())::Float64
+        Random.seed!(0)
+        return rand() == first && fetch(@async rand())::Float64 == second
+    end
+
+    function test_system()
+        declares(outside_effect)
+        return rand() != 0.4056994708920292
+    end
+    """
+
+# Each test starts with the random numbers of the seed 0. A test with an effect outside has a seed of the machine.
+function test_random_numbers_of_test()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, RANDOM_PROGRAM)
+    end_test_server(server)
+    return check_parts(answer, ["\"tests\": {\"passed\": 4, "])
+end
+
+# The numbers of a wrong request to the run process, and what it says.
+struct WrongRunRequest
+    numbers::Vector{Int}
+    message::String
+end
+
+# A wrong request is an error, and not a result. After the entries come the names of the types, here none, and then the tests.
+function test_wrong_request_to_run_process()
+    declares(outside_effect)
+    server = make_server_with_example()
+    store = open_test_store(server)
+    code_file = make_code_path(read_code_file_number(store))
+    disconnect_store!(store)
+    program = read_link("/proc/self/exe")
+    for request in [WrongRunRequest([2, 1, 1, 0, 1000, 1, 1, 0, 0], "the request is not complete"),
+                    WrongRunRequest([2, 1, 1, 0, 1000, 1, 3, 0, 0, 1], "a slot is outside the table"),
+                    WrongRunRequest([2, 1, 1, 0, 1000, 1, 1, 0, 1, 3, 0, 1], "a name is outside the table"),
+                    WrongRunRequest([2, 1, 1, 0, 1000, 1, 1, 0, 1, 1, 8], "the request is not complete"),
+                    WrongRunRequest([2, 1, 1, 0, 1000, 1, 1, 1099511627776, 0, 1], "an offset is outside the code file"),
+                    WrongRunRequest([2, 1, 1, 0, 1000, 1, 1, 0, 0, 2, 0], "a test has no code"),
+                    WrongRunRequest([2, 1, 1, 0, 0, 1], "the request has no limit"),
+                    WrongRunRequest([2, 4611686018427387904, 1, 0, 1000, 1], "cannot get memory")]
+        bytes = UInt8[]
+        for number in request.numbers
+            append_word!(bytes, number)
+        end
+        check_parts(run_program([program, "run-tests", code_file, "/"], bytes).message, [request.message])
+    end
+    bytes = UInt8[]
+    for number in [2, 1, 1, 0, 1000, 1, 1, 0, 0, 1, 0]
+        append_word!(bytes, number)
+    end
+    ended = run_program([program, "run-tests", "/none", "/"], bytes)
+    end_test_server(server)
+    return ended.code != 0 && check_parts(ended.message, ["cannot open the code file: No such file or directory"])
+end
+
+function make_server_with_example()::TestServer
+    server = make_test_server()
+    set_main(server, make_example_text())
+    return server
+end
+
+# The answer of the program `giulia` in the working folder with some words: the exit code, the output and the messages.
+function ask_program(words::Vector{String})::String
+    command = ["./giulia"]
+    for word in words
+        push!(command, word)
+    end
+    ended = run_program(command, UInt8[])
+    return combine_texts([make_number_text(ended.code), "\n", ended.output, ended.message])
+end
+
+# The help needs no server and no store. `set` reads its input, and the help of `set` does not.
+function test_help_without_server()
+    declares(outside_effect)
+    # The program finds the store of its own folder. So the test copies the program into a folder without a store.
+    folder = make_test_folder()
+    write_file("giulia", read_file("/proc/self/exe"))
+    ccall((:chmod, LIBC), Int32, (Ptr{UInt8}, UInt32), "giulia", UInt32(FOLDER_MODE))
+    general = combine_texts(["0\n", write_usage("giulia")])
+    check_text(ask_program(String[]), combine_texts(["1\n", write_usage("giulia")]))
+    for words in [["help"], ["--help"], ["-h"], ["help", "help"], ["help", "giulia"]]
+        check_text(ask_program(words), general)
+    end
+    all_pages = ask_program(["help", "--all"])
+    for command in ["set", "test", "branch", "merge", "show"]
+        page = write_usage(command)
+        check_text(ask_program(["help", command]), combine_texts(["0\n", page]))
+        check_text(ask_program([command, "--help"]), combine_texts(["0\n", page]))
+        check_text(ask_program([command, "-h"]), combine_texts(["0\n", page]))
+        check_parts(all_pages, [page])
+    end
+    no_command = "1\ngiulia: there is no command tset; 'giulia help' lists the commands\n"
+    check_text(ask_program(["help", "tset"]), no_command)
+    check_text(ask_program(["tset", "--help"]), no_command)
+    # At a later place, the word is a text of the command, which needs a server.
+    check_text(ask_program(["list", "main", "--help"]), "100\nno server has this store open: No such file or directory\n")
+    count = length(list_folder(folder))
+    delete_test_folder(folder)
+    return starts_with(all_pages, general) && count == 1
+end
