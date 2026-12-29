@@ -419,3 +419,79 @@ function test_types_below_type_for_other_compiler()
     end_test_server(server)
     return true
 end
+
+const NUMBERED_TYPES = """
+    abstract type Shape{S} end
+    struct Label
+        size::Int
+    end
+    struct Couple{S,T} <: Shape{S}
+        first::S
+        second::T
+    end
+    mutable struct Row{T}
+        item::T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function make_open_couples(::T) where {T}
+        return Couple{T}[]
+    end
+    function make_couple(first::S, second::T) where {S,T}
+        return Couple{S,T}(first, second)
+    end
+    function make_row(item::T) where {T}
+        return Row{T}(item)
+    end
+    function get_part(::Vector{T}) where {T}
+        return T
+    end
+    function name_kind(::AbstractArray{T,1}) where {T}
+        return "array"
+    end
+    function name_kind(::Shape{S}) where {S}
+        return "shape"
+    end
+    function name_kind(::Row{T}) where {T}
+        return "row"
+    end
+    """
+
+const NUMBERED_TYPE_TESTS = """
+    function test_open_field()
+        return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+    end
+    function test_kinds()
+        return [name_kind(hide(value)) for value in (make_couple(hide(Label(1)), hide(2)), make_row(hide(Label(1))), [Label(1)], [1])] == ["shape", "row", "array", "array"]
+    end
+    function test_types()
+        return !(make_couple(hide(Label(1)), hide(2)) isa AbstractArray) && !(make_row(hide(Label(1))) isa AbstractVector) && hide([Label(1)]) isa AbstractArray{Label}
+    end
+    function test_names()
+        return string(typeof(make_couple(hide(Label(1)), hide(2)))) == "Couple{Label, Int64}" && string(typeof(make_open_couples(hide(Label(1))))) == "Vector{Couple{Label}}"
+    end
+    """
+
+# Each type of a program can have the first number of the slots of a store.
+function test_type_with_first_number_of_slots()
+    declares(outside_effect)
+    for name in ["Shape", "Label", "Couple", "Row", "AbstractArray"]
+        server = make_test_server()
+        program = read_number_field(change_good(server, "main", "set", String[], NUMBERED_TYPES), "program")
+        store = open_test_store(server)
+        start_writing!(store)
+        bound = open_program(store, program)
+        type = NAME_ABSTRACT_ARRAY
+        if name != "AbstractArray"
+            type = load_thing!(bound, find_things(bound, name)[1]).number
+        end
+        check_number(get_type_slot_number!(bound.program, type), 1)
+        end_writing!(store)
+        disconnect_store!(store)
+        # The type of the field `second` is open, so its test stops.
+        check_parts(set_main(server, NUMBERED_TYPE_TESTS), ["\"passed\": 3, ", "the language does not find the type of the field second of Couple{Label}, which leaves a type parameter open"])
+        end_test_server(server)
+    end
+    return true
+end

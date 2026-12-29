@@ -1148,6 +1148,27 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - **56 more planted faults:** 31 failed a test at once, and 10 others fail a new check: two functions with one slot in a program that runs, structs in the state of a run, the tables after a `collect`, and the code of an executable and of an
     instance. The other 15 fail no test. Ten are about values of open types that an instance holds, and belong to `InstanceCommandTest.jl`. One is about the candidate of a branch with the setting `tests`, and belongs to `BranchRuleTest.jl`. Two need a race
     of two processes. For the last two, no input with a wrong answer was found.
+  - **Thirty more files have tests in Giulia,** and `server-tests` has 961 tests. The subjects:
+    - what a request answers: `QueryTest` (33 tests), `EditAnswerTest` (25), `ValueAnswerTest` (13), `KeptResultTest` (28), `CommandInputTest` (3), `FaultPlaceTest` (6), `NearRowTest` (1), `ProfileTest` (13), and an error of the
+      server or of a process in `CodeFaultTest` (7) and `ProcessFaultTest` (7);
+    - the checks of a program: `DeclarationServerTest` (10), `FactsServerTest` (35), `SafetyTest` (3), `LevelServerTest` (53), `TypeQuestionServerTest` (10), `ComputedConstantServerTest` (12), `OwnComparisonTest` (19);
+    - the branches and the store: `BranchRuleTest` (21), `SmallMergeTest` (65), `SavedOriginsTest` (16), `CollectBesideRunTest` (8), `OtherCompilerTest` (3);
+    - the processes: `HolderTest` (28), `WaitingCallsTest` (7), `InstanceCommandTest` (32), `InstanceValueTest` (15);
+    - what a program does: `BuildFileTest` (18), `ExecutableValueTest` (21), `ShownNameTest` (7), `OpenValueServerTest` (5).
+  - **What did not move from these files.** To part 3, the comparisons with stock Julia: the most sets of `ShowTest.jl`, `SignTest.jl`, `TupleTypeTest.jl`, `OpenArrayTest.jl`, `OutsideTest.jl`, `GeneralCodeTest.jl` and `ArrayLibraryTest.jl`, `EndTest.jl`,
+    the "more rows than places" of `NearRowTest.jl`, set 1 of `ProfileTest.jl`, and the picture of `WindowTest.jl`, where a stored hash can take the place of stock Julia. Part 3 has also the sets with a server that need the library, because a store of
+    a test has none: seven programs of `ExecutableSlotsTest.jl` and the index with an array, `ProcessTest.jl` and `LibraryFunctionTest.jl`. To part 5: the random programs and the 300 random texts
+    of `QueryTest.jl`, the random programs of `ServerTest.jl`, and the comparison that finds a wrong count of the searches for old objects in a holder. To part 6: the two sets that end a holder before each call of the system (`KillAtCall.c`), set 1 of
+    `CollectBesideRunTest.jl`, the C program of `NearRowTest.jl`, and the checks of a built file with `objdump`: the version of the C library, and the bytes of the small run process.
+  - **Faults of a process without a fault of the disk.** `BranchRuleTest.jl` ends a process that writes. The test in Giulia puts a trigger of SQL into the store, which gives an error at the same place. A holder keeps answers in its memory, so such a test starts the
+    process of the server again after the change (`start_process_again`).
+  - **A cleaner end of a test:** a test that expects an error of the server starts it with the memory file of `start_test_server_with_log`, so the log of the tests stays empty, and the client of `Serving.gl` takes a connection that the server closed as the
+    end of the answer.
+  - **The planted faults of these files.** Of 40 faults of the outputs and the calls, 21 of the small merge, 23 of the saved origins, 18 of `query`, 38 of `profile`, 36 of the branch rules, 25 of the facts, 15 of the levels, 43 of the holder and 51 of the
+    instances, the tests find all but these: three of `profile`, three of the branch rules, ten of the holder, and five of the instances (a row of an ended instance that stays, three that change only the time or need a race with `collect`, and one that another
+    check catches). Each one that a test missed at first and can find has a new check now.
+  - **A part of the server that does nothing:** `show_answer_print` puts the names into the print of an instance, but the run process prints the names of now already. So `AnswerPrint.names` and its counts can go away. This is a proposal for a later change of the
+    server, not for this branch.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
   D do not need them. The tasks for agents get the server in Giulia. The random comparison `servers` goes away. The nine others that use this server (`proof`, `programs`, `agents`, `collect`, `tasks`, `store`, `forms`, `field-renames` and `exchange`) use the server in Giulia.
