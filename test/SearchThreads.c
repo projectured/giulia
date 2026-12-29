@@ -2,8 +2,8 @@
 //
 //   search-threads random <seed> <count>         random graphs of values: nodes, arrays with holes, long arrays, chains and trees. The last number of the line that it prints is a
 //                                                sum over the place of each value after each search, so it is the same with each number of threads
-//   search-threads processors <numbers> <count>  the threads after a real step of two threads, and those that each of `count` long searches chooses, for each of the
-//                                                numbers of free processors, such as `8,1,8`
+//   search-threads processors <numbers> <count>  the threads after real steps of two threads, on one processor and on all, and those that each of `count` long
+//                                                searches chooses, for each of the numbers of free processors, such as `8,1,8`
 //   search-threads times <shape> <count>         the time of the marks for `tree`, `chain`, `array` and `mixed` with 1, 2, 4 and 8 threads, in ms
 //
 // `GIULIA_CHECK_MEMORY` and `GIULIA_SEARCH_THREADS` count as in each run process. The test compiles it a second time with `-fsanitize=thread`, which finds two threads that use one place of
@@ -217,16 +217,54 @@ static void run_times(const char *shape, int64_t count) {
     printf("\n");
 }
 
+// The processor time of all threads of a real step, and the time in which they worked.
+static _Atomic int64_t real_processor_time, real_start, real_end;
+
+// Works for 10 ms, with or without a processor.
 static void work_for_some_time(SearchThread *thread) {
     (void)thread;
-    for (const int64_t end = read_steady_time() + 10000000; read_steady_time() < end;) {}
+    int64_t start = read_steady_time(), time = start, none = 0;
+    const int64_t end = start + 10000000, processor_start = read_processor_time();
+    atomic_compare_exchange_strong(&real_start, &none, start);
+    while (time < end) time = read_steady_time();
+    atomic_fetch_add(&real_processor_time, read_processor_time() - processor_start);
+    for (int64_t last = real_end; last < time && !atomic_compare_exchange_weak(&real_end, &last, time);) {}
 }
 
-// First some real steps of two threads, until both have a processor for the whole step. Then steps of 10 ms whose threads share the free processors.
-static void show_thread_counts(const char *numbers, int64_t count) {
+// Runs a real step of two threads, and returns the threads that it must propose: 3 when both threads had a processor for the step, and 1 when they shared one. It
+// returns 0 when the times are between the two, so a busy computer gives no wrong answer.
+static int64_t run_real_step(void) {
+    real_processor_time = real_start = real_end = 0;
+    const int64_t start = read_steady_time();
+    run_together(table, 2, work_for_some_time);
+    const int64_t longest = (read_steady_time() - start) / 1000, shortest = (real_end - real_start) / 1000;
+    return 10 * real_processor_time >= 17 * longest ? 3 : 10 * real_processor_time <= 13 * shortest ? 1 : 0;
+}
+
+// Runs real steps until one of them must propose `wanted` threads. Each clear step on the way must give the right proposal.
+static void show_real_steps(const char *title, int64_t wanted) {
     enum { MOST_STEPS = 200 };
-    for (int turn = 0; turn < MOST_STEPS && together.next_threads != 3; turn++) run_together(table, 2, work_for_some_time);
-    printf("after a step on 2 threads with a processor for each: %" PRId64 "\n", together.next_threads);
+    int64_t right = 0;
+    for (int turn = 0; turn < MOST_STEPS && right != wanted; turn++) {
+        right = run_real_step();
+        if (right != 0 && together.next_threads != right) fail("a real step proposes a wrong number of threads");
+    }
+    if (right == wanted) printf("%s: %" PRId64 "\n", title, together.next_threads);
+    else printf("%s: no such step\n", title);
+}
+
+// First real steps of two threads, on one processor and on all. Then steps of 10 ms whose threads share the free processors.
+static void show_thread_counts(const char *numbers, int64_t count) {
+    uint64_t all[128] = {0}, one[128] = {0};
+    const long size = syscall(SYS_sched_getaffinity, 0, sizeof all, all);
+    if (size <= 0) fail("the system does not tell the processors of the process");
+    long word = 0;
+    while (all[word] == 0) word++;
+    one[word] = all[word] & -all[word];
+    if (syscall(SYS_sched_setaffinity, 0, size, one) != 0) fail("the process can not choose its processor");
+    show_real_steps("after a step on 2 threads that share a processor", 1);
+    syscall(SYS_sched_setaffinity, 0, size, all);
+    show_real_steps("after a step on 2 threads with a processor for each", 3);
     together.next_threads = 0;
     const int64_t time = 10000;
     for (const char *number = numbers; *number; number += strspn(number, "0123456789"), number += *number == ',') {
