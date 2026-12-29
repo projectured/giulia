@@ -620,8 +620,8 @@ total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` i
 - **A `return` in such a block leaves the function,** and a `break` leaves the loop around the block. The test of a `while` and the values of a `for` hold no `break` and no `continue`, because Julia ends the loop of this test or of these values there, and not the one around it.
 - **The check of a test holds in its path,** as in an `if`: `label !== nothing ? label.name : ""`.
 - **The steps run in the order of Julia,** and only one path runs.
-- **An assignment as a value of a call, of a tuple, of an array or of an index** needs a `;`, as in `add((count = 1;), 2)`. Without it, a reader can take it for a keyword or for a name in a tuple, so `add((count = 1), 2)` is an error. Behind a `=`, a `return` and in a
-  test, it needs none: `first = last = 0`.
+- **An assignment as a value of a call, of a tuple, of an array or of an index** needs a `;` as in Julia: `add((count = 1;), 2)`. Without it, Julia reads a keyword or a name in a tuple, so `add((count = 1), 2)` is an error in both languages.
+  Behind a `=`, a `return` and in a test, it needs none: `first = last = 0`.
 - **`a ? b : c` as a statement** needs a statement in each path: `is_open ? close!(box) : open!(box)`.
 - **Behind the `?`, a macro has its parentheses,** as in `is_large ? @async(sort(items)) : nothing`. Without them, the macro takes the `:` too, as in Julia, and the text is an error.
 - **A condition of a method and the default value of an argument** are stricter. A `requires`, a `provides`, a `declares` and a `maintains` hold no block and no `?`. A default value assigns no variable.
@@ -3108,7 +3108,6 @@ Each of them has a plan:
 - An `if`, a `try` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses. In Julia, they do.
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
-- `f((a = 1))` is refused, and `f((a = 1;))` is the form for both languages.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
