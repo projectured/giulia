@@ -15,17 +15,6 @@ const SIGCHLD₈₃₉₄ = 17
 const SIGCONT₈₃₉₅ = 18
 const SIGWINCH₈₃₉₆ = 28
 
-# The event of an open file with room for more bytes, and the end of a pipe that never waits.
-const WRITE_EVENT₈₃₉₇ = 4
-const READER_IS_OURS₈₃₉₈ = 1
-const WRITER_IS_OURS₈₃₉₉ = 2
-
-# The numbers of Linux for a pipe and for a copy of an open file: `O_CLOEXEC`, `O_NONBLOCK`, `F_SETFL` and `F_DUPFD_CLOEXEC`.
-const CLOSE_AT_START₈₄₀₀ = 524288
-const NEVER_WAIT₈₄₀₁ = 2048
-const SET_FILE_FLAGS₈₄₀₂ = 4
-const COPY_FILE₈₄₀₃ = 1030
-
 # The numbers for the start of a program: `POSIX_SPAWN_SETSIGDEF` with `POSIX_SPAWN_SETSIGMASK`, `POSIX_SPAWN_SETSID`, and the flag of a `Cmd` for a session of its own.
 const NEW_SIGNALS₈₄₀₄ = 12
 const NEW_SESSION₈₄₀₅ = 128
@@ -55,352 +44,6 @@ const OLD_FILE₈₄₂₀ = 116
 const NO_READER₈₄₂₁ = 32
 const OPEN_READ_WRITE₈₄₂₂ = 2
 const OPEN_AT_END₈₄₂₃ = 1024
-
-# ----------------------------------------------------------------------------------------------------------------------------------- the pipes
-#
-# One end of a pipe. A program or a `Pipe` gives it an open file, and then a read or a write waits while other tasks run. At the end of the bytes, it closes.
-mutable struct PipeEndpoint₈₄₂₄ <: InputStream
-    file₈₅₁₁::Int                            # the number of the open file, or -1
-    status₈₅₁₂::Symbol                       # `:init`, `:open` or `:closed`
-    is_writable₈₅₁₃::Bool
-    part₈₅₁₄::Vector{UInt8}
-    next₈₅₁₅::Int                            # the index of the next byte in `part`
-    writer₈₅₁₆::ReentrantLock                # of the task that writes, so that no other text comes into the middle of its text
-
-    function PipeEndpoint₈₄₂₄()
-        return new(-1, :init, false, UInt8[], 1, ReentrantLock())
-    end
-end
-
-function Base.show(io::IO, stream::PipeEndpoint)
-    print(io, "Base.PipeEndpoint(", describe_end(stream), ", ", bytesavailable(stream),
-          " bytes waiting)")
-end
-
-function describe_end₈₄₂₅(stream::PipeEndpoint)::String
-    if stream.file < 0
-        return string("RawFD(-1) ", stream.status)
-    end
-    return string("RawFD(", stream.file, ") ", stream.status)
-end
-
-function open_end!₈₄₂₆(stream::PipeEndpoint, file::Int, is_writable::Bool)
-    if stream.status !== :init
-        error("pipe is already in use or has been closed")
-    end
-    stream.file = file
-    stream.status = :open
-    stream.is_writable = is_writable
-    return nothing
-end
-
-# The two open files of a new pipe: the end for the reads, and the end for the writes. `flags` says which of them never waits.
-function make_pipe_files₈₄₂₇(flags::Int)::Vector{Int}
-    files = [Int32(0), Int32(0)]
-    place = find_error_place()
-    made = ccall((:pipe2, LIBC), Int32, (Ptr{Int32}, Int32), files, Int32(CLOSE_AT_START))
-    result = get_c_result(made, unsafe_load(place))
-    if result < 0
-        throw_file_error("pipe", result, "")
-    end
-    for index in 1:2
-        if (flags & index) != 0
-            ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int), files[index], Int32(SET_FILE_FLAGS),
-                  NEVER_WAIT)
-        end
-    end
-    return [Int(files[1]), Int(files[2])]
-end
-
-function isopen₈₀(stream::PipeEndpoint)::Bool
-    if stream.status === :init
-        throw(ArgumentError(string(stream, " is not initialized")))
-    end
-    return stream.status === :open
-end
-
-function check_open₈₄₂₈(stream::PipeEndpoint)
-    if !isopen(stream)
-        throw(IOError("stream is closed or unusable", Int32(0)))
-    end
-    return nothing
-end
-
-function isreadable₇₀₃₀(stream::PipeEndpoint)::Bool
-    return isopen(stream) && !stream.is_writable
-end
-
-function iswritable₇₀₃₁(stream::PipeEndpoint)::Bool
-    return isopen(stream) && stream.is_writable
-end
-
-# The bytes that a read took and nobody used stay there.
-function close₈₁(stream::PipeEndpoint)::Nothing
-    file = stream.file
-    stream.file = -1
-    stream.status = :closed
-    if file >= 0
-        call_system(:close, file)
-    end
-    return nothing
-end
-
-function closewrite₈₄₂₉(stream::PipeEndpoint)::Nothing
-    if iswritable(stream)
-        close(stream)
-    end
-    return nothing
-end
-
-function flush₇₀₃₂(stream::PipeEndpoint)::Nothing
-    return nothing
-end
-
-function bytesavailable₈₄₃₀(stream::PipeEndpoint)::Int
-    return length(stream.part) - stream.next + 1
-end
-
-function has_byte!₇₀₄₆(stream::PipeEndpoint)::Bool
-    while stream.next > length(stream.part)
-        if !isopen(stream)
-            return false
-        end
-        part = place_beside(stream, Vector{UInt8}(undef, STREAM_PART_SIZE))
-        result = call_system(:pread, stream.file, part, -1)
-        if result > 0
-            stream.part = part
-            stream.next = 1
-        elseif result == 0
-            close(stream)
-        elseif result == NOT_READY
-            call_system(:poll, stream.file, READ_EVENT)
-        elseif result != -INTERRUPTED
-            close(stream)
-            throw_file_error("read", result, "")
-        end
-    end
-    return true
-end
-
-function peek₇₀₄₈(stream::PipeEndpoint)::UInt8
-    if !has_byte!(stream)
-        throw(EOFError())
-    end
-    return stream.part[stream.next]
-end
-
-function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::PipeEndpoint, count::Int)::Nothing
-    rest = count
-    while rest > 0 && has_byte!(stream)
-        part = stream.part
-        last = min(length(part), stream.next + rest - 1)
-        for index in stream.next:last
-            push!(bytes, part[index])
-        end
-        rest = rest - (last - stream.next + 1)
-        stream.next = last + 1
-    end
-    return nothing
-end
-
-function put_back!₈₉₃₂(stream::PipeEndpoint, bytes::Vector{UInt8})::Nothing
-    stream.part = bytes
-    stream.next = 1
-    return nothing
-end
-
-function read_up_to!₇₀₅₀(stream::PipeEndpoint, last::UInt8)::Vector{UInt8}
-    bytes = UInt8[]
-    while has_byte!(stream)
-        part = stream.part
-        for index in stream.next:length(part)
-            push!(bytes, part[index])
-            if part[index] == last
-                stream.next = index + 1
-                return bytes
-            end
-        end
-        stream.next = length(part) + 1
-    end
-    return bytes
-end
-
-# The bytes that are there now. Without one, it waits for the next ones.
-function readavailable₈₄₃₁(stream::PipeEndpoint)::Vector{UInt8}
-    bytes = UInt8[]
-    if has_byte!(stream)
-        move_bytes!(bytes, stream, bytesavailable(stream))
-    end
-    return bytes
-end
-
-# How many bytes the pipe took. Without room for one, it waits, and then another call writes them.
-function take_write_result!₈₄₃₂(stream::PipeEndpoint, result::Int)::Int
-    if result >= 0
-        return result
-    elseif result == NOT_READY
-        call_system(:poll, stream.file, WRITE_EVENT)
-        check_open(stream)
-    elseif result != -INTERRUPTED
-        throw_file_error("write", result, "")
-    end
-    return 0
-end
-
-function Base.write(stream::PipeEndpoint, text::String)::Int
-    check_open(stream)
-    lock(stream.writer)
-    try
-        place = 0
-        while place < ncodeunits(text)
-            place = place +
-                    take_write_result!(stream, call_system(:write, stream.file, text, place))
-        end
-    finally
-        unlock(stream.writer)
-    end
-    return ncodeunits(text)
-end
-
-function Base.write(stream::PipeEndpoint, bytes::Vector{UInt8})::Int
-    check_open(stream)
-    lock(stream.writer)
-    try
-        place = 0
-        while place < length(bytes)
-            place = place +
-                    take_write_result!(stream, call_system(:write, stream.file, bytes, place))
-        end
-    finally
-        unlock(stream.writer)
-    end
-    return length(bytes)
-end
-
-function Base.write(stream::PipeEndpoint, byte::UInt8)::Int
-    return write(stream, UInt8[byte])
-end
-
-# ----------------------------------------------------------------------------------------------------------- a stream of two streams, as in Julia
-#
-# A stream with one stream for the reads and another one for the writes. Its own methods of `pipe_reader` and `pipe_writer` give them.
-abstract type AbstractPipe₈₄₃₃ <: InputStream end
-
-function pipe_reader₈₄₃₄ end
-
-function pipe_writer₈₄₃₅ end
-
-function get_input₈₄₃₆(pipe::T)::InputStream where {T<:AbstractPipe}
-    stream = pipe_reader(pipe)
-    if stream isa InputStream
-        return stream
-    end
-    throw(ArgumentError("nothing can read from this stream"))
-end
-
-function has_byte!₇₀₄₆(pipe::T)::Bool where {T<:AbstractPipe}
-    return has_byte!(get_input(pipe))
-end
-
-function peek₇₀₄₈(pipe::T)::UInt8 where {T<:AbstractPipe}
-    return peek(get_input(pipe))
-end
-
-function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, pipe::T, count::Int)::Nothing where {T<:AbstractPipe}
-    move_bytes!(bytes, get_input(pipe), count)
-    return nothing
-end
-
-function put_back!₈₉₃₂(pipe::T, bytes::Vector{UInt8})::Nothing where {T<:AbstractPipe}
-    return put_back!(get_input(pipe), bytes)
-end
-
-function read_up_to!₇₀₅₀(pipe::T, last::UInt8)::Vector{UInt8} where {T<:AbstractPipe}
-    return read_up_to!(get_input(pipe), last)
-end
-
-function readavailable₈₄₃₁(pipe::T)::Vector{UInt8} where {T<:AbstractPipe}
-    return readavailable(get_input(pipe))
-end
-
-function bytesavailable₈₄₃₀(pipe::T)::Int where {T<:AbstractPipe}
-    return bytesavailable(get_input(pipe))
-end
-
-function isreadable₇₀₃₀(pipe::T)::Bool where {T<:AbstractPipe}
-    return isreadable(pipe_reader(pipe))
-end
-
-function iswritable₇₀₃₁(pipe::T)::Bool where {T<:AbstractPipe}
-    return iswritable(pipe_writer(pipe))
-end
-
-function isopen₈₀(pipe::T)::Bool where {T<:AbstractPipe}
-    return isopen(pipe_writer(pipe)) || isopen(pipe_reader(pipe))
-end
-
-function close₈₁(pipe::T)::Nothing where {T<:AbstractPipe}
-    close(pipe_writer(pipe))
-    close(pipe_reader(pipe))
-    return nothing
-end
-
-function closewrite₈₄₂₉(pipe::T)::Nothing where {T<:AbstractPipe}
-    closewrite(pipe_writer(pipe))
-    return nothing
-end
-
-function flush₇₀₃₂(pipe::T)::Nothing where {T<:AbstractPipe}
-    flush(pipe_writer(pipe))
-    return nothing
-end
-
-function Base.write(pipe::T, text::String)::Int where {T<:AbstractPipe}
-    return write(pipe_writer(pipe), text)
-end
-
-function Base.write(pipe::T, bytes::Vector{UInt8})::Int where {T<:AbstractPipe}
-    return write(pipe_writer(pipe), bytes)
-end
-
-function Base.write(pipe::T, byte::UInt8)::Int where {T<:AbstractPipe}
-    return write(pipe_writer(pipe), byte)
-end
-
-# A pipe for a program: the program writes into `in`, and this process reads from `out`.
-mutable struct Pipe₈₄₃₇ <: AbstractPipe
-    in₈₅₁₇::PipeEndpoint
-    out₈₅₁₈::PipeEndpoint
-
-    function Pipe₈₄₃₇()
-        return new(PipeEndpoint(), PipeEndpoint())
-    end
-end
-
-function Base.show(io::IO, pipe::Pipe)
-    print(io, "Pipe(", describe_end(pipe.in), " => ", describe_end(pipe.out), ", ",
-          bytesavailable(pipe), " bytes waiting)")
-end
-
-function pipe_reader₈₄₃₄(pipe::Pipe)::IO
-    return pipe.out
-end
-
-function pipe_writer₈₄₃₅(pipe::Pipe)::IO
-    return pipe.in
-end
-
-function closewrite₈₄₂₉(pipe::Pipe)::Nothing
-    close(pipe.in)
-    return nothing
-end
-
-function link_pipe!₈₄₃₈(pipe::Pipe)::Pipe
-    files = make_pipe_files(READER_IS_OURS + WRITER_IS_OURS)
-    open_end!(pipe.out, files[1], false)
-    open_end!(pipe.in, files[2], true)
-    return pipe
-end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the pipelines
 #
@@ -583,26 +226,26 @@ end
 
 # A new end of a pipe gets the end of this process, and the program gets the other one.
 function open_program_file₈₄₅₁(target::PipeEndpoint, is_read::Bool)::ProgramFile
-    if target.status !== :init
-        return ProgramFile(target.file, false, nothing)
+    if target.state.status !== :init
+        return ProgramFile(target.state.file, false, nothing)
     elseif is_read
         files = make_pipe_files(WRITER_IS_OURS)
-        open_end!(target, files[2], true)
+        open_stream!(target.state, files[2], false, true)
         return ProgramFile(files[1], true, nothing)
     end
     files = make_pipe_files(READER_IS_OURS)
-    open_end!(target, files[1], false)
+    open_stream!(target.state, files[1], true, false)
     return ProgramFile(files[2], true, nothing)
 end
 
 function open_program_file₈₄₅₁(target::Pipe, is_read::Bool)::ProgramFile
-    if target.in.status === :init && target.out.status === :init
+    if target.in.state.status === :init && target.out.state.status === :init
         link_pipe!(target)
     end
     if is_read
-        return ProgramFile(target.out.file, false, nothing)
+        return ProgramFile(target.out.state.file, false, nothing)
     end
-    return ProgramFile(target.in.file, false, nothing)
+    return ProgramFile(target.in.state.file, false, nothing)
 end
 
 function open_program_file₈₄₅₁(target::T, is_read::Bool)::ProgramFile where {T<:AbstractPipe}
@@ -613,6 +256,9 @@ function open_program_file₈₄₅₁(target::T, is_read::Bool)::ProgramFile wh
 end
 
 function open_program_file₈₄₅₁(target::IO, is_read::Bool)::ProgramFile
+    if is_read && !(target isa ReadableStream)
+        throw(ArgumentError("a program can read only from a file, a pipe, a connection or an `IOBuffer`"))
+    end
     stream = PipeEndpoint()
     file = open_program_file(stream, is_read)
     task = @async copy_program_bytes(stream, target, is_read)
@@ -625,6 +271,8 @@ function copy_program_bytes₈₄₅₂(stream::PipeEndpoint, target::IO, is_rea
             while has_byte!(stream)
                 write(target, readavailable(stream))
             end
+        elseif target isa IOBuffer
+            write(stream, read(target))
         elseif target isa InputStream
             while has_byte!(target)
                 write(stream, read(target, STREAM_PART_SIZE))
@@ -1421,15 +1069,21 @@ function readlines₆₈₃₉(command::AbstractCmd; keep::Bool = false)::Vector
 end
 
 # The lines of a program, each one when a loop asks for it. The end of the loop waits for the end of the program.
-function eachline₆₈₄₀(command::AbstractCmd; keep::Bool = false)
+function eachline₆₈₄₀(command::AbstractCmd;
+                      keep::Bool = false)::Union{EachLine{ProcessChain},EachLine{Process}}
     process = open(command, "r")
+    if process isa Process
+        return EachLine(process, () -> check_success(process), keep)
+    end
     return EachLine(process, () -> check_success(process), keep)
 end
 
-function eachline₆₈₄₀(pipe::T; keep::Bool = false) where {T<:AbstractPipe}
-    return EachLine(pipe, () -> nothing, keep)
+# Each of the two types has its method, and the method above has a line for each of them, because an instance makes no type that no text names. The type of the lines has the type
+# of the stream in it.
+function eachline₆₈₄₀(process::Process; keep::Bool = false)::EachLine{Process}
+    return EachLine(process, () -> nothing, keep)
 end
 
-function eachline₆₈₄₀(stream::PipeEndpoint; keep::Bool = false)
-    return EachLine(stream, () -> nothing, keep)
+function eachline₆₈₄₀(chain::ProcessChain; keep::Bool = false)::EachLine{ProcessChain}
+    return EachLine(chain, () -> nothing, keep)
 end
