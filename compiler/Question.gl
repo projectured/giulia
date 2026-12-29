@@ -385,6 +385,18 @@ function find_answer!(program::Program, number::Int)::Bool
     return true
 end
 
+# Whether a step outside of a question had each answer that it needs. When one was missing, the step must start again, and the program has this answer then. The check of a definition
+# with an error can need an answer that nobody asked for before, such as the result type of a function that is not there. It changes its tree, so it starts again with a new one.
+function has_each_answer!(program::Program)
+    needed = program.needed
+    if needed == 0
+        return true
+    end
+    program.needed = 0
+    find_answer!(program, needed)
+    return false
+end
+
 function has_open_question(open::Vector{OpenQuestion}, number::Int)
     for question in open
         if question.number == number
