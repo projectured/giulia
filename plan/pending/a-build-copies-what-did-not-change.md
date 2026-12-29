@@ -183,6 +183,7 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
 - **The whole editor:** 20 edits of different kinds, each with both files.
 - **A row that does not fit:** a row of another branch, of a program that a branch left again, of another compiler or other options, a build that signal 9 stopped, two builds at the same time, and `collect` between two builds. The result is always the file of the complete build.
 - **A guard:** a new row of the exact measures, "a build after another body, 2000 methods behind open calls".
+- **The exact run starts with fresh numbers of the functions.** Delete `build/slots` before it. The build of the server keeps the old numbers in this file, and the server copies one mark for each number at each question. On another branch this gave 4.7 % for a build with 2000 open calls without a change of the code. When the branch takes `main` with the repair of `src/ServerBuild.jl` (4f020615b), this step is not necessary.
 - **The cost:** an edit without a build does no more work than today, and the store of the whole editor grows by at most 20 MB for each kept build.
 
 ## 6. The first edit after a load
