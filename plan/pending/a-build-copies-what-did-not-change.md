@@ -1,12 +1,13 @@
 # A build copies what did not change
 
-> **Status (2026-12-29):** a proposal of the assistant. The owner asked for the plan and for the cause in [section 6](#6-the-first-edit-after-a-load). No step is started, and each step starts only with the word of the owner.
+> **Status (2026-12-29):** approved by the owner on the same day: the plan, step 1, and the store as the only source of a build. Step 1 starts when the branch `six-gaps` is on `main`. Steps 2 to 4 each start and land only with the word of the owner.
+> The details below are proposals of the assistant. Those of [section 3.1](#31-what-the-store-keeps) came after the approval.
 
 ## 1. The goal
 
 After a small change, `giulia build` of the whole editor needs 8 s. The file has 137,291 functions, and the change gives two of them new code. A person or an agent waits for these 8 s after each change.
 
-**The goal:** a build after a change of a body, or after a new function, needs **at most 2 s**. The file has the same bytes as a file that is built without any help from an older one.
+**The goal:** a build after a change of a body, or after a new function, needs **at most 2 s**. The file has the same bytes as that of a complete build.
 
 ## 2. Where the time goes
 
@@ -25,36 +26,38 @@ All of its work is in one process.
 
 **So the write is fast, and a file that is only written in another way saves nearly nothing.** Two functions changed, and the build does the work of all others again.
 
-A copy of the old file in parts, with new data between the parts, needs 0.04 s for 10 parts and 0.09 s for 10,000 parts. This was measured with the real file and `copy_file_range`.
+**The store has the code of each function already.** To join all blocks of code from the store and to write them needs 0.08 s, measured with 143,180 blocks and 74 MB. The list, the names and the texts are not in the store, so each build makes them again. They have 16 MB in the file.
 
 ## 3. How it works
 
-The store remembers the last build of each path. The next build to this path compares the two programs and makes only the parts that changed:
+The store keeps the parts of the last builds. The next build compares its program with the program of a kept build and makes only the parts that changed:
 
 ```
-   the last file                              the new file
-   ┌───────────────────────┐                  ┌───────────────────────┐
-   │ list, names, texts    │ ── kept parts ─► │ list, names, texts    │ ◄── new parts of 2 functions
-   ├───────────────────────┤                  ├───────────────────────┤
-   │ code of 60,000        │ ───── copy ────► │ code of 60,000        │
-   │ code of 1 (old)       │                  │ code of 1 (new)       │ ◄── from the store
-   │ code of 77,290        │ ───── copy ────► │ code of 77,290        │
-   └───────────────────────┘                  └───────────────────────┘
+   the store                                             the new file
+   ┌──────────────────────────────┐                     ┌──────────────────────────────┐
+   │ kept build: the list,        │ ── kept parts ────► │ the list, the names,         │ ◄── new parts of 2 functions
+   │ the names, the texts         │                     │ the texts                    │
+   ├──────────────────────────────┤                     ├──────────────────────────────┤
+   │ the code of each function,   │ ── each block ────► │ the code of 137,291          │
+   │ as today                     │                     │ functions                    │
+   └──────────────────────────────┘                     └──────────────────────────────┘
 ```
 
-The new file never holds old code, because it is a new file and not a change of the old one. A program that runs from the old file goes on with it, as today.
+A build never reads an older executable. So it makes no difference whether a person deletes, moves or changes such a file. The new file never holds old code.
 
 ### 3.1 What the store keeps
 
-One row for each path, in the table `builds`, which the branch `new-code-in-a-program` adds:
+One row for each kept build, in a new table:
 
-- the program, the start function, the options, the compiler and the processor of the build,
-- the size, the time and the inode of the file, as the table `libraries` has them for a library of C,
-- for each function of the file: the number of its answer in the store, the size of each of its parts, and its *reason* ([section 3.2](#32-when-the-list-of-the-functions-stays)).
+- the program, the start function, the safety level, the processor and the compiler of the build,
+- for each function of the file: the number of its answer, the place of its code, its names and texts, and its *reason* ([section 3.2](#32-when-the-list-of-the-functions-stays)).
 
-This is about 1.5 MB for the whole editor, calculated with 10 bytes for each function. The parts themselves stay in the file, so the store does not hold them a second time.
+**The size** is about 16 MB for the whole editor. The store of the editor has 1.5 GB, so this is 1 %. SQLite needs 0.07 s to write such a row and 0.01 s to read it, measured with a small script.
 
-**A build uses the row only when everything in it fits:** the file is unchanged, the options are the same, and the program is a later one on the same line. In each other case, for example after the file was deleted, it makes a complete build. That needs 8 s and has the same result.
+**Which rows stay:** a new build takes the place of the kept build of the same branch, start function and options. The store has at most 8 rows, and the oldest one goes away first. `collect` deletes the rows of the branches that are gone.
+
+**Which row a build uses:** the newest one with the same start function, options and compiler whose program is the program of the build or an older one on its line. So the first build of a new branch uses the row of the branch that it comes from. Without such a row, the build is a complete one. It needs 8 s and
+gives the same file.
 
 ### 3.2 When the list of the functions stays
 
@@ -103,7 +106,7 @@ Calculated from the table in section 2, not measured:
 
 - **Most of the rest is one question for each function:** did its answer change? This needs 0.6 to 0.9 s of the 4.6 s of the search. So the first estimate of the assistant, 0.4 s, was too low.
 - **The shares are rough.** They come from the text of the changes. A commit of ProjecturEd changes 71 lines in the median, and one `set` of an agent changes less, so its share of simple edits is larger. Step 1 measures it.
-- **The first build of a path does not get faster.**
+- **The first build of a start function in a store does not get faster.**
 
 ## 5. The steps
 
@@ -112,17 +115,17 @@ Each step lands alone, after its own word of the owner, and step 1 does not land
 - [ ] **Step 1: the probe.** Two numbers:
   how many edits keep the list or only add to it, for 100 edits of one function in the whole editor and for the last 150 commits of the compiler and the server, from the lists in the files that today's `build` makes; and the time to ask each of the 137,291 functions whether its answer changed.
   *Done when* the plan has both numbers. If less than half of the edits of one function keep or only extend the list, or if the question needs more than 1.5 s, the plan goes back to the owner.
-- [ ] **Step 2: the row in the store, the new order, and the texts and names that stay.** *Done when* a build after another body needs at most 5.7 s in the measure of section 2.
+- [ ] **Step 2: the table of the kept builds, the new order, and the texts and names that stay.** *Done when* a build after another body needs at most 5.7 s in the measure of section 2.
 - [ ] **Step 3: the list that stays or grows.** *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
-- [ ] **Step 4: the copy in parts.** *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
+- [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
 **What each of the steps 2 to 4 must show:**
 
-- **The same bytes.** After each random edit, the comparison `builds` makes the file two times: at the path of the last build, and at a new path, which is always a complete build. Both files must be equal. The edits also delete calls, rename things, add types and methods, and change a struct.
+- **The same bytes.** After each random edit, the comparison `builds` makes the file two times: with the kept builds, and then as a complete build, after it deleted the rows of the table. Both files must be equal. The edits also delete calls, rename things, add types and methods, and change a struct.
 - **The whole editor:** 20 edits of different kinds, each with both files.
-- **A file that does not fit:** the old file is deleted, cut, changed or replaced, another branch wrote it, a build was stopped with signal 9, or `collect` ran between two builds. The result is always the complete file.
+- **A row that does not fit:** a row of another branch, of a program that a branch left again, of another compiler or other options, a build that signal 9 stopped, two builds at the same time, and `collect` between two builds. The result is always the file of the complete build.
 - **A guard:** a new row of the exact measures, "a build after another body, 2000 methods behind open calls".
-- **The cost:** an edit without a build does no more work than today, and the store of the whole editor grows by at most 3 MB for each path.
+- **The cost:** an edit without a build does no more work than today, and the store of the whole editor grows by at most 20 MB for each kept build.
 
 ## 6. The first edit after a load
 
@@ -145,20 +148,22 @@ About 130 s of the 163 s are the compile in three processes, and about 30 s are 
 | **B. The file is for this processor,** so the build and the tests share code | 103,277 of the 154,642 codes, so about 55 s stay, calculated | nothing to build, but the file does not run on each computer |
 | **C. No change** | | 163 s, one time for each store and version |
 
-**The recommendation of the assistant: A, as work of its own and not as a part of this plan.** The owner stopped that plan because it saved only 2.4 to 2.6 s of 28 s. That number came from a program with 21,207 codes, and the plan says that nobody had measured the whole editor. Now there is a number, and it is about 50 times larger.
+**The owner chose A on 2026-12-29, as work of its own and not as a part of this plan.** The owner had stopped that plan because it saved only 2.4 to 2.6 s of 28 s. That number came from a program with 21,207 codes, and the plan says that nobody had measured the whole editor. Now there is a number, and it is about 50 times larger.
 Until then, B helps each person who needs the file only on this computer.
 
 ## 7. What was not chosen
 
+- **To take the parts from the last executable.** This was the first form of the plan. The owner asked whether the store is the better source, and it is. The code from the last file needs 0.04 s in place of 0.08 s, but the build must then check that nobody changed the file, a build to another path finds nothing, and there are two
+  sources in place of one.
 - **To change the old file in its place.** Linux refuses to write into a file that runs, and a stopped build leaves a broken file. Old code stays in the file as holes.
-- **To share the blocks of the disk between both files.** The file system ext4 of this computer can not do it, and the copy needs only 0.04 s.
-- **To keep all parts in the store.** Each path then needs about 80 MB more, and the old file has the same bytes.
+- **To share the blocks of the disk between two files.** The file system ext4 of this computer can not do it, and the write needs only 0.06 s.
+- **To keep a row for each function.** Branches could then share the names, and a build writes only the changed rows. But a name can change without a change of the code, so each row needs a rule for the names that it shows. The first write needs 0.13 s and each read 0.03 s in SQLite.
 - **To keep the list in the memory of the holder.** It goes away with each start of the server, and the memory of a holder has a limit of 2 GB.
 - **To do the same work on more processors.** It helps each kind of edit, but it needs the same time of the processor, and many agents share this computer.
 - **To continue the search after a new type.** The store must then keep each method that waits for a type. Step 1 shows how often it would help, and it is not a part of this plan.
 
 ## 8. The risks
 
-- **A wrong rule for the list gives a file without a function that it needs.** The run then ends with an error at this call. The comparison of both files is the guard, and it runs each night.
-- **The branch `new-code-in-a-program` changes the same files** (`Build.gl`, `Collect.gl`, `Store.gl`) and adds the table `builds`. Step 2 starts after its land, or both branches agree on the table first.
+- **A wrong rule for the list gives a file without a function that it needs.** The run then ends with an error at this call. The comparison with the complete build is the guard, and it runs each night.
+- **The branch `new-code-in-a-program` changes the same files** (`Build.gl`, `Collect.gl`, `Store.gl`), and both change the form of the store. The two sessions agree on the tables before the first of them lands, so that the form changes one time.
 - **The numbers have an error.** Other programs used the computer at the same time, and the parts come from samples of one build.
