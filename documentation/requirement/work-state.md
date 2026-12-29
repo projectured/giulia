@@ -46,7 +46,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `keep-lines-of-warnings` | Giulia type parameters | a small edit does not make the list of all warnings again. In the whole editor, that list is about 390 of the 436 million instructions of a small edit. | in work on 2026-12-29. Its tests and measures come next. It can go after place 3. |
 | `new-code-in-a-program` | Giulia executable | step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. A probe gives the right result in 960 random rounds. | in work. The long measures wait until place 3 is on `main`. |
 | `random-programs-and-tuples` | Giulia CI | the two comparisons that reported 23 false differences in the night of 2026-12-29 | written, not tested |
-| `faults-286-287` | Giulia server faults | the repair of the faults 286 and 287: the description of a type with an error names only what has a description | written, its tests come next. It gets one seed and one land with `six-gaps`. |
+| `faults-286-287` | Giulia server faults | the repair of the faults 286 and 287: the description of a type with an error names only what has a description | done, and its tests pass. It gets one seed and one land with `six-gaps`. |
 | `sockets` | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. ProjecturEd needs them for the server that gives its tools to an agent. | started on 2026-12-29 |
 
 ## The branches at rest
@@ -123,8 +123,9 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 186 | `explain … --facts` for one method of a large program ends in the server | |
 | 189, 207 | an instance without a backup can end after a request that went over its time limit. The repair of 262 changes this part, so try both again after it. | `TimeLimitInsideSearch.jl` |
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
-| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right. The cause is that of 287, and one repair for both is written on `faults-286-287` ("Giulia server faults"). A stop with the same message ended the count of the platform tests of ProjecturEd on 2026-12-29, and it is not proved that the cause is the same. | `const l = 0`, and `struct A{B<:l}` with the fields `a::Vector{B}` and `b::B`; then `const l = Val{:f}`. `servers` and `store` with the seed 290095 |
-| 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. "Giulia server faults" repairs it on a branch. |
+| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right. The cause is that of 287, and the repair of both is on `faults-286-287`. | `const l = 0`, and `struct A{B<:l}` with the fields `a::Vector{B}` and `b::B`; then `const l = Val{:f}`. `servers` and `store` with the seed 290095 |
+| 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. The repair is on `faults-286-287`. |
+| 289 | a request with the whole program of the platform tests of ProjecturEd ended once in the server, on 2026-12-29: "the index 1 is outside, the number of elements is 0". The cause is not that of 286 and 287: no type of the program has an error. It did not come again in the second run, with a slightly different text. | the saved request of "Giulia converter 2". It needs 12 GB. |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
@@ -185,7 +186,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 289 |
+| fault | 290 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
