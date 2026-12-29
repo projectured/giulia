@@ -15,7 +15,7 @@ end
 # The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements and the definitions of the text. It is the tree of
 # `Meta.parseall` of Julia with these differences: it has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the
 # `@doc` of a text above a definition and in the `@cmd` of a command. As in Julia, the statements of a line with a `;` are a `:toplevel` of their own. The text can have what the text of
-# `parse_code` can have, and also a text above a definition. Each other text throws a `CodeException`.
+# `parse_code` can have, and also a text above a definition, a short method with a `where`, and the lines `maintains(…)`, `precompile(…)` and `keeps(…)`. Each other text throws a `CodeException`.
 function parse_written_code(text::String)::Code
     reading = make_code_reading(text)
     lexer = read_tokens(text, reading.names)
@@ -444,7 +444,7 @@ function is_long_operation(maker::WrittenMaker, node::Node)
 end
 
 # The values of `a + b + c`. The operation `a + b` starts at the same place as the whole one, but not in `(a + b) + c`. In `@inbounds(a + b) + c`, it has a mark of its own.
-function add_operand_codes!(values::Vector{Any}, maker::WrittenMaker, node::Node)
+function add_operand_codes!(values::Vector{Any}, maker::WrittenMaker, node::Node)::Vector{Any}
     first = node.children[1]
     if first.first == node.first && first.name == node.name && is_long_operation(maker, first) && !is_marked(maker, first)
         add_operand_codes!(values, maker, first)
@@ -529,7 +529,7 @@ function make_command_code(maker::WrittenMaker, node::Node)
             if byte == 96
                 count = div(count, 2)
             end
-            for _ in 1:count
+            for index in 1:count
                 append_byte!(bytes, 92)
             end
             count = 0
@@ -633,7 +633,7 @@ function make_arrow_arguments(maker::WrittenMaker, arguments::Node)::Any
 end
 
 # Behind an `elseif`, the other block has only an `if`, and its text starts with the `elseif`.
-function add_else_code!(values::Vector{Any}, maker::WrittenMaker, node::Node)
+function add_else_code!(values::Vector{Any}, maker::WrittenMaker, node::Node)::Vector{Any}
     block = node.children[3]
     if length(block.children) == 1 && is_word_at(get_code_text(maker), block.children[1].first, "elseif")
         branch = block.children[1]

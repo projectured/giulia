@@ -1,6 +1,6 @@
 # `parse_code` gives the text as it was written
 
-> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 is done on the branch `statements-in-a-text` and waits for its land. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
+> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 is done on the branch `statements-in-a-text`, and step 2 on the branch `written-tree`. Both wait for their lands. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
 
 ## 1. The problem
 
@@ -274,8 +274,27 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - 40 rounds of `printer` with new seeds printed 47,254 texts, and none has a fault. The text of fault 288 is a test, and so are quotes with a name of each length from 2 to 41 letters.
   - The printer before the step and the one after it gave the same text for all 12,550 texts that the reader accepted, with the files of the compiler among them.
   - A call of `parse_code` adds 635,712 bytes to an executable, and a program with the parser gets 1,323 definitions.
-- [ ] **Step 2: the written tree** ([4.2](#42-the-written-tree)). *Done when* `parse_written_code` gives the tree of Julia, without a table of exceptions, for 10,000 random texts with each form of the language and for each statement of the 935 files that
+- [x] **Step 2: the written tree** ([4.2](#42-the-written-tree)). *Done when* `parse_written_code` gives the tree of Julia, without a table of exceptions, for 10,000 random texts with each form of the language and for each statement of the 935 files that
   Giulia accepts; `parse_code` gives the same trees as before; and an executable that calls only `parse_code` is not larger. *Needs* `simple-spellings` on `main`, because `+=`, `a < b < c` and the text above a definition come from it.
+  **Done on 2026-12-29** on the branch `written-tree`, without the land. The branch starts from `simple-spellings` and step 1.
+  - **No tree is another one than that of Julia** in the last run, which has new seeds:
+
+    | The texts | Equal | Only Giulia refuses | Both refuse | Only Julia refuses |
+    |---|---|---|---|---|
+    | 10,000 random texts with one to five statements | 9,842 | 84 | 74 | 0 |
+    | 5,636 definitions, those of the compiler among them | 5,636 | 0 | 0 | 0 |
+    | 20,500 random programs, macros and definitions with another layout | 8,021 | 2,103 | 10,376 | 0 |
+    | 100,000 texts that a random change broke | 16,130 | 8,231 | 75,638 | 1 |
+    | 20,293 statements of the 935 files of the editor | 13,602 | 6,691 | 0 | 0 |
+    | the 935 files as a whole | 104 | 831 | 0 | 0 |
+
+  - **The text that only Julia refuses** has no space before the `for` of a list, as in `[f(x)for x in items]`. The reader of the compiler takes it for each program, so this is no fault of the written tree.
+  - **The parser now takes 13,602 of the 20,293 statements,** against 9,812 before the simple forms and this step.
+  - **The two makers share their functions.** Each function that makes a `Code` has a type parameter for the maker, `MeaningMaker` or `WrittenMaker`. A form that the text decides has one method for each of them. The written forms stand in a file
+    of their own, `parser/WrittenCode.gl`.
+  - **The definitions of the top level are in the written tree,** also `maintains(…)`, `precompile(…)`, `keeps(…)`, and `f(x::T) where {T} = x`. `parse_code` still refuses them, because it reads each statement as code for a macro.
+    A program that runs new code needs them too, so [its plan](a-program-runs-new-code-in-its-own-process.md) must decide this.
+  - SIZES
 - [ ] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the
   same lists as the reader of the editor in Julia; each refused statement is there with exactly its letters, and its end is the one of the parser of Julia for each of the 20,293 statements; and 10,000 texts that a random change broke keep all their letters. *Needs* step 2 and a new seed, because the rule for the end is in the parser of the compiler.
 - [ ] **Step 4: the editor uses it.** The replacement for `parse_julia` in the converter calls `parse_written_code`, and the source of the editor does not change. *Done when* the two formulas with another form give the document of Julia, the test sets with Julia

@@ -75,7 +75,8 @@ So each row of the table above has its own tree here: `x -> x` is another one th
 as `@inbounds` is a call of a macro.
 
 - **The value is always a `Code` with the head `:toplevel`,** also for one statement and for a text without code. The statements of a line with a `;` are a `:toplevel` of their own inside of it, as in Julia.
-- **A text can stand above a definition,** which `parse_code` refuses. `f(x) = x` is a method here. In `parse_code`, it is a local function, because a macro can put it into a function.
+- **The definitions of the top level are here,** also those that `parse_code` refuses: a text above a definition, `f(x::T) where {T} = x`, and the lines `maintains(…)`, `precompile(…)` and `keeps(…)`, which are calls in the tree.
+  In `parse_code`, `f(x) = x` is a local function, because a macro can put it into a function, and such a function has no `where`.
 - **What the tree of Julia does not have is not there:** comments, empty lines, spaces, parentheses that change nothing, and the spelling of a number such as `1_000`.
 - **Each other text throws a `CodeException`,** as with `parse_code`.
 
