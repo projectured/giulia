@@ -176,7 +176,10 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **A fault of step 2, found while step 3 was written:** a row of a kept build named only the compiler. The rules for the texts and for the list are code of the server, so a new server with the same compiler would have taken the parts of an old row. A row names the program of the server now.
   - **The tests on 2026-12-29:** the comparisons `build-texts` with 24 rounds (647 files) and `builds` with 12 rounds (175 files) found no difference. `BuildTest` and `ExecutableSlotsTest` passed.
   - **The proof of the tests:** each rule of the list was broken on purpose, and a test must find it. The tests found 7 of 10. New edits in [KeptBuildTest.jl](../../test/KeptBuildTest.jl) are for the others: a method behind an open call that gives another type, a text for the end of a run that
-    becomes valid, and two such texts that a search finds in the other order.
+    becomes valid, and two such texts that a search finds in the other order. With them, the tests find each rule but one: the rule for a changed code that is no function, such as that of an open call. Such a code changes only when a method comes or when a method gives another type, and the
+    rules for these two find the edit already. The rule stays, because it costs no time.
+  - **Rough numbers of the whole editor, on 2026-12-30 with other work on the computer (load 11 to 16):** a build after another body needs 2.2 to 2.4 s, after step 2 it needed 5.8 to 7.8 s. In instructions these are 20.5 G in place of 47.3 G. **A build with a new search needs 49.2 G, which is 4 %
+    more than after step 2,** so this limit does not hold yet. A row has 18.2 MB.
   - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are
     corrected. No comparison found a file with other bytes.
   - **The functions for the texts of values** lie in the order of the numbers of their types in the file. Before, they had the order of the search.
