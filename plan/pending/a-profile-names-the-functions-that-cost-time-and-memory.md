@@ -391,7 +391,16 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 - [x] The list of a function and of an instance, the help text, `profile.md`, the guides and [decision 304](../../documentation/design/architecture-decisions.md#304-the-list-of-the-living-values-has-one-way-to-each-value).
 - [x] The near tests, with the new file `LiveProfileTest`: 7 files pass.
 - [x] `CloneTest` uses 96 % of its limit of instructions with a trial seed of this branch. With the older seed in git it uses 116 %.
-- [ ] The merge of `main`, a new seed and the comparisons. The land of `--live` needs the word of the owner.
+- [ ] The land with a new seed, the exact run and the comparisons. It is one land on the branch `memory-joined` with the holder that keeps the answers of a test request, and with the open arenas. The owner approved it on 2026-12-29, and also the four larger sizes that the open
+  arenas bring.
+
+The three parts meet at these places:
+
+- **A run with `--live` opens no arenas,** because the two runs must take the same bytes, and an arena opens and ends at another place when a search comes. An instance keeps its open arenas, and its list has their values.
+- **The walk also takes the values that no start reached** and that the search kept, for example a value in the arena of a task that waits. So the sum of `types` stays the number of living bytes.
+- **A search notes its time and starts the walk in a function of its own** (`note_search`). The frame of `search_from` has no more words than without them, because an old word there would keep a dead value alive.
+- **A process searches before it makes copies of itself only when it has 256 MB of garbage and free pages.** The holder of the whole ProjecturEd always has more than 256 MB of living values, and a search of it needs 0.4 to 0.7 s, so a rule that counts the written pages would search in each
+  repeated test.
 
 ### 13.7 The whole editor in an instance: the cause and a proposal
 
