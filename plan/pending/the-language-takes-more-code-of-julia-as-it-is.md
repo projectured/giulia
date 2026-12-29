@@ -973,6 +973,19 @@ The call `pass("a")` gives `pass` an exact code for `String`, and `pass(value)` 
 `list_fact_slots` in [FactsAnswer.gl](../../server/FactsAnswer.gl) now takes the general code too when a run can come to it, as the search for the open uses of a field does. Its entry is `pass(Any) where {*}`. The steps that can break the condition of a struct come from the same list, so they name the general code too. The
 server in Julia has no `--facts`. `GeneralAnswerServerTest` checks the answer with both codes, with each one alone and with none.
 
+### A closure in a pair had no place in an array of pairs
+
+**`Pair{String,Function}["a" => (() -> 1)]` was an error** (fault 299): "use() gives a closure of its own to convert(Type{Pair{String,Function}}, Pair{String,Closure {1, use()}}), which needs a written result type". The `convert` of the library has one.
+
+The pair has the type `Pair{String,Closure {1, use()}}`, and its place needs another type, so the check puts the call `%placed` around the value ([PlacedValue.gl](../../compiler/PlacedValue.gl)). This made method had no written result type. Its result came from the check of its body, which needs the variables of the closure, and
+these come from the check of `use()`, which waited for the result. So the circle came from code that the compiler made, and no change of the program could end it.
+
+`make_language_result` in [LanguageMethod.gl](../../compiler/LanguageMethod.gl) gives a method of the language its written result type, as `map` over the parts of a tuple has one for the same reason. It now gives `%placed`, `%converted` and `convert` the type of the place when the type of the value names a closure. Each other call keeps
+the type from its body, which can have fewer values than the place.
+
+The rule of the language stays: an own method that takes a closure of its caller needs a written result type. `Dict{String,Function}("a" => (() -> 1))` is still an error for this reason, because this method of the library has none. `ConvertPlaceTest` compares 13 calls with stock Julia: arrays, `push!`, fields, unions, local functions, and an
+own `convert` that takes a function.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
