@@ -200,4 +200,5 @@ test/InstanceCommandTest.gl
 test/InstanceValueTest.gl
 test/BuildFileTest.gl
 test/ShownNameTest.gl
+test/OpenValueServerTest.gl
 test/WaitingCallsTest.gl
