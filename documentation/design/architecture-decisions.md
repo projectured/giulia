@@ -609,7 +609,7 @@ which the owner approved.** The printer makes each line end and each space. The 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
   this place is right of column 51, the next line starts 8 spaces after the statement. A first value without a place for a new line, such as `a.b` or
   `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit. The names in `a, b = value` stay together, so a value whose
-  first line is too long there starts a new line behind the `=`.
+  first line is too long there starts a new line behind the `=`. In the same way, the value of a closure starts a new line behind the `->` when the places in the value are not enough.
 - **Longer lines stay** for a comment, whose lines belong to its writer, and for a name or a text that is too long. A long text with line ends
   in it keeps them as line ends.
 - **A comment behind code starts in column 46.** It does not depend on the lines around it, so a change of one line changes no other one.
@@ -1430,6 +1430,7 @@ the size of each value in a page and the place of each pointer in it.
   adds its places to those of the value. Its own description is that of its box ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 - **A type with an error** has the description of an abstract type, because no value of it can exist. A valid struct can name it: a field that is an address needs
   only the names of its types. The code that needs the number of such a struct, as `x isa Holder` does, reaches the description of each type that the struct names.
+  The error can be a limit of a type parameter or a type above that has no description itself. Such a limit is `Any` in the description, and such a type above is not in it.
 - **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
   what it is.
 - **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
@@ -5127,7 +5128,9 @@ on 2026-12-24. The points below are proposals of the assistant. [language.md](..
 - **The types of the item and of the array are exact.** A call with an open value can not reach a method with type parameters yet ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). A method `in(item::Any, items::Vector{T})` does not
   help, because the rule asks all values of the call.
 - **`findfirst` takes only a `Function`,** as the one of Julia. `any` and `foreach` take each value that can be called.
-- **`resize!` to a longer array is an error,** because the language has no array with places without a value that grows. Each of the six calls in the editor makes an array shorter.
+- **`resize!` makes an array longer when its items are only bits,** and each new place has the value 0. The owner approved this on 2026-12-29, because the package JSON makes its list of bytes longer with it. Julia gives any bits there, so no
+  right program can see a difference. An array of texts, structs or open values can not become longer: the language has no step that adds a place without a value to an array, and `push!` needs an item.
+- **`resize!` to a shorter array first gives a place without an item some value of the array,** because `pop!` reads the item that it removes.
 - **The keywords `lt` and `by` of `sort!` are open values,** because the value of a keyword gives a type parameter no type. So each comparison puts its items into boxes. 200,000 items take 75 ms, where Julia takes 4 to 6 ms, and 150 ms with
   `by`, where Julia takes 15 ms. The cells sort a few dependencies at a time. The type parameters of keywords make this better, and not a second sort.
 - **Rejected:** `eachindex(items)` as an array of the places. It makes an array for each loop, and `eachindex(items) == 1:length(items)` is `true` in Julia. Also rejected: `in` as a function of the language with a rule for arrays, because then a program can
@@ -6268,6 +6271,29 @@ const NAMES::Vector{String} = String[]
 - **Cost:** a request that runs away takes 8 GB before it stops, and a process reserves 12.2 GB of addresses in place of 6.1 GB.
 - **Shown by:** "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" in [HolderTest.jl](../../test/HolderTest.jl).
 
+## 241. A short form has the tree of the long one, and a note keeps it
+
+**Built** in step 1 of [the plan of the simple forms](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) ([Parser.gl](../../compiler/Parser.gl), [Note.gl](../../compiler/Note.gl), [Printer.gl](../../compiler/Printer.gl),
+[Condition.gl](../../compiler/Condition.gl)). **That a program can have `f(x) = x`: the owner, 2026-12-24. The other points are proposals of the assistant, and the owner approved them with the plan.** `area(box) = …`, `total += x`,
+`low <= x < high`, `for i in 1:3, j in 1:2`, `2x`, `0x1f`, `a ≤ b`, a mark such as `@inbounds` and a text above a definition have the meaning of Julia ([the short forms](../package/compiler/language.md#the-short-forms)).
+
+- **The tree is that of the long form.** A note beside it names the written form, as it does for `1_000` ([decision 39](#39-a-comment-stands-beside-the-tree)). The key of the code comes from the tree, so an edit of the form alone compiles nothing
+  and runs no test. The checker, the facts and the machine code learn no new form but the next two.
+- **A value that the long form names two times is a node of its own, `NODE_KEPT`.** `low <= read(file) < high` is `low <= (kept 1 read(file)) && (kept 1) < high`. The first use runs the value, and the second one reads the result. A name or a
+  literal needs no such node, but the list of an index with an `end` always gets one: in `items[end] += change()`, Julia reads the variable `items` one time, also when `change` gives it another list. So the order of the steps is that of
+  Julia, and the machine code needs no memory for the value.
+- **Rejected: a hidden variable for this value.** A `provides` has a table of variables of its own, the default value of an argument has none, and a hidden assignment in a call has the form of a keyword.
+- **Rejected: no calls in the middle of a chain.** In the packages, almost half of the chains have a call there.
+- **A `break` in a loop with more variables ends each loop of the head,** so its node has the count of the loops. The variable of an outer loop can get no new value: Julia gives it its value again in each pass, and a loop in a loop does not.
+- **A mark changes nothing.** The compiler finds itself which method it copies into a caller. An index without a check can crash the run. `@noinline` stays the one mark that the compiler obeys.
+- **Both forms are right, and the guide of the agent prefers none.** `show` and the files in git have the written form. **Rejected:** only the long form in the store, so that an author gets another text back than the one they wrote.
+- **A side part of a method keeps its form too.** The store has a `requires` as a text with a mark for each argument, and the compiler finds the marks with its own lexer. `2x` is `2(e1)` for the name `e1`, so the printer writes such a definition
+  again when it gets its parts back.
+- **Some forms stay refused,** each with a message of its own: `- 2x` and `!2x`, which Julia reads as `(-2) * x` and `(!2) * x`; `≤` as a function; `0x1p3`; two marks in one place; `@inbounds begin` … `end`, whose block can give a value; and a
+  text with a value above a definition.
+- **Shown by:** [SimpleFormTest.jl](../../test/SimpleFormTest.jl), which runs each form in Giulia and in stock Julia, [PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) for the order of a place and its new value, [ShortFormServerTest.jl](../../test/ShortFormServerTest.jl), where an edit of the form alone compiles nothing, the tests of the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), and the random
+  comparisons `reader`, `printer` and `language`.
+
 ## 268. A call that selects its method in the run takes the exact code of a line
 
 **The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the codes come from the lines
@@ -6411,8 +6437,17 @@ end
 - **A value of a `$` is a name with a number in the tree,** such as `$11`, and its code stands behind the code of the `quote`. So a `$` can stand in a type or in the head of a function, and no other kind of node changes.
 - **`parse_code` is the parser of the compiler, on a branch that a store makes when a merge asks for it**
   ([the parser as a function for a program](../package/parser/parser.md#why-it-works-in-this-way)). **Rejected: a second parser in the library.**
-- **Cost:** a program that takes the parser gets 1,345 definitions, and its executable gets 621,440 bytes larger when it calls the parser. A program without it has no cost.
-- **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), and random programs with
+- **A text with more than one statement has the head `:toplevel`,** as in Julia, and a text with one statement has the code of this statement. In Julia, `a; b` in one line is a `:toplevel` inside of the outer one. `parse_code` gives one list,
+  because both texts have one meaning. **Rejected: a list `Vector{Any}`,** because the result of `parse_code` is then no code for some texts.
+- **`parse_written_code` gives the text as it was written,** for an editor: the tree of `Meta.parseall` without the numbers of the lines. **The owner** approved it on 2026-12-29 with
+  [the plan of the written text](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md). It finds the written form in the text, at the places that each node of the parser has, so the tree of the compiler gets no mark. **Rejected: only
+  the written tree,** because a program that runs code must then bring each short form back to its meaning. **Rejected: an option of `parse_code`,** because each executable then holds the code for both trees.
+- **A comment is a part of the list of statements in the written tree,** so a program that walks over the statements meets it at its place. The tree of the compiler has no comments
+  ([decision 39](#39-a-comment-stands-beside-the-tree)). **Rejected: a list of comments beside the tree,** because `Code` then needs its place in the text, and a name or a number as a statement has no `Code`.
+- **A statement that is not in the language is its text in the written tree,** a `Code` with the head `:error`. **The owner** chose this on 2026-12-29. The parser learns none of these forms. **Rejected: an error for the whole text,** because one
+  `using Dates` then hides each other statement from the reader of the file.
+- **Cost:** a program that takes the parser gets 1,536 definitions, and its executable gets 705,088 bytes larger when it calls `parse_code`, or 746,752 bytes when it calls `parse_written_code`. A program without it has no cost.
+- **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), [WrittenCodeTest.jl](../../test/WrittenCodeTest.jl), and random programs with
   macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
 
 ## 274. An abstract type has methods, and a constant has none
@@ -6887,6 +6922,27 @@ descriptions of the types, to make the hash of their addresses and to compare th
   server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.
 
+## 301. The run process calls the actions of `atexit` after the end of the run
+
+**Built** ([Call.c](../../runtime/Call.c), [Task.gl](../../compiler/Task.gl), `library/standard.gl`). **The owner** approved the work on a branch on 2026-12-28. The points below are proposals of the assistant. `atexit(action)` of the library makes a task that does not
+start, and `Base._wait2(nothing, task)` gives it to the run process. This is a third form of a function that exists: a task that waits for the end of the run ([how it works](../package/runtime/tasks.md#the-functions-of-atexit)).
+
+```julia
+function main()
+    atexit(() -> println("second"))
+    atexit(() -> println("first"))
+    exit(3)                                  # prints "first" and "second", and the code stays 3
+end
+```
+
+- **The rules are those of Julia:** the last action runs first, the exception of an action goes to the standard error and the others still run, and `exit` keeps its code when no action calls `exit` too.
+- **An action runs in the first task,** after the run ended. So it can wait, and the other tasks go on then.
+- **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions, which have the time that the run left. So an action that calls `atexit` for itself does not hold a test without an end. A signal that ends the process at once, such as `SIGKILL`, runs none.
+- **Not built: the actions after `SIGTERM`.** Julia runs them, and here the process ends at once. The handler of the signal can not call code of the program, so the run must first stop at its next check, as at Ctrl-C.
+- **Rejected: a list of actions in the library,** which `main` calls at its end. The library does not see an exception that no `catch` takes, a full stack or Ctrl-C, and it can not change the start function of the program.
+- **Rejected: `atexit` of C.** C calls such a function after the run process gave its memory back, and a function of a server ends without the end of its process.
+- **Shown by:** [EndTest.jl](../../test/EndTest.jl), which compares 13 kinds of ends of an executable with stock Julia.
+
 ## 302. The check for a tuple behind an open call is an answer of the store
 
 **Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `compute_tuple_obstacle`). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. The run selects a method by the type numbers of the values, and all tuples have one number.
@@ -6901,3 +6957,66 @@ So the compiler refuses a call such as `measure(value)` with `value::Any` when a
 - **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
 - **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
 - **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+
+## 303. `deepcopy` copies the fields of a struct without its constructor
+
+**Built** ([MadeType.gl](../../compiler/MadeType.gl), [MadeType.h](../../runtime/MadeType.h), `library/deepcopy.gl`). **The owner** chose this way on 2026-12-28. The points below are proposals of the assistant. The library has one method of `deepcopy_internal` for each value that has no other
+method. It reads the fields by their names, copies each one, and gives them to a new function of the language: `Base._new_struct(value, fields)`. This function makes a struct of the type of `value` from the values of its first fields. The run process already had the entry for this, because
+`Box{T}(value)` with a type that only the run knows needs it.
+
+- **Only the library can call `Base._new_struct`.** The compiler takes it only in the method of `deepcopy_internal` that takes each value. A program could else make a value that the constructors of its struct refuse.
+- **A struct that can change goes into `copies` before its fields are copied.** So a circle ends, and two uses of one value stay one value.
+- **A struct that can not change is made at the end,** from all its copied fields. When no part of it can change, the copy is `===` to the old value, as in Julia.
+- **The condition of a struct holds in the copy.** At the safety level 2, the method checks the `maintains` of each copy at its end, as for a `new` that leaves a field empty.
+- **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
+- **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
+- **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
+
+## 305. The connections are code of the library, and not names of `call_system`
+
+**Built** in part 4 of step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([socket.gl](../../library/library/socket.gl), [pipe.gl](../../library/library/pipe.gl), [address.gl](../../library/library/address.gl)). **The owner** approved
+the design of step 4 on 2026-12-25. It had seven names of `call_system` for the connections: `:socket`, `:bind`, `:listen`, `:accept`, `:connect`, `:getsockname` and `:lookup`. **The points below are proposals of the assistant.**
+
+- **The library calls the C functions with `ccall`,** and the run process has no new entry. Only the wait, the read, the write and the end of an open file go through `call_system`, as for a pipe, because the list of the tasks that wait is there.
+- **Why:** an executable that opens no connection has no code for one, and a change of the connections needs no new seed.
+- **The bytes of a C address are an array of the library.** The library writes the family, the port and the address in the order that Linux on this processor has.
+- **`TCPSocket` and `PipeEndpoint` are below one abstract type,** `LibuvStream`, and each one has one field, a `StreamState`. The shared code works on this struct, so each type in it is exact. A field of the state says if the stream still takes writes after the last byte that it reads.
+- **Rejected: the same fields in both structs,** and shared methods for each `T<:LibuvStream`. In the general code of such a method, a field has an open type, so a comparison such as `stream.writes > 0` brings the comparisons of all types into the file. An executable that runs one program then had 692 kB
+  in place of 557 kB. With the state it has 566 kB.
+- **`close` waits for the writes of other tasks,** as in Julia. The last of these writes closes the file. A read in another task that finds the end of the bytes does not wait for them.
+- **The search for the address of a name uses `getaddrinfo_a`** of the C library, which runs in a thread of this library. The thread takes no signal, and it does not touch the memory of the program: the name and the answer are in memory of `calloc`. A task looks at the state of the
+  search after 1 ms, and then after longer times up to 16 ms.
+- **Rejected: `getaddrinfo` in the task.** No other task runs until the answer comes, which can take 5 s for a computer that does not answer.
+- **Rejected: a process for each search.** Its start costs more than most searches, and a signal of it reaches the program.
+- **Rejected: a thread of the run process.** Threads are step 5 of the plan.
+- **Shown by:** [SocketTest.jl](../../test/SocketTest.jl), which runs each case in Giulia and in stock Julia.
+
+## 306. All monitors of a program share one open file, which its start gives them
+
+**Built** in part 3 of step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([monitor.gl](../../library/library/monitor.gl)). **The owner** approved on 2026-12-29 that all watched folders of a program share one watch, through a line at its start.
+The other points below are proposals of the assistant.
+
+- **The line is `with(WATCH_PLACE => make_watch_place()) do … end`,** a scoped value as the place of the log ([decision 295](#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). A task that starts inside of it has the place too. Without the line, each monitor has an open file of its own.
+- **Why:** Linux gives a user 128 open files of `inotify` at one time, the sum over all programs. The explorer of the editor watches the opened folder and each folder shown in it, so a folder with 165 folders in it needs 166 of these files. Then no other program of this person gets one.
+  With the line, the explorer takes one file and 166 watches, and Linux gives a user 524,288 watches on this computer.
+- **One task at a time reads the file for all monitors.** It gives each change to the monitors of its folder, and the tasks that wait for another monitor look at their own lists again.
+- **The end of a monitor wakes up the task that reads.** This task waits for a second number of the same open file, and `close` closes this number. The file stays open for the other monitors.
+- **Rejected: the list of the monitors in the run process.** It needs no line at the start, but new code in C, a new seed, and bytes in each executable.
+- **Rejected: a task in the background that reads for all.** A monitor of an instance must also work in the next request, and no task has to run between the requests.
+- **Shown by:** [MonitorTest.jl](../../test/MonitorTest.jl), in which 200 watched folders use one file of `inotify`, and the cases with several monitors run with and without the place.
+
+## 313. A test process gets a folder on the disk, and its parent removes it
+
+**Built** in [ProcessFolder.jl](../../test/ProcessFolder.jl) and [Workers.jl](../../test/Workers.jl). **The owner** approved the change on 2026-12-29, a proposal of the assistant. Each process of the tests gets a folder in `/var/tmp`
+as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works)). A run of `comparison/compare.jl` makes such a folder for itself.
+
+- **Why:** a process that gets `SIGKILL` removes nothing, and each limit ends a process in this way. On a computer with `/tmp` in the memory, 54 folders with a store or a server of Giulia held 2.3 GB of it on one afternoon.
+- **The time stays the same.** On 2 cores and two runs each, `ServerTest` took 16.0 and 16.2 s with its files in the memory, and 16.1 s two times with its files on the disk. A round of the comparison `servers` took 17.9 to 18.2 s in both places. These runs do
+  not show the time beside heavy work on the disk.
+- **A stopped parent:** the name of a folder has the number and the start time of the process that must remove it. The next run removes each folder whose process does not run any more. The number alone is not enough, because the system gives it to another process later.
+- **A sandbox or a container** can have a namespace of processes of its own, and then sees no process of the others. So the name also has the number of the namespace, and a run removes only folders of its own. Without this number, a process in a sandbox removed the folder of a process that ran.
+  **Cost:** the folder of a run that a signal ended together with its sandbox stays in `/var/tmp`, until the system deletes old files there.
+- **A text for a person stays in `/tmp`,** because the parent writes it. So the comparison `prints` prints a program with a difference, and writes no file for it.
+- **Rejected: the tool that limits a job gives the folder.** It would help only the runs that use such a tool, and it would also delete the texts for a person.
+- **Rejected: a removal by the process itself, at a softer signal.** A process that does not answer or has no memory can not do it.
+- **Shown by:** "no temporary file of a job stays" and "the next process removes the folder of a process that a signal ended" in [WorkersTest.jl](../../test/WorkersTest.jl).

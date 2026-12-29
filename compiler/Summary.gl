@@ -108,8 +108,10 @@ mutable struct LocalFacts
     has_make::Bool                           # there is a `STEP_MAKE` or a `STEP_MAKE_BOX`
     is_leaving::Bool                         # the steps run only before an exception that leaves the method, so a call that comes back does none of them
     is_repeated::Bool                        # the steps are in a loop
-    indexed_names::Vector{Int}               # the name of each index with an `end` whose object is no variable
+    indexed_names::Vector{Int}               # the name of each index with an `end`
     indexed_values::Vector{Int}              # and the value of this object, or 0
+    kept_names::Vector{Int}                  # the name of each `NODE_KEPT` with a value
+    kept_values::Vector{Int}                 # and this value, or 0
 end
 
 const FACT_READS_ONLY = 1                    # the method changes no object of its arguments and of the scoped values, and not the memory of the run; a no
@@ -247,7 +249,7 @@ end
 
 function make_local_facts(argument_count::Int, value_count::Int)
     arguments = compute_argument_bits(argument_count)
-    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], 0, 0, 0, Int[], 0, false, false, false, Int[], Int[])
+    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], 0, 0, 0, Int[], 0, false, false, false, Int[], Int[], Int[], Int[])
 end
 
 # One number for each fact.
@@ -2164,7 +2166,7 @@ function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node
     end
 end
 
-# Add the steps of the object of an index, and return its value. When the index has an `end` and this object is no variable, the facts keep the value for the `end`.
+# Add the steps of the object of an index, and return its value. When the index has an `end`, the facts keep the value for it.
 function add_indexed_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, name::Int)
     value = add_value_steps!(facts, checker, node)
     if name != 0
@@ -2181,6 +2183,23 @@ function get_indexed_value(facts::LocalFacts, name::Int)
         place = place - 1
     end
     return facts.indexed_values[place]
+end
+
+# The value that a short form uses two times. The steps have no order, so the use that comes first adds the steps of the value, and the other one adds none.
+function add_kept_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    for index in 1:length(facts.kept_names)
+        if facts.kept_names[index] == node.name
+            return facts.kept_values[index]
+        end
+    end
+    first_use = node
+    if length(node.children) == 0
+        first_use = find_kept_value(checker.tree, node.name)
+    end
+    value = add_value_steps!(facts, checker, first_use.children[1])
+    push!(facts.kept_names, node.name)
+    push!(facts.kept_values, value)
+    return value
 end
 
 # Add the steps of a value, and return the value, or 0 when it can hold no object.
@@ -2299,6 +2318,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return value
     elseif kind == NODE_NONE
         return get_indexed_value(facts, node.name)
+    elseif kind == NODE_KEPT
+        return add_kept_steps!(facts, checker, node)
     elseif kind == NODE_LAST_INDEX && node.children[1].kind == NODE_CALL
         call = node.children[1]
         value = add_value_steps!(facts, checker, call)
@@ -2309,10 +2330,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         return value
     elseif kind == NODE_LAST_INDEX
-        # A `NODE_NONE` stands for the object of the index, whose steps come before those of the index.
-        if node.children[1].kind != NODE_NONE
-            add_value_steps!(facts, checker, node.children[1])
-        end
+        # The steps of the object of the index come before those of the index.
         type = node.children[1].type
         if type != 0 && type != NAME_STRING && !is_vector_type(program.names, type)
             # The run process finds the last index of a value of an open type, and gives it in a box.
@@ -2477,6 +2495,19 @@ function add_list_array_steps!(facts::LocalFacts, checker::FunctionChecker, node
     array = add_new_value!(facts, 0, node)
     add_holds!(facts, array, values, node)
     return array
+end
+
+# `Base._new_struct(value, fields)` reads the type of the value, and the new struct holds the elements of the array.
+function add_copied_struct_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    value = node.children[1]
+    place_value!(facts, checker, add_value_steps!(facts, checker, value), value.type, NAME_ANY, value)
+    held = load_element!(facts, add_value_steps!(facts, checker, node.children[2]), 0, node)
+    add_open_step!(facts, STEP_OPEN_USE, node.name, node.number)
+    add_make!(facts, checker, node.name, node)
+    add_run_change!(facts, checker, node)
+    copied = add_new_value!(facts, 0, node)
+    add_holds!(facts, copied, [held], node)
+    return copied
 end
 
 function add_holds!(facts::LocalFacts, holder::Int, values::Vector{Int}, node::Node)
@@ -2949,6 +2980,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     if name == NAME_CATCH_BACKTRACE
         # It takes memory, and the `catch` around it has the step for this.
         return add_new_value!(facts, 0, node)
+    elseif name == NAME_NEW_STRUCT
+        return add_copied_struct_steps!(facts, checker, node)
     end
     values = node.children
     if is_print_name(name)

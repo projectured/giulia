@@ -1,10 +1,15 @@
 # A test makes only the machine code that it calls
 
-> **Status (2026-12-26): stopped by the owner after step 1, the probe.** The words of the owner: "yes, stop the test plan and land the three plan files". The gain of the first `set` with 8 processors is just above the limit of the plan, and a small edit gains nothing. The price is a large change and another rule about machine code in decision 42. Steps 2 to 4 are not built.
+> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. Steps 2 to 4 are not built, and step 2 starts only with the word of the owner.
+>
+> - **The reason to open it again** is a measure with the whole ProjecturEd: the first edit after its load needed 163.5 s, because two tests compiled 154,641 codes, and 290 functions of them ran ([the measure](a-build-copies-what-did-not-change.md#6-the-first-edit-after-a-load)).
+> - **[Section 1.1](#11-what-changed-on-2026-12-29) says what is different now.** The sections 5, 6, 8 and 9 have the new form.
+>
+> **The state before, on 2026-12-26: stopped by the owner after step 1, the probe.** The words of the owner: "yes, stop the test plan and land the three plan files". The gain of the first `set` with 8 processors is just above the limit of the plan, and a small edit gains nothing. The price is a large change and another rule about machine code in decision 42.
 >
 > - **A small edit gains nothing.** An edit of one function gives one function new code in most cases, and LLVM has 2 % of the time of the `set`.
 > - **The first `set` of a large program gains 2.4 to 2.6 s of 28 s with 8 processors,** at most 0.5 s with 16, and 7 s with 4. This is calculated from the measured order of the calls.
-> - Section 3 has the numbers, and its last part says why the assistant recommended to stop, and what can change this. Sections 4 to 7 describe the design for that case.
+> - [Section 3.3](#33-why-the-plan-was-stopped-and-why-it-is-open-again) says why the assistant recommended to stop, and why this reason does not hold for the whole ProjecturEd.
 
 ## 1. The goal
 
@@ -36,7 +41,21 @@ This plan answers one question:
 
 **Can a test run with only the machine code that it calls, while each result stays the same and no program of a user ever waits for the compiler?**
 
+### 1.1 What changed on 2026-12-29
+
+The server changed since 2026-12-26, so some parts of the design were wrong. All points of this table are proposals of the assistant.
+
+| The form of 2026-12-26 | The form of now | Why |
+|---|---|---|
+| A function comes together with the data that it names. | All data is ready before the tests start, and only functions come late. | The run searches a type among all types of the program ([section 6.2](#62-all-data-is-ready-before-the-tests-start)). |
+| The store gets each finished code, in the order of the calls. | The store gets the late codes that a test called, in the order of the request. | The store does not depend on the order of the work ([section 6.3](#63-the-store-gets-only-the-codes-that-a-test-called)). |
+| The test asks the process of the request, and this process gives the function to the compile processes. | The test writes its wish into common memory, and a compile process takes it from there. | No process stands between them, and a process that a test makes can ask too ([section 6.1](#61-how-a-call-finds-that-the-code-is-missing)). |
+| Each edit uses the new way. | An edit with at most 16 missing functions makes all of them first, as today. | A small edit then costs nothing more ([section 6.5](#65-a-small-edit-stays-as-it-is)). |
+| The limits come from the program for one key press. | The limits come from the whole ProjecturEd, and the key press must not get slower. | The whole ProjecturEd has 7 times more codes, and its tests call fewer of them. |
+
 ## 2. The problem in numbers
+
+### The program for one key press
 
 Measured on 2026-12-26 on main 21791fbb0, with the program of the editor for one key press as the converter writes it now: 5,527 definitions and 131 tests. All tests pass. The machine had 8 processors for the measure, and other work. A trap in the first byte of each function wrote down its first call.
 
@@ -83,7 +102,34 @@ Measured on main 101245b2a with 3 or 4 processors, after a first `set` of the sa
 
 **The time of a small edit is in another place.** In the compiler, 61 of the 100 edits of a function need 3.1 to 6.1 s, and 38 need 0.2 to 0.8 s. A clock in the check found the cause for two of the slow ones, `fits_place` and `find_open_tree`: one question, `ASK_CYCLE_FACTS`. 1,245 functions of the compiler reach each other through calls, so they are one cycle. After an edit of one of them, the question solves the facts of all of them again, in 15 rounds: 18,675 solutions in 3.1 s, in one process. A repair is not a part of this plan.
 
+### The whole ProjecturEd
+
+The program has 2 tests now. The first edit after its load and its first build changed the body of one function, and both tests can reach this function. Measured two times on 2026-12-29 with the server a979845a0, 8 GB and 3 processors: 163.5 s and 430 s of the processor, and later 270.3 s and 759 s of the processor.
+The second number is larger because more programs used the computer. All times below come from the second run, which had a clock in each part of the request.
+
+| Codes | Count | Text for LLVM | LLVM, processor |
+|---|---|---|---|
+| functions that ran | 290 | 1.0 MB | 1.9 s |
+| functions that did not run | 107,953 | 389.0 MB | 697.5 s |
+| data: types, lists of methods and other tables | 46,398 | 53.6 MB | 28.2 s |
+| together | 154,641 | 443.6 MB | 727.6 s |
+
+| The parts of this `set` | Time | Processes |
+|---|---|---|
+| the check of the edit and the answer | 1.4 s | 1 |
+| find all codes that the tests reach | 12.5 s | 1 |
+| their numbers, keys and texts | 6.9 s | 1 |
+| **machine code** | **247.0 s** | 3 |
+| the codes into the store | 0.6 s | 1 |
+| the table, the names, the run of both tests, and the results | 1.9 s | 1 or 2 |
+
+- **The tests ran 0.3 % of the functions.** In the program for one key press, it was one of four.
+- **The tests are the smallest part of ProjecturEd now.** Its test suites come later, and each one reaches a large part of the editor. So the first `set` with the first of them has the same problem.
+- **The tests of the server in Giulia have it too:** the first edit with three tests compiles 5,783 functions in 24.8 s on two processors, and a test runs about 2,000 of them. This is measured on the branch `server-tests-frame`, which is not on `main`.
+
 ## 3. The forms that are possible
+
+### 3.1 The two programs of 2026-12-26
 
 Calculated from the measured time of each code and from the measured order in which each test calls its functions for the first time. The numbers are the time until the last test ends, without the check, and they count no time for a question of a test to the compile processes. The program for one key press had 21,199 codes with 48.0 s of LLVM in this measure, on main 101245b2a, and its tests ran 3,260 functions with 11.5 s.
 
@@ -124,14 +170,40 @@ Form 3:
 3. The free compile processes make the functions that a function of the list can call: its known calls, and the methods of its open calls.
 4. When the last test ends, the compile processes stop. The codes that they finished go into the store, and nobody makes the others.
 
-**The assistant recommended to build no form now, and the owner stopped the plan.**
+### 3.2 The whole ProjecturEd
 
-- **The gain is just above the limit of step 1.** This limit is 2 s of the first `set` with 8 processors and 15 s of the processor. Form 3 saves 2.4 to 2.6 s of 28 s, and 20 to 23 s of the processor. The cost of each question comes from this gain, and the calculation has none: with 8 processors, all tests together wait 2,100 to 2,200 times.
-- **Each work that uses more processors makes the gain smaller.** With 16 processors it is 0.5 s or a loss.
-- **A small edit gains nothing,** and a person waits for small edits all day.
-- **The price is high.** The plan changes two sentences of decision 42, and a missing piece of data can give a wrong value without a clear error.
+The functions that the free processors would make ahead, counted in the same store. A depth of 2 means: the functions that a called function can call, and those that these can call.
 
-**What can change this recommendation:** a machine with few free processors. With 4 processors, form 3 saves 7 s of the first `set` for the key press. The same is true when many agents share one machine, because form 3 needs only half of the time of the processor. The whole editor has more codes, and nobody measured them.
+| | Functions | LLVM, processor |
+|---|---|---|
+| form 1: only the functions that ran | 290 | 1.9 s |
+| form 3, depth 1 | 584 | 3.5 s |
+| form 3, depth 2 | 1,061 | 6.5 s |
+| form 3, depth 4 | 2,181 | 12.5 s |
+| all functions before the run, as today | 108,243 | 699.4 s |
+
+The time of the first `set`, calculated from the times of [section 2](#the-whole-projectured). It has no cost for a wait:
+
+| | All codes, as today | Form 1 | Form 3, depth 2 |
+|---|---|---|---|
+| 3 processors | 270 s (measured) | 35 s | 35 s |
+| 8 processors | 114 s | 29 s | 28 s |
+| the time of the processor | 759 s (measured) | 62 s | 66 s |
+
+23 s of each number are the parts in one process, and the data has 28 s of the processor.
+
+- **For this program, each form gives nearly the whole gain.** Form 3 can save at most the 1.9 s of the waits. Form 3 is necessary for programs whose tests call many functions, such as the key press.
+- **So step 2 can show the gain alone,** with form 1. Step 3 adds the work ahead.
+
+### 3.3 Why the plan was stopped, and why it is open again
+
+**On 2026-12-26 the assistant recommended to build no form, and the owner stopped the plan.** The gain was 2.4 to 2.6 s of 28 s with 8 processors, just above the limit of step 1. A small edit gains nothing. The plan also changes two sentences of decision 42.
+
+**The whole ProjecturEd is another case.** The gain there is about 235 of 270 s with 3 processors, and 92 % of the time of the processor (calculated). Three reasons from 2026-12-26 still hold:
+
+- **Each work that uses more processors makes the gain smaller.** But many agents share this computer, so a `set` has 2 to 4 processors in most cases.
+- **A small edit gains nothing,** and a person waits for small edits all day. So it must not lose anything ([section 6.5](#65-a-small-edit-stays-as-it-is)).
+- **The cost of each question comes from the gain.** With 8 processors, all tests of the key press together wait 2,100 to 2,200 times.
 
 **Only a test waits.** An instance, a program of `giulia run` and an executable get all code that they can reach before they start, as today. Section 5 says what this means for each of them.
 
@@ -152,6 +224,7 @@ Two tests of the shapes, when LLVM refuses `get_size(Square)`:
 | the field `error` of the answer about the tests | `a fault in the server: the machine code of get_size(Square): LLVM: …` | the same, when a test called the function |
 | no test calls it | as in the first row | **the answer says nothing about it** |
 | `build`, `run` and `start` | end with this fault | the same. They are the first ones that show it. |
+| LLVM refuses a list of methods or another code without a function | each test that can reach it is in `blocked` | the same, because all data is made before the run |
 
 - **An answer does not depend on the time.** A function that the free processors made ahead can have a fault too. When no test called it, the answer does not name it, because in another run nobody would have made it.
 - **The list of the compiled functions** in the answer has the functions that a test called and that had no code before. Today it has all that the tests can reach. The functions that were made ahead are not in it, for the same reason.
@@ -161,10 +234,15 @@ Two tests of the shapes, when LLVM refuses `get_size(Square)`:
 
 | | What happens at the start | What stays |
 |---|---|---|
-| **An instance** (`giulia start`) | The request makes all code that the instance can reach before the function of the agent runs. The first start after a large `set` is longer one time: about 4 s with 8 processors for the program of section 2. | No request in it waits at a call. When the instance takes an edit, it takes the new functions only when all of their code is there. |
+| **An instance** (`giulia start`) | The request makes all code that the instance can reach before the function of the agent runs. The first start after a large `set` is longer one time: about 4 s with 8 processors for the key press, and **about 230 s with 3 processors for the whole ProjecturEd.** Today the `set` needs this time. | No request in it waits at a call. When the instance takes an edit, it takes the new functions only when all of their code is there. |
 | **A program** (`giulia run`) | The same. | No call waits. So the first key press is not late. |
 | **An executable** (`giulia build`) | The build makes the codes that are missing, and its answer says how many. | The file has all code that it can reach, and needs no compiler. Its bytes do not change. |
 | **A profile and a report about a test** (`profile`, `explain`) | They get all their code before the run, as today, because they measure or compare a run. | |
+
+**The time does not go away for a person who starts the program after the `set`.** It moves from the `set` to the first `start` or `run`. It goes away only when nobody starts this program, or when an edit replaces a function before. A `build` for all x86-64 processors gains and loses nothing, because it has codes of its own.
+
+**Tests that run in an instance gain nothing from this plan.** The comparisons with stock Julia run random programs in an instance or in an executable ([the plan without Julia](the-system-needs-no-julia.md)). These programs are small, so all their code is made fast. The tests of the server in Giulia are tests of a branch.
+`set` and `test` run them, so they gain.
 
 ### The part of decision 42 that changes
 
@@ -180,33 +258,125 @@ These parts of decision 42 do not change:
 - A type that the compiler did not know runs general code. It never waits for an exact code.
 - "Rejected: the program waits until the code exists, as in Julia. The first key press is then late." This holds for an instance, a program and an executable. Nobody presses a key in a test.
 
-## 6. What each other promise becomes
+## 6. How it works
 
-| The promise | With form 3 |
+```
+   the process of the request           common memory                  the run process
+   1. finds all codes that the          one word for each function:    4. has the address of each code
+      tests reach, as today             missing, wished, in work,         that is ready
+   2. makes all missing data            ready at a place, or a fault   5. a test calls a missing function:
+   3. starts the compile processes ──►  ┌───────────────────────┐ ◄──     it writes the wish and waits
+      and the tests                     │ wish: get_size(Circle)│
+                                        └───────────┬───────────┘
+   7. writes the called codes           the compile processes
+      into the store, in the order      6. take a wish first, and else a function that a called one can call
+      of the request
+```
+
+### 6.1 How a call finds that the code is missing
+
+Each call goes through a table with one address for each function. The table also has all that a call needs to wait:
+
+1. The place of a missing function gets an address without access. Each missing function has its own one.
+2. The call jumps to this address, and the processor sends a signal. The run process has a handler for this signal already, which finds a full stack (`handle_full_stack` in [Call.c](../../runtime/Call.c)). The address says which function is missing.
+3. The handler looks into the common memory. When the code is ready, it takes it. Else it writes the wish and waits.
+4. The handler writes the address of the code into the table, and the run goes on at the start of the function. The next call finds the code without a signal.
+
+- **The code of the callers does not change,** because the signal keeps all registers. So a test runs the same code as today, and as an executable ([decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)).
+- **A process that a test makes can ask too.** The tests of the server do this. Each process waits for its word of the common memory, so two of them never mix their answers, as they could with one pipe. When the request ends, a process that still waits ends too.
+- **The first process of the tests takes the ready codes into its table before it starts the next test.** So the next test has no signal for them.
+- **`find_block` in [WaitingCalls.c](../../runtime/WaitingCalls.c) reads each address of the table as the start of a code.** So the addresses without access must lie before the code, or this function must know them.
+
+### 6.2 All data is ready before the tests start
+
+A list of methods or the description of a type is read and not called, so it can not ask. The form of 2026-12-26 wanted to make each function together with the data that it names. This gives a wrong result:
+
+```julia
+struct Label
+    text::String
+end
+
+function make_list(value::T) where {T}
+    return T[value]
+end
+
+function is_label_list(list)
+    return list isa Vector{Label}
+end
+
+function test_list_of_labels()
+    values = Any[Label("a")]
+    return is_label_list(make_list(values[1]))
+end
+```
+
+- When general code runs `make_list(values[1])`, the run needs the type `Vector{Label}`. It searches it among the descriptions of all types in the table (`make_known_types` in [MadeType.h](../../runtime/MadeType.h)), and it reads this list one time.
+- Only `is_label_list` names `Vector{Label}`, and nobody called it yet. So its data would not be there, and the run would make a new type with another number.
+- Then `is_label_list` comes with the description of the program. The two numbers differ, so `isa` gives `false`. The test fails, and in Julia it passes.
+
+**So the request makes all missing data before the tests, as today.** The data is 30 % of the codes of the whole ProjecturEd and 4 % of the time of LLVM. A code is data when its text for LLVM has no function.
+
+**This was the largest risk of the plan.** One part of it stays as a guard: a place of the table that has neither a code nor data gets an address without access too. So a mistake ends the test with a clear fault, and never with a wrong value.
+
+### 6.3 The store gets only the codes that a test called
+
+A code that comes late lies in a file in memory. The compile processes write it, and the tests run it from there. The file lies in the second half of the addresses that the run process keeps free for the code file (64 GB). So a walk over the calls that wait finds it as each other code.
+
+After the last test, the request writes codes into the store: only those that a test called, in the order of the request, in one transaction. The codes that nobody called go away.
+
+```
+   one processor:     get_size(Circle) is called                       the store gets  get_size(Circle)
+   16 processors:     get_size(Circle) is called,                      the store gets  get_size(Circle)
+                      get_size(Square) was made ahead
+```
+
+- **Why:** the store does not depend on the order of the work ([decision 290](../../documentation/design/architecture-decisions.md#290-the-store-does-not-depend-on-the-order-of-the-work)), and one processor and many give the same bytes ([decision 258](../../documentation/design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). Which functions were made ahead depends on the time. Which ones a test called does not.
+- **What it costs:** the work ahead is lost when a later edit calls such a function. In the whole ProjecturEd, this is at most 4.6 s of the processor with depth 2.
+- **A test with `outside_effect` can call other functions in another run.** Then the store has other codes, as the table `runs` has other rows today.
+- **A stop in the middle, such as signal 9, leaves a good store.** The late codes of this run are lost, and nothing else.
+
+### 6.4 What the compile processes do
+
+- **They start after the search for the reached codes,** as copies of the request. So each one has the program and the texts for LLVM in its memory. Today the request writes the numbers of the slots into each text before the copies start, in one process. In the new form, a compile process does this for the function that it takes.
+- **The order of their work:** first a wish, then the functions that a called function can call, by their distance from it. The depth is 2. Step 3 measures 1, 2 and 4.
+- **Each function has one process.** The shared list of today does not keep this promise: in the measure, 858 of 154,642 codes were made two times, which cost 5.8 s of the processor. The system call `lseek` does not move the place of a shared file in one step on Linux 7.0. The result stays correct, because both codes are equal.
+  The common memory uses one instruction of the processor for this step.
+- **They stop when the last test ends.** So a program whose tests call few functions needs few codes, and not all.
+- **The threads of the search for free memory change nothing.** They live only during one step of a search, so a copy of the request never misses one. The later threads of the check end before the copies start. This is a rule for [the plan of these threads](the-processors-share-the-answers-of-a-check.md).
+
+### 6.5 A small edit stays as it is
+
+When at most 16 functions are missing, the request makes all of them before the run, as today. The number does not depend on the processors, so the answer has the same bytes on each computer.
+
+- 98 of 100 edits of a function in the compiler give one function new code. For such an edit, common memory and more processes cost more than they save.
+- The answer follows the same rules in both ways. It names a function that LLVM can not compile only when a test called it.
+
+### 6.6 What each other promise becomes
+
+| The promise | With this plan |
 |---|---|
 | **The result of a test depends only on the code.** The limit counts processor time, and the test has a clock of its own. | Stays. The compile runs in other processes, so its time does not count, and the clock of the test does not move with it. |
-| **A test that declares `outside_effect` has the clock of the system.** 125 of the 131 tests of section 2 declare it, also the test of the key press. | **Changes.** `time_ns()` stands still while the test waits for a function, so a test that measures a key press does not measure the compiler. `time()` is the time of the system as today. |
-| **A stop in the middle, such as signal 9, leaves a good store.** | Stays. The codes go into the store at the end of the run, in one transaction. A stop loses the codes of this run and no other. |
+| **A test that declares `outside_effect` has the clock of the system.** 125 of the 131 tests of the key press declare it, and both tests of ProjecturEd. | **Changes.** `time_ns()` stands still while the test waits for a function, so a test that measures a key press does not measure the compiler. `time()` is the time of the system as today. A limit for a sleep does not count the wait. |
 | **Several agents work at the same time.** | Stays. A request looks into the store first. Two requests can make the same code at the same time. This is lost work and never a wrong result, because both codes have the same key. |
-| **The store keeps machine code by the hash of its text.** | Stays. The place of a code in the code file then depends on the order of the calls. Its bytes do not. |
+| **A `collect` beside the tests changes no result.** | Stays. The late codes are in the memory of the run, and the request holds the lock of the code file as today. |
+| **The two servers give the same answers.** | The list of the compiled functions changes ([section 4](#4-what-an-agent-sees-when-a-function-does-not-compile)). The server in Julia must give the same list, or it is gone when step 3 lands. |
+| **Each answer of the compiler stays in the store.** | Stays. The texts for LLVM of all functions that the tests reach go into the store as today. Only the machine code comes late. |
 
-**How a call finds that the code is missing.** Each call goes through a table with one address for each function. The place of a missing function gets the address of a small entry that knows the number of the function. The entry stops the test and asks the process of the request, which still has the program in memory. This process
-gives the function to the compile processes, and the entry writes the address into the table and goes on with the call. The code of the callers does not change.
+## 7. The answers of the owner
 
-**Data can not ask.** A list of methods or the description of a type is read and not called. So a function always comes together with all data that it names, also through other data. A missing piece would give a wrong value or a signal and no clear error. This is the largest risk of the plan, and the proof of step 2 looks at it.
+All three are decisions of the owner of 2026-12-29. The changes of [section 1.1](#11-what-changed-on-2026-12-29) do not change what they mean.
 
-## 7. The questions for the owner
+1. **A test can wait for the compiler at the first call of a function. A program, an instance and an executable never wait.** Section 5 has the two sentences of decision 42 that change.
+2. **`set` says nothing about a function that LLVM can not compile, when no test calls it.** It is a fault of Giulia and not of the program. `build`, `run` and `start` still name the function. This becomes decision 309.
+3. **`time_ns()` stands still while a test with `outside_effect` waits for a function.** So a test sees only its own time. This becomes decision 310.
 
-The owner stopped the plan before an answer to these questions. They matter only when the work goes on, for example after a measure with the whole editor.
+The step that builds a decision writes it into [the document of the decisions](../../documentation/design/architecture-decisions.md).
 
-1. **Can a test wait for the compiler at the first call of a function, while a program, an instance and an executable never wait?** Section 5 has the two sentences of decision 42 that change. The assistant recommends yes: a test does not see the wait.
-2. **Can the `set` say nothing about a function that LLVM can not compile, when no test calls it?** The assistant recommends yes. It is a fault of Giulia and not of the program, and `build`, `run` and `start` still name the function.
-3. **Can `time_ns()` stand still while a test with `outside_effect` waits for a function?** The assistant recommends yes. Without it, such tests need all their code before the run, and then the plan saves nothing for the editor.
-
-These points are proposals that the owner approves with the plan:
+These points are proposals of the assistant, which the owner approves with the plan:
 
 - The codes that no test called are made at the first `build`, `run` or `start` that needs them, and not in the background.
-- When a step is built, it uses form 3.
+- The final form is form 3. Step 2 has only the wait, and step 3 adds the work ahead.
+- The changes of [section 1.1](#11-what-changed-on-2026-12-29): all data before the tests, only called codes in the store, common memory for the wishes, and the old way for at most 16 missing functions.
 
 ## 8. The steps
 
@@ -215,15 +385,45 @@ Four steps. Each one lands alone, after its own word of the owner, and step 1 do
 - [x] **Step 1: the probe.** Done on 2026-12-26. The numbers are in sections 2 and 3. The gain is just above the limit below, and the owner stopped the plan after this step. The probe was a copy of the source, and no branch has it. It counts, without a change of the compiler, how many of the new codes run after an edit: 100 random edits of one function and 20 edits of a struct, in the program for one key press and in the compiler as a program. It also writes down the order in which each test calls its functions for the first time, and
   calculates section 3 again with this order.
   *Done when* the plan has these numbers. If the best form then saves less than 2 s of the first `set` with 8 processors, or less than 15 s of the processor, the plan goes back to the owner.
-- [ ] **Step 2: a run of tests asks for a missing function.** The small entry, the question to the process of the request, and the data that comes with a function. Only a setting of the tests of Giulia uses it. *Done when* a random comparison finds no difference between a run with all code and a run that starts with no code: the results, the
-  functions that ran, and the kept results. It also stops a run with signal 9 at random moments, and puts a fault into LLVM for one function.
-- [ ] **Step 3: `set` and `test` use it, and the free processors work ahead.** The tests start at once. *Done when* the first `set` of the program for one key press needs at most 57 s of the processor and at most 26 s, both with 8 processors, the answer has the same bytes with 1, 4 and 16 processors, and an edit of one function is at
-  most 2 % slower in the exact measures.
-- [ ] **Step 4: the other commands make the rest.** `build`, `run` and `start` make the codes that are missing, and their answer says how many. A random comparison with all code runs each night. The documents and the decisions get the new rule. *Done when* the measure of the first `build` after a `set` is in the plan, and `executables` finds no
+- [ ] **Step 2: a run of tests asks for a missing function.** The address without access, the common memory, the file in memory for the late codes, and all data before the run. The compile processes make only the wishes. Only a setting of the tests of Giulia uses it.
+  *Done when:*
+  - A random comparison finds no difference between a run with all code and a run that starts with no function: the results, the functions that ran, the selections, the kept results, and the bytes of the store. It also stops a run with signal 9 at random moments, and puts a fault into LLVM for one function.
+  - The tests of the server in Giulia pass with the setting, because they make processes of their own.
+  - The program of [section 6.2](#62-all-data-is-ready-before-the-tests-start) is a test.
+  - The plan has the time of one wait, and the time of the first `set` of the whole ProjecturEd with the setting. When this `set` is above the limit of step 3, the plan goes back to the owner.
+- [ ] **Step 3: `set` and `test` use it, and the free processors work ahead.** The tests start when the data is ready. *Done when* [the limits](#81-the-limits-of-step-3) hold.
+- [ ] **Step 4: the other commands make the rest.** `build`, `run` and `start` make the codes that are missing, and their answer says how many. A random comparison with all code runs each night. The documents and the decisions get the new rule. *Done when* the measure of the first `build` and of the first `start` after a `set` is in the plan, and `executables` finds no
   difference.
+
+### 8.1 The limits of step 3
+
+**The whole ProjecturEd.** The first `set` after the load and the first build, with 8 GB and 3 processors. The numbers of `main` and of the branch come from one job, one after the other, because the speed of the computer changes.
+
+| | `main` | Calculated | Limit |
+|---|---|---|---|
+| time | 270 s | 13 % of `main` | **at most 20 %** |
+| time of the processor | 759 s | 9 % | **at most 12 %** |
+| largest memory of all processes together | 7.4 GB | not known | **not more than `main`** |
+
+**The program for one key press.** The old limits were 26 s with 8 processors, when `main` needed 28 s, and 57 s of the processor, when it needed 76 s. They stay as shares, because `main` changes:
+
+| | Limit |
+|---|---|
+| time with 8 processors | at most 95 % of `main` |
+| time with 4 processors | at most 85 % |
+| time of the processor | at most 75 % |
+
+**Each program:**
+
+- An edit of one function is at most 2 % slower in the exact measures.
+- The answer and the store have the same bytes with 1, 4 and 16 processors.
+- The first edit of the tests of the server in Giulia is not slower. Its new time comes into this plan.
 
 ## 9. The risks
 
-- **The calculation of section 3 has no cost for a question.** All tests of the key press together ask 1,800 to 2,700 times, and one test has most of these questions, one after the other. With one millisecond for each question, most of the gain is lost.
-- **A small edit gains nothing.** The entry and the question must not make it slower, and step 3 has a limit for that.
-- **The gain depends on the free processors.** On a machine with one free processor, form 3 is form 1. It is then better than today, because 12 s of LLVM take the place of 48 s.
+- **The one process that finds the codes stays.** The search for the codes, their keys and the store need 23 s of the 270 s, and this plan does not change them. They are then two thirds of the first `set` of the whole ProjecturEd. The threads of [the plan of the check](the-processors-share-the-answers-of-a-check.md) can help there later.
+- **The calculation of section 3 has no cost for a wait.** All tests of the key press together ask 1,800 to 2,700 times, and one test has most of these questions, one after the other. With one millisecond for each question, most of the gain is lost. Step 2 measures it.
+- **A small edit gains nothing.** The rule of section 6.5 keeps its old way, and step 3 has a limit for it.
+- **The gain depends on the free processors.** On a machine with one free processor, form 3 is form 1. It is then better than today, because 12 s of LLVM take the place of 48 s in the key press.
+- **More memory:** the compile processes live as long as the tests, and they are copies of the request. Each page that the request or a copy changes then exists two times. Step 3 has a limit for the memory.
+- **A place that reads code as data.** The run process reads the size of a code before its start, for the calls that wait. A search in `runtime/` for each use of the table is a part of step 2.

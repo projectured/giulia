@@ -162,11 +162,15 @@ function list_variable_texts₈₃₆₄(env::EnvDict)::Vector{String}
     return texts
 end
 
-# The pairs of a dictionary, an array or a tuple. Each value gives its text, as in Julia, so `nothing` gives the text `nothing`.
+# The pairs of a dictionary, an array or a tuple. Each value gives its text, as in Julia, so `nothing` gives the text `nothing`. A loop over the dictionary would make a pair whose
+# type no text names, and an instance does not make one.
 function list_variable_texts₈₃₆₄(env::Dict{K,V})::Vector{String} where {K, V}
     texts = String[]
-    for (name, value) in env
-        push!(texts, make_variable_text(name, value))
+    count = env.index.added
+    place = find_next_key(env.index, 0, count)
+    while place != 0
+        push!(texts, make_variable_text(env.keys[place], env.values[place]))
+        place = find_next_key(env.index, place, count)
     end
     return texts
 end

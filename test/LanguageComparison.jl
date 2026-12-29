@@ -11,11 +11,11 @@ const LANGUAGE_RULES = r"`typeof` of a variable|a type parameter, and `typeof|be
 # A command has no pipe, no file, no folder of the user, no new line in a word and no byte that nobody sees. The variable of a `catch` stands in no parentheses.
 # A condition has one value and its level, and a declaration has the name of a fact and its values. `a:b:<(c)` is an error as `a:<(c)`, though Julia
 # accepts it with its old parser after an error in the new one.
-const FORM_RULES = r"write a keyword of a call as|write the code of a macro call as|no shell reads a command|is missing after the `catch`|write a closure after an operator in parentheses|(in|of|before a backtick in) a command|a command (has|can)|write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|has the operator in parentheses|write the value before `\.\.\.` in parentheses|no operator takes a list with|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|have no argument with|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind|missing before this `\$`|write the call of a macro as|Julia gives a macro the values around|are the last part of the call of a macro|start another value of the macro|a `quote` in a `quote`|write a value in a `quote` as|write more than one statement as|in the line of the `\.` or of the `::` before it|holds no value of the macro|Julia reads a text above a statement|write the whole name as one value of the `quote`|Julia gives this `\$` to a `quote`|write a macro as|a macro can not have the name|a definition in the call of a macro is one of the program"
+const FORM_RULES = r"write a keyword of a call as|write the code of a macro call as|no shell reads a command|is missing after the `catch`|write a closure after an operator in parentheses|(in|of|before a backtick in) a command|a command (has|can)|write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|has the operator in parentheses|write the value before `\.\.\.` in parentheses|no operator takes a list with|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop (as|in a loop)|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|can not stand in an index|stand only between two values|the name of a field is no keyword|a text stands only above|right before a method|stands only right before a `for`|only at an argument of a method|write each field as|whole number of up to 64 bits as|each part of a tuple with names has a name|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|have no argument with|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind|missing before this `\$`|write the call of a macro as|Julia gives a macro the values around|are the last part of the call of a macro|start another value of the macro|a `quote` in a `quote`|write a value in a `quote` as|write more than one statement as|in the line of the `\.` or of the `::` before it|holds no value of the macro|Julia reads a text above a statement|write the whole name as one value of the `quote`|Julia gives this `\$` to a `quote`|write a macro as|a macro can not have the name|a definition in the call of a macro is one of the program"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` and the `-` of one value stand in the line of the value, `!` stands before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
-# a number with a `-` has no index, `x+=>` is no sum of `x` and the operator `=>`, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator. `...` has no space in it.
-const STRICTER_TEXTS = r"\.\s+\.\.|\.\.\s+\.|\b(in|isa)\b|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?(\s*<:\s*[\w.]+(\{[^\n]*\})?)?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|([-+*/÷%&|^]|<<|>>)=>|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b|@\(|(^|\n)\(\s*@\w"
+# the parser of Julia loses the `@` of `@name...`, a number with a `-` has no index, `x+=>` is no sum of `x` and the operator `=>`, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator. `...` has no space in it. No name of a macro starts with a digit: Julia reads `@4(a, b)` as `4 * (a, b)`.
+const STRICTER_TEXTS = r"@\d|\.\s+\.\.|\.\.\s+\.|(\b|\d)(in|isa)\b|@\w+\.\.\.|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?(\s*<:\s*[\w.]+(\{[^\n]*\})?)?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|([-+*/÷%&|^]|<<|>>)=>|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b|@\(|(^|\n)\(\s*@\w"
 # A condition or a declaration is a statement of its own, so nothing follows it in its last line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)(\(.*\)|(\(([^()]|(?3))*\)))[^\n;#]*[^\s;#)]"
 # After the comma of a condition stands its level.
@@ -23,6 +23,10 @@ const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
 
 # In a struct of a macro call, the text about a field stands in a line of its own.
 const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?[\w\"]"
+
+# Behind `!` or `-`, Julia reads a quoted operator and the name after it as a product: `!:.size` is `(!:.) * size`. In the language, a product has its `*`, so the value ends before the name.
+const NAME_BEHIND_QUOTED_OPERATOR = r"[!-]\s*:(\.\.?|[-+*/÷%∘<>=!&|^~]+)(?=[\p{L}_])"
+const VALUE_ENDS_BEFORE_NAME = r"^(a new line or `;` is missing between two statements|(`,` or )?`\)` is missing|`:[^\w\s]+[\p{L}_].*`: this is not in the language)$"s
 
 # A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
 # the question.
@@ -51,11 +55,16 @@ end
 # Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
 const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
 
+# The tree of Julia does not show the parentheses around a definition such as `(area(box) = 1)`, which the language does not have.
+const ENCLOSED_DEFINITION = r"^`\(.*the top level holds only"s
+
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
+                              any(message -> occursin(ENCLOSED_DEFINITION, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
-                              occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages)
+                              occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages) ||
+                              occursin(NAME_BEHIND_QUOTED_OPERATOR, text) && any(contains(VALUE_ENDS_BEFORE_NAME), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
@@ -67,7 +76,7 @@ function compare_readers(texts)
     for text in texts
         expected = JuliaReader.describe_definitions(text)
         result = try
-            describe_definitions(text)
+            describe_definitions(text, expected)
         catch exception
             exception isa ErrorException || rethrow()
             different += 1
@@ -126,7 +135,7 @@ end
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
 
 # A new line is possible after these tokens.
-const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "÷", "%", "∘", "|>"]
+const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "÷", "%", "∘", "|>", "->"]
 
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
@@ -171,7 +180,7 @@ function find_printer_fault(text)
     isempty(result.error_lines) || return "the reader rejects the printed text: $(first(result.error_messages))"
     describe_reading(reading) == describe_reading(result) || return "the tree or the notes are others"
     Compiler.print_definitions(result) == printed || return "the bytes are others"
-    has_misread_method(text) || JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
+    has_misread_method(text) || JuliaReader.describe_definitions(text; has_values = true) == JuliaReader.describe_definitions(printed; has_values = true) || return "Julia reads another program"
     find_comment_words(text) == find_comment_words(printed) || return "a comment is lost, or there two times"
     isempty(find_wrong_lines(printed)) || return "a line is too long: $(first(find_wrong_lines(printed)))"
     return nothing

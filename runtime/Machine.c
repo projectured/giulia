@@ -1057,14 +1057,15 @@ static const char *find_typed_part(char **table, const char *tuple, int64_t inde
 // The number of the type that a `TypeError` expects. This field has the open type `Type`, so the address of the description lies in a box.
 static int64_t read_expected_type(const int64_t *fields) { return find_julia_part(*(const TypeDescription *const *)fields[2])->type; }
 
+static void read_failed_calls(WaitingCalls *calls, const Task *task);
+
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
 _Noreturn static void stop_at_exception(char **table, char *exception) {
     // Of a task that failed, the reader looks for the exception inside of the task, and for the calls that waited there.
     while (has_type_name(table, exception, "TaskFailedException")) {
         const Task *task = *(const Task *const *)exception;
-        const Array *numbers = *(const Array *const *)task->backtrace;
-        read_call_numbers(&thrown_calls, (const int64_t *)numbers->elements);
+        read_failed_calls(&thrown_calls, task);
         exception = task->exception;
     }
     const int64_t *fields = (const int64_t *)exception;
@@ -1995,13 +1996,20 @@ static char *take_exception(char **table, const int64_t *types) {
     return machine->exception;
 }
 
-// Makes a struct with an array of the numbers of `get_call_numbers`.
-static char *make_call_list(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
-    int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(calls, numbers);
+// Makes a struct with an array of the numbers of `get_call_numbers`. With `is_shown` the program can print them. Otherwise the array is an empty list for the program,
+// and the numbers are in the room behind it, for `read_failed_calls`.
+static char *make_call_list(char **table, const WaitingCalls *calls, bool is_shown, int64_t type, int64_t array_type) {
+    int64_t numbers[1 + WAITING_CALL_NUMBERS] = {0}, first = is_shown ? 0 : 1, room = first + get_call_numbers(calls, numbers + first);
     Array *array = (Array *)make_object(table, array_type, sizeof *array);
-    *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
-    memcpy(array->elements, numbers, count * sizeof *numbers);
+    *array = (Array){make_elements(table, array_type, room, sizeof *numbers), is_shown ? room : 1, room};
+    memcpy(array->elements, numbers, room * sizeof *numbers);
     return make_word(table, type, (int64_t)array);
+}
+
+// Reads the calls that waited at the exception of a failed task.
+static void read_failed_calls(WaitingCalls *calls, const Task *task) {
+    const Array *numbers = *(const Array *const *)task->backtrace;
+    read_call_numbers(calls, (const int64_t *)numbers->elements + (numbers->room > numbers->count));
 }
 
 // Makes the value of `catch_backtrace()` from the list that its `catch` kept. It has no calls in an executable.
@@ -2009,7 +2017,7 @@ static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t typ
     WaitingCalls all;
     continue_calls(&all, calls, NULL);
     if (calls->count == ONLY_FIRST_WORDS) all.count = 0;
-    return make_call_list(table, &all, type, array_type);
+    return make_call_list(table, &all, true, type, array_type);
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -2056,6 +2064,23 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
 void check_outside_effect(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+static int64_t exit_code = -1;           // of the `exit` that ended the last run, or -1
+
+// `exit(code)` of the library: ends the run, and no `catch` and no `finally` runs. Only the program itself ends its process with this code. For a test and for each other
+// function that a server calls, this is a fault.
+_Noreturn void stop_at_exit(char **table, int64_t code) {
+    exit_code = code & 255;
+    snprintf(fault_text, sizeof fault_text, "`exit(%" PRId64 ")` ended the run", code);
+    stop(table, FAULT_FILE, 0, 0);
+}
+
+// The code of the `exit` that ended the last run, or -1 when none did. The next question gives -1.
+int64_t take_exit_code(void) {
+    int64_t code = exit_code;
+    exit_code = -1;
+    return code;
 }
 
 // Ends the run of a test that did with a file what no test can do.
@@ -2105,11 +2130,12 @@ Task *make_task_object(char **table, const int64_t *types) {
     return task;
 }
 
-// Keeps the last exception and the calls that waited at it as those of the task.
+// Keeps the last exception and the calls that waited at it as those of the task. In an executable, a call has no method but only its place in the code, for the line at the end
+// of the run. So the program prints none of them.
 void note_task_failure(char **table, Task *task) {
     const int64_t *types = get_machine(table)->tasks->types;
     task->result = task->exception = take_exception(table, types);
-    task->backtrace = make_call_list(table, &thrown_calls, types[BACKTRACE_TYPE], types[NUMBERS_TYPE]);
+    task->backtrace = make_call_list(table, &thrown_calls, !lists_each_fault, types[BACKTRACE_TYPE], types[NUMBERS_TYPE]);
 }
 
 // Writes the exception of a failed task to the standard error, in one line. Of a task that failed in a wait for another one, this is the first exception.
@@ -2527,8 +2553,8 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
             if (is_type_below(table, type, other_above[index], reads)) return true;
         return false;
     }
-    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union.
-    if (description->kind == DESCRIPTION_UNION) return false;
+    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union. The last type in the list of `Type` is `Core.AnyType`, which is above it too.
+    if (description->kind == DESCRIPTION_UNION) return above[1] != 0 && other == above[above[0]];
     // The list of the supertypes has other types for a tuple type whose last part repeats.
     TupleTypes parts, others;
     if (read_tuple_types(description, &parts)) return read_tuple_types(other_description, &others) && is_tuple_below(table, &parts, &others, reads);
@@ -6201,6 +6227,23 @@ void keep_region(void) { is_region_kept = true; }
 // Whether the next run continues with what another run made.
 bool has_run_before(void) { return is_region_kept && has_kept_run; }
 
+// The words of the machine at the start of a run. A run that a fault ended left them as they were at the fault.
+static void clear_run_words(void) {
+    machine.stop_delays = 0;
+    is_stop_asked = false;
+    thrown_calls.count = 0;
+    machine.active_declaration = 0;
+    machine.active_writes_declaration = 0;
+    machine.handler = NULL;
+    machine.exception = NULL;
+    last_walk = (TuplePart){0};
+    memset(machine.active_measures, 0, sizeof machine.active_measures);
+    machine.active_throws = NULL;
+    machine.active_constants = NULL;
+    machine.needed_type = NULL;         // the limit of the time can end a run between the write of this type and the call of `convert`
+    leave_scopes(machine.scoped_values, NULL);
+}
+
 // Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
 void start_run(Program *program, const CallStack *stack) {
     clear_near_rows();
@@ -6209,22 +6252,10 @@ void start_run(Program *program, const CallStack *stack) {
     machine.names = program->names;
     machine.name_count = program->slot_count;
     machine.field_names = program->field_names;
-    machine.stop_delays = 0;
-    is_stop_asked = false;
     read_waiting_calls = program->add_waiting_calls;
     lists_each_fault = program->lists_each_fault;
-    thrown_calls.count = 0;
-    machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
-    machine.active_writes_declaration = 0;
-    machine.handler = NULL;
-    machine.exception = NULL;
     has_emptied_reference = false;
-    last_walk = (TuplePart){0};
-    memset(machine.active_measures, 0, sizeof machine.active_measures);
-    machine.active_throws = NULL;
-    machine.active_constants = NULL;
-    machine.needed_type = NULL;         // the limit of the time can end a run between the write of this type and the call of `convert`
-    leave_scopes(machine.scoped_values, NULL);
+    clear_run_words();
     start_tasks(&machine, stack);
     clear_fault();
     map_constants(&machine, program->slot_count);
@@ -6253,6 +6284,14 @@ void start_run(Program *program, const CallStack *stack) {
         machine.next = machine.end = memory.room_end = NULL;
     }
     fixed_count = 0;
+}
+
+// Makes the machine ready for a function that runs after the end of the run, with the values and the tasks of this run.
+void restart_after_end(char **table) {
+    clear_run_words();
+    clear_fault();
+    close_constants(machine.constant_values);
+    return_to_first_task(table);
 }
 
 // Search for free memory between two runs of an instance, and give the system each free page, also those that the next run would take. No run has a value on

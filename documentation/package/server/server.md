@@ -104,6 +104,9 @@ this program, and reads from the store only what the holder does not have.
   [Holder.gl](../../../server/Holder.gl)). So the answers of the compiler that the plan needs stay, and the next request for the same tests computes none of them again. The program is the same, so
   the server takes this holder only in the place of the one that made the copy: of two such requests at the same time, the first one keeps its answers, and an edit that ended before it wins.
   The copy searches for free memory first. It makes no next holder when it is then larger than `GIULIA_HOLDER_MEMORY`, or when the plan gave fewer than 1,000 new answers.
+- **The warnings after an edit.** The answer to an edit lists all warnings of the program, and most of their functions did not change. So the next holder keeps the shown text of each of these
+  definitions with the line of each of its nodes (`lines` of `SavedText` in [Thing.gl](../../../compiler/Thing.gl)), and an edit reads only a text that is new. It also reads only the warnings from the
+  answer about a function, and not its code (`read_function_warnings` in [Checker.gl](../../../compiler/Checker.gl)).
 - **A new branch.** The copy that made a branch of the program of its holder makes a copy of itself as the first holder of the new branch (`answer_branch` in
   [BranchAnswer.gl](../../../server/BranchAnswer.gl)). So the first request of the branch reads nothing again, and has the answers that only the memory of the source has. The holder of the
   source stays, and both share the memory that none of them writes. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.

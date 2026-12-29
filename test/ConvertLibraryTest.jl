@@ -2,10 +2,6 @@
 
 load_helpers("CallComparison", "LanguageRun", "LanguageText")
 
-"The groups of the library with a method of `convert`, and those that they use."
-const CONVERT_LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "fold.gl", "number.gl", "list.gl", "range.gl", "array.gl", "function.gl", "text.gl", "character.gl",
-                                                              "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl"]), "\n"), "\n", TEXT_FUNCTIONS)
-
 const CONVERT_LIBRARY_PROGRAM = """
     struct Spot{T}
         value::T

@@ -6,7 +6,7 @@
 #
 # `Base.isempty(condition)` says whether no task waits for a condition, and `Base._wait2(task, waiter)` lets the second task go on at the end of the first one,
 # as if it waited for it. The library needs both, and Julia has them with these names. `Base._wait2(seconds, waiter)` lets the task go on after a time, as if it
-# slept, and only the language has this form. `errormonitor(task)` writes the exception of the task to the standard error, so it counts as an effect outside of
+# slept, and with `Base._wait2(nothing, waiter)` the process calls its function at the end of the run. Only the language has these two forms. `errormonitor(task)` writes the exception of the task to the standard error, so it counts as an effect outside of
 # the program.
 #
 # The functions of the clock are here too, because `sleep(seconds)` is a wait. `time()` gives the seconds since 1970, and `time_ns()` the nanoseconds of a
@@ -85,7 +85,7 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
         check_found_type!(checker, node.children[1], types[1], NAME_CONDITION, "Base.isempty")
         return NAME_BOOL
     elseif node.name == NAME_ADD_WAITER
-        if !is_number_type(types[1])
+        if !is_number_type(types[1]) && types[1] != NAME_NOTHING_TYPE
             check_found_type!(checker, node.children[1], types[1], NAME_TASK, "Base._wait2")
         end
         check_found_type!(checker, node.children[2], types[2], NAME_TASK, "Base._wait2")
@@ -380,8 +380,12 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
     elseif node.name == NAME_ADD_WAITER && is_number_type(node.children[1].type)
         return write_sleep!(writer, node, values[1], values[2])
     elseif node.name == NAME_ADD_WAITER
+        task = values[1]
+        if node.children[1].type == NAME_NOTHING_TYPE
+            task = "null"
+        end
         note_node!(writer, node)
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_ADD_WAITER), "(ptr %table, ptr ", values[1], ", ptr ", values[2], ", ", write_task_types!(writer), ")"])
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_ADD_WAITER), "(ptr %table, ptr ", task, ", ptr ", values[2], ", ", write_task_types!(writer), ")"])
         return "zeroinitializer"
     elseif node.name == NAME_ERRORMONITOR
         note_node!(writer, node)

@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  PF3 [label="Profile 3 · the memory", group=PF];
   CP2 [label="All processors 2 · the probe\nof the divided check", group=CP];
   CP4 [label="All processors 4 · one list\nfor the compile processes", group=CP];
   LO1 [label="Loop over an array 1 ·\nthe probe of ten loops", group=LO];
@@ -40,7 +41,6 @@ digraph plan_map_quality {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
   KA1 [label="Kept answers of a test 1 ·\nthe measure of the memory", group=KA];
-  PF3 [label="Profile 3 · the memory\n(done on a branch)", group=PF];
   S1 [label="Same answers 1 · the probe\n(done on a branch)", group=S];
 
   // in work on a branch

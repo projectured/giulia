@@ -1266,5 +1266,6 @@ _Noreturn void run_instance(const char *code_path) {
         forget_ended_copies();
         if (!serve_connection(connection)) break;
     }
+    call_end_functions(false);
     _exit(0);
 }

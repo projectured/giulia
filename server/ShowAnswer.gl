@@ -610,11 +610,15 @@ struct DefinitionErrors
     obstacle::Int
 end
 
-# The errors of a function, or those of another definition. A computed constant has those of its method.
+# The errors of a function, or those of another definition. A computed constant has those of its method. A definition that an edit took away has none, and a walk can still come to it: the
+# store keeps the answers about the slots that the compiler made for it, such as `call(Any) where {Closure {1, value TABLE()}}`.
 function ask_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     if !is_function
         code_slot = find_code_slot(bound.program, slot)
         if code_slot == slot
+            if !is_layout_known(bound.program, slot)
+                return DefinitionErrors(Int[], String[], 0)
+            end
             layout = ask_layout(bound.program, slot)
             return DefinitionErrors(layout.error_nodes, layout.error_messages, layout.obstacle)
         end
@@ -826,10 +830,10 @@ function list_slot_warnings(bound::BoundProgram, slot::Int)
     elseif thing == 0
         return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
     end
-    answer = ask_function_answer(bound, slot)
-    lines = find_shown_lines(bound, thing, answer.warning_nodes)
+    found = read_function_warnings(find_question_text!(bound.program, ASK_FUNCTION, slot))
+    lines = find_shown_lines(bound, thing, found.nodes)
     for index in 1:length(lines)
-        push!(warnings, ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index])))
+        push!(warnings, ShownError(show_name(bound, slot), lines[index], show_names(bound, found.messages[index])))
     end
     return warnings
 end

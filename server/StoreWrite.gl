@@ -405,7 +405,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     end
     write_pairs!(write, link.store)
     program.answered = Int[]
-    program.asked = Int[]
+    empty_asked!(program)
 end
 
 # Write the new records of the answers that the request asked, and of all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
@@ -421,7 +421,7 @@ function write_records!(program::Program)
         push!(link.unnumbered, number)
     end
     program.answered = Int[]
-    program.asked = Int[]
+    empty_asked!(program)
 end
 
 # Answer the function of each slot with a tree that the compiler makes, such as a method of default values, when a question asked for its result type or calls it,
@@ -755,7 +755,8 @@ end
 # Whether the answer about a function has a warning: a call that can stop the run.
 function has_warning(program::Program, question::Question)
     text = get_answer_text!(program, question.answer)
-    return text != "" && length(read_function_answer(program, text).warning_nodes) > 0
+    warnings = read_function_warnings(text)
+    return length(warnings.nodes) > 0
 end
 
 # ---------------------------------------------------------------------------------------------------------------------------- programs

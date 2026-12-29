@@ -85,6 +85,23 @@ first exception.
 
 At the end of a task, each task that waits for it goes to the end of the line. When the function of the first task returns, the run ends, and `start_tasks` of the next run drops the other tasks.
 
+## The functions of `atexit`
+
+`Base._wait2(nothing, waiter)` puts a task that did not start at the start of the list `ending` in the line of the tasks. The task never runs. It only holds its function, so the search for free memory finds what the function uses.
+At the end of a run, the process calls `call_end_functions` of [Call.c](../../../runtime/Call.c). It takes the first task of the list, makes the stack of the first task empty, and calls the function there as a new run with the same memory, tasks and
+random numbers. It does this until the list is empty, so a function that calls `atexit` gives one more. A fault or an `exit` ends only the function that runs.
+
+| The end | The functions of `atexit` |
+| --- | --- |
+| the start function returns, or an error ends it | They run, after the text of the error. |
+| `exit(code)` | They run. The code stays, unless one of them calls `exit` too. |
+| Ctrl-C, when no `catch` takes the `InterruptException` | They run. A second Ctrl-C ends the one that runs, and the next one starts. |
+| the limit of the time, which a test and a function of the server have | None of them runs, or no more of them. All of them together have the time that the run left. |
+| `SIGHUP`, `SIGKILL`, a crash, and `exit` of C | None of them runs. |
+| `SIGTERM`, as the commands `kill` and `timeout` send it | None of them runs. **Julia runs them** and then ends with the same signal. |
+
+In a test and in a step of a program, they run at the end of the test and of the step, because all values go away then. An instance runs them when it stops, and not at the end of a request.
+
 ## The stop by a person
 
 Ctrl-C sends `SIGINT` to the process. The handler in [Call.c](../../../runtime/Call.c) sets `is_stop_asked` and writes 0 into the word of the checks, so the next check calls `arrive_at_check`, and `take_stop` runs:

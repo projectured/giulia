@@ -819,7 +819,7 @@ static Text *write_made_name(char **table, const MadeType *type) {
         // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none. `Pair{T}` and `Pair{T,<:Item}` are one type in the run
         // when `Item` is the limit in the definition. It has the name of the first one, because only that one is a value.
         int64_t count = parts->count;
-        const BracesPart *limits = type->family > FAMILY_ABSTRACT_ARRAY ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
+        const BracesPart *limits = type->family > FAMILY_VECTOR ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
         while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
                (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
         const char *family = has_members ? "Union" : "Vector";
@@ -829,7 +829,7 @@ static Text *write_made_name(char **table, const MadeType *type) {
             family = dimensions == 1 ? "AbstractVector" : dimensions == 2 ? "AbstractMatrix" : "AbstractArray";
             if (dimensions == 1 || dimensions == 2) count = !(parts->items[0].is_open && has_text(names[parts->items[0].type], "Any"));
         }
-        if (type->family > FAMILY_ABSTRACT_ARRAY) append_type_name(&bytes, names, type->family);
+        if (type->family > FAMILY_VECTOR) append_type_name(&bytes, names, type->family);
         else append_name(&bytes, family, strlen(family));
         if (count > 0) {
             append_name(&bytes, "{", 1);
@@ -1225,20 +1225,27 @@ static void *ask_for_value(char **table, int64_t index) {
     return NULL;
 }
 
+// The field of a struct for the value at a place of a list. The variables of a closure stand in such a list in the order of their names, which `names` has.
+static const int64_t *find_listed_field(const JuliaPart *part, const Text *names, int64_t index) {
+    return part->fields + 2 * (names ? find_variable_place(names, index) : index);
+}
+
 // A struct of a type from the values of its first fields, which it converts as `new` of Julia does. When a field has no value, `nothing` stands behind the values.
 static char *make_struct(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
+    const Text *names = part->kind == VALUE_FUNCTION ? get_field_names(table, type) : NULL;
+    if (count < 0 || count > part->count) fail("a struct gets another count of values than it has fields");
     char *converted[part->count + 1];
     mark_type(table, type);
     for (int64_t index = 0; index < count; index++) {
-        converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
+        converted[index] = convert_value(table, find_listed_field(part, names, index)[1], values[index], types);
         if (!converted[index]) return ask_for_value(table, index);
     }
     char *object = make_object(table, type, description->size);
     memset(object, 0, description->size);
     for (int64_t index = 0; index < part->count; index++) {
-        const int64_t *field = part->fields + 2 * index;
+        const int64_t *field = find_listed_field(part, names, index);
         if (index < count) write_open_value(table, field[1], object + field[0], converted[index]);
         else if (starts_with_filler(table, field[1], values[count])) *(char **)(object + field[0]) = values[count];
     }
