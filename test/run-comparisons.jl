@@ -116,6 +116,7 @@ const COMPARISONS = Dict(
     "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
     "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
     "keyword-lists" => (; helper = "KeywordListComparison", short = 16, night = 600, compare = random -> compare_keyword_lists(random, 60)),
+    "closures" => (; helper = "ClosurePlaceComparison", short = 16, night = 600, compare = random -> compare_closure_pairs(random, 30)),
     "list-arguments" => (; helper = "ListArgumentComparison", short = 16, night = 600, compare = random -> compare_list_calls(random, 60)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),

@@ -845,12 +845,35 @@ static Text *write_made_name(char **table, const MadeType *type) {
     return name;
 }
 
+// Whether a new type has the type of a closure with a place in its braces, as its elements or as a part. A new type in it has no description yet.
+static bool names_placed_closure(char **table, const MadeType *type) {
+    const FormTypes *parts = type->kind == VALUE_ARRAY || is_inline_tuple_kind(type->kind) ? &type->fields : &type->parts;
+    check_stack();
+    for (int64_t index = 0; index < parts->count; index++) {
+        int64_t part = parts->items[index].type;
+        if (is_part_value(part)) continue;
+        if (is_made_type(part) ? names_placed_closure(table, get_made_type(part)) : has_placed_closure((const TypeDescription *)table[part])) return true;
+    }
+    return false;
+}
+
+// How `===` compares two values of a new type whose fields have their descriptions.
+static enum Identity find_made_identity(char **table, const MadeType *type) {
+    if (type->kind != VALUE_STRUCT && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
+    for (int64_t index = 0; index < type->fields.count; index++) {
+        int64_t field = type->fields.items[index].type;
+        if (lies_in_place(get_value_kind(table, field)) && find_identity((const TypeDescription *)table[field])[0] == IDENTITY_FIELDS) return IDENTITY_FIELDS;
+    }
+    return IDENTITY_CONTENTS;
+}
+
 // The words of the description of a made type, in the order of `compute_description` of the compiler.
 static void write_description_words(char **table, int64_t number, const MadeType *type, TypeKey *words) {
     static TypeKey places, parts;
     sort_members(table, type);
     places.count = parts.count = words->count = 0;
     int64_t size = 0, alignment = 1, kind = DESCRIPTION_STRUCT, count = type->fields.count;
+    bool has_closure = names_placed_closure(table, type);
     int64_t offsets[count > 0 ? count : 1];
     if (type->kind == VALUE_OPEN) {
         kind = type->is_open_tuple ? DESCRIPTION_REPEATED : is_union(type) ? DESCRIPTION_UNION : DESCRIPTION_ABSTRACT;
@@ -875,12 +898,12 @@ static void write_description_words(char **table, int64_t number, const MadeType
     for (int64_t index = 0; index < places.count; index++) add_word(words, places.words[index]);
     add_word(words, type->above.count);
     for (int64_t index = 0; index < type->above.count; index++) add_word(words, type->above.items[index].type);
-    add_word(words, type->kind == VALUE_STRUCT || is_inline_tuple_kind(type->kind) ? IDENTITY_CONTENTS : IDENTITY_ADDRESS);
+    add_word(words, find_made_identity(table, type));
     add_word(words, parts.count / 2);
     for (int64_t index = 0; index < parts.count; index++) add_word(words, parts.words[index]);
     add_word(words, type->kind);
     add_word(words, number);
-    add_word(words, type->kind == VALUE_STRUCT ? number : is_inline_tuple_kind(type->kind) ? type->seed : 0);
+    add_word(words, type->kind == VALUE_STRUCT ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
     if (type->kind == VALUE_ARRAY) {
         add_word(words, type->fields.items[0].type);
     } else if (type->kind == VALUE_OPEN) {
@@ -916,6 +939,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
             add_word(words, type->parts.items[index].type);
         }
     }
+    if (has_closure) words->words[2] |= (int64_t)PLACED_CLOSURE_MARK << 32;
 }
 
 static void write_made_description(char **table, int64_t type) {

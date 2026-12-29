@@ -6927,3 +6927,24 @@ method. It reads the fields by their names, copies each one, and gives them to a
 - **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
 - **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
 - **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
+
+## 314. Two closures of one place in the text are the same
+
+**Built** ([Closure.gl](../../compiler/Closure.gl), [Machine.c](../../runtime/Machine.c), `is_same_part`). **The owner** chose this way on 2026-12-29, as way B of [the plan](../../plan/pending/two-equal-closures-are-the-same.md). The points below are proposals of the assistant.
+
+```julia
+function make(value::T) where {T}
+    return other -> other + 1
+end
+
+make(1) === make("a")          # true, as in Julia
+```
+
+The type of a closure names the machine code that makes it, so the two calls give values with two types. In Julia, the type of a closure names its place in the text, the type of the value in each variable, and each type parameter that the closure uses.
+
+- **The types stay, and the comparison changes.** `===`, `==`, `isequal`, `objectid` and `hash` compare the place in the text, the type parameters that the closure uses, and the values of the variables. A struct such as `Held{F}` with such a closure in its braces follows the same rule.
+- **`typeof(a) === typeof(b)`** has the two values, so it gives the answer of Julia. When a program compares only two types and a variable has an open type, no answer is right for each value. Then the run ends with a message, as `isbitstype` does. It never gives a wrong answer in silence.
+- **Values that are no closures keep their way.** The new comparison starts only after two type numbers differ and both descriptions have the mark for such a closure.
+- **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers.
+- **Rejected for now: way A,** a type of a closure that names what Julia names. The general code must then make the type of each closure in the run, and all names of these types in the store change. It is a later step, for a program that compares the types of closures.
+- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, and the random comparison `closures`.

@@ -1316,7 +1316,8 @@ end
 **The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
 array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
 `closure 1 of make_adder(Int)`, and that of a function as `typeof(width)`. A program can write only [the second one](#a-function-that-selects-a-method). Two closures are the same for `===`
-when they are one closure of the text with the same values of its variables. A struct with a type parameter, such as `struct Held{F}` with the field `test::F`, takes the exact
+when they are one closure of the text with the same values of its variables and the same type parameters that its text uses, as in Julia. It does not matter which machine code of the method made them. So
+`make(1) === make("a")` is `true` for `make(value::T) where {T}` that returns `other -> other + 1`, and `false` when it returns `() -> T[]`. A struct with a type parameter, such as `struct Held{F}` with the field `test::F`, takes the exact
 type of a closure: `Held(value -> value < limit)` holds the variables of the closure in itself.
 
 **The result of a call of a value:**
@@ -2094,6 +2095,7 @@ end
   - `supertype(Box)` when the type above has type parameters without types too, as in `struct Box{T} <: AbstractBox{T}`. In Julia, this type has the type parameters of `Box`, and it is `AbstractBox` itself only when their names are
     the same;
   - `isbitstype` of the type of a closure that uses a variable of an open type. In Julia, this type names the type of the value in the variable. `isbits(value)` gives the answer;
+  - `S === T` of two types that name one closure of the text, when it uses a variable of an open type. `typeof(a) === typeof(b)` with the two values gives the answer, but for a closure in a struct that can change and in an array;
   - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof(f)` of a closure;
   - `nameof` and `supertype` of a union, which throw a `MethodError` in Julia, and `get_type_without_braces` of a union;
   - `get_type_without_braces` of a type such as `Tuple{Vararg{Int}}` that only the run knows, of a `Ptr{T}`, of the type of a `catch_backtrace()`, and of an abstract type of the arrays that only the run knows;

@@ -11,7 +11,8 @@
 #
 # The upper half of the word with the place of the list of calls is the place in bytes of the types in the braces, or 0. A type of the program with type
 # parameters has them, each type of an array that leaves its elements open, such as `Vector{<:Item}`, and each abstract type of the arrays, such as `AbstractVector{Item}`: the type
-# number of the name, or 0 for `Vector` and 1 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. A number of
+# number of the name, or 0 for `Vector` and 1 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. The lowest bit of
+# this half is `PLACED_CLOSURE_MARK`. A number of
 # dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one. A struct that leaves a type parameter open has the
 # number of its fields behind them, and the type of each one, for `fieldtype(Box, name)`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
@@ -42,6 +43,10 @@ const FAMILY_ABSTRACT_ARRAY = 1
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
+const IDENTITY_FIELDS = 2                    # by each field: a type, and a value that holds one or the list of the types that a selection found (`compares_fields`)
+
+# Added to the place of the types in the braces for a type that names a closure with a place in the text (`names_placed_closure`). Two such types can be one type in Julia.
+const PLACED_CLOSURE_MARK = 1
 
 # The kinds of a value for the print and for `objectid`. `runtime/Runtime.h` has the same numbers. A plain type has its place in the list of
 # `get_value_kind`.
@@ -172,6 +177,9 @@ function compute_description(program::Program, slot::Int)
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
         identity = IDENTITY_CONTENTS
+        if is_type_of_types(type)
+            identity = IDENTITY_FIELDS
+        end
         llvm_type = get_plain_llvm_type(type)
         if llvm_type != "{}"
             push!(parts, "i64 0")
@@ -188,6 +196,9 @@ function compute_description(program::Program, slot::Int)
         add_places!(program, places, type, DESCRIBED_TYPE, "i32 0")
         if !layout.is_mutable
             identity = IDENTITY_CONTENTS
+            if compares_fields(program, type)
+                identity = IDENTITY_FIELDS
+            end
             add_parts!(program, parts, type, DESCRIBED_TYPE, "i32 0")
         end
     end
@@ -231,6 +242,9 @@ function compute_description(program::Program, slot::Int)
     if has_described_braces(program, type)
         braces_place = 8 * (start + length(julia))
         add_braces!(program, type, is_wrong, slots, julia)
+    end
+    if names_placed_closure(names, type)
+        braces_place = braces_place | PLACED_CLOSURE_MARK
     end
     if is_open_struct(program, type)
         add_open_field_types!(program, type, slots, julia)
@@ -482,7 +496,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
     elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         layout = ask_layout(program, type)
-        count = count_shown_fields(type, length(layout.field_types))
+        count = count_shown_fields(type, count_closure_fields(names, layout))
         push!(part, make_number_text(count))
         if type == NAME_TASK
             count = TASK_FIELD_COUNT
@@ -491,7 +505,11 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
             push!(part, combine_texts(["ptrtoint (ptr getelementptr (", DESCRIBED_TYPE, ", ptr null, i32 0, i32 ", make_number_text(get_memory_place(layout, index) - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))
         end
-        if kind == VALUE_NAMED_TUPLE
+        if kind == VALUE_FUNCTION && has_closure_place(names, type)
+            add_closure_place!(program, type, slots, part)
+        elseif kind == VALUE_STRUCT && names_placed_closure(names, type)
+            part[3] = add_type_slot!(names, slots, get_type_name(names, type))
+        elseif kind == VALUE_NAMED_TUPLE
             push!(part, add_type_slot!(names, slots, NAME_SYMBOL))
             if has_parts_limit(names, type)
                 push!(part, "1")
@@ -515,6 +533,39 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
         end
     end
     return part
+end
+
+# Add the place of a closure whose method can have more than one code: the number of the type parameters that the closure uses, the place in the closure of the list of the types of the
+# call, or -1 without such a list, then for each of these type parameters its type or its value, or its place in the list, and the text of the place. `runtime/Runtime.h` has the same form.
+function add_closure_place!(program::Program, type::Int, slots::Vector{Int}, part::Vector{String})
+    names = program.names
+    method = get_closure_method(names, type)
+    layout = ask_layout(program, type)
+    count = count_closure_fields(names, layout)
+    places = list_used_parameters(program, type)
+    push!(part, make_number_text(length(places)))
+    if count < length(layout.field_types)
+        push!(part, combine_texts(["ptrtoint (ptr getelementptr (", DESCRIBED_TYPE, ", ptr null, i32 0, i32 ", make_number_text(get_memory_place(layout, count + 1) - 1), ") to i64)"]))
+        for place in places
+            push!(part, make_number_text(place - 1))
+        end
+    else
+        push!(part, "-1")
+        exact_types = Int[]
+        if !is_general_code(names, method) && is_exact_slot(names, method)
+            exact_types = get_exact_types(names, method)
+        end
+        for place in places
+            if place > length(exact_types) || exact_types[place] == 0
+                push!(part, "0")
+            elseif is_type_value(names, exact_types[place])
+                push!(part, make_value_word(names, exact_types[place]))
+            else
+                push!(part, add_type_slot!(names, slots, exact_types[place]))
+            end
+        end
+    end
+    add_text_words!(part, describe_closure_type(names, type))
 end
 
 # Add a text to the words of a description, as the run process has it: the count of its bytes, and the bytes with a zero byte after them.
@@ -550,6 +601,8 @@ end
 function compute_object_seed(program::Program, type::Int)
     if is_plain_type(type)
         return make_number_text(type)
+    elseif has_closure_place(program.names, type)
+        return make_place_number(program.names, type)
     elseif is_address_type(program.names, type)
         return "\$0"
     elseif is_fixed_in_julia(type)
@@ -559,6 +612,11 @@ function compute_object_seed(program::Program, type::Int)
         return "0"
     end
     return "\$0"
+end
+
+# The hash of the place of a closure, as a number that is larger than each type number.
+function make_place_number(names::TextTable, type::Int)
+    return make_number_text(Int(compute_text_hash(describe_closure_type(names, type)) >>> 2) | (1 << 40))
 end
 
 function get_value_kind(program::Program, type::Int)

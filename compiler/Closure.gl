@@ -100,6 +100,106 @@ function keeps_selected_types(program::Program, slot::Int)
     return tree.kind == NODE_FUNCTION && find_unknown_use(names, tree.children[3]) != 0
 end
 
+# ---------------------------------------------------------------------------------------------------------------- the place of a closure
+
+# In Julia, all codes of a method give a closure of its text one type. Here the type of a closure names the code that makes it, so one closure of the text can have many types. `===`, `==`,
+# `isequal` and `objectid` of two such closures follow Julia: they ask for the place of the closure in the text, for the type parameters that it uses, and for the values that it holds.
+
+# Whether the method of a closure can have more than one code: a method with type parameters, and one of `getproperty` or `setproperty!`, which can have a code for each name.
+function has_closure_place(names::TextTable, type::Int)
+    if !is_closure_type(names, type)
+        return false
+    end
+    method = get_closure_method(names, type)
+    text = get_text(names, method)
+    return is_exact_slot(names, method) || starts_with(text, GETPROPERTY_START) || starts_with(text, SETPROPERTY_START)
+end
+
+# Whether a type is that of such a closure, or has one in its braces, as in `Filter{Closure {1, f(Any) where {Int}}}`.
+function names_placed_closure(names::TextTable, type::Int)::Bool
+    if is_closure_type(names, type)
+        return has_closure_place(names, type)
+    elseif !is_union_type(names, type) && has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if names_placed_closure(names, get_part_type(names, part))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether two values of two different exact types can be the same for `===`, because the types name one closure of the text in two codes of its method.
+function can_have_same_place(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if is_closure_type(names, type) || is_closure_type(names, other)
+        return has_closure_place(names, type) && has_closure_place(names, other) && describe_closure_type(names, type) == describe_closure_type(names, other)
+    elseif is_union_type(names, type) || is_union_type(names, other) || !has_braces(names, type) || !has_braces(names, other) || is_pointer_type(program, type) || is_pointer_type(program, other)
+        return false
+    end
+    return get_type_name(names, type) == get_type_name(names, other) && names_placed_closure(names, type) && names_placed_closure(names, other)
+end
+
+# The places of the type parameters that the text of a closure uses, among those of its method. In Julia, the type of the closure has each of them.
+function list_used_parameters(program::Program, type::Int)
+    names = program.names
+    places = Int[]
+    method = ask_tree(program, get_general_slot(names, get_closure_method(names, type)))
+    if method.kind != NODE_FUNCTION || !has_type_parameters(method)
+        return places
+    end
+    uses = scan_closures(names, method).uses
+    number = get_closure_number(names, type)
+    parameters = get_type_parameters(method)
+    for index in 1:length(parameters)
+        if number <= length(uses) && uses_parameter(names, uses[number].closure, parameters[index])
+            push!(places, index)
+        end
+    end
+    return places
+end
+
+# Whether a tree names a type parameter.
+function uses_parameter(names::TextTable, node::Node, parameter::Node)::Bool
+    if names_type_in_tree(node) && replace_parameters(names, node.name, [parameter], [NAME_NOTHING_TYPE]) != node.name
+        return true
+    end
+    for child in node.children
+        if uses_parameter(names, child, parameter)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether `===` of two values of an exact type walks over their fields, because equal values can have other bytes: a type as a value, a closure of a general code that uses a type
+# parameter, which holds the list of the types that a selection found, and a value with one of them in a field that lies in it.
+function compares_fields(program::Program, type::Int)::Bool
+    names = program.names
+    if is_plain_or_address(names, type) || is_pointer_type(program, type)
+        return is_type_of_types(type)
+    end
+    layout = ask_layout(program, type)
+    if is_closure_type(names, type) && count_closure_fields(names, layout) < length(layout.field_types)
+        return true
+    end
+    for field_type in layout.field_types
+        if compares_fields(program, field_type)
+            return true
+        end
+    end
+    return false
+end
+
+# The number of the variables in the layout of a closure, without the list of the types of the call.
+function count_closure_fields(names::TextTable, layout::Layout)
+    count = length(layout.field_names)
+    if count > 0 && get_text(names, layout.field_names[count]) == SELECTED_TYPES_FIELD
+        return count - 1
+    end
+    return count
+end
+
 # The layout of a function without a used value. A function with a name has it, and a closure adds its variables.
 function make_function_layout()
     layout = make_layout(false)

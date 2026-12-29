@@ -55,15 +55,24 @@ The types stay as they are, and the comparison changes. So no name of a type, no
 
 ## 4. The steps
 
-- [ ] 1. The tests: `test/adversarial/ClosureOfTwoCodes.jl` becomes a normal test with the table of section 1, and with a `Held{F}`, a tuple, a captured `Any`, a captured closure, a used type
+- [x] 1. The tests: `test/adversarial/ClosureOfTwoCodes.jl` becomes a normal test, [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), with the table of section 1, and with a `Held{F}`, a tuple, a captured `Any`, a captured closure, a used type
   parameter, the keys of a `Dict` and of a `Set`, and `objectid`.
-- [ ] 2. The place in the description, and `===`, `==` and `isequal` in the run process and in the machine code.
-- [ ] 3. `objectid` and `hash`.
-- [ ] 4. The comparison of two types of closures.
+- [x] 2. The place in the description, and `===`, `==` and `isequal` in the run process and in the machine code.
+- [x] 3. `objectid` and `hash`.
+- [x] 4. The comparison of two types of closures. `typeof(a) === typeof(b)` has the two values, so the run process compares the types of the values in the variables and gives the answer of Julia. `S === T` of two type
+  parameters has only the types. It ends the run with a message when a variable has an open type, also for two equal type numbers, because Julia can have two types there.
 - [ ] 5. A random comparison `closures` with stock Julia: `===`, `isequal`, `hash`, and the keys of a `Dict` and a `Set`, for closures from exact codes and from general ones.
 - [ ] 6. The documents: the guide of the language, the description of a type, and a decision.
 - [ ] 7. The measures: the exact rows against `main`, and a row for `===` of values that are no closures.
 - [ ] 8. The merge of `main` after the common land, and then the seed. The question of the land.
+
+**What the work found:**
+
+- **A mark in the description** says that a type names a closure with a place. It is the lowest bit of the place of the types in the braces, so no description of another type grows. The comparison of two values with two type numbers reads only this mark.
+- **A type as a value** is compared by the mark too. When both types are known and one of them has no mark, the code compares two addresses as before.
+- **Two equal types can have one `objectid` with a third one:** the `objectid` of the type of a closure comes only from its place, because one code can know a type of a variable that another code does not know.
+- **A type parameter that stands only in an argument, in the result or in a default of a closure** ends the run in a general code. The language does not have it yet, so no answer is wrong there.
+- **For the exact codes on top of it:** each method that can have an exact code then needs a place for its closures, also one without a written type parameter (`has_closure_place`). Then the rule "a method that makes a closure runs its general code" of decision 299 can go away.
 
 ## 5. Later: way A, the type of Julia
 
