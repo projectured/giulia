@@ -413,6 +413,34 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   What step 2 leaves for this step: `run_code` must check that the compiler in the program is the one of the row in `builds`. A `collect` can write a new code file and delete the old one, so the program must find the number of the code file in the same read
   transaction as the places in it. The trial takes each number of a slot from the store, and the new rule of the numbers above the last slot must come into it.
   `parse_code` gives `Code(:toplevel, …)` for a text with more than one statement. The proposal of the assistant for `run_code`: it checks all statements before the first one runs, runs them in their order as one code, and gives the value of the last one.
+  **The design of the first piece (2026-12-29, choices of the assistant).** The first piece runs the forms of row 1.
+
+  ```julia
+  code = parse_code("principal * rate / 12")
+  run_code(code, (; principal = 1000.0, rate = 0.06))    # 5.0
+  run_code(code, Dict{Symbol,Any}(:principal => 1000.0, :rate => 0.06))    # the same, for names that only the run knows
+  ```
+
+  - **The way of the code:** `run_code` writes the `Code` as a text with a pair of parentheses around each operation, and the compiler reads this text as a request of an instance. So there is one way into the compiler, and no second one for
+    trees. The check: `parse_code` of this text gives the same tree again.
+  - **The given values** stand at the start of the request as variables, such as `rate = (the second value)::Float64`. A variable of a request wins over a name of the program, so `pi = 3` holds. The type comes from the value: the
+    process knows the number of its type, and the store has the name for this number. For a type that only the run made, the process gives the parts of the type.
+  - **An unknown name** throws an `UndefVarError` before any part of the code runs. Julia throws it when the run comes to the name. Each other error of the checker throws a `CodeException` with the line and the message.
+  - **The process keeps one open compiler.** The language has no global state, so the run process keeps it: inside of a `with`, the program calls one new function of the run process, and the scoped value then holds its value in each task until
+    the process ends. This also gives the first call of a function its compiler when finished code calls new code later.
+  - **The same text with the same types compiles one time.** A formula that runs again with other numbers only calls its machine code.
+  - **The run process of such a program is the file `giulia` itself.** It has all names that the compiler calls. Its `main` first looks for a program behind the end of its own file, as the small run process does. So `giulia` does not get a second
+    run process of about 900 KB inside it, and each other executable keeps the small one. `giulia` must not look for its own libraries in `../lib`, but an executable must. So `giulia` has a path there that no
+    system has, with the same length, and the build writes the right one into the copy.
+  - **The names of the compiler** get their prefix when the server makes the branch from its files. `Code`, `parse_code`, `CodeException`, `run_code` and `UndefVarError` keep their names. The numbers of the things come from their names, so the
+    same file gives the same things in each store.
+
+  The parts of the piece, each with a commit:
+
+  - [ ] `giulia` runs the program behind its own end, and the functions of `NewCode.h` belong to it. The build takes this file for a program that opens its store.
+  - [ ] `Code` as a text, with the test against `parse_code`.
+  - [ ] `run_code` with given values, `UndefVarError`, `CodeException`, the kept compiler, and the rules for the numbers of the store.
+  - [ ] The branch with the prefix on each name, and the documents.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.
 - [ ] **Step 5: the small store for another computer.** `build --with-store` writes it. *Done when* the editor runs all code of step 4 in a system that has only the folder of the program, and the plan has the size of the folder and the time of the
