@@ -1,0 +1,375 @@
+# `run_code` runs a `Code` in the process of the program, with some values that the program gives it. `NewCode.gl` makes its machine code.
+#
+# The compiler reads the text of the `Code` as the code of a request (`compiler/Request.gl`). Before it, the text gets a variable for each given value that the code names:
+#
+#     given_values = take_given_values()
+#     rate = given_values[2]::Float64
+#     given_values[1] = (1000.0 * rate)
+#
+# When the code has the name `given_values` too, the variable gets a longer one.
+#
+# A variable of a request wins over a name of the program. The type of a variable is that of its value now, so the machine code of a text holds for the values with the same types.
+
+const NEW_CODE = ScopedValue{Any}(nothing)      # the `NewCode` of this process, from its first new code to its end
+const GIVEN_VALUES = ScopedValue{Any}(nothing)  # the values whose types the run process gives
+
+# A name in new code that has no given value and no definition in the program.
+struct UndefVarError <: Exception
+    var::Symbol
+end
+
+function Base.showerror(io::IO, exception::UndefVarError)
+    print(io, "UndefVarError: `", exception.var, "` not defined")
+end
+
+# Run the code of an expression or of a statement, and give its value. A loop has the value `nothing`. The code gets the given values under their names. The compiler checks all of the code
+# before the first part runs. A name that means nothing throws an `UndefVarError`, and each other error of the compiler throws a `CodeException`.
+function run_code(code::Any, names::NamedTuple)::Any
+    given_names = Symbol[]
+    values = Any[]
+    for name in propertynames(names)
+        push!(given_names, name)
+        push!(values, getproperty(names, name))
+    end
+    return run_code(code, given_names, values)
+end
+
+function run_code(code::Any)::Any
+    return run_code(code, Symbol[], Any[])
+end
+
+# The same for names that only the run knows. The value at each place belongs to the name at the same place.
+function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+    if length(names) != length(values)
+        error(combine_texts(["new code has ", make_number_text(length(names)), " names and ", make_number_text(length(values)), " values"]))
+    end
+    used_names = Symbol[]
+    given = Any[nothing]
+    for index in 1:length(names)
+        if has_code_name(code, names[index])
+            push!(used_names, names[index])
+            push!(given, values[index])
+        end
+    end
+    variable = find_free_name(write_code_text(code))
+    writer = CodeWriter(UInt8[], make_names())
+    write_kept_value!(writer, variable, code)
+    text = make_text(writer.bytes)
+    new_code = get_new_code()
+    types = list_given_types(given)
+    key = make_known_key(used_names, types, text)
+    number = find_number(new_code.known_codes, key)
+    if number == 0
+        add_given_code!(new_code, key, variable, used_names, types, text)
+        number = find_number(new_code.known_codes, key)
+    end
+    new_code.given = given
+    run_known_code(new_code, number)
+    return given[1]
+end
+
+# The values for the code that starts now. The code of each `run_code` calls this first.
+function take_given_values()::Vector{Any}
+    return get_new_code().given
+end
+
+# The compiler of this process. The first call opens the store of the program.
+function get_new_code()::NewCode
+    kept = NEW_CODE[]
+    if kept isa NewCode
+        return kept
+    end
+    new_code = open_new_code()
+    fix_address!(new_code)
+    with(NEW_CODE => new_code) do
+        ccall((:keep_scoped_value, RUNTIME), Cvoid, ())
+        return nothing
+    end
+    # The code of these two must be in the file of the program, because no other code can wait for its first call before.
+    add_waiting_code!()
+    take_given_values()
+    compile_given_code!(new_code, "", "add_waiting_code!()")
+    ccall((:set_waiting_answer, RUNTIME), Cvoid, (Int,), new_code.known_addresses[1])
+    return new_code
+end
+
+# Whether a name stands in the code, also as the name of a function or of a field.
+function has_code_name(code::Any, name::Symbol)::Bool
+    if code isa Symbol
+        return code == name
+    elseif code isa Code
+        for part in code.args
+            if has_code_name(part, name)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The number of the type of each value but the first one, which is the place of the result.
+function list_given_types(given::Vector{Any})
+    types = Int[]
+    with(GIVEN_VALUES => given) do
+        for place in 2:length(given)
+            push!(types, ccall((:get_given_type, RUNTIME), Int, (Int,), place))
+        end
+        return nothing
+    end
+    return types
+end
+
+function make_known_key(names::Vector{Symbol}, types::Vector{Int}, text::String)
+    parts = String[]
+    for index in 1:length(names)
+        push!(parts, combine_texts([string(names[index]), " ", make_number_text(types[index]), "\n"]))
+    end
+    push!(parts, "\n")
+    push!(parts, text)
+    return combine_texts(parts)
+end
+
+# Compile a text with a variable for each given value. The process then has its machine code under `key`.
+function add_given_code!(new_code::NewCode, key::String, variable::String, names::Vector{Symbol}, types::Vector{Int}, text::String)
+    if count_kept_texts!(new_code) > KEPT_TEXT_LIMIT
+        forget_program!(new_code)
+    end
+    writer = CodeWriter(UInt8[], make_names())
+    add_code_text!(writer, combine_texts([variable, " = take_given_values()\n"]))
+    start_reading_program!(new_code)
+    is_done = false
+    try
+        for index in 1:length(names)
+            write_code_name!(writer, names[index])
+            add_code_text!(writer, combine_texts([" = ", variable, "[", make_number_text(index + 1), "]"]))
+            type = find_written_type!(new_code, types[index])
+            if type != ""
+                add_code_text!(writer, combine_texts(["::", type]))
+            end
+            add_code_text!(writer, "\n")
+        end
+        is_done = true
+    finally
+        if !is_done
+            forget_program!(new_code)
+        end
+        end_reading_program!(new_code)
+    end
+    add_code_text!(writer, text)
+    text = make_text(writer.bytes)
+    faults = compile_given_code!(new_code, key, text)
+    # The value of a call that gives no value, such as `println(1)`, is `nothing`, and the first given place has this value already.
+    kept_text = drop_empty_values(text, variable, faults)
+    while kept_text != text
+        text = kept_text
+        faults = compile_given_code!(new_code, key, text)
+        kept_text = drop_empty_values(text, variable, faults)
+    end
+    if length(faults.lines) > 0
+        throw_code_fault(faults.messages[1])
+    end
+    return
+end
+
+function compile_given_code!(new_code::NewCode, key::String, text::String)::NewCodeFaults
+    start_reading_program!(new_code)
+    is_done = false
+    try
+        faults = add_new_code!(new_code, key, text)
+        is_done = true
+        return faults
+    finally
+        if !is_done
+            forget_program!(new_code)
+        end
+        end_reading_program!(new_code)
+    end
+end
+
+# The text without `given_values[1] = ` in each line whose value the compiler does not find.
+function drop_empty_values(text::String, variable::String, faults::NewCodeFaults)
+    lines = Int[]
+    for index in 1:length(faults.lines)
+        if has_text_in(faults.messages[index], " gives no value")
+            push!(lines, faults.lines[index])
+        end
+    end
+    if length(lines) == 0
+        return text
+    end
+    start = combine_texts([variable, "[1] = "])
+    bytes = UInt8[]
+    line = 1
+    first = 1
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == 10 || place == ncodeunits(text)
+            if has_text_at(text, first, start) && has_number(lines, line)
+                first = first + ncodeunits(start)
+            end
+            append_text!(bytes, get_text_part(text, first, place))
+            first = place + 1
+            line = line + 1
+        end
+    end
+    return make_text(bytes)
+end
+
+function has_text_in(text::String, part::String)
+    for place in 1:ncodeunits(text)
+        if has_text_at(text, place, part)
+            return true
+        end
+    end
+    return false
+end
+
+# The text of the type with a number in the process, or "" when no text can name it. Then the variable has the type `Any`.
+function find_written_type!(new_code::NewCode, number::Int)::String
+    type = find_process_type!(new_code, number)
+    names = new_code.bound.program.names
+    if type == 0 || has_text_in(get_text(names, type), CLOSURE_TYPE_START)
+        return ""
+    end
+    return get_printed_name(names, type)
+end
+
+const UNKNOWN_VALUE_START = "there is no variable or constant "
+const UNKNOWN_FUNCTION_START = "there is no function or struct "
+
+# Throw the exception for an error of the compiler. A `Code` has no lines, so the line is 1.
+function throw_code_fault(message::String)
+    for start in [UNKNOWN_VALUE_START, UNKNOWN_FUNCTION_START]
+        if starts_with(message, start)
+            last = ncodeunits(start)
+            while last < ncodeunits(message) && get_byte(message, last + 1) != 59
+                last = last + 1
+            end
+            throw(UndefVarError(Symbol(get_text_part(message, ncodeunits(start) + 1, last))))
+        end
+    end
+    throw(CodeException(1, message))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the value of the code
+
+# A name that a text does not have in any place.
+function find_free_name(text::String)
+    name = "given_values"
+    place = 1
+    while place <= ncodeunits(text)
+        if has_text_at(text, place, name)
+            name = combine_texts([name, "_"])
+            place = 1
+        else
+            place = place + 1
+        end
+    end
+    return name
+end
+
+# Write a `Code` that also puts its value into the first place of the given values, which `variable` has. The value of a block is that of its last statement, and a loop has none.
+function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
+    if !(code isa Code)
+        write_kept_place!(writer, variable)
+        write_code_value!(writer, code)
+        return
+    end
+    head = string(code.head)
+    count = length(code.args)
+    if head == "toplevel" || head == "block"
+        for index in 1:(count - 1)
+            refuse_new_definition(code.args[index])
+            write_code_form!(writer, code.args[index])
+            add_code_text!(writer, "\n")
+        end
+        if count > 0
+            write_kept_value!(writer, variable, code.args[count])
+        end
+    elseif head == "if" && (count == 2 || count == 3)
+        add_code_text!(writer, "if ")
+        write_code_value!(writer, code.args[1])
+        write_kept_body!(writer, variable, "", code.args[2])
+        if count == 3
+            write_kept_body!(writer, variable, "else", code.args[3])
+        end
+        add_code_text!(writer, "end")
+    elseif (head == "&&" || head == "||") && count == 2 && !is_path_end(code.args[2])
+        # The right side can have a value of each type, or none, as in `is_good || error("no")`.
+        add_code_text!(writer, "if ")
+        write_code_value!(writer, code.args[1])
+        write_kept_body!(writer, variable, "", choose_part(head == "&&", code.args[2], true))
+        write_kept_body!(writer, variable, "else", choose_part(head == "&&", false, code.args[2]))
+        add_code_text!(writer, "end")
+    elseif head == "try" && (count == 3 || count == 4)
+        write_kept_body!(writer, variable, "try", code.args[1])
+        if code.args[3] !== false
+            add_code_text!(writer, "catch ")
+            if code.args[2] !== false
+                write_code_name!(writer, code.args[2])
+            end
+            write_kept_body!(writer, variable, "", code.args[3])
+        end
+        if count == 4
+            write_code_body!(writer, "finally", code.args[4])
+        end
+        add_code_text!(writer, "end")
+    elseif head == "=" && count == 2
+        # The value of an assignment is that of its right side.
+        value = combine_texts([variable, "_", make_number_text(length(writer.bytes))])
+        add_code_text!(writer, combine_texts([value, " = "]))
+        write_code_value!(writer, code.args[2])
+        add_code_text!(writer, "\n")
+        write_code_argument!(writer, code.args[1])
+        add_code_text!(writer, combine_texts([" = ", value, "\n"]))
+        write_kept_place!(writer, variable)
+        add_code_text!(writer, value)
+    elseif head == "for" || head == "while" || head == "&&" || head == "||" || is_path_end(code)
+        write_code_form!(writer, code)
+    else
+        refuse_new_definition(code)
+        write_kept_place!(writer, variable)
+        write_code_value!(writer, code)
+    end
+    return
+end
+
+function write_kept_place!(writer::CodeWriter, variable::String)
+    add_code_text!(writer, combine_texts([variable, "[1] = "]))
+    return
+end
+
+function write_kept_body!(writer::CodeWriter, variable::String, start::String, code::Any)
+    add_code_text!(writer, start)
+    add_code_text!(writer, "\n")
+    write_kept_value!(writer, variable, code)
+    add_code_text!(writer, "\n")
+    return
+end
+
+function choose_part(is_first::Bool, first::Any, second::Any)::Any
+    if is_first
+        return first
+    end
+    return second
+end
+
+# Whether the code behind a statement does not run.
+function is_path_end(code::Any)
+    if code isa Code
+        head = string(code.head)
+        return head == "break" || head == "continue" || head == "return"
+    end
+    return false
+end
+
+function refuse_new_definition(code::Any)
+    if code isa Code
+        head = string(code.head)
+        for name in ["function", "macro", "struct", "abstract", "const"]
+            if head == name
+                refuse_code(combine_texts(["`run_code` can not run a definition, and this code has a `", name, "`"]))
+            end
+        end
+    end
+    return
+end

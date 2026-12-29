@@ -77,7 +77,7 @@ CREATE INDEX saves_by_program ON saves (program);
 CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
-CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL);
+CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL, machine INTEGER NOT NULL);
 CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, keeps INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
     owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, open_fields BLOB,
     PRIMARY KEY (content, requires, provides, declares, keeps)) WITHOUT ROWID;
@@ -248,7 +248,8 @@ const QUERY_BLOCK_SIZE = 134
 const QUERY_LAST_BUILD = 135
 const QUERY_ADD_BUILD = 136
 const QUERY_LAST_BUILDS = 137
-const QUERY_COUNT = 137
+const QUERY_SLOT_NAME = 138
+const QUERY_COUNT = 138
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

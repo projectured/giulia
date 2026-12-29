@@ -464,12 +464,16 @@ end
 
 # Open a code file with a shared lock, which this process holds until its end or until `close_other_code_files!`. Return false when `collect` deleted the file.
 function open_code_file!(store::Store, number::Int)
+    return open_code_path!(store, number, make_code_path(number))
+end
+
+function open_code_path!(store::Store, number::Int, path::String)
     for held in store.code_numbers
         if held == number
             return true
         end
     end
-    file = open_file(make_code_path(number), OPEN_READ)
+    file = open_file(path, OPEN_READ)
     if file < 0
         return false
     end

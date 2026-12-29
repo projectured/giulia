@@ -418,7 +418,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   ```julia
   code = parse_code("principal * rate / 12")
   run_code(code, (; principal = 1000.0, rate = 0.06))    # 5.0
-  run_code(code, Dict{Symbol,Any}(:principal => 1000.0, :rate => 0.06))    # the same, for names that only the run knows
+  run_code(code, [:principal, :rate], Any[1000.0, 0.06])    # the same, for names that only the run knows
   ```
 
   - **The way of the code:** `run_code` writes the `Code` as a text with a pair of parentheses around each operation, and the compiler reads this text as a request of an instance. So there is one way into the compiler, and no second one for
@@ -442,7 +442,18 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - [x] `Code` as a text, with the test against `parse_code`. [CodeWriter.gl](../../parser/CodeWriter.gl) has `write_code_text`. In one run, 30,076 random texts and all texts of the tests gave the same tree again. The test has 6,000 of them.
     "Giulia macro" said that no other branch builds this, and that a text is a good form for the macros too. Its branch for the simple forms brings two more heads, `:kept` and `Code(:break, Any[2])`. They need a form here
     after its land. Each tree that `parse_code` can not give throws a `CodeException`.
-  - [ ] `run_code` with given values, `UndefVarError`, `CodeException`, the kept compiler, and the rules for the numbers of the store.
+  - [x] `run_code` with given values, `UndefVarError`, `CodeException`, the kept compiler, and the rules for the numbers of the store. [RunCode.gl](../../parser/RunCode.gl) has the functions for a program, and
+    [NewCode.gl](../../parser/NewCode.gl) the way of the machine code into the process. [RunCodeTest.jl](../../test/RunCodeTest.jl) compares 61 texts with stock Julia, checks 12 texts with an error, and runs new code after
+    the compiler forgot the program and after an edit with a `collect`. What the work showed (2026-12-29, choices of the assistant):
+    - *The names come in a list and not in a `Dict`,* because a program without the library has no `Dict`. The text of the request has `given_values` as the name of the list of values, or a longer name when the code has this one too.
+    - *Only a given value whose name stands in the code* gets a variable. So a program can give all values that it has, and a change of the type of another value compiles nothing again.
+    - *A call without a value* gives `nothing`, as in Julia, also at the end of a branch. The compiler refuses such a call as a value, so the text then has the call as a statement. `y = println(x)` stays an error.
+    - *A formula needs 4 to 10 ms, and 0.1 ms when it runs again.* The first one needs 22 to 29 ms, in the small program, on a computer with other work.
+    - *The limit of 50 MB is 30 MB of texts.* After 1,000 formulas in the small program, the compiler holds 13 MB, and 7.9 MB of these are texts, so it does not forget there. The program itself has 227 MB then, and 85 MB when it searches for free memory
+      after each 100 formulas. So the most of it is memory that the run process keeps until its next search, which comes after 64 to 256 MB, as in each program.
+    - *What it refuses:* a definition (step 4), and a type at a variable, as in `x::Int = 3`.
+    - **Open, for the piece with functions as values:** a value of a type that no text can name, such as a closure, has the type `Any`. When the run calls it and it gives no value where a value must be, the process ends. This is a limit of
+      the language and no exception (decision 131). In Julia the value is `nothing`. New code must not end the program, so this piece needs an answer.
   - [ ] The branch with the prefix on each name, and the documents.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.

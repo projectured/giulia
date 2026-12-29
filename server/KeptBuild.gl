@@ -1,8 +1,9 @@
 # The builds that a store keeps for the programs that compile new code. `OwnStore.gl` has the side of the program.
 #
-# The table `builds` has a row for each build of such a program: its number, the path of its file, its program, and the compiler that made the answers. `collect` keeps the program of the
-# last build of each path, with its answers and its machine code, while the path has a file. It deletes the other rows. A program that runs can use the store until then, also after a new
-# build at the same path. The table goes away with the table `slots`, because a new table gives other numbers to the slots.
+# The table `builds` has a row for each build of such a program: its number, the path of its file, its program, the compiler that made the answers, and the number of the text that says
+# what makes the machine code for this processor. `collect` keeps the program of the last build of each path, with its answers and its machine code, while the path has a file. It deletes
+# the other rows. A program that runs can use the store until then, also after a new build at the same path. The table goes away with the table `slots`, because a new table gives other
+# numbers to the slots.
 
 # Add the part of `OwnStore.gl` to the bytes of an executable whose code is complete. Return the number of the build.
 function append_own_store!(bytes::Vector{UInt8}, folder::String)
@@ -66,11 +67,12 @@ function keep_build!(store::Store, build::Int, path::String, number::Int)
         cancel_writing!(store)
         return
     end
-    statement = prepare_query!(store, QUERY_ADD_BUILD, "INSERT INTO builds (build, path, program, compiler) VALUES (?, ?, ?, ?)")
+    statement = prepare_query!(store, QUERY_ADD_BUILD, "INSERT INTO builds (build, path, program, compiler, machine) VALUES (?, ?, ?, ?, ?)")
     bind_number!(statement, 1, build)
     bind_text!(statement, 2, path)
     bind_number!(statement, 3, number)
     bind_number!(statement, 4, store.compiler)
+    bind_number!(statement, 5, store.machine)
     run_statement!(statement)
     end_writing!(store)
 end

@@ -20,6 +20,7 @@ mutable struct OwnStore
     database::Int                            # the connection, which only reads, or 0
     program::Int                             # the program of the build
     compiler::Int                            # the number of the compiler that made the answers of this program
+    machine::Int                             # the number of the text that says what makes its machine code
     last_slot::Int                           # the largest number of a slot at the first read of the build, or 0. The program gives larger numbers to its own new slots.
 end
 
@@ -42,7 +43,7 @@ end
 
 # The facts at the end of the file that runs. The folder is "" when the file has none, as the file of the command `giulia`.
 function read_own_facts()
-    own = OwnStore("", 0, 0, 0, 0, 0)
+    own = OwnStore("", 0, 0, 0, 0, 0, 0)
     file = open_file(OWN_FILE, OPEN_READ)
     if file < 0
         return own
@@ -85,6 +86,7 @@ function start_reading_own_store!(own::OwnStore)::String
         own.program = read_first_number(own.database, combine_texts(["SELECT program", place]))
         if own.program != 0
             own.compiler = read_first_number(own.database, combine_texts(["SELECT compiler", place]))
+            own.machine = read_first_number(own.database, combine_texts(["SELECT machine", place]))
             if own.last_slot == 0
                 own.last_slot = read_first_number(own.database, "SELECT MAX(number) FROM slots")
             end
