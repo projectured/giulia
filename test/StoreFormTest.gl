@@ -579,6 +579,21 @@ function test_store_form_of_newer_origin()
     return true
 end
 
+# A program whose parent goes away counts its changes from an older program, which can have a definition that an edit between the two deleted.
+function test_store_form_of_deletion_before_collect()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "const A = 1\nconst B = 1")
+    ask_good(server, ["branch", "old", "main"], "")
+    change_good(server, "main", "delete", ["B"], "")
+    set_main(server, "const C = 1")
+    texts = show_store_branches(server, ["main", "old"])
+    check_text(collect_store_programs(server), "2 2")
+    check_text(show_store_branches(server, ["main", "old"]), texts)
+    end_test_server(server)
+    return true
+end
+
 # `collect` keeps each program in the table `kept`, whatever the reason is.
 function test_store_form_of_unknown_reason()
     declares(outside_effect)

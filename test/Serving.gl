@@ -12,13 +12,17 @@ struct TestServer
     errors::Int                              # the file for its log, mostly a file in memory
 end
 
-# Seconds. A test that waits longer for a server or for another copy of its process ends with the signal 14 (`SIGALRM`): the limit of a test counts only the processor time of its own process.
+# Both limits are in seconds. A test that waits longer for a server or for another copy of its process ends with the signal 14 (`SIGALRM`). The run process counts only the processor time
+# of the test itself, so each copy gets a limit of its own: without it, each test waits for its whole limit after an edit with which a copy computes without an end.
 const SERVER_TEST_LIMIT = 30
+const COPY_PROCESSOR_LIMIT = 5
 
 # Make a new folder with a name that no other process has, and make it the working folder. The process of the test has a lock of its folder until its end. A test that stops leaves
 # its folder, so a person can look at its store. The next test deletes it, because its lock is free then.
 function make_test_folder(root::String)::String
     ccall((:alarm, LIBC), UInt32, (UInt32,), UInt32(SERVER_TEST_LIMIT))
+    # `RLIMIT_CPU`, which each copy inherits.
+    ccall((:setrlimit, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(0), [COPY_PROCESSOR_LIMIT, COPY_PROCESSOR_LIMIT])
     place = combine_texts([root, "/giulia-server-tests-", make_number_text(Int(ccall((:getuid, LIBC), UInt32, ())))])
     make_folder(place)
     # One test at a time makes and deletes folders here, so no other test finds a new folder before its lock.
