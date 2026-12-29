@@ -62,7 +62,7 @@ static int64_t made_name_bytes;         // the size of the names of all made typ
 static int64_t *known_types, known_room, known_count;
 
 // Why the run makes no type, or NULL for a run whose program never changes.
-static const char *made_type_refusal = "a type that no text of the program names, in a run whose program can change,";
+static const char *made_type_refusal = "a type that no code of this run names, in a run whose program can change,";
 void allow_made_types(void) { made_type_refusal = NULL; }
 void refuse_made_types(const char *reason) { made_type_refusal = reason; }
 static bool is_program_fixed(void) { return !made_type_refusal; }
@@ -361,7 +361,7 @@ static const char SHORTENED_UNION_END[] = ", where Julia leaves out a type that 
 // The first union with a member below another one in a type that stands in braces, or 0. A tuple type has its parts there, as `describe_inner_union` of
 // `compiler/BracesType.gl` says.
 static int64_t find_shortened_union(char **table, int64_t type) {
-    check_stack();
+    check_type_stack(table);
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (has_members(description)) {
         const int64_t *members = description->places + description->place_count + 1;
@@ -475,7 +475,7 @@ static void read_type_parts(char **table, MadeType *made, int64_t type) {
 
 // The type of a form, and the word after the form in `form`.
 static FormType read_form(char **table, const int64_t **form, const FormType *types) {
-    check_stack();
+    check_type_stack(table);
     int64_t kind = *(*form)++;
     if (kind == TYPE_FORM_KNOWN) {
         if (!is_part_value(**form)) mark_type(table, **form);
@@ -801,7 +801,7 @@ static void check_name_room(char **table, const FormTypes *parts) {
 
 // The name that `get_julia_type_name` of the compiler gives a type.
 static Text *write_made_name(char **table, const MadeType *type) {
-    check_stack();
+    check_type_stack(table);
     Text **names = get_machine(table)->names;
     sort_members(table, type);
     bool has_members = is_union(type), is_tuple = is_inline_tuple_kind(type->kind);
@@ -919,7 +919,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
 }
 
 static void write_made_description(char **table, int64_t type) {
-    check_stack();
+    check_type_stack(table);
     write_inner_descriptions(table, &get_made_type(type)->fields);
     TypeKey words = {0};
     write_description_words(table, type, get_made_type(type), &words);
@@ -1021,6 +1021,11 @@ static void forget_new_types(char **table) {
         free_made_type(&made_types[made_count]);
     }
     make_known_types(table);
+}
+
+// A full stack can end the work on new types in the middle. The program goes on when a `catch` takes the exception, and the next work must not find these types.
+static void forget_unfinished_types(char **table) {
+    if (__builtin_expect(ready_count < made_count, 0)) forget_new_types(table);
 }
 
 // The names of the parts of a tuple whose names only the run knows, as the part for Julia of a tuple type without a part has them. Two types with the same names share them.
@@ -1262,7 +1267,7 @@ static Array *make_array(char **table, int64_t type, int64_t count, const char *
 
 // The type of a value. A tuple in the place of an open type has the types of its parts, so its type is the one with these parts. A new type has no description yet.
 static int64_t find_value_type(char **table, const char *value) {
-    check_stack();
+    check_type_stack(table);
     int64_t type = get_type(value);
     if (!is_tuple(table, value)) return type;
     const Tuple *parts = (const Tuple *)value;

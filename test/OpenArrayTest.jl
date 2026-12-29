@@ -199,7 +199,7 @@ end
         @test first(send("start", "main", "work")) == 0
         # The run knows a type of the program from the first run of a code that names it.
         @test contains(ask("length(make_numbers())"), "\"2\"") && contains(ask("count_children(Wrapper(1))"), "\"1\"")
-        @test contains(ask("count_children(Wrapper('a'))"), "a type that no text of the program names, in a run whose program can change, is not in the language yet")
+        @test contains(ask("count_children(Wrapper('a'))"), "a type that no code of this run names, in a run whose program can change, is not in the language yet")
         @test first(send("set", "main"; input = "function make_letters()\n    return ['a']\nend\n")) == 0
         @test first(send("update", "work")) == 0
         @test contains(ask("length(make_letters())"), "\"1\"") && contains(ask("count_children(Wrapper('a'))"), "\"1\"")
