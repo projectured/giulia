@@ -359,7 +359,8 @@ function write_signal_case(random)
         push!(lines, "process$index = open(ignorestatus(`sh -c '$script'`), \"r\")", add_line("readline(process$index)"), add_line("process_running(process$index)"), add_line("kill(process$index, $sent)"),
               add_line("read(process$index, String)"), "push!(lines, describe_end(process$index))", add_line("process$index.exitcode"), add_line("process$index.termsignal"), add_line("kill(process$index)"))
         ending = rand(random, ["kill(sleeping$index)", "kill(sleeping$index, 9)", "Timer(timer -> kill(sleeping$index, $sent), 0.02) isa Timer"])
-        sleeping = rand(random, ["`sleep 50`", "pipeline(`sleep 50`, `cat`)", "pipeline(`sleep 50`; stdout = devnull)"])
+        # No program of the chain ends with its input: a signal goes to one program after the other, so such a program can end before its own signal comes.
+        sleeping = rand(random, ["`sleep 50`", "pipeline(`sleep 50`, `sleep 60`)", "pipeline(`sleep 50`; stdout = devnull)"])
         push!(lines, "sleeping$index = run($sleeping; wait = false)", add_line("process_running(sleeping$index)"), add_line(ending), "push!(lines, describe_end(sleeping$index))", add_line("success(sleeping$index)"))
     end
     return lines
