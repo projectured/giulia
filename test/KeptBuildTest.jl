@@ -95,6 +95,18 @@ load_helpers("NewServerUse")
             """ * areas * write_function("get_double(number::Int)", "number") * write_function("get_later(number::Int)", "get_double(number)") * write_function("get_other(number::Int)", "number")
         circle_mark(value) = write_function("get_mark(shape::Circle)", value)
         square_mark = replace(write_function("get_mark(shape::Square)", "shape.side"), "return total + shape.side" => "return \"square\"")
+        count_marks = """
+            function count_marks(size::Int)::Int
+                count = 0
+                while count < size
+                    if get_mark(make_shape(count)) === nothing
+                        return 1
+                    end
+                    count = count + 1
+                end
+                return count
+            end
+            """
         stop = """
             struct Stop <: Exception
                 size::Int
@@ -126,7 +138,7 @@ load_helpers("NewServerUse")
             "a new method of an old function" => (write_function("get_other(text::String)", "1"), false, 0),
             "a new struct" => ("struct Line <: Shape\n    count::Int\nend\n", false, 0),
             "another field" => ("struct Line <: Shape\n    count::Int\n    other::Int\nend\n", false, 0),
-            "an open call whose methods give values of two types" => (circle_mark("shape.size") * square_mark * write_function("count_marks(size::Int)::Int", "(get_mark(make_shape(size)) === nothing ? 1 : 0)") *
+            "an open call whose methods give values of two types" => (circle_mark("shape.size") * square_mark * count_marks *
                                                                        write_start("$all_calls + count_marks($size)"), false, nothing),
             # Only the code of the open call names the type `Float64`: it makes the open value from the result of the method.
             "another type of a result behind an open call" => (circle_mark("shape.size + 0.5"), false, nothing),
