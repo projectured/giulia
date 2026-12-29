@@ -880,6 +880,15 @@ end
     slots = String.(split(get_answer(program, Compiler.ASK_METHODS, "precompile"), '\n'))
     @test length(slots) == 6 && all(slot -> read_function(program, slot).warning_messages == (contains(slot, "count_parts") ? [] : [expected]), slots)
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "count_parts(Any)") == "count_parts(NamedTuple{:a,Tuple{Int}})\n count_parts(NamedTuple)\ncount_parts(Tuple{Int,Int})\n count_parts(Tuple)"
+    # An error in another function blocks the code for the types of the run, here because `==` of two values of open types can run this function. The line has no warning about it.
+    compare(body) = ask_about("struct Box\n    size::Int\nend\nfunction Base.:(==)(one::Box, other::Box)\n$(body)    return one.size == other.size\nend\n" *
+                              "function is_same(value::T) where {T}\n    return string(value == value)\nend\nprecompile(is_same, (Tuple{Int,Int},))\n")
+    for (body, calls) in ("" => "is_same(Tuple{Int,Int})\n is_same(Tuple)", "    missing_function()\n" => "is_same(Tuple{Int,Int})")
+        program = compare(body)
+        @test first.(find_errors(program)) == (body == "" ? [] : ["==(Box, Box)"])
+        @test read_function(program, "precompile(is_same, Tuple{Int,Int})").warning_messages == []
+        @test get_answer(program, Compiler.ASK_LINE_CALLS, "is_same(Any)") == calls
+    end
     # A tuple inside another type, and a tuple in a place that is no type parameter, give the code.
     lines = ["precompile(peek, (Cell{Tuple{Int,Int}},))\n", "precompile(find_later, (Cell{Int}, Tuple{Int,Int}))\n"]
     calls = ["string(peek(hide(Cell{Tuple{Int,Int}}((1, 2)))))", "find_later(hide(Cell{Int}(1)), hide((1, 2)))"]

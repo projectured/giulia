@@ -11,10 +11,9 @@
 #
 # The upper half of the word with the place of the list of calls is the place in bytes of the types in the braces, or 0. A type of the program with type
 # parameters has them, each type of an array that leaves its elements open, such as `Vector{<:Item}`, and each abstract type of the arrays, such as `AbstractVector{Item}`: the type
-# number of the name, or 0 for `Vector` and 1 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. The lowest bit of
-# this half is `PLACED_CLOSURE_MARK`. A number of
-# dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one. A struct that leaves a type parameter open has the
-# number of its fields behind them, and the type of each one, for `fieldtype(Box, name)`.
+# number of the name, or 0 for `Vector` and -3 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. The lowest bit of
+# this half is `PLACED_CLOSURE_MARK`. A number of dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one.
+# A struct that leaves a type parameter open has the number of its fields behind them, and the type of each one, for `fieldtype(Box, name)`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # Each tuple in the place of an open type has the type number of the slot `type Tuple`, and its own types lie in the value (`LlvmTuple.gl`). So the description of
@@ -37,9 +36,10 @@ const DESCRIPTION_UNION = 7                  # a union, `Any` or `Type`: no valu
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
 const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
-# The names of the types of the language in the place of a type number before a list of types in braces.
+# The names of the types of the language in the place of a type number before a list of types in braces. The number of a slot is 1 or more.
+# `SelectionCode.gl` has -1 and -2 for `Type` and `Val`.
 const FAMILY_VECTOR = 0
-const FAMILY_ABSTRACT_ARRAY = 1
+const FAMILY_ABSTRACT_ARRAY = -3
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -121,7 +121,7 @@ function is_wrong_type(program::Program, type::Int)
 end
 
 # Whether a type that the definition of a type with an error names has a description. The error can be this name: of a type that does not exist, or of one such as `Val{:dark}`.
-function has_description(program::Program, type::Int)
+function has_type_description(program::Program, type::Int)
     return has_type(program, type) && describe_unchecked_type(program.names, type) == ""
 end
 
@@ -207,7 +207,7 @@ function compute_description(program::Program, slot::Int)
     slots = [slot]
     supertypes = String[]
     for supertype in list_described_supertypes(program, type)
-        if !is_wrong || has_description(program, supertype)
+        if !is_wrong || has_type_description(program, supertype)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, supertype)]))
         end
     end
@@ -347,7 +347,7 @@ function add_braces!(program::Program, type::Int, is_wrong::Bool, slots::Vector{
         end
         push!(words, is_open)
         part_type = open_filled_type(names, part)
-        if is_wrong && !has_description(program, part_type)
+        if is_wrong && !has_type_description(program, part_type)
             part_type = NAME_ANY
         end
         push!(words, add_type_slot!(names, slots, part_type))

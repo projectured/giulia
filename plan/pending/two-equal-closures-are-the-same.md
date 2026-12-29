@@ -61,8 +61,8 @@ The types stay as they are, and the comparison changes. So no name of a type, no
 - [x] 3. `objectid` and `hash`.
 - [x] 4. The comparison of two types of closures. `typeof(a) === typeof(b)` has the two values, so the run process compares the types of the values in the variables and gives the answer of Julia. `S === T` of two type
   parameters has only the types. It ends the run with a message when a variable has an open type, also for two equal type numbers, because Julia can have two types there.
-- [ ] 5. A random comparison `closures` with stock Julia: `===`, `isequal`, `hash`, and the keys of a `Dict` and a `Set`, for closures from exact codes and from general ones.
-- [ ] 6. The documents: the guide of the language, the description of a type, and a decision.
+- [x] 5. A random comparison `closures` with stock Julia: `===`, `isequal`, `hash`, and the keys of a `Dict` and a `Set`, for closures from exact codes and from general ones.
+- [x] 6. The documents: the guide of the language, the description of a type, and decision 314.
 - [ ] 7. The measures: the exact rows against `main`, and a row for `===` of values that are no closures.
 - [ ] 8. The merge of `main` after the common land, and then the seed. The question of the land.
 

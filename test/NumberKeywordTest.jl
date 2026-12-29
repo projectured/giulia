@@ -227,4 +227,19 @@ end
     @test find_differences(program, ["run" => ""]) == []
     message = only(find_errors(ask_about(own * "function run(angle::Any)\n return round(angle; digits = 1)\nend")))[3]
     @test startswith(message, "the program has a method of `round`, so `round(x; digits = 2)` needs a value whose type the compiler knows, angle gives Any")
+    # Behind an error in `make_angle`, the type of the value is not known. So the call can be one of the own method, with other keywords and other types of them than those of the language.
+    own = "struct Angle\n    size::Float64\nend\nfunction make_angle()\n    return missing_function()\nend\n"
+    method(keyword) = "function Base.round(angle::Angle; $keyword)\n    return angle.size\nend\n"
+    list_round_errors(text) = [message for (_, _, message) in find_errors(ask_about(text)) if contains(message, "round")]
+    for (keyword, call) in ("places::Int = 1" => "places = 2", "digits::String = \"a\"" => "digits = \"b\"", "digits::Int = 1, places::Int = 1" => "digits = 1, places = 2"),
+        (arguments, parameters) in ("" => "", "value::T" => " where {T}")
+
+        user = "function run($arguments)$parameters\n    return round(make_angle(); $call)\nend\n"
+        @test list_round_errors(own * method(keyword) * user) == []
+        # Without the own method, only the function of the language can take the call, and the error is sure.
+        @test length(list_round_errors(own * user)) == 1
+    end
+    # The type of the value is known, so no own method takes the call.
+    user = "function run(size::Float64)\n    return round(size; places = make_angle())\nend\n"
+    @test length(list_round_errors(own * method("places::Int = 1") * user)) == 1
 end

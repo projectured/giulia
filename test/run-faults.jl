@@ -56,7 +56,7 @@ struct Fault
 end
 
 const START_TIME = time()
-const FOLDER = mktempdir()
+const FOLDER = make_process_folder()
 const PROJECT = dirname(@__DIR__)
 
 # Random faults in the functions of the compiler.
