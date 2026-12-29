@@ -146,6 +146,7 @@ function test_variables_stay_between_requests()
     newest = change_step(server, "main", 5)
     check_parts(ask_good(server, ["evaluate", "a", "take_step(6)"], ""),
                 ["\"program\": 2, \"outcome\": \"passed\", \"value\": \"6\"", combine_texts(["\"newer\": {\"program\": ", make_number_text(newest), ", \"changed\": [\"take_step(Int)\"]}}"])])
+    check_parts(ask_server(server, ["evaluate", "a", "x + 1"]), ["\"errors\": [{", combine_texts(["\"newer\": {\"program\": ", make_number_text(newest), ", "])])
     check_refusal(send_request(server, ["evaluate", "nobody", "1"], ""), "there is no instance nobody")
     end_test_server(server)
     return !stopped.is_good && !wrong.is_good
@@ -399,6 +400,9 @@ function test_edit_of_request_with_message()
     check_text(run_git(repository, ["log", "-1", "--format=%B", "main"]), "take a smaller step\n\nchanged: take_step(Int)\n")
     check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 3"])
     check_text(evaluate_code(server, "work", "set_text!(get_program(\"other\"), \"const LIMIT = 3\")"), "a request changes only the branch of its instance")
+    # Without the text of the agent, the commit says what moved the branch.
+    ask_good(server, ["evaluate", "work", "set_text!(program, \"const LIMIT = 3\")"], "")
+    check_text(run_git(repository, ["log", "-1", "--format=%s", "main"]), "evaluate: LIMIT")
     # The program refuses the second edit, so the first one of the request takes no effect too.
     old = find_main_program(server)
     refused = send_request(server, ["evaluate", "work", "delete_thing!(program, \"crash\")\nset_text!(program, \"function broken(\")"], "")
@@ -522,7 +526,7 @@ function test_forget_and_stop()
     if read_number_field(state, "memory") <= 0 || read_number_field(state, "seconds") < 0 || !has_text_part(read_process_file(process, "cmdline"), "run-instance")
         error(combine_texts(["the state of the instance is wrong: ", state]))
     end
-    check_text(ask_server(server, ["forget", "a", "count", "other"]), "{\"instance\": \"a\", \"forgotten\": [\"count\"]}\n")
+    check_text(ask_server(server, ["forget", "a", "other", "count"]), "{\"instance\": \"a\", \"forgotten\": [\"count\"]}\n")
     check_parts(show_instance(server, "a"), ["\"variables\": [{\"name\": \"program\", \"type\": \"BranchProgram\"}, {\"name\": \"table\", \"type\": \"Table\"}]"])
     check_text(evaluate_code(server, "a", "count"), "there is no variable or constant count")
     check_text(ask_server(server, ["stop", "a"]), combine_texts(["{\"stopped\": \"a\", \"process\": ", make_number_text(process), "}\n"]))
@@ -825,6 +829,11 @@ function test_copies_with_programs_of_branches()
     check_text(evaluate_code(server, "try-3", "program.branch"), "\\\"branch-3\\\"")
     check_text(evaluate_code(server, "try-3", "set_text!(program, \"function take_step(index::Int)\\n    return index % 9\\nend\\n\")\n0"), "0")
     check_parts(ask_good(server, ["show", "branch-3", "take_step"], ""), ["index % 9"])
+    # A copy of an instance of another branch belongs to this branch from its start.
+    check_parts(ask_good(server, ["copy-instance", "try-3", "again"], ""), ["\"branch\": \"branch-3\""])
+    check_text(evaluate_code(server, "again", "set_text!(program, \"function take_step(index::Int)\\n    return index % 8\\nend\\n\")\n0"), "0")
+    check_parts(ask_good(server, ["show", "branch-3", "take_step"], ""), ["index % 8"])
+    stop_instance(server, "again")
     check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 7"])
     # The instance did not change. The sum of `index % 7` for the numbers from 1 to 20 is 63.
     answer = ask_good(server, ["evaluate", "work", question], "")
@@ -874,6 +883,9 @@ function test_copy_without_free_memory()
     ask_good(server, ["start", "main", "a"], "")
     answer = send_request(server, ["copy-instance", "a", "b"], "")
     check_parts(answer.text, ["{\"error\": \"the machine has 0 MB of free memory for a copy, and the instance a uses "])
+    if has_text_part(answer.text, " a uses 0 MB")
+        error(answer.text)
+    end
     check_text(list_instance_names(server), "a")
     check_text(evaluate_code(server, "a", "1"), "1")
     end_test_server(server)
@@ -1044,12 +1056,36 @@ function test_exchange_after_end_of_instance()
     stop_instance(server, "a")
     check_failed_exchange(server, ["a", "c", "--before", "1"], "the instance a ended, so the code of --before can not run in it; leave --before out")
     answer = check_failed_exchange(server, ["a", "c", "--then", "id = 6\nerror(\"no\")"], "the code of --then failed, and c has the place of a, because a ended")
-    check_parts(answer, ["\"note\": \"the old instance a had ended, so no instance has the name c now\""])
+    # The code that failed ended the process of the copy, so its backup has the place.
+    check_parts(answer, ["\"note\": \"the old instance a had ended, so no instance has the name c now\"",
+                         combine_texts(["\"process\": ", make_number_text(read_number_field(show_instance(server, "a"), "process")), ", \"error\""])])
     check_text(show_numbered_instances(server), "a4 d1 other5")
     # A new instance with the name of one that ended is another instance.
     stop_instance(server, "a")
     ask_good(server, ["start", "main", "a"], "")
     check_failed_exchange(server, ["a", "d"], "none of the instances a and d is a copy of the other one")
+    end_test_server(server)
+    return true
+end
+
+# Each request takes the two instances in the order of their names, so two requests at the same time never wait for each other.
+function test_two_exchanges_at_one_time()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    make_numbered_instance(server, ["start", "main", "a"], 1)
+    make_numbered_instance(server, ["copy-instance", "a", "b"], 2)
+    for round in 1:5
+        exchanges = StartedProgram[]
+        for index in 1:3
+            push!(exchanges, start_code(server, ["exchange-instances", "a", "b"], ""))
+            push!(exchanges, start_code(server, ["exchange-instances", "b", "a"], ""))
+        end
+        for exchange in exchanges
+            check_parts(finish_code(exchange), ["{\"instance\": "])
+        end
+    end
+    # Each round has an even count of changes.
+    check_text(show_numbered_instances(server), "a1 b2")
     end_test_server(server)
     return true
 end

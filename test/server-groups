@@ -197,4 +197,6 @@ test/ProcessFaultTest.gl
 test/CommandInputTest.gl
 test/HolderTest.gl
 test/InstanceCommandTest.gl
+test/InstanceValueTest.gl
+test/BuildFileTest.gl
 test/WaitingCallsTest.gl
