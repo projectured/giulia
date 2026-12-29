@@ -389,6 +389,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [OwnStoreTest.jl](../../test/OwnStoreTest.jl) builds a program from these files and lets a process look at its store: after the build, after an edit and a `collect`, after a new build at the same path, after a move of the file, without the store, with another
   store in the folder, and with a store that has no table `builds`. Three planted faults make the test fail: `collect` does not keep the builds, `collect` keeps each build, and the number of the last slot grows.
   The near files pass: `BuildTest` without its container part, `CollectTest`, `StoreFormTest`, `NewServerTest`, `CollectBesideRunTest`, `DocumentationTest` and `FaultPlaceTest`. All files together did not run.
+  The trial programs of step 1 ran again after the merge with `main` b988fa84b: 43 fixed checks and 600 random rounds, 0 wrong. The control, which takes the numbers of the store, fails as before. The JSON editor and the whole editor did not run again.
   Not tested: a loss of power between the write of the file and the write of the row. The file then has no row, and the program says to build it again.
 - [ ] **Step 3: `run_code` for an expression with given values.** Check, compile, load, call, the hook and the stop. *Done when* 1,000 random expressions give the same result as a finished executable and as stock Julia, a loop without an
   end stops in less than 100 ms with its `finally`, and an error in new code leaves the program in work. *Needs* step 2.
