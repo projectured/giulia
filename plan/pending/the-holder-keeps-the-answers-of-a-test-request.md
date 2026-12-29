@@ -71,6 +71,8 @@ this store need about 6 GB. Above the limit nothing fails: the old holder stays,
 
 ## The numbers of step 2
 
+**These numbers are replaced when the measure runs again.** The script wrote the number of the tables (`user_version`) into the store by hand, so the server kept the answers of 80 old checks that a real server with other tables throws away. The times of a repeated test do not depend on it as far as we know, but the memory of the holder and the first request can.
+
 Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much other work. The compiler was new to the store, so the first request also checked the program and compiled 123,263 functions.
 
 | The request | Time |
@@ -86,4 +88,8 @@ Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much o
 - **A repeated request spends its time so:** 26 % in the walk over the 123,000 names that the test reaches, 42 % in the names of these functions for the report of an error (`make_run_names`), and the rest in the run and its start. 39 % of all
   samples are in the system, which copies the pages that the request writes: 372,000 pages, a third of them in `find_answer!`. It wrote `is_open` into each question, also into one with a valid answer. Now it does not: the branch with the build that sorts only its new records has this change
   too, and its form stays. The numbers in the table are from before this change.
+- **Two rules for a trial with a copy of a large store,** after three wrong comparisons on 2026-12-29:
+  - A trial does not write `user_version` with a number of its own choice, so that the server keeps rows of another form. To start without old answers, it writes a number that no server has, and the server makes its tables again.
+  - A trial does not change the run process without a new seed. The start sees another maker of the seed and compiles the branch `server` of the store, which holds an older source, so the trial measures that server. The script compares `server/code` of
+    the store with the seed of the commit before and after each request.
 - **The near tests pass:** 42 files with 19,594 checks, with the merge of the build that sorts only its new records and the seed of both.
