@@ -323,6 +323,7 @@ end
 # its struct. `value` is this value, or what the method gave, or `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
 # only in a place without a value, as for a `Symbol`.
+# A `MissingFormError` stands for a form of Julia that Giulia does not have yet, and `msg` says which one. Only the run process of an executable makes it.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
@@ -399,7 +400,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_DOMAIN_ERROR
         add_field!(children, names, "val", NAME_ANY)
         add_field!(children, names, "msg", NAME_STRING)
-    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR || name == NAME_OVERFLOW_ERROR
+    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR || name == NAME_OVERFLOW_ERROR || name == NAME_MISSING_FORM_ERROR
         add_field!(children, names, "msg", NAME_STRING)
     elseif name == NAME_METHOD_ERROR
         # The first field is the one that a print shows and that a program can read.
@@ -497,6 +498,8 @@ function describe_missing_constructor(type::Int)
         field = "f"
     elseif type == NAME_CONDITION_ERROR
         field = "condition"
+    elseif type == NAME_MISSING_FORM_ERROR
+        return "takes no values: only the run makes one, where it comes to a form that Giulia does not have yet; write `error(text)`"
     else
         return ""
     end

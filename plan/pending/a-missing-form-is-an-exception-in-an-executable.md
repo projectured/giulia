@@ -37,18 +37,20 @@ alone, which is the text of today. A program can name the type and read `msg`. I
 **The error output of a caught one** has the two lines of an end, with other words at the start:
 
 ```
-editor: a `catch` took a form that Giulia does not have yet: Giulia has no `length` of `Sheet` yet, and Julia has one
+editor: a missing form: Giulia has no `length` of `Sheet` yet, and Julia has one
 editor: made from program 12 of main; calls 512:1a 77:3f 80:2c
 ```
 
-The second line has all calls that waited, and `giulia explain-fault` gives the function and the expression of each one from it, as for an end. The file itself has no text of an expression today, and it
-gets none.
+The second line has all calls that waited, and `giulia explain-fault` gives the function and the expression of each one from it, as for an end. The command takes the last fault of its input. The file itself has no text of an
+expression today, and it gets none.
+
+**The text comes at each throw that a handler takes:** a `catch`, a `finally` or a task. The first design wrote it only for a `catch`. But a `finally` with a `return` and a task that nobody waits for lose an exception too, and
+then the form stays hidden.
 
 **A place is the call that stopped, together with the text of the reason.** The call alone is not enough: a call in a function of the library can stop for many types, and only the first one would be
 shown. The process keeps a number for each place that it wrote. After 1,000 places it writes one last line, which says that it shows no more of them.
 
-**An end after a `finally` or a `rethrow()`** has the reason of the first throw, as each other exception. A `catch` that throws the exception again gives both texts: that of the `catch`, and that of the
-end.
+**An end after a `finally` or a `rethrow()`** has the reason of the first throw, as each other exception. The error output then has both texts: that of the throw, and that of the end.
 
 **A declaration says nothing about this exception,** as it says nothing about a full stack. `declares(throws_nothing)` is about the exceptions of Julia, and Julia throws none here. So the facts of a method
 do not name the type either.
@@ -76,7 +78,9 @@ Only [Executable.c](../../runtime/Executable.c) tells the machine to throw. So a
 | a broken declaration, full memory, tasks that all wait, an `exit`, a constant that needs itself, `free_address!` of a value that is not fixed | `each task waits for another one` | ends | the same |
 | a method that the build left out by mistake | `internal error: this file has no code for …` | ends | the same: it is a fault of the build and no missing form |
 | `giulia run`, a test, `evaluate`, `explain` | all of them | ends the run | the same |
-| a body that the converter writes for a method that can only stop | open: the converter session tells what it calls | | |
+| a body that the converter writes for a method that can only stop: it calls `error(text)` | `the program has no text for StructUtils.fieldnamestrings(::Type{T})` | `ErrorException`, which a `catch` takes; the text is in the error output only at an end | the same |
+
+The last program with the chat has 83 of these bodies. A program can not make a `MissingFormError`, so the converter can not throw one. If the text of such a body must always go to the error output too, this needs a decision of the owner.
 
 ## 5. What can go wrong
 
@@ -87,10 +91,16 @@ Only [Executable.c](../../runtime/Executable.c) tells the machine to throw. So a
 
 ## 6. The steps
 
-1. [ ] **The type.** `MissingFormError` in the names, the fields, the print and `showerror` of the compiler, and in the list of the types that a `catch` gives to the machine.
-2. [ ] **The throw.** `stop` throws for the kinds of a missing form when the process asks for it. The report with its places, the end after a `finally` and a `rethrow()`, the declarations, and
+1. [x] **The type.** `MissingFormError` in the names, the fields, the print and `showerror` of the compiler, and in the list of the types that a `catch` gives to the machine.
+2. [x] **The throw.** `stop` throws for the kinds of a missing form when the process asks for it. The report with its places, the end after a `finally` and a `rethrow()`, the declarations, and
    `GIULIA_MISSING_FORM`.
-3. [ ] **Each place that stops** gets a look: what it changed before the stop. A place that leaves something half changed gets a repair, and the plan names it.
+3. [x] **Each place that stops** gets a look: what it changed before the stop. A place that leaves something half changed gets a repair, and the plan names it.
+   - **One find: the types that the run makes.** A type goes into the table before its parts are known, so an end in the middle of this work left it half made. The next use then found it there and went on with it. Now a missing form
+     and a full stack take away the types that are not complete (`forget_unfinished_types`). A full stack that a `catch` takes had this fault already, in each kind of run: with `struct Link{T} value::T; next::Union{Nothing,Link{Pack{T}}} end`, the
+     first use of a `Link{Char}` that only the run knows gave a `StackOverflowError`, and the second one ended the run with "the run made types whose names have more than 16 MB".
+   - **No other place** leaves something half changed: the selection writes a row only after its last stop, the operations write only after their last stop, and the static buffers get new texts at each use. The rows of the selection
+     table hold only complete types.
+   - **A small leak stays:** a stop inside of the work on a form can leave some lists of C memory, some hundred bytes at each throw.
 4. [ ] **The tests:** a new file `MissingFormTest.jl` with one executable. For each kind in section 4: a `catch` takes it and the program goes on, `finally` runs, the text is written one time for each
    place, an end without a `catch` has the text and the exit code of today, a task that fails gives it to its `wait`, and the variable brings the old stop back. A test and `evaluate` still stop.
 5. [ ] **The comparisons** that run executables set the variable.

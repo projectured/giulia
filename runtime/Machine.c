@@ -105,13 +105,22 @@ static struct {
 
 static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_text, "%.*s", (int)reason->count, reason->bytes); }
 
-// Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
-// with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
+// Takes the fault of a missing form that a handler gets, and the address behind the call that came to it. Only an executable has this function. In each other
+// process, a missing form ends the run, because a program could go another way than in Julia, and nobody would see it.
+static NoteMissingForm *note_missing_form;
+void throw_missing_forms(NoteMissingForm *function) { note_missing_form = function; }
+
+// Whether the run came to something that Julia does and that Giulia does not do yet, or to a limit of Giulia that Julia does not have. Julia computes the power of a float
+// with each exponent.
+static bool is_missing_form(int64_t kind) {
+    return kind == FAULT_NOT_YET || kind == FAULT_LANGUAGE_LIMIT || kind == FAULT_FLOAT_EXPONENT || kind == FAULT_NO_VALUE;
+}
+
+// Whether a fault is an exception. `get_exception_type` of `compiler/Condition.gl` has the types of those that are one in each process.
 static bool is_exception(int64_t kind) {
+    if (is_missing_form(kind)) return note_missing_form;
     switch ((enum FaultKind)kind) {
-    case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: case FAULT_FILE:
-    case FAULT_CONSTANT: return false;
+    case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED: case FAULT_WAIT: case FAULT_FILE: case FAULT_CONSTANT: return false;
     default: return true;
     }
 }
@@ -726,6 +735,7 @@ static RARE void list_waiting_tasks(const TaskLine *tasks, WaitingTasks *list) {
 
 // The exceptions that need no memory of the run: a full stack, and the stop by a person. Each one is one value for the process, outside of the region.
 static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
+static const char MISSING_FORM_TYPE[] = "MissingFormError";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
@@ -907,6 +917,8 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
     fail("cannot leave a run");
 }
 
+static void forget_unfinished_types(char **table);
+
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
@@ -916,7 +928,14 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         first = 0;
     }
     if (is_exception(kind)) {
-        leave_throws(table, kind, NULL);
+        // A declaration says nothing about a missing form, as it says nothing about a full stack: Julia throws no exception there.
+        leave_throws(table, is_missing_form(kind) ? FAULT_STACK : kind, NULL);
+        if (is_missing_form(kind) && machine->handler) {
+            list_thrown_calls(NULL);
+            write_fault(table, kind, first, second);        // its text stays in `fault_text` for `make_exception`
+            note_missing_form(&fault, *entry_stack);
+            kind = FAULT_NOT_YET;
+        }
         list_thrown_calls(machine->handler);
     } else if (kind == FAULT_CONSTANT) {
         list_thrown_calls(NULL);
@@ -926,6 +945,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         thrown.first = first;
         thrown.second = second;
         machine->exception = NULL;
+        forget_unfinished_types(table);
         jump_to_handler(machine);
     }
     end_run(table, kind, first, second);
@@ -1032,8 +1052,6 @@ _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
 static void check_stack(void) {
     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
 }
-
-static void forget_unfinished_types(char **table);
 
 // The same in the work on the types that the run makes.
 static void check_type_stack(char **table) {
@@ -1148,6 +1166,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], "requires")) end_run(table, FAULT_REQUIRES, fields[2], 0);
         if (has_text((const Text *)fields[0], "maintains")) end_run(table, FAULT_MAINTAINS, fields[2], fields[1]);
         end_run(table, FAULT_PROVIDES, fields[2], fields[1]);
+    } else if (has_type_name(table, exception, MISSING_FORM_TYPE)) {
+        end_run(table, FAULT_NOT_YET, fields[0], 0);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
         end_run(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
     } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
@@ -1159,7 +1179,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
 // Continues the run at the handler of the last `try` that waits, or ends the run without one.
 _Noreturn static void continue_throw(char **table, char *exception) {
     Machine *machine = get_machine(table);
-    if (exception == full_stack_exception.data || exception == interrupt_exception.data)
+    // A program without a declaration has no record, and then nothing reads the name of the type.
+    if (exception == full_stack_exception.data || exception == interrupt_exception.data || (machine->active_throws && has_type_name(table, exception, MISSING_FORM_TYPE)))
         leave_throws(table, FAULT_STACK, NULL);
     else
         leave_throws(table, FAULT_THROWN, exception);
@@ -1828,7 +1849,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, MISSING_FORM_ERROR, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -1991,6 +2012,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_METHOD: return make_method_error(table, types);
     case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
+    case FAULT_NOT_YET: return make_word(table, types[MISSING_FORM_ERROR], copy_message(table, types, fault_text));
     case FAULT_FIELD: return make_two_words(table, types[FIELD_ERROR], (int64_t)table[first], second);
     case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
     case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
