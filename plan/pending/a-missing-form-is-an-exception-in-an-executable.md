@@ -50,6 +50,10 @@ then the form stays hidden.
 **A place is the call that stopped, together with the text of the reason.** The call alone is not enough: a call in a function of the library can stop for many types, and only the first one would be
 shown. The process keeps a number for each place that it wrote. After 1,000 places it writes one last line, which says that it shows no more of them.
 
+**Why a limit, and why 1,000:** a text can hold a value of the program, such as `the exponent 30000 of a float`, so one call can give new texts without an end. Without a limit, a loop would fill the error output and the memory. The limit is far
+above the real count: all kinds of section 4 have about 100 places in the run process, and a person reads some of them. The table for 1,000 numbers has 8 kB, which the process gets only when a missing form comes, and a throw at a known place
+compares at most 1,000 numbers.
+
 **An end after a `finally` or a `rethrow()`** has the reason of the first throw, as each other exception. The error output then has both texts: that of the throw, and that of the end.
 
 **A declaration says nothing about this exception,** as it says nothing about a full stack. `declares(throws_nothing)` is about the exceptions of Julia, and Julia throws none here. So the facts of a method
@@ -96,7 +100,7 @@ The last program with the chat has 83 of these bodies. A program can not make a 
    `GIULIA_MISSING_FORM`.
 3. [x] **Each place that stops** gets a look: what it changed before the stop. A place that leaves something half changed gets a repair, and the plan names it.
    - **One find: the types that the run makes.** A type goes into the table before its parts are known, so an end in the middle of this work left it half made. The next use then found it there and went on with it. Now a missing form
-     and a full stack take away the types that are not complete (`forget_unfinished_types`). A full stack that a `catch` takes had this fault already, in each kind of run: with `struct Link{T} value::T; next::Union{Nothing,Link{Pack{T}}} end`, the
+     and a full stack take away the types that are not complete (`forget_unfinished_types`). A full stack that a `catch` takes had this fault already, in each kind of run (fault 321, in a commit of its own before the others): with `struct Link{T} value::T; next::Union{Nothing,Link{Pack{T}}} end`, the
      first use of a `Link{Char}` that only the run knows gave a `StackOverflowError`, and the second one ended the run with "the run made types whose names have more than 16 MB".
    - **No other place** leaves something half changed: the selection writes a row only after its last stop, the operations write only after their last stop, and the static buffers get new texts at each use. The rows of the selection
      table hold only complete types.
@@ -108,3 +112,4 @@ The last program with the chat has 83 of these bodies. A program can not make a 
    [runtime.md](../../documentation/package/runtime/runtime.md), [executable.md](../../documentation/package/runtime/executable.md).
 7. [ ] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
    and all test files come with the land.
+   - **The size:** the run process of an executable has 333,032 bytes, and 332,696 before.

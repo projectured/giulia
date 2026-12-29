@@ -7021,7 +7021,8 @@ takes the exception too, one time for each place. Without a `catch`, the program
 - **Why a test still ends:** a program with a `catch` could go another way than in Julia, and nobody would see it.
 - **The type is `MissingFormError`, with the field `msg`.** It is a type of the language, as `ConditionError` is. A program can not make one, so each one comes from a missing form.
 - **The process writes the text for each handler,** also for a `finally` and a task. A `finally` with a `return` and a task that nobody waits for lose an exception too.
-- **A place is the call together with the text,** because one call in a function of the library can come to a missing form for many types.
+- **A place is the call together with the text,** because one call in a function of the library can come to a missing form for many types. After 1,000 places the process writes no more of them: a text can hold a value of the program, such as an exponent, so a loop could
+  else write new texts without an end.
 - **A declaration says nothing about this exception,** as it says nothing about a full stack: Julia throws nothing there.
 - **The switch is one place of the run process,** which an executable sets at its start. The code of a program is the same in a test and in an executable, so a kept result of a test stays right.
 - **`GIULIA_MISSING_FORM=stop` ends the run in an executable too.** The random comparisons need it, and they test the same file that a person gets. **Rejected:** an option of `giulia build`, with which a comparison tests another file.
