@@ -815,21 +815,18 @@ function measure_kept_tests()
     end
 end
 
-"The functions that the test of `measure_repeated_tests` reaches."
-const REPEATED_TEST_SIZE = 1000
-
-"Run one test with a kept result again and again. The first request leaves the answers of its plan in the holder, so the requests that count find each of them there."
+"""
+Run the test that reaches each function again and again. It has a kept result. The first request leaves the answers of its plan in the holder, so the requests that count find each of them there.
+"""
 function measure_repeated_tests()
-    program = join("function add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:REPEATED_TEST_SIZE) *
-              "function test_sum()\n    sum = 0\n$(join("    sum = sum + add_$index(0)\n" for index in 1:REPEATED_TEST_SIZE))    return sum == $(sum(1:REPEATED_TEST_SIZE))\nend\n"
-    with_counted_server(; program) do server
+    with_counted_server(; program = REACHING_PROGRAM) do server
         samples = RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
-            answer = measure_run!(() -> run_command(server.folder, "test", "main", "test_sum", "--again"), samples, server, index, warm_count)
-            occursin("\"passed\": 1, ", answer) && occursin("\"ran\": [\"test_sum()\"]", answer) || push!(CHECK_FAILURES, "a repeated test did not run: $(last(answer, 500))")
+            answer = measure_run!(() -> run_command(server.folder, "test", "main", "test_advance", "--again"), samples, server, index, warm_count)
+            occursin("\"passed\": 1, ", answer) && occursin("\"ran\": [\"test_advance()\"]", answer) || push!(CHECK_FAILURES, "a repeated test did not run: $(last(answer, 500))")
         end
-        return make_request_results("a repeated test that reaches $REPEATED_TEST_SIZE functions", samples)
+        return make_request_results("a repeated test that reaches $FUNCTION_COUNT functions", samples)
     end
 end
 
