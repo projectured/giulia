@@ -146,6 +146,36 @@ end
         end
     end
 
+    @testset "a definition with an error does not hide the line behind it" begin
+        # The structs with errors stop the first check of `count_first(Int)`, so nobody asked for the result type of `find_nothing` before the query does. The line stands behind it.
+        program = """
+            struct Box
+                size::Union{Unknown,Int}
+            end
+            struct Loop <: Loop
+            end
+            function wrap(value::P) where {P}
+                return value
+            end
+            function wrap(value::Int)
+                return value
+            end
+            function count_first(count::Int) where {C<:Loop}
+                find_nothing()
+                return wrap(count, missing_name)
+            end
+            precompile(wrap, (Int,))
+            function count_first(box::Box)
+                return count_first(1)
+            end
+            """
+        with_server() do server
+            ask_server(server, "set", "main"; input = program)
+            answers = [ask_server(server, "uses", "main", "wrap(Int)").text for _ in 1:2]
+            @test contains(answers[1], "{\"slot\": \"precompile(wrap, Int)\", \"lines\": [\"precompile(wrap, (Int,))\"]}") && allequal(answers)
+        end
+    end
+
     @testset "where a method of a function of the language is used" begin
         with_shop() do ask
             @test !contains(ask("set", "main", "shop.gl"; input = """
@@ -407,5 +437,9 @@ end
     @testset "random programs" begin
         counts = compare_queries(MersenneTwister(7), 60)
         @test counts[:uses] > 100 && counts[:lines_found] > 50 && counts[:compared] > 20
+        # The check of a method with a type parameter counts the other struct with the field, and it has none here for `b`.
+        structs = "struct A\n    a::Int\nend\nstruct B\n    a::Int\nend\nstruct C\n    b::Int\nend\n"
+        program = make_checked_program(edit_program(Giulia.make_edit("set", String[], structs), make_checked_program(Giulia.EMPTY_PROGRAM.program), UInt64(7)).program)
+        @test Set(compare_general_uses(MersenneTwister(seed), program) for seed in 1:12) == Set([0, 1])
     end
 end

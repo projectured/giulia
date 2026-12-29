@@ -2,6 +2,7 @@
 # The processes of the jobs also load this file.
 
 include("Depot.jl")
+include("ProcessFolder.jl")
 
 const PROCESS_LIMIT = 8
 # A process needs about this much memory, so a machine with less free memory gets fewer processes.
@@ -64,8 +65,8 @@ run_jobs(show_result, jobs; process_count = find_process_count(), time_limit = 6
     end
 
 """
-Run a job in a group of processes of its own. At the end, no process of this group stays. The time limit starts again after each piece
-of work that the process ended. When the memory is full, another process can be the one that fills it, so the job gets two more tries.
+Run a job in a group of processes of its own, with a folder of its own for temporary files. At the end, no process of this group stays, and no file in this folder.
+The time limit starts again after each piece of work that the process ended. When the memory is full, another process can be the one that fills it, so the job gets two more tries.
 """
 function run_job(job; limits...)
     result = try_job(job; limits...)
@@ -82,8 +83,9 @@ function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instructi
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece = start
     memory_limit, instruction_limit = max(memory_limit, job.own_memory), max(instruction_limit, job.own_instructions)
+    folder = make_process_folder()
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
-    process = open(pipeline(detach(make_stopped_command(job.command)); stdout = pipe, stderr = pipe), "w")
+    process = open(pipeline(detach(make_stopped_command(addenv(job.command, "TMPDIR" => folder))); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
     push!(GROUPS_OF_JOBS, group)
     close(pipe.in)
@@ -121,6 +123,8 @@ function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instructi
     # A process that left its group can hold the pipe.
     timedwait(() -> istaskdone(reading), WAIT_FOR_PLACE; pollint = INTERVAL)
     close(pipe)
+    # A process of the group can still write a file until the signal ends it.
+    timedwait(() -> remove_folder(folder), WAIT_FOR_PLACE; pollint = INTERVAL)
     instructions = read_instruction_count!(counter)
     if isempty(fault) && instructions !== nothing && instructions > instruction_limit
         fault = "over the limit of $(instruction_limit ÷ 10^9) G instructions"
@@ -330,16 +334,6 @@ of its parent until one of them writes the page, counts for each of them with th
 function read_memory(process)
     found = match(r"^Pss_Anon:\s+(\d+) kB"m, read_process_file(process, "smaps_rollup"))
     return isnothing(found) ? nothing : parse(Int, found[1]) * 1024
-end
-
-"A file of a process in `/proc`. The text is empty when the process ended before or during the read."
-function read_process_file(process, name)
-    try
-        return read("/proc/$process/$name", String)
-    catch exception
-        exception isa Union{SystemError,Base.IOError} || rethrow()
-        return ""
-    end
 end
 
 # What Julia prints before the calls of each thread or task: after a crash, for `SIGNAL_SHOW`, and for the input of a job.
