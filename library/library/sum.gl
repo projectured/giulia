@@ -1,4 +1,4 @@
-# The sum of a list, with the results of Julia.
+# The sum and the product of a list, with the results of Julia.
 
 function sum₈₂₆₅ end
 
