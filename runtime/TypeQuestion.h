@@ -59,13 +59,14 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     const int64_t *supertypes = get_type_list(description);
-    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : part->kind == VALUE_DATA_TYPE ? "`Type`" :
-                          is_type_of_types(table, type) ? "`Core.AnyType`" : NULL;
+    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : NULL;
     // An `IOContext` can change only in this language, and it is the only one of them with a type above it.
     if (part->kind == VALUE_MUTABLE_STRUCT && part->seed && supertypes[0]) missing = "`Base.AbstractPipe`";
     if (missing)
         stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s, which is no value in the language", name_type(table, type), missing);
     refuse_backtrace(table, type, "supertype");
+    // `Core.AnyType` is the last one in the list of `Type`, and in the lists of the types whose values are types, behind `Type`. Julia gives it for each of them.
+    if (part->kind == VALUE_DATA_TYPE || is_type_of_types(table, type)) return (int64_t)table[supertypes[supertypes[0]]];
     if (has_members(description)) stop_field(table, "`supertype` takes no union, as in Julia");
     // The first type of the list for `Pair{Int}` is its name `Pair`.
     int64_t first = 1 + (supertypes[0] && supertypes[1] == find_type_family(table, type));
@@ -119,6 +120,7 @@ static int64_t find_type_name(char **table, int64_t type) {
     if (part->kind == VALUE_FUNCTION) stop_field(table, "`nameof` takes no type of a function; write `nameof(f)` for the name of the function");
     refuse_backtrace(table, type, "nameof");
     if (has_members(description)) stop_field(table, "`nameof` takes no union, as in Julia");
+    if (strcmp(name_type(table, type), "Core.AnyType") == 0) return find_name_symbol(table, "AnyType", 7);
     const char *name = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "Array" : part->kind == VALUE_POINTER ? "Ptr" : has_part_names(part) ? "NamedTuple" :
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
     if (!name) {

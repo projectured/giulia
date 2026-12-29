@@ -478,6 +478,39 @@ const OPEN_TEST_PROGRAM = TYPE_QUESTION_PROGRAM * """
     end
 end
 
+# The type `Core.AnyType` stands above each type whose values are types. A program can not write its name, but it can ask for it.
+const ABOVE_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    function ask_type(type::Type)
+        return string(nameof(type), " ", type, isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type), isbitstype(type), type isa DataType)
+    end
+    function find_top(type::Type)
+        above = type
+        while supertype(above) !== Any
+            above = supertype(above)
+        end
+        return above
+    end
+    function run_known(text::String)
+        return string(ask_type(supertype(DataType)), " ", ask_type(supertype(UnionAll)), " ", ask_type(supertype(Union)), " ", supertype(supertype(UnionAll)), " ", nameof(supertype(DataType)))
+    end
+    function run_open(text::String)
+        shown = ""
+        above = supertype(UnionAll)
+        for type in Any[DataType, UnionAll, Union, above, Label, Int, Vector, Any]
+            shown = string(shown, " ", type === Vector || find_top(type) === above, type <: above, above <: type, above === type, type isa above)
+        end
+        return string(shown, " ", above <: Type, " ", 1 isa above, " ", typeof(above), " ", supertype(typeof(get_open(Int))) === above, " ", above == supertype(get_open(Union)::Type))
+    end
+    """
+
+@testset "the type above `DataType`, `UnionAll` and `Union` is a value" begin
+    calls = ["run_known" => "", "run_open" => ""]
+    @test find_errors(ask_about(ABOVE_PROGRAM)) == []
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test find_differences(ABOVE_PROGRAM, calls; settings...) == []
+    end
+end
+
 # Julia has an answer to each of these questions, and the language does not have it. No `catch` takes such an end.
 const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
     function use_type(text::String)
@@ -485,8 +518,6 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
             return string(nameof(supertype(typeof(get_open([1])))))
         elseif text == "address"
             return string(nameof(supertype(get_open(Ptr{UInt8})::DataType)))
-        elseif text == "type"
-            return string(nameof(supertype(typeof(get_open(Int)))))
         elseif text == "context"
             return string(nameof(supertype(typeof(get_open(IOContext(IOBuffer(), :compact => true))))))
         elseif text == "function"
@@ -513,7 +544,7 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a question ends the run when the language does not have the answer of Julia" begin
     above(name, type) = "`supertype` takes no $name, because the type above it in Julia is $type, which is no value in the language"
-    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "type" => above("DataType", "`Type`"),
+    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"),
             "context" => above("IOContext", "`Base.AbstractPipe`"), "function" => "`nameof` takes no type of a function; write `nameof(f)` for the name of the function",
             "backtrace" => "`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia",
             "above a backtrace" => "`supertype` takes no type of a `catch_backtrace()`, because it is another one in Julia"]
@@ -579,7 +610,6 @@ const WRONG_BODIES = [
     "return nameof(label <: Item)" => ["`<:` needs a type, label gives Label"],
     "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is no value in the language"],
     "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
-    "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is `Type`, which is no value in the language"],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
     "return value isa label" => ["`isa` needs a type, label gives Label"],
     "return value isa label.size" => ["`isa` needs a type, the value gives Int"],

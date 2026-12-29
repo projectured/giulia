@@ -55,6 +55,8 @@ function get_language_supertype(type::Int)
         return NAME_ABSTRACT_CHAR
     elseif is_type_of_types(type)
         return NAME_TYPE_TYPE
+    elseif type == NAME_TYPE_TYPE
+        return NAME_ANY_TYPE
     end
     return NAME_ANY
 end
@@ -79,9 +81,9 @@ function has_selecting_value(types::Vector{Int})
     return has_type_of_types(types) || has_number(types, NAME_VAL)
 end
 
-# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`, `UnionAll` and `Union`.
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` and `Core.AnyType` above `DataType`, `UnionAll` and `Union`.
 function is_language_supertype(type::Int)
-    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
+    return type >= NAME_NUMBER && type <= NAME_ANY_TYPE || type == NAME_TYPE_TYPE
 end
 
 # The type of a function as a value, which is below `Function`. A closure has the type `Closure {1, f(Int)}`: its number in the text of its method,

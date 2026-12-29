@@ -194,7 +194,8 @@ function compute_description(program::Program, slot::Int)
     if type == NAME_ANY
         push!(supertypes, "i64 0")
     elseif type == NAME_TYPE_TYPE
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        # `Core.AnyType` is the last one. In Julia, it is below `Type` and above it.
+        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_ANY_TYPE]
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, type_of_types)]))
         end
     elseif is_union_type(names, type)
@@ -246,6 +247,9 @@ end
 # The types above a type in its description. A type that leaves a type parameter open has the types above each of its values, with a limit at each open place. The name
 # `AbstractArray` is not in the list, because the run process finds it by the types in the braces.
 function list_described_supertypes(program::Program, type::Int)
+    if type == NAME_TYPE_TYPE
+        return Int[]                    # the list of `Type` has the types whose values are types
+    end
     has_open_part = type != NAME_ANY && !is_union_type(program.names, type) && leaves_part_open(program, type)
     supertypes = Int[]
     if has_open_part

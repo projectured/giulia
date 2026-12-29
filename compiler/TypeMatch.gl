@@ -1627,7 +1627,7 @@ end
 # Whether a name is that of a number, a text or another plain type of the language, of an abstract type above them, or of a struct or an abstract type of the program.
 function names_values(program::Program, name::Int)
     if is_plain_type(name) || is_language_supertype(name)
-        return name != NAME_ANY && name != NAME_TYPE_TYPE && !is_type_of_types(name)
+        return name != NAME_ANY && name != NAME_TYPE_TYPE && name != NAME_ANY_TYPE && !is_type_of_types(name)
     elseif name <= LAST_SIGN
         return false
     end

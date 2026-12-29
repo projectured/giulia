@@ -2521,8 +2521,8 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
             if (is_type_below(table, type, other_above[index], reads)) return true;
         return false;
     }
-    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union.
-    if (description->kind == DESCRIPTION_UNION) return false;
+    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union. The last type in the list of `Type` is `Core.AnyType`, which is above it too.
+    if (description->kind == DESCRIPTION_UNION) return above[1] != 0 && other == above[above[0]];
     // The list of the supertypes has other types for a tuple type whose last part repeats.
     TupleTypes parts, others;
     if (read_tuple_types(description, &parts)) return read_tuple_types(other_description, &others) && is_tuple_below(table, &parts, &others, reads);

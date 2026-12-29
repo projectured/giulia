@@ -2030,8 +2030,9 @@ end
 - **The function must be known to the compiler,** and the place is a number in the text.
 - **A type parameter that is a union** is neither abstract nor concrete, and no struct, as in Julia. So a method with `items::Vector{T}` can ask `isconcretetype(T)` for a `Vector{Union{Nothing,Int}}`.
 - **What the language does not have is an error of the edit.** When only the run knows the type, it ends the run, and no `catch` takes the end:
-  - `supertype` of an array, of an address, of `DataType`, of `UnionAll`, of `Union` and of an `IOContext`, because the type above it in Julia is no value in the language;
+  - `supertype` of an array, of an address and of an `IOContext`, because the type above it in Julia is no value in the language;
   - `supertype(Box)` when the type above has type parameters without types too, as in `struct Box{T} <: AbstractBox{T}`. In Julia, this type has the type parameters of `Box`, and it is `AbstractBox` itself only when their names are
+- **`supertype` of `DataType`, of `UnionAll`, of `Union` and of `Type`** is `Core.AnyType`, as in Julia 1.14. It is an abstract type below `Any`, and `Type` is below it and above it. A program can not write its name.
     the same;
   - `isbitstype` of the type of a closure that uses a variable of an open type. In Julia, this type names the type of the value in the variable. `isbits(value)` gives the answer;
   - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof` of the type of a function;
