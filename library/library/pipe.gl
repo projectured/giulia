@@ -30,14 +30,15 @@ mutable struct StreamState₉₀₈₂
     stays_open₉₁₇₇::Bool                     # whether it still takes writes after the end of the bytes that it reads
     part₉₁₇₈::Vector{UInt8}
     next₉₁₇₉::Int                            # the index of the next byte in `part`
+    room₉₄₃₇::Vector{UInt8}                  # where Linux puts the bytes of each read, empty before the first one
     failure₉₁₈₀::Union{Nothing,IOError}      # of a read, which each later read throws again
     writer₉₁₈₁::ReentrantLock                # of the task that writes, so that no other text comes into the middle of its text
     writes₉₁₈₂::Int                          # how many tasks write or wait for the lock
     is_idle₉₁₈₃::Base.Condition              # wakes the tasks that wait for the end of these writes
 
     function StreamState₉₀₈₂(stays_open::Bool)
-        return new(-1, :init, false, false, stays_open, UInt8[], 1, nothing, ReentrantLock(), 0,
-                   Base.Condition())
+        return new(-1, :init, false, false, stays_open, UInt8[], 1, UInt8[], nothing,
+                   ReentrantLock(), 0, Base.Condition())
     end
 end
 
@@ -173,21 +174,37 @@ function has_byte!₇₀₄₆(state::StreamState)::Bool
             wait_for_writes(state)
             return false
         end
-        part = Vector{UInt8}(undef, STREAM_PART_SIZE)
-        result = call_system(:pread, state.file, part, -1)
-        if result > 0
-            state.part = part
-            state.next = 1
-        elseif result == 0
+        result = read_part!(state)
+        if result == 0
             end_reads!(state)
         elseif result == NOT_READY
             call_system(:poll, state.file, READ_EVENT)
-        elseif result != -INTERRUPTED && isopen(state)
+        elseif result < 0 && result != -INTERRUPTED && isopen(state)
             state.failure = make_file_error("read", result)
             start_close!(state)
         end
     end
     return true
+end
+
+# Take the bytes that are there as the new part, and give their count or the negative number of the error. Linux puts them into `room`, one array for all reads of the stream,
+# because the time to fill a new large array with zeros is that of many short reads.
+function read_part!₉₄₃₆(state::StreamState)::Int
+    if length(state.room) == 0
+        state.room = Vector{UInt8}(undef, STREAM_PART_SIZE)
+    end
+    place = find_error_place()
+    count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(state.file), state.room,
+                  STREAM_PART_SIZE)
+    result = get_c_result(Int32(count), unsafe_load(place))
+    if result > 0
+        part = Vector{UInt8}(undef, result)
+        ccall((:memcpy, LIBC), Ptr{Nothing}, (Ptr{UInt8}, Ptr{UInt8}, Int), part, state.room,
+              result)
+        state.part = part
+        state.next = 1
+    end
+    return result
 end
 
 # The other side sends no more bytes. A stream that can not write any more, or that does not stay open, closes.
