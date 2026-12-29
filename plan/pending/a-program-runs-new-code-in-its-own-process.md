@@ -145,12 +145,27 @@ Its size is 150 MB. The program opens it at the first new code, and not at the s
 ### 4.5 How does a program get this feature?
 
 It calls `run_code`. The build then finds that the program reaches the compiler, and puts it into the file. The compiler comes as a part of the library, as `parse_code` does. A program that does not
-call `run_code` has the same bytes as today, and a test shows this.
+call `run_code` has a file of the same size as today. Its own code has the same size too. The run process in it is 112 bytes larger, and the numbers of the things of the store are different. This is measured on 2026-12-29, for `main` at ac85043b6 and this branch at d7e559fc4:
 
-**Step 3 changes this promise, and the owner did not decide about it yet (2026-12-29).** The hook and the exception for a limit of the language added two tests to `arrive_at_check` and `stop` in [Machine.c](../../runtime/Machine.c): 128 bytes of code and
-64 bytes of text in the run process of each program. A program without new code never takes them, and no loop runs them: the check of a loop only counts down a number, and `arrive_at_check` runs after a signal. A small program has 383,576 bytes
-with and without them, because its parts start at full pages. Two more differences are not special to this plan. The text with the version of the run process is a hash of its sources. The numbers of the things in the code are higher, because the store
-gives them in the order in which things come, and the server comes first: 6,079 things on `main`, and 6,100 on the branch.
+| Part of the file | small program, `main` | small program, branch | large program, `main` | large program, branch |
+|---|---:|---:|---:|---:|
+| the complete file | 383,576 | 383,576 | 3,547,672 | 3,547,672 |
+| run process | 332,696 | 332,808 | 332,696 | 332,808 |
+| list with its texts | 7,160 | 7,160 | 453,144 | 453,144 |
+| machine code of the program | 43,592 | 43,592 | 2,761,224 | 2,761,224 |
+
+The large program has 4,077 functions and uses the library. The empty rest of the page behind the list is 112 bytes shorter, so the size of the file does not change. The two files are compared byte by byte, and each byte in the list and in the code that is different has one of these reasons:
+
+- the number of a thing, which is 21 higher on the branch. For two types of the library, `Regex` and `BitVector`, the difference is 22 and 20.
+- a place in the table of the things, which is 21 entries of 8 bytes later.
+- the long number of a thing in the text of a type, such as `~tuyupl7sm7`. 68 such numbers are different, and each old number has one new number.
+
+No test in `test/` compares the files, because a test does not have the code of `main`. The comparison is done by hand.
+
+**The first form of this section promised the same bytes, and the owner did not decide about the difference yet (2026-12-29).** The difference comes from step 3. The hook and the exception for a limit of the language added two tests to
+`arrive_at_check` and `stop` in [Machine.c](../../runtime/Machine.c): 128 bytes of code and 64 bytes of text. They go into empty places of the run process, so they do not make it larger. The 112 bytes are the names `has_new_code`,
+`call_code_hook` and `stop.cold` in its table of names, which only a debugger reads. A program without new code never takes these two ways. No loop runs them: the check of a loop only counts down a number, and `arrive_at_check` runs after a signal. Two more differences are not special to this plan. The text with the version of the run process is a hash of its sources. The numbers of the things in the code are higher,
+because the store gives them in the order in which things come, and the server comes first: 6,079 things on `main`, and 6,100 on the branch.
 
 A second compile of `Machine.c` without the two tests gives the run process of `main` again, byte for byte, when both have the same text for the version. It needs five places with `#ifndef` and 4 s of one processor at each build of Giulia. A trial outside of the
 branch showed it. The coordinator decided not to do it for the land. The owner reads this before the land.
