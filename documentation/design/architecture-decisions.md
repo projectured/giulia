@@ -6837,3 +6837,17 @@ the design of step 4 on 2026-12-25. It had seven names of `call_system` for the 
 - **Rejected: a process for each search.** Its start costs more than most searches, and a signal of it reaches the program.
 - **Rejected: a thread of the run process.** Threads are step 5 of the plan.
 - **Shown by:** [SocketTest.jl](../../test/SocketTest.jl), which runs each case in Giulia and in stock Julia.
+
+## 306. All monitors of a program share one open file, which its start gives them
+
+**Built** in part 3 of step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([monitor.gl](../../library/library/monitor.gl)). **The owner** approved on 2026-12-29 that all watched folders of a program share one watch, through a line at its start.
+The other points below are proposals of the assistant.
+
+- **The line is `with(WATCH_PLACE => make_watch_place()) do … end`,** a scoped value as the place of the log ([decision 295](#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). A task that starts inside of it has the place too. Without the line, each monitor has an open file of its own.
+- **Why:** Linux gives a user 128 open files of `inotify` at one time, the sum over all programs. The explorer of the editor watches the opened folder and each folder shown in it, so a folder with 165 folders in it needs 166 of these files. Then no other program of this person gets one.
+  With the line, the explorer takes one file and 166 watches, and Linux gives a user 524,288 watches on this computer.
+- **One task at a time reads the file for all monitors.** It gives each change to the monitors of its folder, and the tasks that wait for another monitor look at their own lists again.
+- **The end of a monitor wakes up the task that reads.** This task waits for a second number of the same open file, and `close` closes this number. The file stays open for the other monitors.
+- **Rejected: the list of the monitors in the run process.** It needs no line at the start, but new code in C, a new seed, and bytes in each executable.
+- **Rejected: a task in the background that reads for all.** A monitor of an instance must also work in the next request, and no task has to run between the requests.
+- **Shown by:** [MonitorTest.jl](../../test/MonitorTest.jl), in which 200 watched folders use one file of `inotify`, and the cases with several monitors run with and without the place.
