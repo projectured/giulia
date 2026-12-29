@@ -2246,6 +2246,7 @@ static int64_t compute_object_number(char **table, char *value) {
 static void search_on_request(char **table);
 static void note_c_address(char **table, char *value);
 static void arrive_at_check(char **table);
+static void (*call_code_hook)(char **table);    // while new code with a hook runs (`NewCode.h`)
 
 // The value of `checks_left` when no stop and no setting waits for a check. A run does not count it down in a hundred years.
 static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
@@ -5955,6 +5956,7 @@ static void arrive_at_check(char **table) {
     }
     if (is_time_over) end_at_time_limit();
     if (is_stop_asked) stop_at_check(table);
+    if (call_code_hook) call_code_hook(table);
 }
 
 // Lets the next check of the code call `arrive_at_check`. The handler of a signal calls this. The code of a check reads the word, counts it down and writes it,

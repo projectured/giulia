@@ -142,3 +142,69 @@ void run_new_code(int64_t address, int64_t result_size) {
     char **table = get_called_program()->table;
     ((SignatureCode *)address)(table, table[0], result, (char *)get_given_values());
 }
+
+// The hook of new code: a function of the program that a check of the code calls about each 10 ms. A thread asks for these checks, because a signal would also end the wait of a C function.
+static struct {
+    char *answer;                       // the code of the program that calls the hook of the task that runs
+    int64_t count;                      // the runs of new code with a hook
+    int64_t time;                       // before this time, no check calls it
+    bool has_thread;
+    pthread_mutex_t lock;
+    pthread_cond_t has_run;
+} hook = {.lock = PTHREAD_MUTEX_INITIALIZER, .has_run = PTHREAD_COND_INITIALIZER};
+
+static const int64_t HOOK_PAUSE = 10000000;
+
+static int64_t compute_time_to_hook(void) { return __atomic_load_n(&hook.time, __ATOMIC_RELAXED) - read_steady_time(); }
+
+static void delay_hook(void) { __atomic_store_n(&hook.time, read_steady_time() + HOOK_PAUSE, __ATOMIC_RELAXED); }
+
+// The code counts the word down without a lock, so it can overwrite a request. The thread asks again each millisecond until a check calls the hook.
+static void *ask_for_hook(void *argument) {
+    (void)argument;
+    for (;;) {
+        pthread_mutex_lock(&hook.lock);
+        while (hook.count == 0) pthread_cond_wait(&hook.has_run, &hook.lock);
+        pthread_mutex_unlock(&hook.lock);
+        int64_t time = compute_time_to_hook();
+        nanosleep(&(struct timespec){.tv_nsec = time < 1000000 ? 1000000 : time > HOOK_PAUSE ? HOOK_PAUSE : time}, NULL);
+        if (compute_time_to_hook() <= 0) __atomic_store_n(&machine.checks_left, 0, __ATOMIC_RELAXED);
+    }
+    return NULL;
+}
+
+// The hook can throw an exception, which leaves this function. A `finally` and a `disable_sigint` run to their end first.
+static void call_hook_at_check(char **table) {
+    if (get_machine(table)->stop_delays > 0 || compute_time_to_hook() > 0) return;
+    int64_t result[2] = {0};
+    delay_hook();
+    ((SignatureCode *)hook.answer)(table, table[0], result, NULL);
+    delay_hook();    // so the code goes on for a time also after a slow hook
+}
+
+void set_hook_answer(int64_t address) { hook.answer = (char *)address; }
+
+void start_code_hook(void) {
+    pthread_mutex_lock(&hook.lock);
+    if (!hook.has_thread) {
+        // The signals of the process belong to the thread of the program.
+        sigset_t signals, before;
+        sigfillset(&signals);
+        pthread_t thread;
+        pthread_sigmask(SIG_BLOCK, &signals, &before);
+        if (pthread_create(&thread, NULL, ask_for_hook, NULL) != 0) fail("cannot start the thread for the hook of new code");
+        pthread_sigmask(SIG_SETMASK, &before, NULL);
+        pthread_detach(thread);
+        hook.has_thread = true;
+    }
+    if (hook.count++ == 0) delay_hook();
+    call_code_hook = call_hook_at_check;
+    pthread_cond_signal(&hook.has_run);
+    pthread_mutex_unlock(&hook.lock);
+}
+
+void end_code_hook(void) {
+    pthread_mutex_lock(&hook.lock);
+    if (--hook.count == 0) call_code_hook = NULL;
+    pthread_mutex_unlock(&hook.lock);
+}

@@ -32,6 +32,23 @@ This document says what `run_code` does, how a program gets it, and how it works
   run_code(parse_code("sum(damp, 1:3)"), (; damp))           # damp(1) + damp(2) + damp(3)
   ```
 
+**A hook** keeps the program alive while the code runs. The program calls it about each 10 ms, in the middle of the code:
+
+```julia
+hook = () -> begin
+    draw_frame()
+    if is_escape_pressed()
+        throw(InterruptException())
+    end
+end
+run_code(code, (; rate); hook)
+```
+
+- **An exception of the hook stops the code,** also a loop without an end, and `run_code` throws it. Each `finally` of the code runs before. During a `finally` and inside `disable_sigint`, the program does not call the hook.
+- **This also holds inside a finished function** that the code calls, inside a task that the code starts, and while the compiler works.
+- **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
+- **A hook must be short.** It must not wait, change what the code reads, or run new code while the compiler works. For the last case, `run_code` throws an exception.
+
 **The exceptions** leave the program in work:
 
 | Exception | When |
@@ -98,6 +115,8 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
 - **The numbers of functions and types** are those of the store that built the program. What the store did not have at the first new code gets a number of the process ([executable.md](../runtime/executable.md#the-own-store-of-a-program)).
 - **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.
+- **The hook** gets its time at [a check of the code](../../design/architecture-decisions.md#59-a-thread-stops-at-a-check). After 10 ms, a thread asks for a check by a write into the word that each check reads, and it asks
+  again each millisecond until a check calls the hook. A signal would also end the wait of a C function. Without a hook, there is no such thread, and the code has no other cost.
 - **A limit of the language is an exception** after the first new code, because new code must not end the program. An example is a call that gives no value, when only the run finds the function. The exception is an
   `ErrorException`. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the limit to the error output.
 
@@ -118,6 +137,6 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - The last value in a closure with more than one statement needs `return`, as in the program itself.
 - A given value does not win over a function of the language in a call: with a value `show`, the code `show(1)` still calls the `show` of the language.
 - The code can call a function of [the library](../library/library.md) only when the store of the program has it.
-- Nothing stops new code that does not end.
+- Without a hook, only Ctrl-C stops new code that does not end.
 
 [RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia. It also checks the exceptions, an edit and a `collect` of the store beside the program, and the refusal of another compiler.

@@ -12,6 +12,7 @@
 
 const NEW_CODE = ScopedValue{Any}(nothing)      # the `NewCode` of this process, from its first new code to its end
 const GIVEN_VALUES = ScopedValue{Any}(nothing)  # the list whose values and types the run process reads
+const CODE_HOOK = ScopedValue{Any}(nothing)     # the hook of the new code that runs in this task, or `nothing`
 const GIVEN_TYPE_LIMIT = 2000                   # the most bytes of the name of the type of a variable
 
 # A name in new code that has no given value and no definition in the program.
@@ -25,25 +26,41 @@ end
 
 # Run the code of an expression or of a statement, and give its value. A loop has the value `nothing`. The code gets the given values under their names. The compiler checks all of the code
 # before the first part runs. A name that means nothing throws an `UndefVarError`, and each other error of the compiler throws a `CodeException`.
-function run_code(code::Any, names::NamedTuple)::Any
+#
+# The program calls `hook()` about each 10 ms until the code ends, also while the compiler works. An exception of the hook stops the code, and each `finally` runs. A hook must not run new code
+# and must not wait.
+function run_code(code::Any, names::NamedTuple; hook::Any = nothing)::Any
     given_names = Symbol[]
     values = Any[]
     for name in propertynames(names)
         push!(given_names, name)
         push!(values, getproperty(names, name))
     end
-    return run_code(code, given_names, values)
+    return run_code(code, given_names, values; hook)
 end
 
-function run_code(code::Any)::Any
-    return run_code(code, Symbol[], Any[])
+function run_code(code::Any; hook::Any = nothing)::Any
+    return run_code(code, Symbol[], Any[]; hook)
 end
 
 # The same for names that only the run knows. The value at each place belongs to the name at the same place.
-function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::Any = nothing)::Any
     if length(names) != length(values)
         error(combine_texts(["new code has ", make_number_text(length(names)), " names and ", make_number_text(length(values)), " values"]))
+    elseif hook === nothing
+        return run_given_code(code, names, values)
     end
+    start_hook!()
+    try
+        return with(CODE_HOOK => hook) do
+            return run_given_code(code, names, values)
+        end
+    finally
+        ccall((:end_code_hook, RUNTIME), Cvoid, ())
+    end
+end
+
+function run_given_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     used_names = Symbol[]
     given = Any[]
     push!(given, given)
@@ -58,6 +75,9 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     write_kept_value!(writer, variable, code)
     text = make_text(writer.bytes)
     new_code = get_new_code()
+    if new_code.is_reading
+        error("a hook can not run new code while the compiler works on other new code")
+    end
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
     number = find_number(new_code.known_codes, key)
@@ -89,6 +109,34 @@ function get_new_code()::NewCode
     end
     ccall((:set_waiting_answer, RUNTIME), Cvoid, (Int,), new_code.known_addresses[1])
     return new_code
+end
+
+const HOOK_KEY = "hook"                      # each other key has a new line
+
+# From now on, the checks of the code call `call_hook`.
+function start_hook!()
+    new_code = get_new_code()
+    if find_number(new_code.known_codes, HOOK_KEY) == 0
+        faults = compile_given_code!(new_code, HOOK_KEY, String[], String[], combine_texts([string(nameof(call_hook)), "()"]))
+        if length(faults.lines) > 0
+            error(combine_texts(["the hook can not run: ", faults.messages[1]]))
+        end
+        ccall((:set_hook_answer, RUNTIME), Cvoid, (Int,), new_code.known_addresses[find_number(new_code.known_codes, HOOK_KEY)])
+    end
+    ccall((:start_code_hook, RUNTIME), Cvoid, ())
+    return
+end
+
+# Call the hook of the code that this task runs. The checks in the hook itself do not call it again.
+function call_hook()
+    hook = CODE_HOOK[]
+    if hook !== nothing
+        with(CODE_HOOK => nothing) do
+            hook()
+            return nothing
+        end
+    end
+    return
 end
 
 # Whether a name stands in the code, also as the name of a function or of a field.

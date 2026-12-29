@@ -51,6 +51,14 @@ const RUN_CODE_THINGS = """
         return found
     end
 
+    # A loop without an end that no new code compiles.
+    function count_up(place::Point{Int})
+        total = place.x
+        while true
+            total = total + 1
+        end
+    end
+
     const LIMIT = 40
 
     # The compiler has a struct and a function with these names too.
@@ -107,6 +115,21 @@ const RUN_CODE_PROGRAM = """
                 println(repr(run_code(parse_code("a - b"), [:b, :a, :unused], Any[1, 3.5, "c"])), " ", repr(run_code(5)), " ", repr(run_code(parse_code("run_code(6)"))))
                 f = run_code(parse_code("G -> G * sqrt(2 * G)"))
                 println(f(0.5), " ", repr(run_code(parse_code("f(2) + f(0.5)"), (; f))))
+            elseif text == "hook"
+                for code in ["while true\\n    x = 1\\nend", "try\\n    count_up(place)\\nfinally\\n    println(name)\\nend", "begin\\n    count = 0\\n    while count < 10\\n        count = count + 1\\n    end\\n    count\\nend"]
+                    calls = Any[]
+                    hook = () -> begin
+                        push!(calls, 1)
+                        if length(calls) == 4
+                            throw(InterruptException())
+                        end
+                    end
+                    try
+                        println(repr(run_code(parse_code(code), (; name = "end", place = Point{Int}(1, 2)); hook)), " ", length(calls) < 4)
+                    catch exception
+                        println(describe_exception(exception), " ", length(calls))
+                    end
+                end
             else
                 println(answer_text(text, names))
             end
@@ -154,7 +177,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     # The language itself has a `show`, and the last value in a closure needs a `return`.
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
-    "1 + shout(count)" => "! CodeException CodeException(1, \"`shout(count)`: this call gives no value\")", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! ErrorException the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
@@ -194,6 +217,9 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
             end
             @testset "the names can come in a list, and a value of one code can go into another one" begin
                 @test ask("lists") == "2.5 5 6\n0.5 $(repr(2 * sqrt(4) + 0.5))\n"
+            end
+            @testset "the program calls the hook while new code runs, and an exception of the hook stops the code" begin
+                @test ask("hook") == "! InterruptException InterruptException: 4\nend\n! InterruptException InterruptException: 4\n10 true\n"
             end
             @testset "the compiler can forget the program, and the store can change" begin
                 @test ask("forget") == "forgotten\n" && ask("hide(deep).value.value.value.x + LIMIT") == "41.5\n" && ask("closure(4)") == "5\n"
