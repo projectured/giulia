@@ -345,3 +345,32 @@ end
         end
     end
 end
+
+# The method with a type parameter has an exact code for the type of the closure. The answer about this code stays in the store when the constant leaves the program.
+@testset "a constant whose value comes from a closure leaves the program and comes back" begin
+    call = "function call_it(compute::F)::Int where {F}\n    return compute()\nend\n"
+    test = "function test_table()\n    return TABLE >= 1\nend\n"
+    is_lost(answer) = contains(answer, r"\"errors\": \[{\"slot\": \"test_table\(\)\", \"line\": 2, \"message\": \"TABLE[₀-₉]+ was deleted\"}\], \"blocked_count\": 0, ")
+    has_passed(answer) = contains(answer, "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], ")
+    with_both_servers() do ask
+        ask("set"; input = call)
+        for value in ("call_it(() -> 1)", "call_it(() -> 2)", "3", "call_it() do\n    add = value -> value + 1\n    return add(3)\nend", "call_it(() -> 1)")
+            @test has_passed(ask("set"; input = test * "const TABLE::Int = $value"))
+            @test is_lost(ask("delete", "TABLE"))
+        end
+        # The constant gets an error before it leaves.
+        @test has_passed(ask("set"; input = test * "const TABLE::Int = call_it(() -> 1)"))
+        @test contains(ask("set"; input = "const TABLE::Int = missing_size"), "\"error_in\": \"TABLE\"")
+        @test is_lost(ask("delete", "TABLE"))
+        @test has_passed(ask("set"; input = test * "const TABLE::Int = call_it(() -> 1)"))
+    end
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(arguments...; input = "") = last(send(arguments...; input))
+            # The error is in the closure.
+            @test contains(ask("set", "main"; input = call * test * "const TABLE::Int = call_it(() -> missing_size)"), "\"error_in\": \"TABLE\"")
+            @test is_lost(ask("delete", "main", "TABLE"))
+            @test has_passed(ask("set", "main"; input = test * "const TABLE::Int = call_it(() -> 1)"))
+        end
+    end
+end

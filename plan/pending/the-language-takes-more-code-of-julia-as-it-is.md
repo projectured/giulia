@@ -839,6 +839,24 @@ the other tests were blocked correctly, and the server compiled 123,876 slots fo
 
 The answers in the store of the platform program show that this was the only gap: a walk over them from the method back, with this name, finds each test that a walk forward over the machine code finds.
 
+### A constant whose value comes from a closure did not leave the program
+
+**The server in the language stopped an edit with "a fault in the server: the index 1 is outside, the number of elements is 0"** (fault 289), when the edit takes away a constant whose value gives a closure to a method with a type parameter:
+
+```julia
+function call_it(compute::F)::Int where {F}
+    return compute()
+end
+const TABLE::Int = call_it(() -> 1)
+```
+
+`giulia delete main TABLE` had the fault too, and nothing of the edit went into the store. The method has an exact code `call_it(Any) where {Closure {1, value TABLE()}}`. The store keeps the answer about this code when `TABLE` leaves the program, and the answer names `TABLE` as the
+definition that stops it. The search for the functions that can not run follows this name and asked for the errors of `TABLE`. The answer about a definition that does not exist is an empty text, and the reader of a layout can not read it. In the platform program of ProjecturEd, the converter took
+away such a constant after an error in it.
+
+`ask_errors` in [ShowAnswer.gl](../../server/ShowAnswer.gl) now gives no errors for a definition that the program does not have. A function in place of the constant had no fault, because the answer about a function that is gone can be read. The server in Julia deletes the constant correctly.
+`ComputedConstantServerTest` deletes such a constant and gives it again, with different closures and with an error.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
