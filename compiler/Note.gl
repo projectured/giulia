@@ -91,9 +91,15 @@ function find_quote_end(text::String, first::Int)
     return place + size - 1
 end
 
-# Whether a node starts with a mark that a note keeps.
+# Whether a node starts with a mark that a note keeps. A mark starts with `@` or with `Base.@`, and a function can have a text before it.
 function can_have_mark(reader::NoteReader, node::Node)
-    if node.kind == NODE_FUNCTION
+    byte = 0
+    if node.first > 0
+        byte = peek_byte(reader.text, node.first)
+    end
+    if byte != 64 && byte != 66 && byte != 34
+        return false
+    elseif node.kind == NODE_FUNCTION
         start = find_mark_start(reader, node)
         return is_word_at(reader.text, start, "@inline") || has_text_at(reader.text, start, "Base.@")
     elseif node.kind == NODE_TYPED_NAME
@@ -173,26 +179,29 @@ function read_spellings!(reader::NoteReader, node::Node)
     kind = node.kind
     if kind == NODE_NAME
         return
+    elseif kind == NODE_INTEGER
+        if node.first == 0 || !has_usual_digits(reader.text, node.first, node.last)
+            digits = get_text_part(reader.text, node.first, node.last)
+            if digits != make_number_text(node.name)
+                push!(reader.notes, Note(node.number, NOTE_DIGITS, digits))
+            end
+        end
+        return
     elseif can_have_mark(reader, node)
         words = String[]
         read_marks!(reader, words, find_mark_start(reader, node))
         push!(reader.notes, Note(node.number, NOTE_MARK, join_texts(words, " ")))
     end
-    if kind == NODE_INTEGER
-        digits = get_text_part(reader.text, node.first, node.last)
-        if digits != make_number_text(node.name)
-            push!(reader.notes, Note(node.number, NOTE_DIGITS, digits))
-        end
-    elseif kind == NODE_TEXT || kind == NODE_CHARACTER
+    if kind == NODE_TEXT || kind == NODE_CHARACTER
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
             push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
         end
-    elseif is_based_number(reader.text, node)
+    elseif kind == NODE_CALL && is_based_number(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
         return
     elseif kind == NODE_BREAK
         return                               # its count is not in the text
-    else
+    elseif kind == NODE_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION
         form = get_form(reader, node)
         if form != ""
             push!(reader.notes, Note(node.number, NOTE_FORM, form))
@@ -203,12 +212,25 @@ function read_spellings!(reader::NoteReader, node::Node)
     end
 end
 
+# Whether an integer has only digits and no zero before them, so that its text is the usual one.
+function has_usual_digits(text::String, first::Int, last::Int)
+    if get_byte(text, first) == 48
+        return first == last
+    end
+    for place in first:last
+        if !is_digit(get_byte(text, place))
+            return false
+        end
+    end
+    return true
+end
+
 # The text of the note of a node with a short form, or "".
 function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
-    elseif kind == NODE_ASSIGNMENT && is_update(node) || is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
+    elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)

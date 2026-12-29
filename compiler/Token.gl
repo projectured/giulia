@@ -70,12 +70,14 @@ end
 # 136 and 152, and `≠`, `≤` and `≥` have 226, 137 and 160, 164 or 165.
 function get_operator_size(lexer::Lexer, distance::Int)
     byte = peek(lexer, distance)
-    if byte == 195 && peek(lexer, distance + 1) == 183
-        return 2
-    elseif byte == 226 && peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152
-        return 3
-    elseif get_letter_sign(lexer.text, lexer.place + distance) != 0
-        return 3
+    if byte == 226
+        if peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152 || get_letter_sign(lexer.text, lexer.place + distance) != 0
+            return 3
+        end
+    elseif byte == 195
+        if peek(lexer, distance + 1) == 183
+            return 2
+        end
     elseif is_operator_byte(byte)
         return 1
     end
@@ -555,8 +557,8 @@ function read_operator!(lexer::Lexer)
         lexer.place = first + 1
     end
     start = lexer.place
-    letter_sign = get_letter_sign(lexer.text, start)
-    if letter_sign != 0
+    if peek(lexer, 0) == 226 && get_letter_sign(lexer.text, start) != 0
+        letter_sign = get_letter_sign(lexer.text, start)
         lexer.place = start + 3
         add_token!(lexer, kind, letter_sign, first, lexer.line)
         return
