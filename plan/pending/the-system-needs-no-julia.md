@@ -1130,8 +1130,11 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - **The cost of the 338 tests,** on one core of a busy machine: 83 s of processor time together, 0.24 s for each one. `MergeTest` needs 19 s, `ExplanationTest` 14 s and `LoadTest` 10 s.
   - **An edit of a random function,** 30 functions of the compiler and the server with a new local value, on the same core: the median is 3.6 s of processor time and 16 tests, the mean 11 s, and the largest one 40 s and 327 tests.
     So on 8 cores the largest edit needs about 5 s, which is calculated and not measured. This is the limit of the risk below. The tests that still come from Julia make it larger, so part 2 must measure it again and lower the cost of a test.
-  - **`ServerProgramTest` with both branches needs 861 G instructions** and 104 s on two cores, with a limit that was changed only for this measure. So it is over its limit of 650 G. The check and the machine code of the server are about 530 G of it.
-    The owner decides about the limit before the branch can land.
+  - **`ServerProgramTest` with both branches needs 861 G instructions** and 104 s on two cores, with a limit that was changed only for this measure. So it is over its limit of 650 G. The server with one test alone needs 535 G and 51 s, in two
+    runs with a difference below 1 %. So the 340 tests need about 326 G, thus 1 G for each one.
+  - **A split of this file does not help.** Each new file pays the 535 G again. Two files need about 700 G each, which is still over the limit, and three files about 645 G each and 1,930 G together. So a higher limit is the better way.
+    The proposal of the assistant is 1,200 G, which has room for about 340 more tests and needs about 160 s on two cores (calculated). The owner decides about it before the branch can land. In part 6, the script runs the tests in a store that has the
+    server already, and the limit goes away with the runner.
   - **The rule for a new test is in `CLAUDE.md` and in the testing guide.** Two exceptions are proposals of the assistant: a test of the start from a seed and a test of the runtime in C stay in Julia until part 6.
   - **Which files wait for other branches,** as the coordinator said on 2026-12-29. `ShowTest` and `ServerTest` wait for the branch `wrong-answers`, and `QueryTest` and `SmallMergeTest` for `compare-forms`. `MergeTest`, `LoadTest`, `SaveTest` and
     `StoreFormTest` waited for none, and the later branch `store-identifier` brings its new tests in Giulia.
