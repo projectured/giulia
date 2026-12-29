@@ -13,7 +13,7 @@
 #
 # The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia. The code has no marks for the
 # shadow stack of the processor, because `Task.c` goes from the stack of one task to that of another one. It has no tables for a walk of the stack, because
-# only a debugger or a profiler reads them, and they are a tenth of an executable.
+# only a debugger or a profiler reads them, and they are a tenth of an executable. The option `-fasynchronous-unwind-tables` gives them back.
 #
 # The version of the run process is the SHA-256 of the files of this folder, in the order of the bytes of their names, and of the options of cc. So two C
 # compilers give one version, and `giulia runtime-version` prints it. The version is a part of the key of a block and of the result of a test.

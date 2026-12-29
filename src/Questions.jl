@@ -117,6 +117,7 @@ function find_answered_slots!(questions::Questions, previous::Program)
         append!(slots, (program.names.texts[Compiler.get_constant_name(program, name)] for name in names if is_constant(name)))
     end
     empty!(program.answered)
+    empty!(program.asked)
     questions.listed = questions.known
     return slots
 end
@@ -238,8 +239,16 @@ function make_selected_name(select::String, type_slots)
     select == Compiler.VALUE_FIELD_SLOT && return make_found_name("", only(type_slots))
     startswith(select, Compiler.FIELD_SLOT_START) && return make_found_name(call, only(type_slots))
     keywords = Compiler.find_slot_byte(call, Int(';'))
-    types = find_selected_types(call, [chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots])
-    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join(types, ", "),
+    given_types = [chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots]
+    types = find_selected_types(call, given_types)
+    head = call[1:Compiler.find_slot_byte(call, Int('('))]
+    if endswith(head, "}(") && length(given_types) > length(types)
+        # The call can leave the type parameters of the type in its braces open, and the run knows them: `Dict{Symbol,Int}(` for `Dict{K,V}(`.
+        names = CompilerInJulia.make_names()
+        array = CompilerInJulia.get_number!(names, String(given_types[length(types)+1]))
+        head = string(names.texts[CompilerInJulia.get_element_type(names, array)], "(")
+    end
+    return string(Compiler.SELECTED_NAME_START, head, join(types, ", "),
                   keywords == 0 ? ")" : call[keywords:end])
 end
 

@@ -234,7 +234,7 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
   `WeakRef` names this box. In Julia, some of these values stay. So a weak reference is useful only for a value that can change, a text or an array.
 - **A shared page:** a correction of a `WeakRef` would write into 4 KB that a copy of the process shares. So the page of its value does not move, as for each
   other pointer there. A `WeakRef` that becomes empty writes into its page.
-- **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the store then keeps no result of the test
+- **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the result of the test can then be old
   ([runtime.md](runtime.md#the-run-of-a-test)).
 - **The fact "the same result each time"** is a no for a method that reads the value of a `WeakRef`, because the place of a search in the run decides what the read gives. It is unknown for a method
   with a use such as `item.value` of a value of an open type, which only can be a `WeakRef`, so this method can declare `same_result`. A run at the safety level 2 ends at such a read in a method that declares `same_result`

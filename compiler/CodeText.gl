@@ -9,6 +9,9 @@
 # does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
+# The nodes of the test for the place of a buffer in the `write` of a text or of a byte. They do not count, so a program copies these writes.
+const PLACE_TEST_SIZE = 10
+
 # The attributes of the code of a function and of a copy of it. The word `expressions` says that each call in the code belongs to an expression of the function,
 # which `ASK_CALL_NODES` gives. The other functions of a module have calls without an expression: a caller, a helper and the code of a made slot.
 const FUNCTION_ATTRIBUTES = " #0 \"expressions\" "
@@ -35,12 +38,15 @@ function compute_copy(program::Program, slot::Int)
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
+    if has_slot_start(program.names, slot, "language write(IOBuffer, ")
+        limit = limit + PLACE_TEST_SIZE
+    end
     if tree.kind != NODE_FUNCTION
         return ""
     elseif find_slot_name(program.names, slot) != 0 && count_nodes(tree) > limit
         # The check cuts the code for other names out of the tree, as that behind `name === :selection`.
         check_function(program, slot, tree)
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         end
     end
@@ -52,7 +58,7 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer = read_function_answer(program, text)
@@ -135,7 +141,7 @@ function compute_code(program::Program, slot::Int)
         return compute_selection_code(program, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
@@ -152,7 +158,7 @@ end
 # name gets copies of the small functions that it calls too: the caller writes only `object.name`. Return the text for LLVM, or "" when an answer is not known yet. The callers come after the copies, because a copy can call a slot that the first function only names.
 function finish_module!(writer::ModuleWriter)
     requires(length(writer.callers) == length(writer.slots))
-    provides(result -> result != "" || writer.program.needed != 0)
+    provides(result -> result != "" || writer.program.worker.needed != 0)
     program = writer.program
     called = Int[]                           # the places of the slots that the first function calls
     for place in 2:length(writer.slots)
@@ -167,7 +173,7 @@ function finish_module!(writer::ModuleWriter)
         place = called[index]
         slot = writer.slots[place]
         copy_text = ask(program, ASK_COPY, slot)
-        if program.needed != 0
+        if program.worker.needed != 0
             return ""
         elseif copy_text != ""
             answer = read_function_answer(program, copy_text)
@@ -208,7 +214,7 @@ function compute_traced_code(program::Program, slot::Int)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
@@ -220,7 +226,7 @@ function compute_traced_code(program::Program, slot::Int)
         return ""
     end
     checker = check_function(program, slot, tree)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer.code = write_function_code(checker, true)
@@ -242,7 +248,7 @@ function compute_call_nodes(program::Program, slot::Int)
         return ""
     end
     checker = check_function(program, slot, tree)
-    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
         return ""
     end
     bytes = UInt8[]

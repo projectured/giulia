@@ -200,7 +200,8 @@ end
 **This is fault 202** (the coordinator gave the number on 2026-12-27). It has a small effect, and `main` has it too. It is not repaired.
 
 **Fault 207: an instance without a backup can end by itself at the next request,** after a request that ended by its time limit. The test "a run that ends in the middle of a copy leaves no constant that the next run can change" of
-`test/ComputedConstantServerTest.jl` found it in 1 of 8 rounds, in a program without constants. The cause is not proved, and no small example repeats it each time. I did not run these rounds on `main`. It is not repaired.
+`test/ComputedConstantServerTest.jl` found it in 1 of 8 rounds, in a program without constants. The cause is not proved, and no small example repeats it each time. I did not run these rounds on `main`. The mark of the time limit repairs it
+([decision 291](../../documentation/design/architecture-decisions.md#291-the-time-limit-of-a-run-ends-it-at-a-check)): on 2026-12-29, 48 of 48 such requests went over their limit, and no instance ended. The test now also reads the values of the instance after the limit.
 
 **The check of rule 4 holds in each program:** each edit compiled only functions with another machine code and ran only tests whose record had a change. For 2,663 tests, the comparison can not decide if the record had one.
 

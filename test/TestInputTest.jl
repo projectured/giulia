@@ -105,13 +105,14 @@ function follow_steps(send, place)
     return steps
 end
 
+# The result of `test_outside` stays in each step, because only a name of its record or `--again-outside` makes it run again.
 const INPUT_STEPS = [
-    ("the program", 9, []), ("nothing", ["outside"], []), ("a function that no test uses", 1, []), ("the body of a task", 2, []),
-    ("other bytes of the same number", ["outside", "read", "status"], ["test_read()"]), ("another time of the file", ["outside", "status"], ["test_read()"]),
-    ("the old bytes", ["outside", "status"], []), ("one more file in a folder", ["list", "outside"], ["test_list()"]), ("the old names", ["outside"], []),
-    ("a file that did not exist", ["missing", "outside"], ["test_missing()"]), ("the file is gone", ["outside"], []),
-    ("another agent with equal files", ["folder", "outside", "status"], []), ("the files of another agent are other ones", ["outside"], []),
-    ("a longer file", ["outside", "read", "size", "status"], ["test_read()", "test_size()", "test_status()"])]
+    ("the program", 9, []), ("nothing", [], []), ("a function that no test uses", 0, []), ("the body of a task", 1, []),
+    ("other bytes of the same number", ["read", "status"], ["test_read()"]), ("another time of the file", ["status"], ["test_read()"]),
+    ("the old bytes", ["status"], []), ("one more file in a folder", ["list"], ["test_list()"]), ("the old names", [], []),
+    ("a file that did not exist", ["missing"], ["test_missing()"]), ("the file is gone", [], []),
+    ("another agent with equal files", ["folder", "status"], []), ("the files of another agent are other ones", [], []),
+    ("a longer file", ["read", "size", "status"], ["test_read()", "test_size()", "test_status()"])]
 
 @testset "a kept result holds as long as each file that the test asked about gives the same answer" begin
     # The command `giulia` sends the folder of the agent to both servers.
@@ -130,16 +131,17 @@ const INPUT_STEPS = [
             ran(folder) = first(read_json_value(cd(() -> ask("test", "main"), joinpath(place, folder))))["ran"]
             # A collect keeps the results that hold for the agent that asks for it.
             cd(() -> ask("collect"), joinpath(place, "first"))
-            @test ran("first") == ["test_outside()"]
-            @test ran("second") != ["test_outside()"] && ran("second") == ["test_outside()"]
+            @test ran("first") == []
+            @test ran("second") != [] && ran("second") == []
             # The agent can delete its folder while it works there. A relative path then starts at `/`.
             gone = mkdir(joinpath(place, "gone"))
-            answer = cd(gone) do
+            answers = cd(gone) do
                 rm(gone)
-                ask("test", "main")
+                [ask("test", "main"), ask("test", "main", "--again-outside")]
             end
-            @test sort!([problem["test"] for problem in first(read_json_value(answer))["problems"]]) ==
-                  ["test_list()", "test_outside()", "test_read()", "test_size()", "test_status()"]
+            get_problems(answer) = sort!([problem["test"] for problem in first(read_json_value(answer))["problems"]])
+            @test get_problems(answers[1]) == ["test_list()", "test_read()", "test_size()", "test_status()"]
+            @test get_problems(answers[2]) == ["test_outside()"]
             # A file that changes during the test: the result has both answers, so it holds for no later request.
             write(joinpath(place, "first", "person.json"), "{}")
             text = "function test_change()\n text = read_person()\n mktempdir()\n while read_person() == text\n end\n return true\nend\n"

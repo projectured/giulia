@@ -93,7 +93,7 @@ static char *allocate_without_search(char **table, int64_t size) {
     }
     char *value = run->next;
     run->next += size;
-    run->end = memory.values_between_searches ? run->next : memory.room_end;
+    run->end = get_end_for_code(run);
     return value;
 }
 

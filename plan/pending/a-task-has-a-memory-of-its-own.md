@@ -736,6 +736,33 @@ Fault 262 is the reason: a request that came to its time limit in the middle of 
 
 What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`, and a library cannot load with a variable that nothing defines. So the mark stands in `Machine.c`. An endless loop with an almost empty body loses the mark often, because the check is most of its work.
 
+**Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The table now also stays in order when a run ends at any instruction, so this case is repaired too ([NearRowTest.jl](../../test/NearRowTest.jl)).
+
+### 11.16 The joined land
+
+The owner approved on 2026-12-28 that the search on many threads, the search that reads only the shared pages and the mark of the time limit land together with
+[the store without an order of the work](../../documentation/design/architecture-decisions.md#290-the-store-does-not-depend-on-the-order-of-the-work): *"I approve joined land"*.
+
+- [x] **The merge** with the macros, the kept results of the tests, the lists and the log, and one seed that stays equal in two rounds.
+- [x] **No tables for a walk of the stack.** The threads need more of the C library, so each executable had 3 to 5 % more bytes. The tables of the C compiler for a debugger had about 10 % of the bytes, and no part of Giulia reads them. The owner chose on 2026-12-29 to leave them out: *"yes, leave the tables out in this
+  joined land"*. [The debugging guide](../../documentation/guide/debugging-guide.md) has the option that gives them back.
+- [x] **The rows of a build.** With the merge, a build without an edit needed 1.8 to 2.4 % more instructions, because it gave a place to all its answers. Now it looks for its new records and sorts only these.
+- [x] **The exact measures,** one run against the records of `main`: no loss over 2 %.
+
+  | | `main` | this land |
+  | --- | --- | --- |
+  | the smallest executable | 352,347 bytes | 331,867 bytes |
+  | the same with `--small` | 311,387 bytes | 286,811 bytes |
+  | `giulia` | 918,944 bytes | 851,528 bytes |
+  | an edit of an older program beside 20 edits, to its results | 163.0 M instructions | 155.9 M instructions |
+  | a build after an edit of one function | 1,275.5 M instructions | 1,284.3 M instructions |
+  | a build without an edit | 1,178.3 M instructions | 1,186.3 M instructions |
+
+- [x] **The near test files:** 14 files are green. The first run of `NewServerTest` in a new folder goes over the limit of a file also on `main` (105 %), because Julia compiles the code of the test then. The second run needs 76 % of the limit, and 70 % on `main`: the test of the option for the threads is new.
+- [x] **The comparison `proof` with and without helpers.** Some rounds needed 132 to 152 s with helpers and 110 to 120 s with one thread, so the helpers looked slow. But `giulia` uses 2 % of the processor time of a round, and the slow rounds had other cores. With the cores exchanged, the mean of two rounds is
+  116.6 s with helpers and 116.1 s with one thread.
+- [ ] **The word of the owner** about the change of the build rows, and the flag of the coordinator.
+
 **Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The branch `selection-rows` repairs this case too.
 
 ## 12. Step 2 in detail: the open arena on one thread

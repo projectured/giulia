@@ -4,6 +4,8 @@
 const SEED_CODE_FILE = "code"
 const SEED_TABLE_FILE = "table"
 const SEED_SOURCE_FILE = "source"            # the last file that a seed gets, so a folder with a source has the other two
+const SEED_SLOTS_FILE = "slots"              # only a seed with the tables of its calls has it: what `giulia profile` needs to read the samples of the server
+const TABLES_OPTION = "--profile"
 const SERVER_BRANCH = "server"
 const SERVER_FOLDER = "server"               # in the folder of the store
 const SERVER_GROUPS_FILE = "server/groups"   # in the folder of the program `giulia`: the files of the server, in their order
@@ -23,11 +25,12 @@ struct SeedSource
     part_lines::Vector{String}
 end
 
-# The three files of a seed. `fault` is the reason when the code could not be made.
+# The three files of a seed, and the file `slots` or "". `fault` is the reason when the code could not be made.
 struct Seed
     code::String
     table::String
     source::SeedSource
+    slots::String
     fault::String
 end
 
@@ -94,8 +97,9 @@ struct CodeImage
     fault::String
 end
 
-# The code of the functions in some slots, which must have each slot that they call, and of the code that calls a function of each signature, for a target.
-function make_code_image(program::Program, reached::Vector{Int}, signatures::Vector{String}, target::CodeTarget)
+# The code of the functions in some slots, which must have each slot that they call, and of the code that calls a function of each signature, for a target. With `has_tables`, each block has the
+# table of its calls behind it, as in the store.
+function make_code_image(program::Program, reached::Vector{Int}, signatures::Vector{String}, target::CodeTarget, has_tables::Bool)
     store = program.store.store
     use = use_code_for!(program, ASK_DIRECT_CODE, reached, signatures, target)
     if use.fault != ""
@@ -119,12 +123,12 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
         if index != 0
             push!(numbers, number)
             push!(stored_places, use.places[index])
-            push!(offsets, add_block!(code, file, use.places[index]))
+            push!(offsets, add_block!(store, code, file, use.places[index], has_tables))
         end
     end
     callers = Int[]
     for index in 1:length(use.callers)
-        push!(callers, add_block!(code, file, use.callers[index]))
+        push!(callers, add_block!(store, code, file, use.callers[index], has_tables))
         push!(stored_places, use.callers[index])
     end
     return CodeImage(code, use.numbers, numbers, offsets, callers, stored_places, use.file, largest, use.compiled, "")
@@ -140,35 +144,47 @@ function find_code_file(store::Store, number::Int)
     error("the request does not hold the code file")
 end
 
-# Put the block at a place of a code file at the end of some code, at a place that a block can have. The code gets no other part of the block. Return the place.
-function add_block!(code::Vector{UInt8}, file::Int, place::Int)
-    offset = BLOCK_ALIGNMENT * div(length(code) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
-    while length(code) < offset
+# Put the block at a place of a code file at the end of some code, at a place that a block can have. The code gets no other part of the block without `has_table`. With it, the size of the code stands
+# before the block, and the table of its calls behind it. Return the place.
+function add_block!(store::Store, code::Vector{UInt8}, file::Int, place::Int, has_table::Bool)
+    size = read_number(read_at(file, place - BLOCK_START_SIZE, 4), 0, 4)
+    start_size = 0
+    if has_table
+        start_size = BLOCK_START_SIZE
+    end
+    offset = BLOCK_ALIGNMENT * div(length(code) + start_size + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
+    while length(code) < offset - start_size
         push!(code, UInt8(0))
     end
-    append_bytes!(code, read_at(file, place, read_number(read_at(file, place - BLOCK_START_SIZE, 4), 0, 4)))
+    if has_table
+        append_word!(code, size)             # the upper half is the size of the sizes of the frames, which this code does not have
+    end
+    append_bytes!(code, read_at(file, place, size))
+    if has_table
+        append_bytes!(code, read_call_table(store, file, place))
+    end
     return offset
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the seed
 
-# The seed of the program of a branch: the server that `make_state()` and `advance` of the program are.
-function make_seed(bound::BoundProgram)
+# The seed of the program of a branch: the server that `make_state()` and `advance` of the program are. With `has_tables`, a profile can read the calls of its code.
+function make_seed(bound::BoundProgram, has_tables::Bool)
     program = bound.program
     store = program.store.store
     entries = find_run_entries(bound, "")
     if entries.reason != ""
-        return Seed("", "", SeedSource("", "", "", String[]), show_names(bound, entries.reason))
+        return Seed("", "", SeedSource("", "", "", String[]), "", show_names(bound, entries.reason))
     end
     faults = list_faults(bound)
     if length(faults) > 0
-        return Seed("", "", SeedSource("", "", "", String[]), describe_faults(bound, "the program has errors", faults))
+        return Seed("", "", SeedSource("", "", "", String[]), "", describe_faults(bound, "the program has errors", faults))
     end
     state_type = entries.state_type
     reached = find_reached_slots(program, ASK_DIRECT_CODE, [entries.first_slot, entries.advance_slot])
-    image = make_code_image(program, reached, [combine_texts([state_type, "\n", state_type]), state_type], get_general_target(store))
+    image = make_code_image(program, reached, [combine_texts([state_type, "\n", state_type]), state_type], get_general_target(store), has_tables)
     if image.fault != ""
-        return Seed("", "", SeedSource("", "", "", String[]), image.fault)
+        return Seed("", "", SeedSource("", "", "", String[]), "", image.fault)
     end
     parts = make_number_map()
     part_count = 0
@@ -204,7 +220,22 @@ function make_seed(bound::BoundProgram)
     # The server prints for the person itself, so it gets the names that the program shows. They have no long number of a thing either.
     append_slot_names!(table, make_shown_names(bound, reached, image.slot_numbers))
     source = SeedSource(compute_text_sha256(show_program(bound, false)), compute_maker_hash(), compute_blocks_hash(bound), part_lines)
-    return Seed(make_text(image.code), make_text(table), source, "")
+    slots = ""
+    if has_tables
+        slots = write_seed_slots(bound, source, reached, image.slot_numbers)
+    end
+    return Seed(make_text(image.code), make_text(table), source, slots, "")
+end
+
+# The text of the file `slots`: the number of the program, its hash, and then a line for each function with its number in the program table and its name in the store.
+function write_seed_slots(bound::BoundProgram, source::SeedSource, reached::Vector{Int}, slot_numbers::Vector{Int})
+    texts = [make_number_text(bound.program.store.program), "\n", source.program, "\n"]
+    for index in 1:length(reached)
+        for text in [make_number_text(slot_numbers[index]), "\t", get_text(bound.program.names, reached[index]), "\n"]
+            push!(texts, text)
+        end
+    end
+    return combine_texts(texts)
 end
 
 # A line, and then the errors of some definitions, one on each line.
@@ -256,13 +287,16 @@ function find_group_by_name(bound::BoundProgram, name::String)
     return 0
 end
 
-# Write the three files of a seed into a folder. A server that runs from the folder keeps the old files.
+# Write the files of a seed into a folder. A server that runs from the folder keeps the old files.
 function write_seed(seed::Seed, folder::String)
     if !make_folders(folder)
         error(combine_texts(["can not make the folder ", folder, ": ", describe_error()]))
     end
     write_seed_file(folder, SEED_CODE_FILE, seed.code)
     write_seed_file(folder, SEED_TABLE_FILE, seed.table)
+    if seed.slots != ""
+        write_seed_file(folder, SEED_SLOTS_FILE, seed.slots)
+    end
     write_seed_file(folder, SEED_SOURCE_FILE, write_seed_source(seed.source))
 end
 
@@ -291,7 +325,7 @@ end
 
 function read_seed(folder::String)
     return Seed(read_file(combine_texts([folder, "/", SEED_CODE_FILE])), read_file(combine_texts([folder, "/", SEED_TABLE_FILE])),
-                read_seed_source(read_file(combine_texts([folder, "/", SEED_SOURCE_FILE]))), "")
+                read_seed_source(read_file(combine_texts([folder, "/", SEED_SOURCE_FILE]))), "", "")
 end
 
 # The number of the entries of the table of a seed: the second word of its head.
@@ -304,9 +338,9 @@ function count_seed_entries(seed::Seed)
 end
 
 # `giulia write-seed`.
-function answer_write_seed(store::Store, branch::String, folder::String)
+function answer_write_seed(store::Store, branch::String, folder::String, has_tables::Bool)
     number = get_branch_program(store, branch)
-    seed = make_seed(open_program(store, number))
+    seed = make_seed(open_program(store, number), has_tables)
     if seed.fault != ""
         refuse_request(store, seed.fault)
     end
@@ -371,7 +405,7 @@ function make_server_of_clone(compiler::Int, answer::Int)
         if is_empty
             write_text(2, combine_texts(["The branch ", SERVER_BRANCH, " was empty. It has the files of ", get_text_part(clone, 1, ncodeunits(clone) - 1), " now.\n"]))
         end
-        write_server_seed(make_seed(open_program(store, number)), folder)
+        write_server_seed(make_seed(open_program(store, number), false), folder)
         return START_AGAIN
     end
     if find_branch(store, SERVER_BRANCH) == 0
@@ -385,7 +419,7 @@ function make_server_of_clone(compiler::Int, answer::Int)
     if own.source.maker == compute_maker_hash()
         return 0
     end
-    seed = make_seed(bound)
+    seed = make_seed(bound, false)
     if has_same_code(seed, own)
         write_server_seed(seed, folder)
         return 0
@@ -464,9 +498,9 @@ function get_program_folder()
     return get_text_part(path, 1, last)
 end
 
-# Give a new branch, or one with an empty program, the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its
-# path as its name. One write stores the whole program and gives it to the branch, so a request that ends early leaves no part of it. Return the number of the
-# program that the branch has then, which another request can have made.
+# Give a branch the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its path as its name. A branch that has
+# these files already stays as it is. One write stores the whole program and gives it to the branch, so a request that ends early leaves no part of it. Return the
+# number of the program that the branch has then, which another request can have made.
 function set_branch_from_files!(store::Store, branch::String, folder::String, groups_file::String)::Int
     texts = String[]
     for name in split_lines(read_file(combine_texts([folder, groups_file])))
@@ -487,11 +521,16 @@ function set_branch_from_files!(store::Store, branch::String, folder::String, gr
         end
         last_number = find_last_short_number(store)
         bound = open_loaded_program(store, known)
-        start_edit!(bound, draw_edit_seed(store), last_number)
+        # Each store makes the same program from the same files, so a merge of two stores finds the same things.
+        start_edit!(bound, compute_text_hash(branch), last_number)
+        bound.number_source = branch
         make_edit!(bound, command)
         finish_edit!(bound)
         check_edit(bound)
         changes = list_changes(bound)
+        if known != 0 && length(changes) == 0
+            return known
+        end
         start_writing!(store)
         state = find_branch_state(store, branch)
         if state.program == known && is_program_current(bound)

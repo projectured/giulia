@@ -157,9 +157,9 @@ this program, and reads from the store only what the holder does not have.
   the types have that the run can make (`ask_run_names!`), because the names of their fields depend on them. The answers of the compiler for this stay
   in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
   the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
-  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
+  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
-  also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
+  also the tests with a kept result, and with `--again-outside` only those whose kept result can be old. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
   writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
 
 ## The commands that need more than one request
@@ -360,7 +360,9 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
+| `GIULIA_PROFILE`, `GIULIA_MEMORY_PROFILE` | none | the whole path of a new folder for the samples of the time or of the memory of a server from `write-seed --profile` ([profile.md](../runtime/profile.md#the-profile-of-the-server)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
+| `GIULIA_ORDER_SEED` | 0 | for the tests: a number above 0 mixes the order in which a request finds its answers. The answers and the store stay the same ([store.md](store.md)). |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
 | `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
 
@@ -375,6 +377,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
 | [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [StateOrder.gl](../../../server/StateOrder.gl) | the order in which a check writes its states |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the sizes of its frames for an executable; the machine code of the functions of a program in the code file |

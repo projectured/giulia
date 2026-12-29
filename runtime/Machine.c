@@ -49,10 +49,14 @@ static void clear_fault(void) {
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
-// The name of the type with a number, or "" in a process that does not have it.
+static void record_slot_name(char **table, int64_t slot, const Text *text);
+
+// The name of the type with a number, or "" in a process that does not have it. The name is for a text of the run, so it goes into the record of a test.
 static const char *name_type(char **table, int64_t type) {
     Text *const *names = get_machine(table)->names;
-    return names && names[type] ? names[type]->bytes : "";
+    if (!names || !names[type]) return "";
+    record_slot_name(table, type, names[type]);
+    return names[type]->bytes;
 }
 
 // The float with the bits `bits`.
@@ -74,6 +78,8 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
+// In a profile of the memory, `sample_value`; else NULL. It comes after each place where `end` of the machine becomes the end of the room, and after bytes that count without a call of the machine.
+static void (*follow_taken_bytes)(char **table);
 static int64_t count_memory(char **table);
 static void start_arena_block(char **table, int64_t limit);
 static void start_beside_block(char **table, const char *owner);
@@ -809,7 +815,11 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
                                "the count of a new array is negative or too large"));
         break;
     case FAULT_UNDEFINED:
-        if (first > 0) write_undefined_text(table, first, get_machine(table)->names[second]->bytes, get_machine(table)->names[second]->count);
+        if (first > 0) {
+            const Text *name = get_machine(table)->names[second];
+            record_slot_name(table, second, name);
+            write_undefined_text(table, first, name->bytes, name->count);
+        }
         else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
@@ -845,13 +855,12 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
     case FAULT_TYPE: {
-        Text *const *names = get_machine(table)->names;
-        const Text *type = names && second > 0 ? names[second] : NULL;
+        const char *type = second > 0 ? name_type(table, second) : "";
         if (second < 0)
             snprintf(fault_text, sizeof fault_text, "non-boolean (%s) used in boolean context", get_type_name(table, first));
         else
             snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
-                     type ? type->bytes : "of an unknown type");
+                     *type ? type : "of an unknown type");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
         break;
@@ -1321,6 +1330,7 @@ static void grow_array(char **table, Array *array, int64_t size) {
     allocate_memory(table, added);
     set_room(array, room);
     machine->touched_values->uncounted -= ELEMENTS_START + old;
+    if (follow_taken_bytes) follow_taken_bytes(table);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
@@ -2271,6 +2281,8 @@ struct TypeReads {
 static TypeReads selection_reads;       // of the selection that the process makes now; empty in a run whose program never changes, where no type gets another description
 static bool is_program_fixed(void);
 
+// The time limit can end a run between two instructions of C code, and the process of a program continues with the next step. So a room is written after the memory that has it, and the
+// count of the keys before the row that uses them. An end between the two leaves memory that no row uses, or rows that a call selects again.
 static Selection *selections;
 static int64_t selection_room;          // a power of 2
 static int64_t selection_count;
@@ -2289,8 +2301,10 @@ void record_selections(int64_t *record, int64_t size) {
 // The place for the key of a call, after the keys of the rows. A new row keeps it there, so a call that finds its row copies nothing.
 static int64_t *make_key_room(int64_t count) {
     if (selection_keys_count + count > selection_keys_room) {
-        selection_keys_room = 2 * (selection_keys_count + count) + 16;
-        selection_keys = reallocate(selection_keys, selection_keys_room * sizeof *selection_keys);
+        int64_t room = 2 * (selection_keys_count + count) + 16;
+        selection_keys = reallocate(selection_keys, room * sizeof *selection_keys);
+        __atomic_signal_fence(__ATOMIC_SEQ_CST);
+        selection_keys_room = room;
     }
     return selection_keys + selection_keys_count;
 }
@@ -2328,22 +2342,89 @@ static Selection *find_selection_row(char **table, const int64_t *methods, const
     return &selections[index];
 }
 
-static Selection *find_empty_row(const int64_t *methods, const int64_t *key, int64_t count) {
-    uint64_t index = hash_selection(methods, key, count) & (selection_room - 1);
-    while (selections[index].methods) index = (index + 1) & (selection_room - 1);
-    return &selections[index];
+// The near rows: a small table before the table of selections, with the rows that the run used last. The key of a near row has the numbers of the slot and of the types, and not the
+// addresses behind them, so a call that finds its row there reads no name, no description and no block of methods. Each row has one place, and a new row takes the place of an old one.
+// Such a row says nothing about the descriptions that its selection read. So the near rows hold only for the program table of the run, and each new run, entry and name empties them.
+// A traced run has two tables with other code for the same slots, and none of them is that of the run, so it uses only the table of selections.
+typedef struct {
+    uint64_t place, others;             // the use, the slot and the first type; and the other types or the address of the name. No slot is 0, so the `place` of an empty row is 0
+} NearKey;
+typedef struct {
+    NearKey key;
+    int64_t entry;
+    const int64_t *selected;
+} NearRow;
+enum NearUse { NEAR_SELECT, NEAR_FIELD, NEAR_CALLED_FIELD, NEAR_PROPERTY, NEAR_NEW_PROPERTY };
+enum { NEAR_NUMBER_BITS = 25 };         // the bits of the number of a slot or of a type that the run made
+_Static_assert(SLOT_LIMIT + MADE_TYPE_LIMIT < 1 << NEAR_NUMBER_BITS, "a number needs more bits in a near row");
+// The near rows lie behind the table of selections in the same memory and grow with it, so a program with few rows writes into few pages.
+enum { FIRST_ROOM_BITS = 6, LAST_NEAR_BITS = 10 };      // the first room of the table of selections and the largest number of near rows are 2 to these powers
+static NearRow no_near_rows[2];         // of a process whose table of selections is empty
+static NearRow *near_rows = no_near_rows;
+static int near_shift = 63;             // only the highest bits of a hash depend on each bit of the key, so they give the place
+static bool has_near_rows;
+static char **near_table;               // the program table of the run, or NULL
+
+static NearKey make_near_key(enum NearUse use, int64_t slot, int64_t type, uint64_t others) {
+    return (NearKey){(uint64_t)use << 2 * NEAR_NUMBER_BITS | (uint64_t)type << NEAR_NUMBER_BITS | (uint64_t)slot, others};
 }
 
-static void grow_selections(void) {
+// The key of a call with at most three types, or an empty key. A type that is a value has no number, so it fits only in the last place of a call with one or two types.
+static NearKey make_near_select_key(int64_t methods_slot, const int64_t *types, int64_t count) {
+    if (count == 1) return make_near_key(NEAR_SELECT, methods_slot, 0, types[0]);
+    if (count == 2 && types[0] >> NEAR_NUMBER_BITS == 0) return make_near_key(NEAR_SELECT, methods_slot, types[0], types[1]);
+    if (count == 3 && (types[0] | types[1] | types[2]) >> NEAR_NUMBER_BITS == 0)
+        return make_near_key(NEAR_SELECT, methods_slot, types[0], (uint64_t)types[1] << 32 | (uint64_t)types[2]);
+    return (NearKey){0, 0};
+}
+
+static inline NearRow *get_near_place(NearKey key) {
+    uint64_t hash = (key.place ^ (key.others << 32 | key.others >> 32)) * 0x9E3779B97F4A7C15u;
+    return &near_rows[hash >> near_shift];
+}
+
+static inline const NearRow *find_near_row(char **table, NearKey key) {
+    const NearRow *row = get_near_place(key);
+    return row->key.place == key.place && row->key.others == key.others && table == near_table ? row : NULL;
+}
+
+// The time limit can end the run at each instruction here, and the process of a program continues with the next step. So the mark that there are rows comes first.
+static RARE void write_near_row(char **table, NearKey key, int64_t entry, const int64_t *selected) {
+    if (!key.place || table != near_table) return;
+    has_near_rows = true;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    *get_near_place(key) = (NearRow){key, entry, selected};
+}
+
+RARE void clear_near_rows(void) {
+    if (has_near_rows) memset(near_rows, 0, sizeof *near_rows << (64 - near_shift));
+    has_near_rows = false;
+}
+
+static Selection *find_empty_row(Selection *table, int64_t room, const int64_t *methods, const int64_t *key, int64_t count) {
+    uint64_t index = hash_selection(methods, key, count) & (room - 1);
+    while (table[index].methods) index = (index + 1) & (room - 1);
+    return &table[index];
+}
+
+static RARE void grow_selections(void) {
     Selection *old = selections;
-    int64_t old_room = selection_room;
-    selection_room = old_room ? 2 * old_room : 64;
-    selections = reallocate(NULL, selection_room * sizeof *selections);
-    memset(selections, 0, selection_room * sizeof *selections);
+    int64_t old_room = selection_room, room = old_room ? 2 * old_room : 1 << FIRST_ROOM_BITS;
+    int shift = __builtin_clzll(room) + 1;
+    if (shift < 64 - LAST_NEAR_BITS) shift = 64 - LAST_NEAR_BITS;
+    Selection *table = allocate(1, room * sizeof *table + (sizeof *near_rows << (64 - shift)));
     for (int64_t index = 0; index < old_room; index++) {
         if (!old[index].methods) continue;
-        *find_empty_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
+        *find_empty_row(table, room, old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
     }
+    near_shift = 63;                    // the two first places are there in each room
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    near_rows = (NearRow *)(table + room);
+    selections = table;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    near_shift = shift;
+    selection_room = room;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
     free(old);
 }
 
@@ -2591,8 +2672,6 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
-static void record_slot_name(char **table, int64_t slot, const Text *text);
-
 // Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
 // name of the function decides this, so the names of the call go into the record of a test, also for another function.
 static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
@@ -2795,51 +2874,54 @@ static void append_record_row(char **table, int64_t select_slot, const int64_t *
     selection_record[0] = used + 2 + count;
 }
 
-// A symbol with another character than a letter, a digit, `_` and `!` can have a text that no slot can hold.
+// Whether the name of a type can have a symbol in its braces, by the same rule as `can_be_symbol_part` in `compiler/Type.gl`. The record leaves a very long one out too.
 enum { LONGEST_SYMBOL_NAME = 1 << 10 };
 
-static bool has_plain_name(const Text *symbol) {
-    if (symbol->count == 0 || symbol->count > LONGEST_SYMBOL_NAME) return false;
+static bool can_be_in_braces(const Text *symbol) {
+    if (symbol->count > LONGEST_SYMBOL_NAME) return false;
     for (int64_t index = 0; index < symbol->count; index++) {
         unsigned char byte = symbol->bytes[index];
-        if (!isalnum(byte) && byte != '_' && byte != '!' && byte < 128) return false;
+        if (byte < 32 || byte == 127 || strchr("{},\"\\$", byte)) return false;
     }
     return true;
 }
 
 static bool has_unnamed;
 
-// Whether a test selected a method by a symbol that its record can not name. The test then runs at each request.
-bool has_unnamed_selection(void) { return has_unnamed; }
+// Whether the result of a test depends on something that its record can not name: a symbol by which it selected a method, or that no text of the program names a type. The test then
+// runs at each request.
+bool has_unnamed_need(void) { return has_unnamed; }
 
-// Adds the types of a selection to the record of a test. A row has a word for each type. A `Val` with a symbol has more: the word has the count of the bytes in the place of the
-// address, and the bytes follow. The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
+// Writes the words of a type in the record of a test. A type has one word, and a type that the run made has the number that its own row gives (`record_made_types`). A `Val` with
+// a symbol has more: the word has the count of the bytes in the place of the address, and the bytes follow. Returns the count of the words, or 0 for a symbol that the record can not name. `words` can be NULL.
+static int64_t write_type_words(int64_t *words, int64_t type) {
+    if (words) words[0] = type;
+    if (!is_part_value(type) || get_val_kind(type) != VAL_SYMBOL) return 1;
+    const Text *symbol = (const Text *)get_val_word(type);
+    if (!can_be_in_braces(symbol)) return 0;
+    int64_t count = (symbol->count + 7) / 8;
+    if (words) {
+        words[count] = 0;
+        words[0] = make_val_word(VAL_SYMBOL, symbol->count);
+        memcpy(words + 1, symbol->bytes, symbol->count);
+    }
+    return 1 + count;
+}
+
+// Adds the types of a selection to the record of a test.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
     int64_t size = 0;
     for (int64_t index = 0; index < count; index++) {
-        size++;
-        if (!is_part_value(types[index])) {
-            if ((uint32_t)types[index] > SLOT_LIMIT) return;
-        } else if (get_val_kind(types[index]) == VAL_SYMBOL) {
-            const Text *symbol = (const Text *)get_val_word(types[index]);
-            if (!has_plain_name(symbol)) {
-                has_unnamed = true;
-                return;
-            }
-            size += (symbol->count + 7) / 8;
+        int64_t added = write_type_words(NULL, types[index]);
+        if (added == 0) {
+            has_unnamed = true;
+            return;
         }
+        size += added;
     }
     if (size > selection_record_size) stop_full_record(table);
     int64_t words[size + 1], place = 0;
-    for (int64_t index = 0; index < count; index++) {
-        words[place++] = types[index];
-        if (!is_part_value(types[index]) || get_val_kind(types[index]) != VAL_SYMBOL) continue;
-        const Text *symbol = (const Text *)get_val_word(types[index]);
-        words[place - 1] = make_val_word(VAL_SYMBOL, symbol->count);
-        words[place + (symbol->count - 1) / 8] = 0;
-        memcpy(words + place, symbol->bytes, symbol->count);
-        place += (symbol->count + 7) / 8;
-    }
+    for (int64_t index = 0; index < count; index++) place += write_type_words(words + place, types[index]);
     append_record_row(table, select_slot, words, size);
 }
 
@@ -3112,31 +3194,37 @@ static int64_t compute_open_object_id(char **table, char *value) {
 }
 
 // A new code file can put another block at the address of an old one, so its program starts with an empty table of selections.
-void clear_selections(void) {
+RARE void clear_selections(void) {
     free(selections);
     free(selection_keys);
     selections = NULL;
     selection_keys = NULL;
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
+    near_rows = no_near_rows;
+    near_shift = 63;
 }
 
 // Puts a new row into the table, which grows when it is three quarters full, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
-static Selection *add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const int64_t *selected, const TypeReads *reads) {
+static RARE Selection *add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const int64_t *selected, const TypeReads *reads) {
     int64_t read_count = reads ? reads->count : 0;
     const int64_t *key = make_key_room(count + 2 * read_count);
     if (read_count) memcpy(selection_keys + selection_keys_count + count, reads->items, 2 * read_count * sizeof *reads->items);
     if (4 * (selection_count + 1) > 3 * selection_room) grow_selections();
     if (selection_keys_count > UINT32_MAX || count > UINT16_MAX || read_count > UINT16_MAX) fail("the table of selections has too many keys");
-    Selection *row = find_empty_row(methods, key, count);
-    *row = (Selection){.methods = methods, .entry = entry, .selected = selected, .key_place = (uint32_t)selection_keys_count, .count = (uint16_t)count, .read_count = (uint16_t)read_count};
+    Selection *row = find_empty_row(selections, selection_room, methods, key, count);
+    uint32_t place = (uint32_t)selection_keys_count;
     selection_keys_count += count + 2 * read_count;
     selection_count++;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    *row = (Selection){.entry = entry, .selected = selected, .key_place = place, .count = (uint16_t)count, .read_count = (uint16_t)read_count};
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    row->methods = methods;             // a row without it is empty
     return row;
 }
 
 // Puts the slot whose name is in a text of a test into the record, one time, as its row without types: a type, a method in a list of calls, or a block of methods.
 // So a kept result of the test goes when a thing in the name gets another name. The row in the table has the address of the name as its methods. A type that the
-// run made has no slot, and its test runs at each request.
+// run made has no slot, and the row that says what it is stands for its name too.
 static void record_slot_name(char **table, int64_t slot, const Text *text) {
     if (!selection_record || slot > SLOT_LIMIT) return;
     const int64_t *name = (const int64_t *)text;
@@ -3147,7 +3235,7 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
     add_selection_row(name, 1, 0, NULL, NULL);
 }
 
-static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
+void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
 static const int64_t *get_kept_types(const int64_t *selected);
@@ -3211,11 +3299,11 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 
-// The entry of the method that wins for the types of the values of a call. The code of a method with type parameters reads the types that the selection found for them
-// before it does something else.
-static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+// Selects the method of `select_method` with the table of selections. When no method wins, the result is the function that throws the reason, or NULL when the language computes the call.
+static RARE char *select_other_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, NearKey key) {
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
     if (row->entry > 0) {
+        write_near_row(table, key, row->entry, row->selected);
         get_machine(table)->selected_types = row->selected;
         return table[row->entry];
     }
@@ -3225,6 +3313,16 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
     read_type_values(table, methods, types, count, found);
     if (row->entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
+}
+
+// The entry of the method that wins for the types of the values of a call. The code of a method with type parameters reads the types that the selection found for them
+// before it does something else.
+static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    NearKey key = make_near_select_key(methods_slot, types, count);
+    const NearRow *near = key.place ? find_near_row(table, key) : NULL;
+    if (!near) return select_other_method(table, select_slot, methods_slot, types, count, key);
+    get_machine(table)->selected_types = near->selected;
+    return table[near->entry];
 }
 
 // Without a winner, `hasmethod` gives false, as in Julia.
@@ -3330,22 +3428,32 @@ _Noreturn static RARE void stop_search(char **table, const char *value, int64_t 
     stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
 }
 
-// The entry of the field in the value, as `find_field_entry` gives it.
-static int64_t find_used_entry(char **table, int64_t slot, const char *value) {
+// Looks for the field of `find_used_entry` in the table of selections, and adds a row for a new one.
+static RARE int64_t find_used_row(char **table, int64_t slot, int64_t type, NearKey near_key) {
     const Machine *machine = get_machine(table);
-    int64_t type = get_type(value);
     const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
     if (!name || !fields) fail("the process does not have the names of the fields");
     int64_t *key = make_key_room(2);
     key[0] = slot;
     key[1] = (int64_t)table[type];
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 2) : NULL;
-    if (row && row->methods) return row->entry;
+    if (row && row->methods) {
+        write_near_row(table, near_key, row->entry, NULL);
+        return row->entry;
+    }
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t entry = refuse_variable(description, find_field_entry(description, fields, name));
     if (selection_record) add_to_record(table, slot, &type, 1);
     add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
     return entry;
+}
+
+// The entry of the field in the value, as `find_field_entry` gives it.
+static __attribute__((noinline)) int64_t find_used_entry(char **table, int64_t slot, const char *value) {
+    int64_t type = get_type(value);
+    NearKey key = make_near_key(NEAR_FIELD, slot, type, 0);
+    const NearRow *near = find_near_row(table, key);
+    return near ? near->entry : find_used_row(table, slot, type, key);
 }
 
 // The offset of the field in the value, and the type of the field after it.
@@ -3592,15 +3700,15 @@ static void check_julia_fields(char **table, int64_t type, const Text *fields) {
 
 // Adds a name that is a value to the record of a test. No field has a name with a line end, so such a name needs no row.
 static void record_field_name(char **table, int64_t slot, int64_t type, const Text *name) {
-    if (type > SLOT_LIMIT || memchr(name->bytes, '\n', name->count)) return;
+    if (memchr(name->bytes, '\n', name->count)) return;
     if (name->count > LONGEST_FIELD_NAME) stop_full_record(table);
     int64_t words[2 + LONGEST_FIELD_NAME / 8 + 1] = {type, name->count};
     memcpy(words + 2, name->bytes, name->count);
     append_record_row(table, slot, words, 2 + (name->count + 7) / 8);
 }
 
-// The entry of a name in a type, as `find_field_entry` gives it. `symbol` is NULL when the slot has the name.
-static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const Text *symbol) {
+// Looks for the name of `find_called_entry` in the table of selections, and adds a row for a new one.
+static RARE int64_t find_called_row(char **table, int64_t slot, int64_t type, const Text *symbol, NearKey near_key) {
     const Text *name = symbol ? symbol : get_machine(table)->names[slot], *fields = get_field_names(table, type);
     if (!name) fail("the process does not have the name of a field");
     int64_t *key = make_key_room(3);
@@ -3608,13 +3716,23 @@ static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const
     key[1] = (int64_t)table[type];
     key[2] = symbol ? (int64_t)symbol : 1;                  // another key than that of `find_field_part`, which takes a task
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 3) : NULL;
-    if (row && row->methods) return row->entry;
+    if (row && row->methods) {
+        write_near_row(table, near_key, row->entry, NULL);
+        return row->entry;
+    }
     check_julia_fields(table, type, fields);
     int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
     if (selection_record && symbol) record_field_name(table, slot, type, symbol);
     else if (selection_record) add_to_record(table, slot, &type, 1);
     add_selection_row((const int64_t *)fields, 3, entry, NULL, NULL);
     return entry;
+}
+
+// The entry of a name in a type, as `find_field_entry` gives it. `symbol` is NULL when the slot has the name.
+static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const Text *symbol) {
+    NearKey key = make_near_key(NEAR_CALLED_FIELD, slot, type, (uint64_t)symbol);
+    const NearRow *near = find_near_row(table, key);
+    return near ? near->entry : find_called_row(table, slot, type, symbol, key);
 }
 
 static const int64_t *find_called_part(char **table, int64_t slot, const char *value, const Text *symbol) {
@@ -3726,13 +3844,14 @@ static RARE FoundProperty find_property(char **table, int64_t list_slot, const i
     return (FoundProperty){symbol ? entry : refuse_variable(description, entry), NULL};
 }
 
-static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
-    Machine *machine = get_machine(table);
+// Looks for the property of a struct in the table of selections, and adds a row for a new one. A write that can reach an own method depends on the type of the new value too, so it gets
+// no near row.
+static RARE FoundProperty find_property_row(char **table, int64_t list_slot, int64_t type, const Text *symbol, const Text *field_name, const char *new_value, NearKey near_key) {
     const int64_t *list = (const int64_t *)table[list_slot];
-    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
-    int64_t type = get_type(value), count = new_value ? 3 : 2, types[3] = {type, list[PROPERTY_SYMBOL], 0}, key[5], size = 0;
+    int64_t types[3] = {type, list[PROPERTY_SYMBOL], 0}, key[5], size = 0;
     const Text *fields = get_field_names(table, type);
-    if (can_have_own_method(fields)) {
+    bool can_have_method = can_have_own_method(fields);
+    if (can_have_method) {
         const int64_t *methods = (const int64_t *)table[list[PROPERTY_METHODS]];
         key[size++] = (int64_t)list;
         key[size++] = (int64_t)methods;
@@ -3746,14 +3865,24 @@ static char *take_property(char **table, int64_t list_slot, char *value, char *n
     key[size++] = (int64_t)table[type];
     if (symbol) key[size++] = (int64_t)symbol;
     const Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, size) : NULL;
-    FoundProperty found;
     if (row && row->methods) {
-        found = (FoundProperty){row->entry, row->selected};
-    } else {
-        found = find_property(table, list_slot, types, count, symbol, field_name);
-        memcpy(make_key_room(size), key, size * sizeof *key);
-        if (found.entry != NO_WINNER) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
+        if (!new_value || !can_have_method) write_near_row(table, near_key, row->entry, row->selected);
+        return (FoundProperty){row->entry, row->selected};
     }
+    FoundProperty found = find_property(table, list_slot, types, new_value ? 3 : 2, symbol, field_name);
+    memcpy(make_key_room(size), key, size * sizeof *key);
+    if (found.entry != NO_WINNER) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
+    return found;
+}
+
+static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
+    Machine *machine = get_machine(table);
+    const int64_t *list = (const int64_t *)table[list_slot];
+    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
+    int64_t type = get_type(value), count = new_value ? 3 : 2;
+    NearKey near_key = make_near_key(new_value ? NEAR_NEW_PROPERTY : NEAR_PROPERTY, list_slot, type, (uint64_t)symbol);
+    const NearRow *near = find_near_row(table, near_key);
+    FoundProperty found = near ? (FoundProperty){near->entry, near->selected} : find_property_row(table, list_slot, type, symbol, field_name, new_value, near_key);
     if (found.entry < 0) {
         bool needs_name = found.entry == NO_WINNER || -found.entry % 2;
         machine->property_name = !needs_name ? value : name ? name : make_symbol_value(table, list[PROPERTY_SYMBOL], field_name);
@@ -3872,9 +4001,11 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     if (get_field_names(table, type)->bytes[0] == OTHER_FIELD_MARK || find_julia_part((const TypeDescription *)table[type])->kind == VALUE_FUNCTION)
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
     const char *asked = table[type];
-    if (entry == (int64_t)asked)
+    if (entry == (int64_t)asked) {
+        has_unnamed = true;
         stop_field(table, "the language does not find the type of the field %s of %s, which leaves a type parameter open, because no text of the program names this type", name->bytes,
                    name_type(table, type));
+    }
     int64_t field_type = ((const int64_t *)entry)[1];
     if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
     const TypeDescription *description = (const TypeDescription *)table[field_type];
@@ -6035,6 +6166,59 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
     return first;
 }
 
+// The samples of the memory (`Samples.c`). A sample place is a number of taken bytes, and the value that goes over it is the sample. The distance from one place to the next one changes, from a half
+// of the step to one and a half of it. With equal distances, a loop whose values take a part of the step would give the same value each time. The distances are the same in each run.
+static struct {
+    int64_t step;                       // the middle distance in bytes, or 1 when each value is a sample
+    int64_t next;                       // the next place
+    int64_t rest;                       // between two runs: the bytes up to the next place
+    uint64_t random;
+    void (*take)(int64_t bytes);        // gets the bytes that a sample stands for
+} value_samples;
+
+static int64_t make_sample_distance(void) {
+    value_samples.random = value_samples.random * 6364136223846793005u + 1442695040888963407u;
+    return value_samples.step / 2 + (int64_t)((value_samples.random >> 33) % (uint64_t)value_samples.step);
+}
+
+// Takes a sample when the last value went over a place, and ends the room of the machine at the next place, so that the code calls the machine there.
+static void sample_value(char **table) {
+    Machine *run = get_machine(table);
+    const int64_t taken = count_memory(table);
+    int64_t bytes = 0;
+    if (value_samples.step == 1 && value_samples.next < taken) {
+        bytes = taken - value_samples.next;
+        value_samples.next = taken;
+    }
+    while (value_samples.next < taken) {
+        const int64_t distance = make_sample_distance();
+        value_samples.next += distance;
+        bytes += distance;
+    }
+    if (bytes > 0) value_samples.take(bytes);
+    if (run->next && run->end - run->next > value_samples.next - taken) run->end = run->next + (value_samples.next - taken);
+}
+
+// Says how the runs of this process take the samples of their values. Processes with other numbers for `random` have other places.
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes)) {
+    value_samples.step = step;
+    value_samples.random = random;
+    value_samples.take = take;
+    value_samples.rest = step > 1 ? make_sample_distance() : 0;
+}
+
+// Starts the samples of a run, at its start or in a new copy of its process. The distance to the first place goes on from the run before it, so many short runs have samples too.
+void start_value_samples(char **table) {
+    value_samples.next = count_memory(table) + value_samples.rest;
+    follow_taken_bytes = sample_value;
+}
+
+void end_value_samples(char **table) {
+    const int64_t rest = value_samples.next - count_memory(table);
+    value_samples.rest = rest > 0 ? rest : 0;
+    follow_taken_bytes = NULL;
+}
+
 // The `allocate` of a run of `call_function`. The code calls it when the room has no space for `size` bytes, and for each value when the
 // setting counts values.
 static char *allocate_in_pages(char **table, int64_t size) {
@@ -6047,6 +6231,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
         int64_t first = take_pages(table, (size + PAGE_SIZE - 1) / PAGE_SIZE, PAGE_LARGE_FIRST);
         memory.pages[first].used = size;
         memory.taken += size;
+        if (follow_taken_bytes) follow_taken_bytes(table);
         return get_page_start(first);
     } else {
         close_room(run);
@@ -6056,6 +6241,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
     }
     run->next = value + size;
     run->end = memory.values_between_searches ? run->next : memory.room_end;
+    if (follow_taken_bytes) follow_taken_bytes(table);
     return value;
 }
 
@@ -6224,6 +6410,8 @@ bool has_run_before(void) { return is_region_kept && has_kept_run; }
 
 // Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
 void start_run(Program *program, const CallStack *stack) {
+    clear_near_rows();
+    near_table = program->table;
     program->table[0] = (char *)&machine;
     machine.names = program->names;
     machine.name_count = program->slot_count;

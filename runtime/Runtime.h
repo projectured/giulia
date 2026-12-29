@@ -785,6 +785,7 @@ typedef struct Machine {
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
     // values of open types, with the `types` of `convert_value`. When a field has no value, the value `nothing` stands behind them. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // For a list from a rule whose elements only the run knows, `collect_values` gets the type of an empty list as a negative number, and the array with the elements as `values`.
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
@@ -997,8 +998,8 @@ void prepare_calls(size_t memory_size);
 void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
-bool has_made_types(void);
-bool has_unnamed_selection(void);
+void record_made_types(void);
+bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
@@ -1056,6 +1057,8 @@ void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 bool has_type_name(char **table, const char *value, const char *type_name);
+// Puts the name of a type into the record of a test, because a text of the run has it.
+void record_type_name(char **table, int64_t type);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
 
@@ -1068,6 +1071,8 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 extern volatile bool is_switching, is_stop_asked;
 extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
 void use_test_clock(bool is_test);
+void note_outside_use(void);
+bool was_outside_used(void);
 int64_t read_run_clock(TaskLine *tasks);
 void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
@@ -1225,6 +1230,9 @@ typedef struct {
 
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes));
+void start_value_samples(char **table);
+void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
@@ -1354,4 +1362,5 @@ extern bool has_log;
 void write_log(const char *text, int64_t size);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
+void clear_near_rows(void);
 void record_selections(int64_t *record, int64_t size);

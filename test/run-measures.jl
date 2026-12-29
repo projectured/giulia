@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -780,6 +780,44 @@ function measure_field_names()
     end
 end
 
+"The tests of the program of `measure_kept_tests`. Each one makes types that no text of the program names, and reads the clock of the system."
+const KEPT_TEST_COUNT = 200
+
+"Add a function that no test reaches. The server then only finds the kept result of each test, so the work must not grow with the runs of the tests."
+function measure_kept_tests()
+    program = """
+        struct Box{T}
+            value::T
+        end
+        function wrap(value::T) where {T}
+            return Box{T}(value)
+        end
+        function find_number(index::Int)::Any
+            return index
+        end
+        function describe(value)
+            return 1
+        end
+        """
+    test(index) = """
+        function test_kept_$index()
+            declares(outside_effect)
+            boxes::Any = [wrap(wrap((find_number($index), "a")))]
+            return describe(boxes) + describe(boxes[1]) == 2 && time() > 0.0
+        end
+        """
+    with_counted_server(; program = program * join(test(index) for index in 1:KEPT_TEST_COUNT)) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> send_edit(server.folder, "set"; input = "function get_other_$index()\n    return $index\nend\n"), samples, server, index, warm_count)
+            occursin("\"passed\": $KEPT_TEST_COUNT, \"can_be_old_count\": $KEPT_TEST_COUNT, ", answer) && find_count(answer, "ran_count") == 0 ||
+                push!(CHECK_FAILURES, "an edit that no test reaches ran a test: $(last(answer, 500))")
+        end
+        return make_request_results("a new function that none of $KEPT_TEST_COUNT tests with made types and the clock of the system reaches", samples)
+    end
+end
+
 """
 The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a
 library that no other process maps counts as clean memory of this process alone.
@@ -1299,7 +1337,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

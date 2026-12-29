@@ -58,6 +58,10 @@ static void close_room(Machine *run) {
     run->next = run->end = memory.room_end = NULL;
 }
 
+// The end of the room for the code after C code changed the room. A setting of the tests counts each value, and a profile of the memory takes its samples in the machine, so then the code calls the
+// machine for the next value.
+static char *get_end_for_code(const Machine *run) { return memory.values_between_searches || follow_taken_bytes ? run->next : memory.room_end; }
+
 // Lets another memory take the new values from now on.
 static __attribute__((noinline)) void enter_memory(Machine *run, uint16_t number) {
     if (number == memory.current) return;
@@ -69,7 +73,7 @@ static __attribute__((noinline)) void enter_memory(Machine *run, uint16_t number
     memory.room_page = record->room_page;
     memory.room_end = record->next ? get_page_start(memory.room_page) + PAGE_SIZE : NULL;
     run->next = record->next;
-    run->end = memory.values_between_searches ? run->next : memory.room_end;
+    run->end = get_end_for_code(run);
     record->next = NULL;
 }
 

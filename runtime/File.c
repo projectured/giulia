@@ -292,6 +292,7 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
         return 0;
     }
     if (machine->tasks->test_time && call_test_files && !is_outside_call(call)) return call_test_files(table, call, first, second, number, other);
+    note_outside_use();
     const char *path = name_count > 0 ? ((const Text *)first)->bytes : NULL, *target = name_count > 1 ? ((const Text *)second)->bytes : NULL;
     if (is_question_call(call) && call != CALL_OPENREAD) return answer_question(call, path, (Array *)(path ? second : first));
     struct stat status;

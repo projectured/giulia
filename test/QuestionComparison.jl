@@ -4,24 +4,30 @@ load_helpers("LanguageRun", "LanguageText", "OpenStep", "RandomEdit", "RandomLan
 
 # The compiler as a program, the place of the machine code of its functions by their texts for LLVM, and for each function the number of
 # the answer that its machine code comes from.
-const COMPILER_PROGRAM = ask_about(CompilerInJulia.SOURCE)
 const PART_CODES = Dict{String,Ptr{UInt8}}()
 const PART_ANSWERS = zeros(Int, length(Compiler.PART_NAMES))
 find_part(name) = findfirst(==(name), Compiler.PART_NAMES)
 
 "Give each function of the compiler whose code has another answer now to `action`: its number and its text for LLVM."
-function update_parts!(action)
+function update_parts!(action, program = COMPILER_PROGRAM)
     for (index, slot) in enumerate(Compiler.PART_NAMES)
-        name = Compiler.get_number!(COMPILER_PROGRAM.names, slot)
-        number = Compiler.get_question!(COMPILER_PROGRAM, Compiler.ASK_CODE, name)
-        Compiler.find_answer!(COMPILER_PROGRAM, number)
-        (; answer) = COMPILER_PROGRAM.questions[number]
+        name = Compiler.get_number!(program.names, slot)
+        number = Compiler.get_question!(program, Compiler.ASK_CODE, name)
+        Compiler.find_answer!(program, number)
+        (; answer) = program.questions[number]
         answer == PART_ANSWERS[index] && continue
         PART_ANSWERS[index] = answer
-        action(index, Giulia.compute_llvm_text(Compiler, COMPILER_PROGRAM, name, Compiler.SLOT_NUMBERS))
+        action(index, Giulia.compute_llvm_text(Compiler, program, name, Compiler.SLOT_NUMBERS))
     end
 end
-update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index))
+
+"The compiler as a program with the code of each function."
+function make_compiler_program()
+    program = ask_about(CompilerInJulia.SOURCE)
+    update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index), program)
+    return move_program!(program)
+end
+const COMPILER_PROGRAM = make_compiler_program()
 
 "Give a function of a program another text."
 function set_function_text!(program, name, text)

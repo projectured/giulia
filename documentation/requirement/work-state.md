@@ -3,7 +3,8 @@
 > **Kind:** what · **For:** developer · **Status:** current · **Stands on:** [plan-map.md](plan-map.md), [delivery-roadmap.md](delivery-roadmap.md)
 
 This document says what the coordinator of the agents must know to go on: which branch lands next, which branches are in work, which faults are open, and which numbers are free. It has the
-state of 2026-12-28, 19:47. [The plan map](plan-map.md) has the state of each plan.
+state of 2026-12-29, 10:10. [The plan map](plan-map.md) has the state of each plan, and
+[the areas of the work](../guide/work-areas.md) say what the coordinator and each other agent do.
 
 **How it stays right:** the coordinator changes it when something lands, starts, or gets an answer, and commits it on the branch `plan-map`. It goes to `main` together with the plan map. So the newest
 one is on the branch `plan-map` of the computer of the owner. A line whose work is done goes away: the plans and the commits hold the history.
@@ -15,24 +16,15 @@ it and gives the sign.
 
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
-| 1 | `functions-and-keywords` | Giulia operation functions | `typeof(f)` at each place of a type, keywords in a call of a function that is a value, and the repair of fault 281 | its last checks |
-| 2 | `macro-forms-next` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, and the repair of fault 277 | place 1 |
-| 3 | `lists-in-brackets` | Giulia ranges and lists | `[f(x) for x in items if …]` | place 2 |
-| 4 | `store-without-order` | Giulia compiler parallelism | a store that does not depend on the order of the work | place 3 |
-| 5 | `time-limit-sets-a-mark` | Giulia memory management | the search for free memory on many threads, and the repair of fault 262 | place 3; it has conflicts with `main` |
+| 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | 11 of 14 kinds of comparisons here are green, and the others run again. The build row that was 2.4 % worse is repaired: it is 0.3 % better than without the branch. The last seed and the exact run come next. The owner approved executables without the tables for outside debuggers on 2026-12-29. The repair has 67 new lines, and it waits for a word of the owner |
 
-Places 4 and 5 can change: the one that is ready first goes first.
+`functions-and-keywords` was place 1, and it landed on 2026-12-28. `macro-forms-next` was place 2, and it landed on 2026-12-29 at 10:05. `tests-after-a-change` was place 3, and it landed on 2026-12-29 at 11:08. Place 4, `lists-and-log` with five branches, landed on 2026-12-29 at 11:34. Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. The owner approved on 2026-12-28 that the two branches of place 5 land as one, when all tests pass and no measure is more than 2 % worse.
 
 **Losses that the owner accepted for these lands,** against the record on `main`. A larger one is a new question.
 
 | Branch | Row | Loss |
 | --- | --- | --- |
-| `functions-and-keywords` | the first build of the compiler | 2.12 %, and a question above 2.22 % |
-| `functions-and-keywords` | the `set` of one edit | 2.02 %, and a question above 2.12 % |
-| `macro-forms-next` | the compiler as a file compiles its source | about 7 % |
-| `macro-forms-next` | the measures of the compile | 4 % |
-| `macro-forms-next` | the size of the seed | 3 % |
-| `macro-forms-next` | the memory of `CompilerRounds` | 5 % |
+| `library-log` | the load of the library into a new store, and the first edit there | 4.8 % and 2.4 % |
 
 ## The branches in work
 
@@ -40,15 +32,23 @@ The owner approved the work on these branches. Each land still needs its own wor
 
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
-| `library-log` | Giulia ranges and lists | the log of Julia in the library | built; the tests of the editor try it. The proposal is one land together with `lists-in-brackets`. |
-| `names-of-function-types` | Giulia executable | `nameof(typeof(f))` | built; one measure with the converted editor is open |
-| `selection-rows` | Giulia plain tuples | a faster search for the method of an open call | in work; it stops when it saves less than 5 % in four test sets of the editor |
-| `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that a change reaches | step 2 of 3 |
-| `open-arenas` | Giulia memory management | a block with a memory of its own | in work |
-| `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | built; it merges after place 1 |
-| `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
-| `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built; it merges after place 2 |
+| `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 5 |
+| `live-values` | Giulia memory profiler | `giulia profile --live`: the values that stay alive, and what holds them | at a safe point: committed, and its near tests pass. With a seed of its own, `CloneTest` needs 96 % of its limit. After place 5 it merges `main`, makes its seed and runs the kinds of comparisons. Its land needs a word of the owner. |
+| `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | The words are in the source of about 114 methods. The owner accepted the price on 2026-12-29: a compile of the compiler needs 20.1 billion instructions in place of 17.0, one edit 81 ms in place of 76, and the finished compiler at most 1.7 % more. It is at a safe point until place 5 is on `main`. Its land needs a word of the owner. One check of today gets lost, and the owner agreed to that on 2026-12-29, with no extra option. Two lists have one array, the method shortens it through one list and reads it through the other, and the method also has a call that only the run selects. Then `main` names the fault, and the branch does not. |
+| `six-gaps` | Giulia operation functions | six gaps that stop test sets of ProjecturEd: `atexit`, `deepcopy` of a struct of the program, `invoke` with a `Val` type, a method with `items::Doc...` against one with two arguments, `intersect` of tuples, and `supertype(UnionAll)`. It also repairs the faults 255, 283 and 284. | built. The branch holds `faults-286-287`, `keep-lines-of-warnings` and place 5 now. It brings 12 test sets of ProjecturEd. The seed comes after the last commit of place 5. The owner approved on 2026-12-29 that the three branches land as one, when all tests pass and no measure is more than 2 % worse. |
+| `holder-answers` | Giulia optimization | step 2 of [the kept answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the plan of the same test needs 0.4 s in place of 9 s, and the plan of all platform tests 1.5 s in place of 18 s | built, and `HolderTest` passes. The server process grows from 738 to 1,254 MB after one test, and to 1,678 MB after all. The owner approved a limit of 2 GB on 2026-12-29. The measure in the large store, the comparisons and the seed come next, and the land needs a word of the owner. |
+| `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | a key press needs 8 to 14 % fewer instructions, but the small edits need 3 to 11 % more. It goes on after the repair of the faults 293 and 292. |
+| `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it merges `main` now. Its place is after `six-gaps`, because the written text of code needs it. Nine rows were more than 2 % worse, and each one gets a repair or a question. |
+| `missing-and-empty-union` | Giulia text and number | `missing` and `Union{}` | built, and its near tests pass with the `main` of 2026-12-29. Its place is after `simple-spellings`. The question for the land has three rules of the language, and one of them refuses a correct program that `main` accepts. It comes with the new measures. |
 | `argument-keys` | Giulia cells test | types of an argument that select a method by its key | built; no place yet |
+| `keep-lines-of-warnings` | Giulia type parameters | a small edit does not read the lines of all warnings again. In the whole editor, five of seven small edits need 21 to 58 % fewer instructions, for example 60 million in place of 144. An edit of `isempty` needs 13 % fewer, and a new method shows no clear change. | built, and its near tests pass. It gets one seed and one land with `six-gaps` and `faults-286-287`. The owner approved that land on 2026-12-29, when all tests pass and no measure is more than 2 % worse. |
+| `new-code-in-a-program` | Giulia executable | step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. A probe gives the right result in 960 random rounds. After 1,000 formulas, the program holds 79 MB when the compiler forgets each formula, and 285 MB when it keeps all. A formula needs 6 to 9 ms. | in work. The measure in the JSON editor started on 2026-12-29, and the one in the whole editor comes next. |
+| `random-programs-and-tuples` | Giulia CI | the two comparisons that reported 23 false differences in the night of 2026-12-29. The random calls use no operator that has an own method for a tuple, because Giulia does not select a method by the types in a tuple of an open type yet. | done. Of the 24 red seeds, 22 are green. `types` 290165 shows a known limit: a method has one result type for all calls. The owner approved the land on 2026-12-29, and its place is after `lists-and-log`. |
+| `faults-286-287` | Giulia server faults | the repair of the faults 286 and 287: the description of a type with an error names only what has a description | done: its 25 near test files pass with `six-gaps` merged. It gets one seed and one land with `six-gaps` and `keep-lines-of-warnings`. |
+| `sockets` | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. ProjecturEd needs them for the server that gives its tools to an agent. | started on 2026-12-29 |
+| `statements-in-a-text` | Giulia macro | step 1 of [the written text of code](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): `parse_code` takes a text with more than one statement, and the repair of fault 288 | started on 2026-12-29. Its land needs a word of the owner. |
+| no branch name yet | Giulia type parameters | the repair of the faults 293 and 292: `rename` and `set` name each open use of a field | the owner approved the build on 2026-12-29. Its land needs a word of the owner. |
+| `four-false-alarms` | Giulia CI | the comparisons `types`, `queries`, `loads` and `library` report four false differences less | the owner approved the build on 2026-12-29. Its land needs a word of the owner. |
 
 ## The branches at rest
 
@@ -64,11 +64,15 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 | `simple-code-probe` | no session | shorter code of the compiler and the server | not finished |
 | `scoped-value-check` | no session | more random programs for the check of the scoped values | not finished |
 
-## Approved, and not started
+## The order since 2026-12-29
 
-| Step | Session | When |
-| --- | --- | --- |
-| step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. The numbers of the types that a run makes come first. | Giulia executable | on 2026-12-29 |
+The owner wants a more complete executable of ProjecturEd first. The 19 processors that the agents share are the limit. So:
+
+1. **Place 5 and then `six-gaps` land first.** Their long runs go in the order of the places, one at a time for each session.
+2. **The tests of ProjecturEd that can not run yet** come next: the six gaps, and the converter for quoted code, for the list of the loaded packages, and for a module as a value.
+3. **A small edit of the whole editor gets faster:** `keep-lines-of-warnings`, and the kept answers of a test.
+4. **These stop at a safe point,** because they change the code of the places 4 and 5: `exact-codes-for-each-method`, `live-values`, `compiler-says-what-it-needs`, `open-arenas`.
+5. **All other branches wait.** They bring nothing that the executable needs now.
 
 ## Proposals that wait for the owner
 
@@ -77,6 +81,8 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 - **The repairs of the open faults** below. None starts without a word.
 - **One run of the programs of the Adversary.** The branch `adversarial-faults-tuples` has 114 programs, and each one shows one fault. Nobody ran them on the `main` of today, so a fault in the
   list below can be gone. One run makes the list exact.
+- **The limits of the tests that hold the whole compiler.** With the search for free memory of today, the four files need 2,766 to 2,938 MB. So their limits of 5,000 and 4,500 MB can go back to the common 3,500 MB, when the places 3 to 5 are on `main` and give the same numbers.
+- **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 
 ## The open faults
@@ -88,8 +94,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Faults | The repair is on | It comes with |
 | --- | --- | --- |
-| 113, 192, 281 | `functions-and-keywords` | place 1 |
-| 238, 248, 274, 277 | `macro-forms-next` | place 2 |
 | 262 | `time-limit-sets-a-mark` | place 5 |
 | 225, 226, 228, 229 | `simple-spellings` | its land |
 | 91, 98, 101, 102, 107, 114, 117, and a clearer message for 106 | `third-shared-entry` | its land. Fault 270 is the same as 117. |
@@ -100,12 +104,16 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
+| 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
 | 105 | after an `update`, `evaluate` can read a type that the instance keeps with the layout of another one | |
 | 109 | a closure is not `===` to itself when two codes of its method made it | `ClosureOfTwoCodes.jl` |
 | 210 | a saved program that is loaded again can have an open name where the number of a field was | the random comparisons of a night |
 | 131 | a field `Union{Integer,T}` that gets `2.0` throws a `MethodError`. Julia changes the number to `2`. | `NumberInUnionOfParameter.jl` |
 | 181 | `Ref{Any}()` throws. Julia makes an empty reference. | |
+| 284 | a call with keywords of a function that is a value throws a `MethodError` in one large random program. The repair is on `six-gaps`. | `keyword-lists` with the seed 202612281244 |
 | 103, 163, 265 | the exception has another type or another place than in Julia | `BoundsErrorOfParts.jl`, `OwnConvertOfValues.jl` |
+| 283 | a line `precompile` gets a wrong warning when its own method has an error. The repair is on `six-gaps`. `test/known-differences.tsv` has a line for it until then. | `own-errors` with the seed 1005 |
+| 288 | the printer leaves a line that is longer than the limit in a quote `:(const Entry = ScopedValue($c))`. 1 text of 4,200 shows it. "Giulia macro" writes the plan of its repair. | the text is in the messages of "Giulia ranges and lists" |
 | 121, 125 | a name or a text in an error message is not the one of Julia | `IndexTextWithOwnShow.jl` |
 
 **A crash, or a stop of the server or the compiler.**
@@ -117,6 +125,10 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 186 | `explain … --facts` for one method of a large program ends in the server | |
 | 189, 207 | an instance without a backup can end after a request that went over its time limit. The repair of 262 changes this part, so try both again after it. | `TimeLimitInsideSearch.jl` |
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
+| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right. The cause is that of 287, and the repair of both is on `faults-286-287`. | `const l = 0`, and `struct A{B<:l}` with the fields `a::Vector{B}` and `b::B`; then `const l = Val{:f}`. `servers` and `store` with the seed 290095 |
+| 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. The repair is on `faults-286-287`. |
+| 289 | a request with the whole program of the platform tests of ProjecturEd ended once in the server, on 2026-12-29: "the index 1 is outside, the number of elements is 0". The cause is not that of 286 and 287: no type of the program has an error. It did not come again in the second run, with a slightly different text. | the saved request of "Giulia converter 2". It needs 12 GB. "Giulia server faults" looks for the cause after 291. |
+| 291 | all tests run while the method `showerror(io::IO, …)` of an exception has an error: "the machine code of `showerror`: the machine code has no function". The cause is not that of 287: here a method with an error is reached on a path that the search for blocked tests does not see. The path is not known, and there is no small program. | the answer file of "Giulia converter 2", from the count of the platform tests. The owner approved the repair on a branch on 2026-12-29: "Giulia server faults" |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
@@ -131,7 +143,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 219 | Giulia and Julia do not agree about three unusual texts | the random comparison `reader` |
 | 236 | `giulia build` refuses a start function that ends with `return nothing` | |
 | 252 | the result of a call can not be used when each method that fits always throws | |
-| 255 | `deepcopy` of a tuple with names | `DeepcopyOfNamedTuple.jl` |
+| 255 | `deepcopy` of a tuple with names. The repair is on `six-gaps`. | `DeepcopyOfNamedTuple.jl` |
 | 263 | `Box{T}(value)` with a `T` that only the run knows, when a second method with one argument exists | |
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |
@@ -146,6 +158,8 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 166 | an executable cuts a long message inside a character | `CutTextInExecutable.jl` |
 | 167 | two messages do not say what to write | |
 | 168 | `giulia profile --all` reports `unknown` for a function that only prints | |
+| 292 | `uses` leaves out a line `precompile`. The search does not set a mark back, so an answer can depend on the question before it. It was seen only in programs with an error. | `queries` with the seeds 290924, 291464, 291471 and 291487 |
+| 294 | `explain` says that no changed function made the difference, when a changed function took another count of random numbers or gave `Random.seed!` another number | a program of 10 lines from "Giulia CI"; `tasks` with the seeds 290062 and 290448 |
 | 174, 175 | the count of the blocked functions, and a warning that does not come | `CountOfBlockedFunctions.jl`, `WarningForMethodsWithTypeParameter.jl` |
 | 180, 196 | the lists of the open uses and of the callers are not exact after an edit | the random comparison `servers` |
 | 182 | `set` shows no error for five forms that are missing, and the run stops there | |
@@ -173,15 +187,15 @@ number of parameters), 169 (a method that calls itself with deeper and deeper ty
 
 ## The next free numbers
 
-A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`.
+A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose.
 
 | Kind | Next free |
 | --- | --- |
-| fault | 282 |
-| decision | 299 |
-| kind of a question | 55 |
-| kind of a node | 70 |
+| fault | 295 |
+| decision | 306 |
+| kind of a question | 61 |
+| kind of a node | 73 |
 | entry of the machine | 188 |
-| helper | 139 |
+| helper | 151 |
 
-Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 297, and 284 of `argument-keys` becomes 298.
+Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298. Decision 300 belongs to `compiler-says-what-it-needs`, 301 to the six gaps of "Giulia operation functions", 302 to the repair of "Giulia memory profiler", and 304 to its `--live`. 303 is a second number for the six gaps. The question kinds have owners too: 55 is on `main`, 56 is `open-arenas`, 57 is that repair, and 58 to 60 are `exact-codes-for-each-method`. The node kinds 70 and 71 are `lists-in-brackets`, and 72 is `simple-spellings`.

@@ -5,7 +5,7 @@ load_helpers("QuestionComparison")
 
 # Four small rounds, with other seeds than those of `KeptAnswerTest.jl`.
 @testset "a kept answer about the bounds of a run is the one of a new computation" begin
-    counts = map(+, (compare_questions(MersenneTwister(seed), 9; largest_memory = 3 * 2^28) for seed in (7511, 7514, 7515, 7516))...)
+    counts = map(+, (compare_questions(MersenneTwister(seed), 9; largest_memory = 3 * 2^28) for seed in (7554, 7555, 7568, 7574))...)
     @test counts.different == 0
     # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
     @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5

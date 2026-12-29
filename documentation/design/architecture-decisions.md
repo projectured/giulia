@@ -171,7 +171,8 @@ compiles the same source to the same bytes. The server that agents use is a prog
 ## 11. No global state, and no macros for now
 
 **Built for both. Global state: the owner, as a probable rule.** A function reads its arguments and calls functions.
-The value of a constant never changes ([decision 266](#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it)), and there are scoped values (decision 48). **Macros are planned**, in
+The value of a constant never changes ([decision 266](#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it)), and there are scoped values (decision 48). **Macros are planned**: a program can hold them, but none runs yet
+([decision 273](#273-a-macro-is-a-function-whose-name-starts-with--and-a-call-of-a-macro-is-a-thing)). The plan is
 [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md). **The owner**
 decided their form: the macros are a program of their own, and each main program names its version. A macro runs code
 from that program, and reads only what agents wrote in the main program.
@@ -228,7 +229,7 @@ the run process makes. The store keeps a result under the keys of the functions 
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
   record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
-  and passed, and of a test in which a search made a `WeakRef` empty ([decision 49](#49-a-weak-reference-does-not-keep-its-value)).
+  and passed.
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -663,7 +664,7 @@ means a thing is the long number of this thing. The compiler gets this text.
   name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
   function again, unless the function becomes a test, or is a test no longer.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
-  function then run again, and they run each time.
+  function then run again, and their results can be old.
 - **Cost:** a content is longer than the text with names, and each text that an agent sees must be made. One definition needs 0.04 ms.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), which counts what each new name makes the compiler do, also in a program with wrong uses.
 
@@ -747,7 +748,7 @@ meaning of Julia. There are no finalizers: a program closes its files itself.
 
 - **Why:** a cell knows its readers, and it must not keep them alive. With ordinary references, one walk of the caret in projectured left 690 MB that never became free.
 - **Why no finalizers:** they run at a moment that the program does not know. Projectured uses none.
-- **The store keeps no result of a test** in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
+- **A result of a test in which a search made a `WeakRef` empty can be old.** Two machine codes of one method can use different amounts of memory, so
   the search starts at another place. The owner approved this with the design on 2026-12-22.
 - **The search finds the weak references by a sign on their pages, a proposal.** The marks of a page say where its values start, so no list is necessary, and a program without a
   `WeakRef` pays one test for each page. **Rejected:** a list of all weak references. It needs memory in each search, and a program can have a million of them.
@@ -2505,7 +2506,7 @@ end
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** A computation that needs an
 answer of a chain stops, and a loop finds that answer and starts the computation again
 ([decision 27](#27-a-question-that-waits-stops-and-a-loop-continues)). `ask_each` asks a list of questions of one kind. When answers are missing,
-the computation gives the loop all of their questions: `program.needed` has the first one, and `program.also_needed` the others. `find_answer!`
+the computation gives the loop all of their questions: `needed` of the `Worker` has the first one, and `also_needed` the others. `search_answer!`
 finds each of them, one after the other, and then starts the computation again.
 
 - **Why:** the question of the cycles reads the calls of each method, and the facts of a cycle read the local facts of each of its methods and the
@@ -3518,13 +3519,13 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
   throws the `ArgumentError` of Julia.
 - **The null address** is an address as each other one for LLVM, by the attribute `null_pointer_is_valid` of each function that uses the memory of C. Without it, LLVM takes a
   read or a write there for code that never runs: it can remove the test before it, and the run then goes on with a wrong result.
-- **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the server keeps no result of a test
-  that reached it.
+- **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the result of a test
+  that reached it can be old.
 - **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is) says that an
   address comes from C, but `C_NULL + 8` is an address that no C function gave, and a pure C function can give one too. A test could read memory with it, and
   the store would keep its result. The mark is an exact rule for each such case, and the record of a test needs no new part.
 - **Where the mark is:** at the start of the function that uses the memory. A mark at each read is a write in a loop, and LLVM then makes no vector instructions. So a test that
-  reached the function and not the read runs each time too, which costs only time.
+  reached the function and not the read counts too, which costs only a run of the test with `--again-outside`.
 - **The facts:** a read changes nothing and is no effect outside. A write is both an effect outside and a change of the memory of the run, because C can have the address of a value
   of the program. A read can give another value each time, so it is a no of `same_result`, and a write is one too, as each effect outside
   ([decision 140](#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). At the safety level 2, each write
@@ -3537,7 +3538,7 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
   At the safety level 2, a loop that only reads and computes checks `same_result` one time: LLVM knows that a check which fails ends the run, so it takes the check out of the loop.
 - **Shown by:** "a program and C exchange random plain structs" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library, the program and stock Julia
   agree about 1,000 structs of 25 types; "a run that reads or writes the memory of C marks it, and a wrong address ends it" and "a run at level 2 ends when a method that declares reaches a
-  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; "at level 2, a loop that reads the memory of C has vector instructions" there; and "a test that uses the memory of C runs each time" of [ServerTest.jl](../../test/ServerTest.jl) and
+  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; "at level 2, a loop that reads the memory of C has vector instructions" there; and "the result of a test that uses the memory of C can be old" of [ServerTest.jl](../../test/ServerTest.jl) and
   [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 148. The form of the data that somebody made only grows
@@ -4278,10 +4279,12 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
   room for them before the page where the code starts.
 - **The default keeps the names.** A person who looks at a crash in C with a debugger, or at the time of a run with a profiler, reads them. The names of the program of
   the build, which the lines at the end of a run show, are in both files.
+- **No executable has the tables for a walk of the stack,** with or without `--small`: `compile.sh` gives `cc` the options `-fno-asynchronous-unwind-tables` and `-fno-unwind-tables`. **The owner** decided it on 2026-12-29, when the threads of
+  [a long search](#293-a-long-search-uses-many-threads) made each executable 3 to 5 % larger. The tables need 37 kB of the smallest executable, which has 331,867 bytes without them and 368,731 with them. Only an outside debugger or profiler reads
+  them. `giulia profile` and the report of a fault find the callers with data of their own. **Cost:** `gdb` and `perf` still show the function that runs, but they can lose the callers of a C function.
+  `sh runtime/compile.sh giulia -fasynchronous-unwind-tables` gives the tables back, in `giulia` and in each executable that it builds. **Rejected: an option of `giulia build`,** because the tables are inside the run process that `giulia`
+  carries, so `giulia` would carry it two times.
 - **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
-- **No executable has the tables for a walk of the stack,** with or without `--small`: `compile.sh` gives `cc` the options `-fno-asynchronous-unwind-tables` and `-fno-unwind-tables`. **The owner** agreed on 2026-12-28, when the arenas of
-  [decision 294](#294-a-block-can-have-a-memory-of-its-own) made each executable 5 to 7 % larger. The tables need 37 kB of the smallest executable, and only a debugger or a profiler reads them. No code of Giulia does. **Cost:** a debugger or a profiler
-  still shows the function that runs, but it can lose the callers of a C function.
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
 
@@ -4540,14 +4543,16 @@ end
 - **One clock for `time`, `time_ns`, `sleep` and `Timer`.** On a machine, two clocks show these times, and one of them can go back. A test does not see this.
 - **`time`, `time_ns` and `sleep` are no effect outside of the program,** also in a program that has the clock of the machine. They have the facts of `objectid` of a value that can change: a method with one of them
   can keep neither `reads_only` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
-- **A test that declares `outside_effect` has the clocks of the system, and it runs each time.** Its result can depend on what the store does not see, also when it calls no C function. The answer has the number of these
-  tests in `outside_count`, so an agent sees when it grows. The machine code of a test can be equal with and without the declaration, so its text has a line that says it: a kept result of the test without the
+- **A test that declares `outside_effect` has the clocks of the system. Its result stays until a name of its record changes, and it can be old when the run touched the outside.** The run notes each use of a clock, the random
+  numbers, a file or another program of the system. The answer has the number of these kept results in `can_be_old_count`, and `giulia test <branch> --again-outside` runs exactly these tests again. **The owner** approved this on
+  2026-12-28 ([the plan](../../plan/done/a-set-runs-only-the-tests-that-a-change-reaches.md)). **Rejected: a test that touched the outside runs each time.** Of the 1,395 tests of the platform of the editor, 621
+  touch it, and an edit that no test reaches then waits 46 s for them. **The price:** a test that stopped because the machine was busy keeps this result until its code changes or somebody runs it again. The machine code of a test can be equal with and without the declaration, so its text has a line that says it: a kept result of the test without the
   declaration then does not hold. This line is a proposal of the assistant.
 - **`giulia run`, an instance and an executable** have the clocks of the system. The report and the profile of a test have the clock of the test.
 - **The random numbers follow the same rule.** A test starts as after `Random.seed!(0)`, and each task gets its numbers from its maker, as in Julia. So the numbers do not depend on the order of the tasks. They are those of Julia
   for the same seed, because [Random.c](../../runtime/Random.c) follows its code. **Rejected: numbers of our own.** Then no test can compare a program with stock Julia, and a seed in a ported test gives other values.
 - **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
-  effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
+  effect has the clocks of the system and a result that can be old" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
   For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
 
 ## 181. One function writes the bytes, and its methods are code of the language
@@ -4668,8 +4673,9 @@ and that a `rename` runs the tests when the program finds fields by their names.
   2026-12-24. Such code has a mark in `field_users`: a row with the name `getfield`. One query of the store finds the definitions whose text has `"size"` or `:size`, and their trees decide.
 - **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** No run looks for any other name of a field. But a new name can also change a text that a test compares, such as
   `string(Label(1))`. The answer then runs no test, and the next `giulia test` does. The changes of a `rename` have half of the room in each case, because only the stored program says whether the tests run.
-- **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
-  For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that `fieldnames` gives.
+- **An entry has the number of its tests,** from the record of each test, also of one with a kept result: the definitions that it used, and the names that it looked for in a struct. The
+  process of the tests counts them, because it has the records in memory. For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that
+  `fieldnames` gives.
   In an exact code of a method with type parameters, the compiler answers `hasfield(T, :size)` itself, so the record of the test has no name. A test that used such a code counts too.
   The small code that computes a default value belongs to its method, and the value of a constant is in the code of each definition that uses it.
 - **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that
@@ -4889,7 +4895,7 @@ end
   `SystemError`, and its helpers belong to the library.
 - **Why the run process does the work, and not a `ccall` of the library:** a `ccall` can do all, so nobody knows what it reads. The run process sees each path that passes [File.c](../../runtime/File.c), so it can later write down the
   inputs of a test ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)) and give the test a temporary folder of its own. The environment and the programs are no such inputs, because a test reaches
-  them only with `declares(outside_effect)`, and then it runs each time. So the library calls C for them ([decision 247](#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)).
+  them only with `declares(outside_effect)`, and then its result can be old. So the library calls C for them ([decision 247](#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)).
 - **Why one function:** each function of the language costs a name, a check, its facts, its code and an entry of the run process. The written symbol tells the compiler which function of Linux it is, and so the types of the other values.
   **Rejected:** a function of the language for each function of Linux.
 - **The rules of Julia stand in the library,** in [file.gl](../../library/library/file.gl) and [path.gl](../../library/library/path.gl): the names, the keywords, the exceptions and their texts. An agent can read them and change them.
@@ -5288,6 +5294,9 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **A type that only the run knows** has no slot in the code. The process goes to its list from `below Any`, along the types above it. A list names the lists of the abstract types in it, so the code needs no table of all types.
 - **The order is the one of the names,** as in Julia. The process sorts, because it has the names of now, and a list in the store has none.
 - **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
+- **The type of a function has a name with `#`,** as in Julia: `nameof(typeof(width))` is `Symbol("#width")`. **The owner** decided on 2026-12-28 that the type of a closure has a stable name of Giulia, such as `#closure 2 of make_page`: the number of the
+  closure and the function that holds it. *This is another name than in Julia,* whose made names have numbers that change with the definitions before the closure and with the session. **Rejected:** a copy of these numbers, because no program can depend on them in
+  Julia either. The name comes from the text that `string(typeof(f))` gives, so a program that does not ask has the same code.
 - **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
   `supertype(Vector{Int})`.
 - **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its
@@ -5659,7 +5668,7 @@ the work. The points about the made slots and about the order of the methods are
 - **`String(text)` is a part of the language,** and gives the text itself with no call. The run already did this for a value of an open type, so both ways agree.
 - **A method takes only a type whose values are no text and no bytes:** a symbol, a number, a character, and an array of them that is no `Vector{UInt8}`. So no method changes what the language does, and
   the compiler needs no rule for a method that competes with the language.
-- **For an open type, the run looks at the value first.** A text is the result. For bytes it ends the run, because `String(bytes)` empties the array in Julia. For each other value it selects a method.
+- **For an open type, the run looks at the value first.** A text is the result. Bytes give their text, and the array is empty after it ([decision 286](#286-stringbytes-empties-the-array-and-an-iobuffer-knows-the-place-of-its-next-byte)). For each other value it selects a method.
 - **Rejected:** `String(name)` of a symbol in the language, as `Symbol(text)` is. The list of characters needs a method in each case, and the method for a symbol is one line with `string(name)`.
 - **Rejected:** a method for each type, as `item in items` allows. Then a program could give `String(text)` another meaning.
 - **Shown by:** [ConversionTest.jl](../../test/ConversionTest.jl), which compares each kind of value with stock Julia, with known and with open types.
@@ -6365,6 +6374,37 @@ section that is not only read, the server gives the same text to LLVM again, wit
 - **Shown by:** "a function whose table would hold addresses is compiled a second time, without tables" in [CodeTest.jl](../../test/CodeTest.jl), and "a chain whose table would hold addresses gives the texts of stock Julia in both
   servers and in an executable" in [BuildTest.jl](../../test/BuildTest.jl).
 
+## 273. A macro is a function whose name starts with `@`, and a call of a macro is a thing
+
+**Built: the forms, the things and the parser for a program.** No macro runs yet. **The type `Code` with the tree of `Expr`: the owner, 2026-12-27. That a program can call the parser of Giulia: the owner, on
+the same day. All else: a proposal** of [the plan of the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md#16-the-design-of-step-2). [Decision 11](#11-no-global-state-and-no-macros-for-now) says why the macros are a
+program of their own.
+
+```julia
+macro wrap_at(limit, target)
+    return quote
+        function wrap(position::Int)
+            return rem(position, $limit)
+        end
+    end
+end
+
+@wrap_at 100 function wrap end
+```
+
+- **A macro has methods, tests and a group as each other function.** The name `@wrap_at` is its only difference. **Rejected: a kind of thing of its own,** because each part that handles a function and its methods then needs a second
+  case.
+- **A call between the definitions is a thing without a name, and it is the owner of what it defines.** So `wrap` has a number, a name and methods, and `rename` and `merge` work for it, while its text stands in the call. **Rejected: the
+  call as a text of the function `wrap`,** because one call can define many things, or none.
+- **An agent does not write the number of a call.** The call that defined `wrap` before is the same call after an edit. Only for a call that defines nothing, `show` writes the number behind the name of the macro.
+- **A name in a `quote` means a thing of the program that gets the code,** and the content of the macro holds the number of the thing. So a new name for `position` in the main program changes no macro.
+- **A value of a `$` is a name with a number in the tree,** such as `$11`, and its code stands behind the code of the `quote`. So a `$` can stand in a type or in the head of a function, and no other kind of node changes.
+- **`parse_code` is the parser of the compiler, on a branch that a store makes when a merge asks for it**
+  ([the parser as a function for a program](../package/parser/parser.md#why-it-works-in-this-way)). **Rejected: a second parser in the library.**
+- **Cost:** a program that takes the parser gets 1,345 definitions, and its executable gets 621,440 bytes larger when it calls the parser. A program without it has no cost.
+- **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), and random programs with
+  macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
+
 ## 274. An abstract type has methods, and a constant has none
 
 **The owner** decided on 2026-12-27 that a program can have methods of an abstract type, as in Julia. The other points are proposals of the assistant in
@@ -6628,6 +6668,32 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 - **Rejected: a type for a variable of the instance.** In Julia, a global with a type changes each later value. Here each request gives such a variable a new type, so a written type would promise what the next request does not keep.
 - **Shown by:** [VariableTypeTest.jl](../../test/VariableTypeTest.jl). Random programs with 24 types and 22 values, in ten forms such as a branch, a loop and a closure, give the results and the exceptions of stock Julia.
 
+## 286. `String(bytes)` empties the array, and an `IOBuffer` knows the place of its next byte
+
+**Built** ([Checker.gl](../../compiler/Checker.gl), [LanguageText.gl](../../compiler/LanguageText.gl), [Reader.gl](../../compiler/Reader.gl), [OpenOperation.h](../../runtime/OpenOperation.h), [library/stream.gl](../../library/library/stream.gl),
+[library/write.gl](../../library/library/write.gl)). **The owner** asked on 2026-12-28 for these functions with the results of Julia, so that ProjecturEd needs no other form of them. **The form: a proposal.**
+[language.md](../package/compiler/language.md#an-output) and [library.md](../package/library/library.md#the-reads-of-a-buffer) have the rules for a program.
+
+- **The problem:** the language had only `String(copy(bytes))` and `IOBuffer()`. A buffer took a text, a byte or an array of bytes, one in a call, and no function could read it. The converter of ProjecturEd wrote other code for each such call.
+- **`String(bytes)` is a change of the array.** It counts as one for the restrictions, for the conditions of a struct and for the length that a loop knows, as `push!` does. An array with an open type gets the same change in the run process.
+- **One place is for the reads and the writes,** as in Julia. The field `place` is 0 while a buffer that takes writes stands at its end. Then the field `tail` is the array `data` of all bytes. After a
+  `seek`, and in a buffer that takes no write, `tail` is an empty array without room.
+- **The write of one byte tests only the room of `tail`,** and each `push!` needs this test too. So it costs the same as a `push!`. A write of a text tests `place`, which is 2 instructions of 54.
+- **A write into a buffer has no check at its start.** A function that calls another one has a check there, for a stop and for free memory, so that each recursion reaches one. A write calls another function only in the rare
+  case, and that function never calls the write again. The check needed 5 instructions in each copy of the write of a byte.
+- **Rejected:** the field `ptr` with the numbers of Julia. Each write then tested two fields and moved `ptr`.
+- **`IOBuffer(text)` and `IOBuffer(bytes)` are methods of the language.** So a call with a value of an open type selects one of them in the run, or a method of the library, such as the one for a `SubString`.
+- **The reads are in the library.** Those that a file and a program share are now for `Union{InputStream,IOBuffer}`, and a buffer has its own method of the three functions that take the bytes.
+- **A program can add a method of `write` for each call that the language does not compute.** Before, its first value had to be a text. The library uses this for a character, a symbol, a number and several values, for each type below `IO`.
+- **`round(x; sigdigits)` counts the digits as Julia does,** also for a float just below a power of 10, where the logarithm of Julia rounds up. The language has no logarithm. So the compiler keeps, for each
+  power of 10, how many floats below it the logarithm of Julia first gives the power: 1,264 characters for a `Float64` and 168 for a `Float32`. A test computes both texts with stock Julia.
+- **Rejected:** a computation of the logarithm from the distance to the power. It was one float wrong at 171 of the 616 powers of a normal `Float64`.
+- **Rejected:** an own type of the library for a buffer that a program reads. `print`, `show` and `IOContext` know the `IOBuffer` of the language, and the name must be the one of Julia.
+- **Rejected:** the writes of other values in the language. They are 60 lines of the library, and each one is made from the write of bytes.
+- **Cost:** in instructions for each call, before and after: 11.5 and 11.7 for `write(io, byte)`, 52 and 54 for `write(io, text)`, and 292 and 294 for `print(io, number, ", ")`. The time is the same. The run
+  process is 5 kB larger, and so is each executable. A buffer needs 24 bytes more.
+- **Shown by:** [ByteTextTest.jl](../../test/ByteTextTest.jl), [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl) and [NumberTextTest.jl](../../test/NumberTextTest.jl), which compare each rule with stock Julia.
+
 ## 287. The call of a value with keywords gives them as one tuple with names
 
 **Built** in step 10 of [the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md). **The owner** agreed on 2026-12-28 that the language takes keywords in the call of a value and in a closure, in place of a form of the converter. **The form: a proposal.**
@@ -6656,6 +6722,44 @@ paint((x; size, name = "box") -> string(name, " ", x, " ", size), 1)
   ([which methods an executable has](../package/runtime/executable.md)). The run process has 1.3 kB more code, which makes each file one or two pages of 4 kB larger.
 - **Shown by:** [KeywordValueTest.jl](../../test/KeywordValueTest.jl), "an edit of a closure with keywords reaches the calls of the closure" in [ListCallServerTest.jl](../../test/ListCallServerTest.jl), "an executable has the code for calls with keywords of a function that is a value only when its program has such a call" in
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl), and the random comparison `keyword-lists`.
+
+## 288. An empty list from a rule has the type that the compiler knows
+
+`[x + 0.5 for x in items]` is a list from a rule. When it has an element, its type comes from the elements, as in Julia. When it has none, Julia takes the type that its own type analysis finds for the element. **The user** decided on 2026-12-28 that
+Giulia takes the type that its compiler knows. So the two can differ:
+
+| The list, with `items = Any[]` | Julia | Giulia |
+| --- | --- | --- |
+| `[x + 0.5 for x in items]` | `Vector{Any}` | `Vector{Float64}` |
+| `[string(x) for x in items]` | `Vector{Any}` | `Vector{String}` |
+| `[x for x in items for y in 1:2 if x isa Int]` | `Vector{Any}` | `Vector{Int}` |
+| `[x for x in items]`, `[(x, 1) for x in items]`, `[x for x in items if x isa Int]` | the same type in both | |
+
+- **The reason, from the assistant.** The type of Julia comes from its type analysis, which can change with each version of Julia. Giulia would need a copy of this analysis, with the methods and the rules of Julia.
+- **A program that needs one type writes it:** `Any[x + 0.5 for x in items]`.
+- **A test compares the lists with an element with stock Julia,** and the empty lists with a table of the types of Giulia ([ListRuleTest.jl](../../test/ListRuleTest.jl)).
+
+**Rejected:** `Vector{Any}` for each empty list of an open type. It is not the type of Julia for `[(x, 1) for x in items]`.
+
+## 290. The store does not depend on the order of the work
+
+**Built** ([StateOrder.gl](../../server/StateOrder.gl)). **The owner** agreed on 2026-12-27 that this step of [the check on many processors](../../plan/pending/the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory) comes first. **The form: a proposal.**
+When many threads check a program, the answers come in another order each time. The store must be the same each time, because the numbers in it choose the numbers of the slots and the bytes of the code file.
+
+- **The rule:** a check writes its states in the order of a walk. The walk starts at the questions that the store must have, in the order of the numbers of their names in the store. The names without a number come after these, in the order of their hashes. From each question the walk goes to all that it reads, in the order of the records. These orders come from the program and the store alone.
+- **Three kinds of questions must be in the store:** each one that the request asked, each input with a text, and each one that has a state in the store before the edit. Without a new state for the last kind, the next request would read the answer from before the edit.
+- **An answer that nobody reads gets no state.** A computation that stops at a missing answer can ask a question that its last run does not ask. Which questions these are depends on the order of the work. In a program of about 5,500 functions, 17 and 29 of 122,800 states differed for this reason
+  in two mixed orders. The next request that needs such an answer computes it.
+- **The memory of a holder keeps an answer without a state,** and the question keeps its mark. When a record of a later write names the question, it gets its state. Without this state, a new process would not see that a change reaches the reader through this question, and it would keep an old answer.
+- **In a circle, `ask` gives no answer of a chain after the first missing one.** A computation of a circle goes on after this place, and `ask_each` then names more questions, such as the summaries of all methods that a method calls. The answer of the circle does not use them. But the order of the work decides which of them
+  are known, and the record of the circle named the known ones with their answers.
+- **The order in which the request asks has no effect.** After an edit, the server asks for the callers of a function in the order of a list of readers, and this list comes from the order of the work. The numbers of the names can not give the order either, because a name that the compiler makes gets its number
+  in the order of the work.
+- **The records of a build have an order of their own.** A build writes no states ([decision 292](#292-a-build-keeps-its-answers-as-records)). It walks from the questions that it asked, and writes the new records that it finds in the order of the names. An answer that comes from a record of the store gets a mark for this (`MARK_RECORDED`). So a build without an edit sorts and writes nothing. A check that needs a question with this mark later still writes its state.
+- **An edit does no work for an answer that it does not change.** A question gets a mark when it gets a new answer, and only a question with a mark counts as asked. An edit whose test reaches 10,000 functions asks 40,000 questions, and 14 of them have a new answer.
+- **Rejected:** a sort of all states by their names. It needs the texts of all names, and the walk needs only the records.
+- **Shown by:** the random comparison `work-orders` ([WorkOrderComparison.jl](../../test/WorkOrderComparison.jl)). The variable `GIULIA_ORDER_SEED` mixes the order in which a request finds its answers, and the list of the new answers before a write. After each command, the
+  comparison also looks for a state whose record reads a question without a state.
 
 ## 291. The time limit of a run ends it at a check
 
@@ -6716,7 +6820,7 @@ of each value that moved. Helper threads now share these two steps with the thre
   against 84.8 s and 86.2 s.
 - **Rejected, because a measurement showed it:** the count of the threads that run in `/proc/loadavg` as the limit. It is for the whole computer. Four checks that shared 4 of its 32 processors each saw 24 free ones, and became 12 % and 7 % slower than with one thread.
 - **Rejected:** only the compiler uses helpers, and another program asks for them. **Rejected:** helpers that wait between two searches, because a copy of the process has only the thread that made it.
-- **Cost:** the smallest executable has 344,155 bytes, 12 kB more (3.7 %), and `giulia` 891,928 bytes, 21 kB more (2.5 %). The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
+- **Cost:** the run process of an executable has 365,280 bytes, 13.5 kB more (3.8 %), and `giulia` 945,736 bytes, 26 kB more (2.8 %). [Decision 171](#171-a-small-build-leaves-out-the-names-for-a-debugger) then takes more away than this: 327,936 and 851,528 bytes. The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
 - **Shown by:** [SearchThreadsTest.jl](../../test/SearchThreadsTest.jl), where a program in C makes the same random values with 1, 2, 3 and 8 threads and compares each place after each search. With `GIULIA_CHECK_MEMORY`, each search with helpers marks again on one thread and compares. The comparison
   `memory` runs its random programs also with three threads. The check for data races of the C compiler found nothing in runs with 8 threads.
 
@@ -6739,3 +6843,71 @@ of each value that moved. Helper threads now share these two steps with the thre
 - **The compiler inside a Julia process has no arenas,** because its memory there has no pages. **The owner** said on 2026-12-28 that this can wait for the bootstrap.
 - **Shown by:** [ArenaTest.jl](../../test/ArenaTest.jl), [ArenaReportTest.jl](../../test/ArenaReportTest.jl), and the random programs of the comparison `arenas`, which give the results of stock Julia with 7 settings of the memory. Each other test file can run with an arena around nearly each method of its programs ([ArenaUse.jl](../../test/ArenaUse.jl)). [OpenArenasTest.jl](../../test/OpenArenasTest.jl) does the same in C, where random blocks, writes, joins and searches run
   against a model. The tests found all 18 planted faults of the language and all 37 of the C code.
+
+## 295. The log has one scoped value, which the start of a program gives
+
+**Built** ([log.gl](../../library/library/log.gl)). **The owner** agreed on 2026-12-28 to build the log of Julia in the library, with one global value for the logger of now, and then to the line at the start
+of a program, a proposal of the assistant.
+
+Julia keeps the global logger in a variable of the process. Giulia has no such variable ([decision 11](#11-no-global-state-and-no-macros-for-now)). So `LOG_PLACE` is a scoped value, and the start of a program gives it an object that `global_logger` changes:
+`with(LOG_PLACE => make_log_place()) do … end`.
+
+- **Why one value is enough:** `with_logger` gives the same scoped value another object, which holds the logger of the call and the place of the global logger. A task that starts in it gets this object too.
+- **A test starts with its own place,** so it can not change the logger of another test. In Julia, a test sees the logger that the test before it left.
+- **Without the place,** a line goes to `stderr` as in Julia. `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write, because nothing could keep the change. A silent loss of the change was no choice.
+- **Not chosen: a scoped value whose first value each run computes for itself.** A program would then need no line at its start, as in Julia. But it changes [decision 48](#48-scoped-values-and-no-other-global-state): each program could keep a state that no argument shows.
+- **Rejected: the logger in the environment of the process,** as `ENV` is outside of the program. The environment holds only texts, and a test that logs would need `declares(outside_effect)`.
+- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts and the loggers beside stock Julia.
+
+## 296. A call that a run repeats finds its row with numbers
+
+**Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the work on a branch on 2026-12-28. The points below are proposals of the assistant. A call with open values, a property and a field by its name ask the table of
+selections each time. The search needed 14.8 % of the cycles of three slow sets of the tests of the editor. 77 % of the searches found their row at the first place, so the walk was short: the cost was to read the
+descriptions of the types, to make the hash of their addresses and to compare the key in a second array. Now a small table with numbers as keys, the near rows, comes first
+([how it works](../package/runtime/runtime.md#the-near-rows)).
+
+- **What it gives:** the three sets need 19.7 % fewer instructions and 15.8 % fewer cycles. The small run process gets 704 bytes larger.
+- **All near rows end at each change that can change an answer.** A near row does not know what its answer depends on. Such a change is rare in a run, and the table of selections still has the rows that stay valid.
+- **The table of selections is now the rare way,** so its functions have the mark `RARE`, and the C compiler makes them small. Without this, the code of the run process grew over the end of a page, and each executable got 4,096 bytes larger.
+- **Rejected: a fixed place for the 1,024 near rows.** Their 32 kB lay between the small variables of the run process, so a program wrote into 8 kB more.
+- **Rejected: the key in the row of the table of selections.** It saves the read of the second array, but the hash and the descriptions stay.
+- **Rejected: the last row at the place of the call.** It needs other code for each call, so each executable gets larger.
+- **Rejected: one counter for the changes of all types.** No search of an executable checks a type, so nothing can go away there.
+- **Rejected: 2,048 places.** The three sets need 0.4 % fewer instructions, for two times the memory.
+- **A program with more than one thread** must give each thread its own near rows, because a row has more than one word.
+- **Shown by:** "a row that a process used often ends with the program that gave it" in [NearRowTest.jl](../../test/NearRowTest.jl), for a new method, a deleted method, a merge, another supertype, an own property and
+  fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.
+- **An end of a run at any instruction leaves the rows in order** (fault 282). The time limit can end C code, and the process of a program goes on. Each write that makes a row or a room valid comes after what it needs. Rejected: to hold the
+  time limit for each new row, because that needs two calls of the system. Shown by "a run that ends at any instruction leaves the rows in order" in the same file.
+
+## 297. A sample of the memory is the value that goes over a place in the count of the taken bytes
+
+**Built** in step 3 of [the plan of the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) ([Machine.c](../../runtime/Machine.c), [Samples.c](../../runtime/Samples.c), [ProfileRun.c](../../runtime/ProfileRun.c)).
+**The owner** chose that a profile shows the time and the memory, on 2026-12-23. The points below are proposals of the assistant. `giulia profile <branch> <function> --memory` names the methods that make the values of a run, with their share of the bytes
+([profile.md](../package/runtime/profile.md#how-a-sample-of-the-memory-works)).
+
+- **The machine ends the room of the code at the next sample place.** So the code calls the machine there, as at the end of a page, and the program has the same code with and without a profile. A run without a profile pays one test when a page is full.
+- **The distance between two places changes, with the same numbers in each run.** **Rejected: a sample for each page of 64 KB, as the plan said.** A loop whose rounds take a part of a page gives the same value at the end of each page, and the
+  profile then says that this value takes all memory. **Rejected: random numbers of the system,** because two runs then differ.
+- **A run with less than 1,000 samples runs one more time with a smaller step,** and with a sample for each value when it takes at most 4 MB. **Rejected: runs until there are 1,000 samples, as for the time.** Each run takes the same values, so more runs
+  with one step give no new fact. **Rejected: always a sample for each value,** because a walk for each value makes a run with millions of values too slow.
+- **The answer has `taken_bytes` of one run,** which the machine counts. The shares come from the samples.
+- **The innermost call keeps its expression,** because a sample is always at a call that makes a value. A sample of the time can be at each instruction, so its innermost call has none.
+- **A server has a file with samples for each of its processes,** which the memory of the process maps. Only the code of `write-seed --profile` has the tables that a sample needs, so a normal server stays 0.5 MB smaller. **Rejected: each process writes its samples at its end,** because the
+  server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
+- **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.
+
+## 302. The check for a tuple behind an open call is an answer of the store
+
+**Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `compute_tuple_obstacle`). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. The run selects a method by the type numbers of the values, and all tuples have one number.
+So the compiler refuses a call such as `measure(value)` with `value::Any` when a method such as `measure(pair::Tuple{Int,Int})` needs the types of the parts. For this it compares the call with each method that can fit it. Many bodies have the same call, above all the use of a property,
+`getproperty(Any, Symbol)`, and each body made the comparison again. Now the error of a call, or an empty text, is the answer of the question `ASK_TUPLE_OBSTACLE`, whose name is the slot of the call.
+
+- **What the whole editor asked.** Its first check had 378,018 such checks for 23,442 different calls, and they compared 29.6 million methods.
+- **What it gives:** the first check of the whole editor needs 1,348 G instructions and 125 s in place of 1,665 G and 153 s, on one processor. A new own method of `getproperty` for one struct needs 131 G and 15 s in place of 409 G and 38 s, a new method of `print_document` 4.1 G in place of
+  7.4 G, and the edit of a body 0.87 G as before. The answers of the load and of each edit have the same bytes.
+- **An edit checks fewer bodies again.** After a new method of `measure`, the compiler computes the answer for each call of `measure` again. A body whose answer stays equal keeps its own answer, also when the list of the methods changed.
+- **The search for the callers of a function goes through these answers too** (`list_name_questions!`), because a body with this call can read nothing else about the function.
+- **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
+- **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
+- **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.

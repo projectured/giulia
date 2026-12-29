@@ -2,7 +2,7 @@
 
 load_helpers("Example", "InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
 
-const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32"]
+const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Bool"]
 
 # The bits of a float, which its text can hide.
 const FLOAT_BITS = Dict("Float64" => "reinterpret(Int, number)", "Float32" => "reinterpret(Int32, number)")
@@ -61,6 +61,7 @@ const NUMBER_TEXTS = [
     "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809", "18446744073709551615", "18446744073709551616", "99999999999999999999x",
     "1e3", " 1e3 ", ".5", "5.", ".", "e5", "1.5x", "1.5f0", "1e999", "-1e999", "1e-999", "4.9e-324", "2e-324", "1e-45", "1e-46", "3.4028235e38", "3.5e38", "inf", "-Infinity", "nan", "-nan", "nan(1)",
     "0x1p3", "0x1.8", "0x1p-1080", "1,5", "1.5 2", "1\v\f\r", "1\0", "\0", "1_000", "\"\$3\\\"", "é", "3é", "3\xff", "\xc0\xa0", "3\u2028", "3\u200b", "3\xe0\x82\xa0", "３", "😀 1",
+    "true", "false", " true ", "\tfalse\n", "True", "TRUE", "tru", "truee", "true x", "t", "f", "+1", "1 ", " 1", "01", "2", "0x1", "0x2", "0b0", "1x", "true\0", "\u3000true\ua0", "٣",
     ["$(space)7$space" for space in ("\u85", "\ua0", "\u1680", "\u2000", "\u200a", "\u2029", "\u202f", "\u205f", "\u3000", "\xe0\x80\xa0", "\xf0\x80\x82\xa0")]...]
 
 const NUMBER_SPACES = [" ", "  ", "\t", "\n", "\u85", "\ua0", "\u2003", "\u3000"]
@@ -76,6 +77,8 @@ function make_random_number_text(random, type)
                choice == 3 ? rand(random, ("inf", "Inf", "NaN", "infinity", "0x$(string(rand(random, UInt32); base = 16))p$(rand(random, -1080:1000))")) :
                "$(digits[1:place]).$(digits[place + 1:end])" * (choice == 4 ? "" : "$(rand(random, ("e", "E")))$(rand(random, choice == 5 ? (-5:5) : (-340:320)))")
         text = rand(random, ("", "", "-", "+")) * text
+    elseif type == "Bool"
+        text = rand(random, ("true", "false", "1", "0", "01", "0x1", "0b0", "2"))
     else
         # Each size of a number comes as often as each other one, and some numbers lie near an end of the type.
         limits = (typemin(getglobal(Base, Symbol(type))), typemax(getglobal(Base, Symbol(type))))
@@ -103,7 +106,7 @@ end
             for type in NUMBER_TYPES
                 @test (type, errors_of("z = $name($type, text)")) == (type, [])
             end
-            for type in ("Bool", "Char", "String", "T", "Vector{Int}", "x")
+            for type in ("Char", "String", "T", "Vector{Int}", "x")
                 @test (type, errors_of("z = $name($type, text)")) == (type, [(2, "`$name` needs a type of numbers first, such as `$name(Int, x)`")])
             end
             @test only(errors_of("z = $name(Int, x)")) == (2, "$name needs String, x gives Int")
@@ -159,7 +162,8 @@ end
             # Each kind of an end is there. In a small type, most numbers are too large.
             wrong = count(row -> contains(row[3], "Error "), rows)
             @test (type, 0.3 < wrong / length(rows) < 0.9) == (type, true)
-            messages = startswith(type, "Float") ? ["cannot parse"] : ["input string is empty", "premature end", "invalid base 10", "invalid base 16", "extra characters", "overflow parsing"]
+            messages = startswith(type, "Float") ? ["cannot parse"] : type == "Bool" ? ["input string is empty", "only contains whitespace", "invalid Bool representation"] :
+                       ["input string is empty", "premature end", "invalid base 10", "invalid base 16", "extra characters", "overflow parsing"]
             @test (type, filter(message -> !any(row -> contains(row[3], message), rows), messages)) == (type, [])
         end
     end

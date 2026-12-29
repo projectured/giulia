@@ -306,9 +306,8 @@ $(join("const SMALL_$index = [$index, 2, 3]\nconst PARTS_$index = make_parts(100
             count = round(Int, count * 700 / max(milliseconds, 1))
             pairs = join(("SMALL_$index[1] + length(PARTS_$index)" for index in 1:PAIR_COUNT), " + ")
             evaluate("pass_time($count) + $pairs", "--time", "1")
-            # An instance without a backup can end when the limit stops a search for free memory. Then each request gives an error.
             for index in 1:PAIR_COUNT
-                @test !contains(evaluate("change!(SMALL_$index)"), "\"outcome\": \"passed\"") && !contains(evaluate("SMALL_$index[1]"), "\"value\": \"0\"")
+                @test !contains(evaluate("change!(SMALL_$index)"), "\"outcome\": \"passed\"") && contains(evaluate("SMALL_$index[1]"), "\"value\": \"$index\"")
             end
         end
     end

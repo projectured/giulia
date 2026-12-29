@@ -232,10 +232,11 @@ function write_test_counts!(writer::JsonWriter, bound::BoundProgram)
     passed_count = 0
     other_count = 0
     open_count = 0
+    known = make_name_keys()
     for test in list_tests(program)
         outcome = OUTCOME_FAILED
         if find_value(obstacles.error_slots, test) == 0
-            outcome = find_kept_result(program, test).outcome
+            outcome = find_kept_result(program, known, test, false).outcome
         end
         if outcome == OUTCOME_PASSED
             passed_count = passed_count + 1
