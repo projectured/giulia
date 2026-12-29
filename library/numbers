@@ -3290,3 +3290,12 @@ write(String, Vector{UInt8}) bppop5584i
 9448(Any, Any) q37q7kp4kt
 9449 eqtl686xl8
 9449(Vector) zau16sxgxc
+9479 pnb6ozraxz
+9479(8302{Typeof {==},Char}, Union{String,7195{String}}, Int) cuq9g0pjpo
+9479(8302{Typeof {isequal},Char}, Union{String,7195{String}}, Int) tu9abjlufd
+9479(Char, Union{String,7195{String}}, Int) uz0rb2hs96
+9479(Function, AbstractVector, Int) xetk122qx5
+9479(Function, Union{String,7195{String}}, Int) sefsw5y10s
+9479(Union{String,7195{String}}, Union{String,7195{String}}, Int) dj31g34da3
+9480 vvcp16s77h
+9480(Union{String,7195{String}}, Int) xuxg6a7tdo

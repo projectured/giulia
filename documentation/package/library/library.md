@@ -33,7 +33,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `escape_raw_string`, `shell_split` | a text, for `escape_raw_string` also the mark at its end. Julia does not export the two names. |
 | | `escape_string` | a text, which it writes as a program has it between its quotes. Julia also takes the characters to escape and three keywords. |
 | | `rsplit` | a text and a `Char`, with the keywords of `split` |
-| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
+| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findprev`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `split` | a text and another text that stands between the parts, with the same keywords |
 | | `filter`, `count` | a function for a character, and a text |
@@ -109,7 +109,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `any`, `all`, `count` | a function, and each list, a tuple or a text, for `any` and `all` also a tuple with names. A list of the type `Bool` needs no function. |
 | | `foreach` | a function and one or two collections with a loop |
 | | `findfirst`, `findlast` | a function and a list; `findfirst` also a list of the type `Bool` alone |
-| | `findnext` | a function, a list and the first place |
+| | `findnext`, `findprev` | a function, a list and the place where the search starts |
 | | `findall` | a function and a list, or a list of the type `Bool` |
 | | `filter`, `filter!` | a function and a list, for `filter!` a `Vector` |
 | | `argmax` | a function and a list or a tuple |
@@ -216,13 +216,15 @@ end
 ```
 
 - **Each of these functions takes a `String` and a part of a text,** also when only the run knows the type. `strip`, `chop` and the others of their group give a part and copy nothing. A result without a character has the place 0, as in Julia.
-- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. A search in a part of a text copies the part first.
+- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. `findfirst`, `findnext` and `findall` copy a part of a text first.
+- **`findprev(wanted, text, place)` looks from a place to the start,** and what it finds stands at `place` or before it. The place 0 and the place behind the last byte give `nothing`. A function as `wanted` throws a `StringIndexError` at a place
+  inside of a character, and `findnext` does this for each `wanted` with one character or more. For a `Char` or a text, `findprev` counts the character that has the byte at `place`, as in Julia: `findprev('é', "é", 2)` is 1.
 - **A pattern with one character is found as a character.** A longer pattern is found by its bytes, also in the middle of a character, as in Julia.
 - **`replace(text, a => b, c => d)`** goes through the text one time. At each place the first pair that fits counts. A pattern is a text, a `Char`, a function for a character, or an array, a tuple or a set of characters. What stands behind the
   `=>` is a value that `print` writes, or a function that gets the part, or the character when the pattern is for a character.
 - **`strip(text, "ab")` is an error of the edit,** because Julia throws an `ArgumentError` there. Write `strip(text, ('a', 'b'))`.
 - **A `Regex` can stand in the place of the text that these functions look for** ([regular expressions](#the-functions-for-texts-with-a-pattern)).
-- **What is missing:** `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
+- **What is missing:** `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
 
 ## Regular expressions
 
