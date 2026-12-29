@@ -1071,11 +1071,3 @@ function eachline₆₈₄₀(command::AbstractCmd; keep::Bool = false)
     process = open(command, "r")
     return EachLine(process, () -> check_success(process), keep)
 end
-
-function eachline₆₈₄₀(pipe::T; keep::Bool = false) where {T<:AbstractPipe}
-    return EachLine(pipe, () -> nothing, keep)
-end
-
-function eachline₆₈₄₀(stream::T; keep::Bool = false) where {T<:LibuvStream}
-    return EachLine(stream, () -> nothing, keep)
-end

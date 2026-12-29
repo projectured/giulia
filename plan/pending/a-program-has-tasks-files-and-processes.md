@@ -1644,7 +1644,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
 
 - [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
-- [ ] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
+- [x] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
   - [x] **The library:** `library/pipe.gl` has the code that the pipe of a program and a connection share, `library/address.gl` the addresses, and `library/socket.gl` the servers, the connections and the search for the address of a name
     ([library.md](../../documentation/package/library/library.md#connections)). `getpeername`, `nagle` and `quickack` came with them, because a server of the editor uses them.
   - [x] **A change of the design:** the connections are code of the library, and `call_system` gets none of the seven names above ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)). So an executable

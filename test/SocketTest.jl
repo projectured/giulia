@@ -90,6 +90,20 @@ const SOCKET_CASES = ADDRESS_CASES * """
         closewrite(client)
         append!(lines, [describe_result(() -> read(other)), show_state(other), describe_result(() -> write(other, "last")), describe_result(() -> closewrite(other)), show_state(other)])
         append!(lines, [describe_result(() -> read(client, String)), show_state(client)])
+        # A loop over the lines ends at the end of the connection, and the connection stays open.
+        client, other = make_connection(server)
+        write(client, text, "\\n\\nlast")
+        closewrite(client)
+        for line in eachline(other)
+            push!(lines, repr(line))
+        end
+        append!(lines, [show_state(other), string(eof(other))])
+        write(other, "a\\nb\\n")
+        close(other)
+        for line in eachline(client; keep = true)
+            push!(lines, repr(line))
+        end
+        push!(lines, show_state(client))
         close(server)
         return join(lines, "\\n")
     end
@@ -434,7 +448,7 @@ const CONNECTION_TESTS = """
             answer = send("set", "main"; input = join((SOCKET_LIBRARY, "# group use.gl\n", EXCHANGE_TEXT, CONNECTION_TESTS), "\n"))
             @test first(answer) == 0
             first(answer) == 0 || return
-            @test contains(answer[2], "\"outside_count\": 2")
+            @test contains(answer[2], "\"passed\": 2, \"problems\": []")
             answer = send("set", "main"; input = "function test_without_statement()\n    close(listen(0))\n    return true\nend\n")
             @test contains(answer[2], "a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program")
             run_code(name, code) = (answer = ask_json(send, "evaluate", name, code); (answer["outcome"], get(answer, "value", get(answer, "reason", ""))))

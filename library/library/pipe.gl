@@ -370,6 +370,10 @@ function readavailable₈₄₃₁(stream::T)::Vector{UInt8} where {T<:LibuvStre
     return bytes
 end
 
+function eachline₆₈₄₀(stream::T; keep::Bool = false) where {T<:LibuvStream}
+    return EachLine(stream, () -> nothing, keep)
+end
+
 function Base.write(stream::T, text::String)::Int where {T<:LibuvStream}
     return write(stream.state::StreamState, text)
 end
@@ -442,6 +446,10 @@ end
 
 function readavailable₈₄₃₁(pipe::T)::Vector{UInt8} where {T<:AbstractPipe}
     return readavailable(get_input(pipe))
+end
+
+function eachline₆₈₄₀(pipe::T; keep::Bool = false) where {T<:AbstractPipe}
+    return EachLine(pipe, () -> nothing, keep)
 end
 
 function bytesavailable₈₄₃₀(pipe::T)::Int where {T<:AbstractPipe}
