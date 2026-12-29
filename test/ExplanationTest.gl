@@ -911,7 +911,7 @@ end
 const PROCESSOR_CLOCK_PROGRAM = """
     const LIBC = "libc.so.6"
     const LIBC_clock_is_pure = false
-    const LIMIT = 0
+    const LIMIT = -1
     function test_time()
         declares(outside_effect)
         return ccall((:clock, LIBC), Int, ()) > LIMIT
@@ -934,7 +934,7 @@ const C_RANDOM_PROGRAM = """
 function test_report_of_c_function_with_other_values()
     declares(outside_effect)
     server = make_test_server()
-    time = explain_edit(server, PROCESSOR_CLOCK_PROGRAM, "test_time()", replace_text(PROCESSOR_CLOCK_PROGRAM, "LIMIT = 0", "LIMIT = 4611686018427387904"))
+    time = explain_edit(server, PROCESSOR_CLOCK_PROGRAM, "test_time()", replace_text(PROCESSOR_CLOCK_PROGRAM, "LIMIT = -1", "LIMIT = 4611686018427387904"))
     random = explain_edit(server, C_RANDOM_PROGRAM, "test_random()", replace_text(C_RANDOM_PROGRAM, "1804289383", "1"))
     end_test_server(server)
     check_text(read_difference(time), "test_time() | result | true | false")
