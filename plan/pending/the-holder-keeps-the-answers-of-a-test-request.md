@@ -71,18 +71,24 @@ this store need about 6 GB. Above the limit nothing fails: the old holder stays,
 
 ## The numbers of step 2
 
-**These numbers are replaced when the measure runs again.** The script wrote the number of the tables (`user_version`) into the store by hand, so the server kept the answers of 80 old checks that a real server with other tables throws away. The times of a repeated test do not depend on it as far as we know, but the memory of the holder and the first request can.
+Measured on 2026-12-29, 15:28 to 15:42, with the commit 380d3c082, in the store that the server made its tables for itself. The job had 3 cores and 8 GB, and the machine had a load of 13 to 24. The compiler was new to the store, so the first request checked the program and compiled 155,718 functions in 392 s. It is not
+in the table.
 
-Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much other work. The compiler was new to the store, so the first request also checked the program and compiled 123,263 functions.
+| The request | Time | Instructions | The holder after it |
+| --- | --- | --- | --- |
+| one navigator test, the first request with a new holder and all code in the store | 5.9 s | 18.8 G | |
+| the same test again, three times | 2.2, 1.9 and 1.9 s | 10.3 G | 879 MB |
+| the same test after a `set`, two times | 2.4 and 1.9 s | 8.9 and 10.4 G | |
+| all tests (1,457 ran), the first request with a new holder | 63.1 s | | 1,245 MB |
+| all tests again, two times | 54.5 and 52.4 s | 442 and 454 G | 1,245 MB |
+| a `set` of a new test, the holder before it comes from a `set` | 15.2 s | 74.5 G | 409 MB when it reads the program again |
+| the same, the holder before it comes from the navigator test | 13.3 s | 68.7 G | 1,041 MB |
+| the same, the holder before it comes from all tests, and once more | 12.6 and 10.7 s | 59.6 and 67.1 G | 1,281 and 1,284 MB |
 
-| The request | Time |
-| --- | --- |
-| one navigator test, the first request with a new holder and all code in the store | 5.9 to 18.5 s |
-| the same test again | 1.6 to 2.5 s |
-| the same test after a `set` | 1.9 s |
-| a read of the branch while a request plans, compiles and runs, 1,111 and 1,103 reads | 13 and 9 ms, at most 0.26 and 0.65 s |
-
-- **The holder had 1,418 MB** after the navigator test, and 2,034 MB after all tests and an edit. In another run, with all code in the store, it had 915 and 1,267 MB.
+- **The goal of 1.5 s is not reached under this load.** The request needs about 2.0 s of the processor, in one process. An earlier measure with less other work gave 1.57 s.
+- **The memory stays below the limit of 2 GB** in each case.
+- **A `set` is not slower after many tests.**
+- **A read does not wait:** 500 reads beside the first request for all tests had a median of 11 ms and at most 32 ms.
 - **While the tests run, the garbage of the reads stays.** The holder can search only when no process shares its memory. All tests ran for 133 s, 1,103 reads came, and the holder had 2,450 MB at the end. It was so before for a holder
   whose request runs long. The limit counts when the holder takes its place.
 - **A repeated request spends its time so:** 26 % in the walk over the 123,000 names that the test reaches, 42 % in the names of these functions for the report of an error (`make_run_names`), and the rest in the run and its start. 39 % of all
@@ -92,4 +98,5 @@ Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much o
   - A trial does not write `user_version` with a number of its own choice, so that the server keeps rows of another form. To start without old answers, it writes a number that no server has, and the server makes its tables again.
   - A trial does not change the run process without a new seed. The start sees another maker of the seed and compiles the branch `server` of the store, which holds an older source, so the trial measures that server. The script compares `server/code` of
     the store with the seed of the commit before and after each request.
+- **The random comparisons pass:** 16 kinds with 84 rounds and no difference, on 2026-12-29. The limit of 1,000 new answers was 1 in them, so each `test` request with a new answer made a next holder.
 - **The near tests pass:** 42 files with 19,594 checks, with the merge of the build that sorts only its new records and the seed of both.
