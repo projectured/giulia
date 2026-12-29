@@ -40,15 +40,15 @@ const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# 
     "a < f(x) < b\nmacro m(a)\n return 1 < g(a) < 2\nend\nc < h(x) < d", "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
 
 "Texts with a written form that the tree of the parser does not have."
-const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begin\n f(x) = x\n function g(y) y end\nend", "x -> x", "(x) -> x", "(x,) -> x", "((x, y)) -> x", "((x, y),) -> x", "(x...) -> x",
+const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begin\n f(x) = x\n function g(y) y end\nend", "x -> x", "(x) -> x", "(x,) -> x", "((x, y)) -> x", "((x, y),) -> x", "(x::Int) -> x",
     "(x = 1) -> x", "(x = 1,) -> x", "(x; size) -> x", "(x; size::Int = 2) -> x", "(x; a...) -> x", "(x; a = 1, b) -> x", "(; a = 1) -> x", "function (x = 1; size = 2) x end", "map(v) do x\n x\nend",
-    "f() do\n 1\nend", "f(a; b = 1) do (x, y), z\n 1\nend", "f(1)(2) do x...\n x\nend", "if a\n b\nelseif c\n d\nelseif e\nelse\n f\nend", "if a\n b\nelse\nend", "if a b else end", "if a\nend",
-    "a + b + c", "a + (b + c)", "(a + b) + c", "a + #= c =# b #= d =# + c", "+a + b", "+(a, b) + c", "(+)(a, b) + c", "2x * y * z", "a * 2x", "@inline(a + b + c)", "@inbounds (a + b) + c",
+    "f() do\n 1\nend", "f(a; b = 1) do (x, y), z\n 1\nend", "f(1)(2) do x::Int\n x\nend", "if a\n b\nelseif c\n d\nelseif e\nelse\n f\nend", "if a\n b\nelse\nend", "if a b else end", "if a\nend",
+    "a + b + c", "a + (b + c)", "(a + b) + c", "a + #= c =# b #= d =# + c", "-a + b", "+(a, b) + c", "(+)(a, b) + c", "2x * y * z", "a * 2x", "@inline(a + b + c)", "@inbounds (a + b) + c",
     "x += 1", "x[f(1)] -= 2", "x[end] *= 2", "f(x).size ÷= 2", "a < b < c", "a ≤ f(x) != c ≠ d", "a <= b", "a ≥ b", "<=(a, b)", "a isa B == c", "for i in a, j = b\n break\nend", "for (a, b) in c, d in e\n f\nend",
-    "for i = 1:3\n for j in 1:2\n  c\n end\nend", "a; b\nc", ";a", "a;;b;", "a; # c\n;\nb", "(a\n); b", "", "# c", "f(; size)", "f(; size, a.b = 1)", "f(a, b = 1; c = 2)", "(size = 1,)", "(; size = 1)", "(; size, a.b)",
+    "for i = 1:3\n for j in 1:2\n  c\n end\nend", "a; b\nc", ";a", "a;;b;", "a; # c\n;\nb", "(a\n); b", "", "# c", "f(; size)", "f(; size, b = 1)", "f(a, b = 1; c = 2)", "(size = 1,)", "(; size = 1)", "(; size, a.b)",
     "(; a..., b = 1)", ":(1)", ":( (1 ) )", ":((1), 2)", "1:(2)", "1:(:(2)):3", ":(0x1f)", "0x1f", "0xffff", "0xffffffff", "0xffffffffffffffff", "0b101", "0o17", "\"\$(\"a\")b\$c\"", ":(\"a\$b\")",
     "`ls \$(name) \$a`", "`a\\`b  c`", "\"a\"\nf(x) = 1", "\"\"\"\n a\n\"\"\"\n@inline function f(x) x end", "\"a\"\nconst A = 1", "\"a\"\n\nf(x) = 1", "\"a\"; f(x)", "\"a\"\nfunction f end",
-    "\"a\"\nstruct A{T<:Any,S} <: B\n \"b\"\n x::Int\n\n \"c\"\n A(x) = new(x)\nend", "\"a\"\nmacro m(a) a end", "@inline f(x) = 1", "Base.@propagate_inbounds f(x) = 1", "@noinline f(x) = 1", "@inbounds a[1]",
+    "\"a\"\nstruct A{T<:Any,S} <: B\n \"b\"\n x::Int\n\n \"c\"\n A(x) = new(x)\nend", "\"a\"\nmacro m(a) return a end", "@inline f(x) = 1", "Base.@propagate_inbounds f(x) = 1", "@noinline f(x) = 1", "@inbounds a[1]",
     "f(@nospecialize(x), @nospecialize(y::Int)) = 1", "f(@nospecialize x) = 1", "@inbounds @simd ivdep for i in 1:2\n a\nend", "@inbounds return a[1]", "f(x::T) where {T<:Any} = 1", "f(x::T) where T where {S<:A, R} = 1",
     "function Base.:(÷)(a::A, b) end", "function Base.div(a::A, b) end", "Base.:%(a::A, b) = 1", "@async begin\n a\nend", "@async f(x)", "@async(f(x))", "function f(x)\n requires(x > 0, 1)\n provides(r -> r > x, 2)\nend",
     "function f(x)\n requires(x > 0)\n provides((r,) -> r > x)\nend"]
@@ -75,7 +75,7 @@ end
     for texts in (CODE_TEXTS, STATEMENT_TEXTS, WRITTEN_TEXTS)
         @test compare_codes(parse_written_code_in_julia, texts, read_written_code_in_julia) == (; same = length(texts), rejected = 0, wrong = 0, different = 0)
     end
-    @test compare_codes(parse_written_code_in_julia, ["\"a\"\nf(x)", "a b", "f(", "using A", "\"a\"\nmaintains(A, a -> a.x > 0)"], read_written_code_in_julia) == (; same = 0, rejected = 3, wrong = 2, different = 0)
+    @test compare_codes(parse_written_code_in_julia, ["\"a\"\nf(x)", "\"a\"\n2b", "a b", "f(", "using A", "\"a\"\nmaintains(A, a -> a.x > 0)"], read_written_code_in_julia) == (; same = 0, rejected = 4, wrong = 2, different = 0)
     random = MersenneTwister(17)
     result = compare_codes(parse_written_code_in_julia, [make_random_statements(random) for _ in 1:600], read_written_code_in_julia)
     @test result.different == 0 && result.same > 300

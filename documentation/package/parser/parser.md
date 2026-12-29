@@ -2,13 +2,20 @@
 
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [language.md](../compiler/language.md), [compiler.md](../compiler/compiler.md), [program.md](../compiler/program.md)
 
-A program can read code of Giulia when it runs. The function `parse_code` takes a text and gives its code as a value of the type `Code`. An editor for code needs this, and a macro gets its code in the same form.
-This document says what a `Code` is, how a program gets the function, and why it works in this way.
+A program can read code of Giulia when it runs. Two functions take a text and give its code as a value of the type `Code`:
+
+- **`parse_code` gives the meaning.** Two texts with one meaning mostly have one tree. A macro gets its code in the same form, and a program that runs code needs it.
+- **`parse_written_code` gives the text as a person wrote it.** An editor for code needs this.
+
+This document says what a `Code` is, how a program gets the functions, and why they work in this way.
 
 ```julia
 code = parse_code("limit + 1")
 code.head           # :call
 code.args           # Any[:+, :limit, 1]
+
+parse_code("total += 1")              # Code(:(=), Any[:total, Code(:call, Any[:+, :total, 1])])
+parse_written_code("total += 1")      # Code(:toplevel, Any[Code(:+=, Any[:total, 1])])
 ```
 
 ## What a Code is
@@ -56,15 +63,32 @@ stand two times in the tree. A `break` that ends more than one loop has their co
 **Two values of the type `Code` are not equal with `==`,** as two values of another struct. `repr(code)` gives a text that a test can compare. The language has no symbol with the name of a keyword or of an operator, so write
 `Symbol("if")` in the place of `:if`.
 
+## The code of a text as it was written
+
+`parse_written_code` gives the tree of `Meta.parseall` of Julia for the same text. It differs from that tree only in these points:
+
+- It has no numbers of lines.
+- A symbol such as `:size` is `Code(:quote, Any[:size])`, as in `parse_code`.
+- The name of a macro is a symbol, such as `Symbol("@cmd")` for a command and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
+
+So each row of the table above has its own tree here: `x -> x` is another one than `(x,) -> x`, an `elseif` has the head `:elseif`, `a + b + c` is one call with three values, `a < b < c` has the head `:comparison`, and a mark such
+as `@inbounds` is a call of a macro.
+
+- **The value is always a `Code` with the head `:toplevel`,** also for one statement and for a text without code. The statements of a line with a `;` are a `:toplevel` of their own inside of it, as in Julia.
+- **A text can stand above a definition,** which `parse_code` refuses. `f(x) = x` is a method here. In `parse_code`, it is a local function, because a macro can put it into a function.
+- **What the tree of Julia does not have is not there:** comments, empty lines, spaces, parentheses that change nothing, and the spelling of a number such as `1_000`.
+- **Each other text throws a `CodeException`,** as with `parse_code`.
+
 ## How a program gets it
 
-One command brings the function and all that it uses into a branch:
+One command brings a function and all that it uses into a branch. For the other function, write `--only parse_written_code`:
 
 ```
 giulia merge giulia-parser main --only parse_code --with-used
 ```
 
-- **The branch `giulia-parser` has the parser of the compiler itself.** Each merge from it first gives it the files beside the program `giulia`: the files of the compiler that read a text, and [Code.gl](../../../parser/Code.gl).
+- **The branch `giulia-parser` has the parser of the compiler itself.** Each merge from it first gives it the files beside the program `giulia`: the files of the compiler that read a text, [Code.gl](../../../parser/Code.gl)
+  and [WrittenCode.gl](../../../parser/WrittenCode.gl).
   The file [parser/groups](../../../parser/groups) names them. A clone copies these files into its store at the first start, so the parser in a store always has the version of its server.
   The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
@@ -76,6 +100,10 @@ giulia merge giulia-parser main --only parse_code --with-used
 ## Why it works in this way
 
 - **There is one parser.** A second one for programs would need each new form of the language a second time, and the two would soon differ.
+- **There are two functions, and no option of one function.** An executable then holds only the code of the function that it calls. A program that runs code must also get one tree for one meaning, or it has to know the short forms a
+  second time.
+- **The written form comes from the text.** Each node of the parser has its first and its last byte, so the text and the tree together say how a person wrote it. The tree of the compiler has no mark for this. The functions that make a `Code`
+  have a type parameter for the maker, [Code.gl](../../../parser/Code.gl) has what both trees share, and [WrittenCode.gl](../../../parser/WrittenCode.gl) has a method for each form that the text decides.
 - **A merge makes the branch,** so a store without a program that reads code has nothing of it. The branch `tools` comes from files in the same way ([agent-tools.md](../../design/agent-tools.md#code-that-changes-the-program)).
 - **A thing of a branch from files gets its long number from its name,** the kind of the definition and the name of the branch, and for a method from the types of its arguments. So the parser has the same things in each store. When two
   people take it in two stores and then exchange their programs with git, each definition is there one time.
@@ -84,8 +112,9 @@ giulia merge giulia-parser main --only parse_code --with-used
 ## Limits of today
 
 - An error in one statement is an error for the whole text.
-- `parse_code` knows no code of Julia that Giulia does not know, such as `a ? b : c` or a `module`.
+- Both functions know no code of Julia that Giulia does not know, such as `a ? b : c` or a `module`.
+- `parse_written_code` gives no comments.
 - Nothing gives the text of a `Code` back.
 - The names of the parser are names of the program, because the language has no modules.
 
-[ParseCodeTest.jl](../../../test/ParseCodeTest.jl) compares the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the function in a program of Giulia.
+[ParseCodeTest.jl](../../../test/ParseCodeTest.jl) compares the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the functions in a program of Giulia.

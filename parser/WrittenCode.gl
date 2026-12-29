@@ -35,7 +35,7 @@ end
 # only outside of the code for a macro.
 function parse_text_statement!(maker::WrittenMaker, parser::Parser)::Node
     place = parser.place
-    if is_quoted_text(parser, get_token(parser)) && is_description(parser, false)
+    if is_text_above_statement(parser)
         parser.place = place + 1
         skip_new_lines!(parser)
     end
@@ -56,6 +56,16 @@ function parse_text_statement!(maker::WrittenMaker, parser::Parser)::Node
         return parse_definition!(parser)
     end
     return parse_statement!(parser)
+end
+
+# Whether the next token is a text that describes the statement behind it. As in Julia, this can be each statement in the same line or in the next one.
+function is_text_above_statement(parser::Parser)
+    if !is_quoted_text(parser, get_token(parser))
+        return false
+    elseif parser.tokens[parser.place + 1].kind == TOKEN_NEW_LINE
+        return !is_statement_end(parser.tokens[parser.place + 2])
+    end
+    return is_description(parser, false)
 end
 
 function is_struct_start(parser::Parser)
