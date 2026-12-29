@@ -432,3 +432,8 @@ function min₂₄(a::V, b::W)::Any where {V, W}
     end
     return a
 end
+
+# Whether a number is 1.
+function isone₉₄₄₅(number::N)::Bool where {N<:Number}
+    return number == 1
+end

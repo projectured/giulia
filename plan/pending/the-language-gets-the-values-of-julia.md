@@ -1744,12 +1744,12 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - [x] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
   that is open. Done on 2026-12-22 ([how it is built](#how-part-41-is-built)).
-- [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
+- [x] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
-  In work since 2026-12-25 on the branch `ranges-and-lists`, with [its design](#the-design-of-parts-42-and-43).
+  Done: the steps 4.2.1 to 4.2.4 are on `main`, with [their design](#the-design-of-parts-42-and-43).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
-  In work since 2026-12-25 on the branch `ranges-and-lists`, with [its design](#the-design-of-parts-42-and-43). `enumerate` and `zip` as forms of a `for` come from another session.
+  The form with brackets is on `main` since 2026-12-29 (aa74b6ff). The other steps of [its design](#the-design-of-parts-42-and-43) are open.
 - [x] **Part 4.4: print.** *(done, on `main` since 37738e65, 2026-12-24)* *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
   2026-12-23, and the owner approved it on this day.
@@ -2327,9 +2327,14 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
 - [x] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
   - `strip`, `lstrip`, `rstrip` and `chop` are built in [the step of the small functions](the-language-takes-more-code-of-julia-as-it-is.md#9-the-steps).
-- [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other. The code is written since 2026-12-25 on the branch `ranges-and-lists` (191d086b3).
-  [The form with brackets alone](#the-form-with-brackets-alone) brings it to `main`.
-- [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
+- [x] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other. On `main` since 2026-12-29 (aa74b6ff), with
+  [the form with brackets alone](#the-form-with-brackets-alone).
+- [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`. The code is written since 2026-12-25 and is only on the local branch
+  `ranges-and-lists` (ea71c391e). 175 of its 176 calls give the result of stock Julia, and these four checks fail:
+  1. `max(UInt8(3), Int8(-1))` throws an `InexactError`, and Julia gives `UInt8(3)`.
+  2. `sum(Int for Int in items)` gives no error of the edit, and `GeneratorTest.jl` expects one. Julia takes it.
+  3. `ExecutableSlotsTest.jl` counts more than 20 functions more in a program that does not use the library.
+  4. `LibraryFunctionTest.jl` wants a kind of call for each of the six new methods of `max` and `min`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
 - [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
   form with brackets has its comparison in step B4 below.
@@ -2447,7 +2452,7 @@ The number is fixed.
   Done on 2026-12-28, with the seed bed333d8d above `main` 93fbf6ff8. 6 rounds of the library show no difference. No row of instructions is more than 1.3 % worse than its record: the first build of the compiler +0.8 %, with 18 functions
   more; a build after an edit +0.8 %; a build without an edit +0.8 %; the compiler as a file compiles its source +0.7 %. `CompilerRounds` is 1.8 % better. The memory that one of 16 programs has alone was 164 kB and 168 kB in two runs,
   and its record is 160 kB. The records stay as they are until the land, because `main` has other records since 768e5dd6e.
-- [ ] **B6: the report,** and the question for the land.
+- [x] **B6: the report,** and the question for the land. The user approved the land on 2026-12-28, and the form is on `main` since 2026-12-29 (aa74b6ff), in one land with four other branches.
 
 ### The design of the regular expressions (part 4.5)
 
@@ -3055,8 +3060,7 @@ on the same day. Its land needs a question of its own. [The document of the libr
 
 **Decisions of the assistant,** each one with its reason:
 
-- **`deepcopy` of a struct of the program calls a method that the program writes.** The language can not make a value of a type from its fields when only the run knows the type. An error is better than the same value: a struct that can not
-  change can hold a list, and two values would then share it.
+- **`deepcopy` of a struct of the program called only a method that the program writes.** Step 11 of [the plan for more code of Julia](the-language-takes-more-code-of-julia-as-it-is.md) replaced this: `deepcopy` now copies the fields of each struct.
 - **`pi` is not in the library.** Its own type needs two changes of the compiler: a constant with the value of a struct, and a symbol in the braces of an own type. The editor uses `pi` in 11 lines, on 2026-12-27, each time in an operation with an
   `Int` or a `Float64`. There, `3.141592653589793` gives the same bits, so the converter can write this number.
 - **`view` keeps the list and the places,** with the parameters `T`, `P` and `I`. The two other parameters of Julia are for matrices and for a fast index.
@@ -3072,7 +3076,6 @@ executable.
 
 | Call | Julia | The library |
 | --- | --- | --- |
-| `deepcopy` of a struct without a method `deepcopy_internal` | copies each field | throws a `MethodError` |
 | `typeof(view([1, 2], 1:1))` | `SubArray{Int64, 1, Vector{Int64}, Tuple{UnitRange{Int64}}, true}` | `SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
 | `view([1, 2, 3], 2:3)[5]` | the `BoundsError` names `2-element view(::Vector{Int64}, 2:3) with eltype Int64` | it names `2-element SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
 | `typeof(codeunits("a"))` | prints `Base.CodeUnits{UInt8, String}` | prints `CodeUnits{UInt8, String}` |

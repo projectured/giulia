@@ -63,7 +63,7 @@ end
 
 # The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now.
 function list_fact_slots(bound::BoundProgram, slot::Int)
-    slots = list_reached_codes(bound, slot)
+    slots = list_reached_codes(bound, slot, false)
     if length(slots) == 0
         return [slot]
     end
@@ -317,11 +317,11 @@ end
 function find_depth_parts!(program::Program, depths::CallDepths, slot::Int)
     while true
         parts = list_depth_parts(program, depths, slot)
-        if program.needed == 0
+        if program.worker.needed == 0
             return parts
         end
-        needed = program.needed
-        program.needed = 0
+        needed = program.worker.needed
+        program.worker.needed = 0
         find_answer!(program, needed)
     end
 end
@@ -350,11 +350,11 @@ end
 function find_byte_parts!(program::Program, bytes::CallBytes, slot::Int)
     while true
         parts = list_byte_parts(program, bytes, slot)
-        if program.needed == 0
+        if program.worker.needed == 0
             return parts
         end
-        needed = program.needed
-        program.needed = 0
+        needed = program.worker.needed
+        program.worker.needed = 0
         find_answer!(program, needed)
     end
 end
@@ -390,11 +390,11 @@ end
 function find_cause_parts!(program::Program, slot::Int, fact::Int)
     while true
         parts = list_cause_parts(program, slot, fact)
-        if program.needed == 0
+        if program.worker.needed == 0
             return parts
         end
-        needed = program.needed
-        program.needed = 0
+        needed = program.worker.needed
+        program.worker.needed = 0
         find_answer!(program, needed)
     end
 end

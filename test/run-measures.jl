@@ -31,6 +31,9 @@ foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH"
 # of the parts that run at the same time stay in the memory of the job.
 ENV["GIULIA_SEARCH_RESERVE"] = "100000000"
 
+# A search takes more threads when processors are free, and the instructions of all threads count. So an exact run searches on one thread.
+get(ARGS, 1, "") == "exact" && (ENV["GIULIA_SEARCH_THREADS"] = "1")
+
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")
 const IS_EXACT = get(ARGS, 1, "") == "exact"
@@ -1146,7 +1149,7 @@ function measure_longest_search(command::Cmd)
     times = map(1:3) do _
         path = tempname()
         run(pipeline(addenv(command, "GIULIA_SEARCH_REPORT" => path); stdout = devnull))
-        report = match(r"^searches (\d+) longest_ns (\d+)\n$", read(path, String))
+        report = match(r"^searches (\d+) longest_ns (\d+) threads \d+\n$", read(path, String))
         rm(path)
         return parse(Int, report[2]) / 1e6
     end

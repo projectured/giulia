@@ -77,8 +77,12 @@ function load_question!(program::Program, number::Int)
     question.answer = state.answer
     question.is_in_circle = state.record < 0
     set_question_state!(program, number, STATE_VALID)
-    if !link.is_checked && state.record != 0
-        set_question_state!(program, number, STATE_MARKED)
+    if !link.is_checked
+        if state.record != 0
+            set_question_state!(program, number, STATE_MARKED)
+        else
+            program.order_marks[number] = UInt8(MARK_CONFIRMED)
+        end
     end
 end
 

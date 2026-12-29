@@ -16,3 +16,7 @@ end
 function Base.getindex(units::CodeUnits{T,S}, place::Int)::T where {T, S}
     return codeunit(units.s, place)
 end
+
+function sizeof₈₈₆₁(units::CodeUnits{T,S})::Int where {T, S}
+    return ncodeunits(units.s)
+end

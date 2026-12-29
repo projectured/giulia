@@ -1,7 +1,7 @@
 # Loops that take their items from another collection.
 
 # A collection that holds no items: each loop computes them again. In Julia, the types below it have no common type but `Any`.
-abstract type ComputedItems₉₀₅₂ end
+abstract type ComputedItems₉₄₅₀ end
 
 function start_loop₈₈₂₄ end
 
@@ -236,21 +236,81 @@ function eltype₇₁₉₃(items::R)::Type where {R<:ComputedItems}
     return eltype(R)
 end
 
-function has_item_type₉₀₅₃ end
+function has_item_type₉₄₅₁ end
 
 # Whether `eltype` knows the type of the items. As in Julia, a value of a rule and an item of an `Any` have no known type.
-function has_item_type₉₀₅₃(::Type{T})::Bool where {T}
+function has_item_type₉₄₅₁(::Type{T})::Bool where {T}
     return T !== Any
 end
 
-function has_item_type₉₀₅₃(::Type{Take{I}})::Bool where {I}
+function has_item_type₉₄₅₁(::Type{Take{I}})::Bool where {I}
     return has_item_type(I)
 end
 
-function has_item_type₉₀₅₃(::Type{Drop{I}})::Bool where {I}
+function has_item_type₉₄₅₁(::Type{Drop{I}})::Bool where {I}
     return has_item_type(I)
 end
 
-function has_item_type₉₀₅₃(::Type{Flatten{I}})::Bool where {I}
+function has_item_type₉₄₅₁(::Type{Flatten{I}})::Bool where {I}
     return has_item_type(I) && has_item_type(eltype(I))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the common items of two collections
+#
+# An empty list with the type of the items of a collection.
+function make_empty_list₉₀₆₁(items::A)::Vector{T} where {T,
+        A<:Union{AbstractSet{T},AbstractVector{T}}}
+    return T[]
+end
+
+function make_empty_list₉₀₆₁(items::U) where {U<:Tuple}
+    if length(items) == 0
+        throw(ArgumentError("a list with the items of an empty tuple is not in the library yet"))
+    end
+    return make_list_like(items[1], items)
+end
+
+# An empty list with the type of the first item of a tuple, which each other item must have too.
+function make_list_like₉₀₆₂(first::X, items::U)::Vector{X} where {X, U<:Tuple}
+    for item in items
+        if !(item isa X)
+            throw(ArgumentError("a list with the items of a tuple that have different types is not in the library yet"))
+        end
+    end
+    return X[]
+end
+
+# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. The type of the items of the one contains the
+# type of the items of the other, as for `vcat`.
+function intersect₇₁₂₁(items::A, others::B) where {A<:Union{AbstractVector,Tuple},
+        B<:Union{AbstractSet,AbstractVector,Tuple}}
+    return push_common!(vcat(make_empty_list(items), make_empty_list(others)), items, others)
+end
+
+function push_common!₉₀₆₃(kept::Vector{T}, items::A, others::B)::Vector{T} where {T, A, B}
+    rest = Set{T}(others)
+    for item in items
+        if item in rest
+            delete!(rest, item)
+            push!(kept, item)
+        end
+    end
+    return kept
+end
+
+function intersect₇₁₂₁(first::U, items::B) where {U<:IndexedSet, B<:Union{AbstractVector,Tuple}}
+    return intersect(first, union!(Set(make_empty_list(items)), items))
+end
+
+# The common places of two ranges are a range. A range and a list give the items in the order of the list, as in Julia.
+function intersect₇₁₂₁(places::UnitRange{Int}, others::UnitRange{Int})::UnitRange{Int}
+    return max(places.start, others.start):min(places.stop, others.stop)
+end
+
+function intersect₇₁₂₁(places::R, items::A) where {R<:AbstractRange, A<:AbstractVector}
+    return push_common!(vcat(make_empty_list(items), make_empty_list(places)), items, places)
+end
+
+function intersect₇₁₂₁(places::R, others::S) where {R<:AbstractRange, S<:AbstractRange}
+    error("`intersect` of two ranges with steps is not in the library yet")
 end

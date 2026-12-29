@@ -1,4 +1,4 @@
-# The sum of a list, with the results of Julia.
+# The sum and the product of a list, with the results of Julia.
 
 function sum₈₂₆₅ end
 
@@ -57,7 +57,7 @@ function widen_number₈₂₆₆(number::Union{UInt16,UInt32,UInt8})::UInt64
 end
 
 # The sum of no items with the type `T`. The sum of small whole numbers is an `Int` or a `UInt64`.
-function find_zero₉₀₅₄(::Type{T})::Any where {T}
+function find_zero₉₄₅₂(::Type{T})::Any where {T}
     if T === Float32
         return 0.0f0
     elseif T <: AbstractFloat
@@ -71,16 +71,16 @@ function find_zero₉₀₅₄(::Type{T})::Any where {T}
 end
 
 # The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.
-function add_numbers₉₀₅₅(a::A, b::B) where {A, B}
+function add_numbers₉₄₅₃(a::A, b::B) where {A, B}
     return a + b
 end
 
-function add_numbers₉₀₅₅(a::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8},
+function add_numbers₉₄₅₃(a::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8},
                          b::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8})::Int
     return Int(a) + Int(b)
 end
 
-function add_numbers₉₀₅₅(a::Union{UInt16,UInt32,UInt8}, b::Union{UInt16,UInt32,UInt8})::UInt64
+function add_numbers₉₄₅₃(a::Union{UInt16,UInt32,UInt8}, b::Union{UInt16,UInt32,UInt8})::UInt64
     return UInt64(a) + UInt64(b)
 end
 
@@ -154,4 +154,49 @@ function add_rows₈₂₇₀(items::Vector{Float64}, first::Int, last::Int)::Fl
         place = place + 1
     end
     return total
+end
+
+# The product of whole numbers. A product of small whole numbers is an `Int` or a `UInt64`, and one of the type `Bool` stays a `Bool`, as in Julia. A list without items gives 1.
+function prod₉₄₄₆(items::A)::Any where {N<:Integer, A<:AbstractVector{N}}
+    if length(items) == 0
+        return widen_factor(convert(N, 1))
+    elseif length(items) == 1
+        return widen_factor(items[1])
+    end
+    total = multiply_factors(items[1], items[2])
+    for place in 3:length(items)
+        total = multiply_factors(total, items[place])
+    end
+    return total
+end
+
+function prod₉₄₄₆(items::Tuple)::Any
+    if length(items) == 0
+        return 1
+    end
+    total = widen_factor(items[1])
+    for place in 2:length(items)
+        total = multiply_factors(total, items[place])
+    end
+    return total
+end
+
+# The product of one number: a small number gets more bits.
+function widen_factor₉₄₄₇(number::N) where {N}
+    if number isa Union{Int16,Int32,Int8}
+        return Int(number)
+    elseif number isa Union{UInt16,UInt32,UInt8}
+        return UInt64(number)
+    end
+    return number
+end
+
+# The product of two numbers. Two small ones, both with a sign or both without one, get more bits first.
+function multiply_factors₉₄₄₈(first::A, second::B) where {A, B}
+    if first isa Union{Int16,Int32,Int8} && second isa Union{Int16,Int32,Int8}
+        return Int(first) * Int(second)
+    elseif first isa Union{UInt16,UInt32,UInt8} && second isa Union{UInt16,UInt32,UInt8}
+        return UInt64(first) * UInt64(second)
+    end
+    return first * second
 end

@@ -608,6 +608,288 @@ function test_printer_keeps_noinline_in_the_line_of_its_function()
            "@noinline function f(a::Int)                 # one\n    return a\nend\n"
 end
 
+# A method keeps the form in which it is written. Its tree is that of the long form.
+function test_printer_keeps_the_short_form_of_a_method()
+    return find_wrong_pair([
+        FormPair("area(box::Box)::Int = box.width * box.height", "function area(box::Box)::Int\n return box.width * box.height\nend"),
+        FormPair("area() = nothing", "function area()\n return nothing\nend"),
+        FormPair("wrap(x::T, y::S = 1; z = 2) where {T, S<:Int} = Box{T}(x)", "function wrap(x::T, y::S = 1; z = 2) where {T, S<:Int}\n return Box{T}(x)\nend"),
+        FormPair("Box{T}(x) where {T} = Box(x)", "function Box{T}(x) where {T}\n return Box(x)\nend"),
+        FormPair("Base.length(box::Box)::Int = 1", "function Base.length(box::Box)::Int\n return 1\nend"),
+        FormPair("Base.:(==)(x::Box, y::Box)::Bool = x === y", "function Base.:(==)(x::Box, y::Box)::Bool\n return x === y\nend"),
+        FormPair("(box::Box)(x) = x", "function (box::Box)(x)\n return x\nend"),
+        FormPair("@noinline area(box) = 1", "@noinline function area(box)\n return 1\nend"),
+        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n box.width = 1\nend"),
+        FormPair("add!(list) = push!(list, 1)", "function add!(list)\n push!(list, 1)\nend"),
+        FormPair("add!(list) = is_open(list) && push!(list, 1)", "function add!(list)\n is_open(list) && push!(list, 1)\nend"),
+        FormPair("get_end(x) = (x, the_end)", "function get_end(x)\n return (x, the_end)\nend"),
+        FormPair("make() = x -> x", "function make()\n return x -> x\nend")]) == ""
+end
+
+function test_printer_keeps_the_short_form_of_an_update()
+    pairs = FormPair[]
+    for sign in ["+", "-", "*", "/", "^", "%", "÷", "|", "&", "<<", ">>>"]
+        for place in ["x", "x.size", "x.left.size", "x[1]", "x[y]", "x[-1, :a]", "x[]"]
+            # The object of the second field runs one time, so only its short form has this meaning.
+            if place != "x.left.size"
+                short = combine_texts([place, " ", sign, "= y + 1"])
+                long = combine_texts([place, " = ", place, " ", sign, " (y + 1)"])
+                push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+            end
+        end
+    end
+    push!(pairs, FormPair(wrap_statement("x += (1, 2)"), wrap_statement("x = x + (1, 2)")))
+    return find_wrong_pair(pairs) == ""
+end
+
+# The count of the digits gives the type, also of the zeros at the start. An octal number also needs a type that holds it.
+function test_printer_keeps_a_number_with_another_base()
+    pairs = FormPair[]
+    numbers = [FormPair("0x1f", "UInt8(31)"), FormPair("0xFf", "UInt8(255)"), FormPair("0x01f", "UInt16(31)"), FormPair("0xffff", "UInt16(65535)"), FormPair("0x1_0000", "UInt32(65536)"),
+               FormPair("0x_ffffffff", "UInt32(4294967295)"), FormPair("0x100000000", "UInt64(4294967296)"), FormPair("0x7fffffffffffffff", "UInt64(9223372036854775807)"),
+               FormPair("0x8000000000000000", "reinterpret(UInt64, -9223372036854775808)"), FormPair("0xffffffffffffffff", "reinterpret(UInt64, -1)"),
+               FormPair("0b0", "UInt8(0)"), FormPair("0b11111111", "UInt8(255)"), FormPair("0b000000001", "UInt16(1)"), FormPair("0b10000000000000000", "UInt32(65536)"),
+               FormPair("0o0", "UInt8(0)"), FormPair("0o377", "UInt8(255)"), FormPair("0o400", "UInt16(256)"), FormPair("0o0377", "UInt16(255)"), FormPair("0o177777", "UInt16(65535)"),
+               FormPair("0o200000", "UInt32(65536)"), FormPair("0o37777777777", "UInt32(4294967295)"), FormPair("0o40000000000", "UInt64(4294967296)"),
+               FormPair("0o1777777777777777777777", "reinterpret(UInt64, -1)")]
+    for number in numbers
+        for place in ["VALUE", "-VALUE", "VALUE ^ 2", "-(VALUE ^ VALUE)", "(-VALUE) ^ 2", "f(VALUE; z = VALUE)", "x[VALUE] + VALUE * 2", "(VALUE)::UInt8", "(VALUE)[1]", "(VALUE).size", "\"a\$(VALUE)\""]
+            short = combine_texts(["x = ", replace_text(place, "VALUE", number.short)])
+            long = combine_texts(["x = ", replace_text(place, "VALUE", number.long)])
+            push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+        end
+        # The number in the middle of a chain stands two times in the tree.
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = 1 < ", number.short, " < 0x2"])),
+                              wrap_statement(combine_texts(["x = 1 < ", number.long, " && ", number.long, " < UInt8(2)"]))))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# The value takes a power, and the product stays whole beside each other operator.
+function test_printer_keeps_a_product_without_a_sign()
+    pairs = FormPair[]
+    texts = [FormPair("2y", "2 * y"), FormPair("-2y", "-2 * y"), FormPair("1.5e3y", "1.5e3 * y"), FormPair("0x1f(y)", "UInt8(31) * y"), FormPair("1_000y", "1_000 * y"),
+             FormPair("2y ^ 2", "2 * y ^ 2"), FormPair("(2y) ^ 2", "(2 * y) ^ 2"), FormPair("2 ^ 3y", "2 ^ (3 * y)"), FormPair("2y ^ 3y", "2 * y ^ (3 * y)"), FormPair("1 / 2y", "1 / (2 * y)"),
+             FormPair("2y / 3y", "(2 * y) / (3 * y)"), FormPair("1 - 2y * y", "1 - 2 * y * y"), FormPair("-(2y)", "-(2 * y)"), FormPair("!(2y)", "!(2 * y)"), FormPair("1 - -2y", "1 - -2 * y"),
+             FormPair("1 < 2 < 2y", "1 < 2 && 2 < 2 * y"), FormPair("(2y) | 1", "(2 * y) | 1"), FormPair("2(y + 1)", "2 * (y + 1)"), FormPair("2(3)", "2 * 3"), FormPair("2(3y)", "2 * (3 * y)"),
+             FormPair("2(-y)", "2 * (-y)"), FormPair("2f(y)", "2 * f(y)"), FormPair("2y.size[1](y)", "2 * y.size[1](y)"), FormPair("2(y, 1)", "2 * (y, 1)"), FormPair("y[2end]", "y[2 * end]"),
+             FormPair("(2y).size", "(2 * y).size"), FormPair("(2y)[1]", "(2 * y)[1]"), FormPair("(2y)(1)", "(2 * y)(1)"), FormPair("f(2y; z = 3y)", "f(2 * y; z = 3 * y)"), FormPair("\"a\$(2y)\"", "\"a\$(2 * y)\""),
+             FormPair("2(e1)", "2 * e1"), FormPair("2e", "2 * e"), FormPair("2ee1", "2 * ee1"), FormPair("2(f0)", "2 * f0"), FormPair("2(_1)", "2 * _1"), FormPair("2_a", "2 * _a"), FormPair("0(x1)", "0 * x1"),
+             FormPair("10x1", "10 * x1"), FormPair("0(b)", "0 * b"), FormPair("0y", "0 * y"), FormPair("2.0e", "2.0 * e"), FormPair("1.5(E3)", "1.5 * E3")]
+    for text in texts
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    push!(pairs, FormPair(wrap_statement("x += 2y"), wrap_statement("x = x + 2 * y")))
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
+    pairs = FormPair[]
+    texts = [FormPair("1 ≤ y", "1 <= y"), FormPair("y ≥ 1", "y >= 1"), FormPair("y ≠ 1", "y != 1"), FormPair("1 ≤ y < 3", "1 <= y && y < 3"), FormPair("1 < y ≤ 3 ≠ 2", "1 < y && y <= 3 && 3 != 2"),
+             FormPair("(y ≤ 1) == (y >= 1)", "(y <= 1) == (y >= 1)"), FormPair("!(y ≥ 1) && 2y ≠ 1", "!(y >= 1) && 2 * y != 1"), FormPair("f(y -> y ≤ 1)", "f(y -> y <= 1)"), FormPair("\"≤\" ≠ y", "\"≤\" != y")]
+    for text in texts
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# A letter in a comment is no sign.
+function test_printer_finds_the_sign_of_a_comparison_beside_a_comment()
+    return print_text(wrap_statement("x = y #= ≤ =# <= 1")) == combine_texts([wrap_statement("# ≤\n    x = y <= 1"), "\n"]) &&
+           print_text(wrap_statement("x = y #= <= =# ≤ 1")) == combine_texts([wrap_statement("# <=\n    x = y ≤ 1"), "\n"])
+end
+
+function test_printer_keeps_a_symbol_of_a_sign_or_a_keyword()
+    pairs = FormPair[]
+    for name in ["+", "-", "*", "/", "÷", "%", "^", "<", ">", "<=", ">=", "!=", "!==", "<:", "&&", "||", "&", "|", "<<", ">>>", "∘", "|>", "!", "in", "isa", "where", "end", "if", "function"]
+        text = wrap_statement(combine_texts(["x = f(:", name, ", Val{:", name, "}())"]))
+        push!(pairs, FormPair(text, text))
+    end
+    for name in ["==", "==="]
+        text = wrap_statement(combine_texts(["x = f(:(", name, "), Val{:(", name, ")}())"]))
+        push!(pairs, FormPair(text, text))
+    end
+    push!(pairs, FormPair(wrap_statement("x = [:+, :in]"), wrap_statement("x = [:(+), :( in )]")))
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_keeps_the_text_above_a_definition()
+    pairs = FormPair[]
+    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "const A = \"b\"", "@noinline f(x) = x",
+                   "(x::A)(y) = y", "Base.length(x::A) = 1", "f(x::T) where {T} = x"]
+    for description in ["\"a\"", "\"\"", "\"a \\\" \\\$b \\x41 # c\"", "\"\"\"\nThe area.\n\n    area(box)\n\"\"\"", "\"\"\"\\\"\"\"a\"\"\"", "# above\n\"a\""]
+        for definition in definitions
+            push!(pairs, FormPair(combine_texts([description, "\n", definition]), definition))
+        end
+    end
+    fields = "    \"the count\"\n    x::Int                                   # behind\n    \"\"\"\n    the size\n      of it\n    \"\"\"\n    y\n"
+    push!(pairs, FormPair(combine_texts(["\"a\"\nstruct A                                     # b\n", fields, "end"]), "struct A\n    x::Int\n    y\nend"))
+    return find_wrong_pair(pairs) == ""
+end
+
+# A comment between the text and its definition goes above the text.
+function test_printer_puts_the_text_directly_above_its_definition()
+    return print_text("# a\n\"b\" # c\nstruct A # d\n \"e\"\n\n # f\n x::Int # g\nend\nconst B = 1; \"h\" const C = 2") ==
+           "# a\n# c\n\"b\"\nstruct A                                     # d\n    # f\n    \"e\"\n    x::Int                                   # g\nend\n\nconst B = 1\n\n\"h\"\nconst C = 2\n"
+end
+
+# A method in a struct is a definition of its own, and its text goes with it.
+function test_printer_keeps_the_text_above_a_method_of_a_struct()
+    return print_text("\"a\" struct A\n \"b\"\n x::Int\n \"c\"\n A(x) = new(x)\n \"\"\"\n   d\n \"\"\"\n function A()\n  return new(1)\n end\n \"e\" y::Int\nend") ==
+           "\"a\"\nstruct A\n    \"b\"\n    x::Int\n    \"e\"\n    y::Int\nend\n\n\"c\"\nA(x) = new(x)\n\n\"\"\"\n  d\n\"\"\"\nfunction A()\n    return new(1)\nend\n"
+end
+
+# A mark such as `@inline` changes no tree, and its words are a note of the method, of the statement or of the value.
+function test_printer_keeps_the_mark_of_a_method()
+    pairs = FormPair[]
+    for mark in ["@inline", "Base.@propagate_inbounds"]
+        for method in ["f(x) = x", "function f(x)\n    return x\nend", "(x::A)(y) = y", "Base.length(x::A) = 1", "function f(x::T)::T where {T}\n    return x\nend"]
+            push!(pairs, FormPair(combine_texts([mark, " ", method]), method))
+            push!(pairs, FormPair(combine_texts(["# above\n\"a\"\n", mark, " ", method]), method))
+        end
+        push!(pairs, FormPair(combine_texts(["struct A\n    x::Int\nend\n\n", mark, " A(x) = new(x)"]), "struct A\n    x::Int\nend\n\nA(x) = new(x)"))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_keeps_nospecialize_before_an_argument()
+    pairs = FormPair[]
+    for argument in ["x", "x::Int", "::Int", "x::Int = 1"]
+        push!(pairs, FormPair(combine_texts(["f(y, @nospecialize(", argument, ")) = y"]), combine_texts(["f(y, ", argument, ") = y"])))
+        push!(pairs, FormPair(combine_texts(["function f(@nospecialize(z), @nospecialize(", argument, "))\n    return z\nend"]), combine_texts(["function f(z, ", argument, ")\n    return z\nend"])))
+    end
+    return find_wrong_pair(pairs) == "" && print_text("f(y, @nospecialize x::Int) = y") == "f(y, @nospecialize(x::Int)) = y\n"
+end
+
+function test_printer_keeps_the_mark_of_a_statement()
+    pairs = FormPair[]
+    for statement in ["x[1] = 2", "x[1] += 2", "f(x, y)", "return x[1]", "x, y = y, x", "g(y) = y", "x[1] == 1 && return", "if x[1] == 1\n        f(x, y)\n    end", "while x[1] == 1\n        f(x, y)\n    end", "for i = x\n        f(i, y)\n    end"]
+        for mark in ["@inline ", "@inbounds "]
+            push!(pairs, FormPair(wrap_statement(combine_texts([mark, statement])), wrap_statement(statement)))
+        end
+    end
+    for mark in ["@simd ", "@simd ivdep ", "@inbounds @simd ", "@inbounds @simd ivdep "]
+        push!(pairs, FormPair(wrap_statement(combine_texts([mark, "for i in x\n        f(i, y)\n    end"])), wrap_statement("for i in x\n        f(i, y)\n    end")))
+        # The loop in the block of the one with the mark stays there, because `@simd` takes only one name.
+        push!(pairs, FormPair(wrap_statement(combine_texts([mark, "for i in x\n        for j in y\n        end\n    end"])), wrap_statement("for i in x, j in y\n end")))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# A mark takes the rest of the line, so the printer writes parentheses when something follows the value, and around an operand. The `M` stands for the mark.
+function test_printer_keeps_the_mark_of_a_value()
+    forms = [
+        FormPair("z = M x[1] + 1", "z = x[1] + 1"), FormPair("z = M(x[1]) + 1", "z = x[1] + 1"), FormPair("z = 1 + M(x[1] + 1)", "z = 1 + (x[1] + 1)"), FormPair("z = 1 + M(x[1]) + 1", "z = 1 + x[1] + 1"),
+        FormPair("z = -M(x[1])", "z = -x[1]"), FormPair("return M x[1]", "return x[1]"), FormPair("f(M(x[1]), M x[1])", "f(x[1], x[1])"), FormPair("z = x[M f(x, y)]", "z = x[f(x, y)]"),
+        FormPair("z = [M(x[1]), 2]", "z = [x[1], 2]"), FormPair("z = M(f(x, y))[1]", "z = f(x, y)[1]"), FormPair("z = map((z -> M z[1]), x)", "z = map(z -> z[1], x)"), FormPair("g(z) = M return z[1]", "g(z) = z[1]"),
+        FormPair("x[1] == 1 && M x[1] += 2", "x[1] == 1 && (x[1] += 2)"), FormPair("x[1] == 1 || M return", "x[1] == 1 || return"), FormPair("@async M x[1] = 2", "@async (x[1] = 2)"),
+        FormPair("@async M return x[1]", "@async x[1]"), FormPair("for i in M(f(x, y)), j = M f(x, y)\n    end", "for i in f(x, y), j in f(x, y)\n    end"),
+        FormPair("z = 1 < M(f(x, y)) < 3", "z = 1 < f(x, y) < 3"), FormPair("z = M(x[1]) < M(x[2]) in M(f(x, y))", "z = x[1] < x[2] in f(x, y)"), FormPair("x[M f(x, y)] += 1", "x[f(x, y)] += 1"),
+        FormPair("x[M(f(x, y)), 1 + M(x[1])] += M x[2]", "x[f(x, y), 1 + x[1]] += x[2]")]
+    pairs = FormPair[]
+    for mark in ["@inline", "@inbounds"]
+        for form in forms
+            push!(pairs, FormPair(wrap_statement(replace_text(form.short, "M", mark)), wrap_statement(form.long)))
+        end
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_writes_the_mark_of_a_value_in_one_form()
+    return print_text("f(x) = @inbounds(x[1])\n\nf(x) = @inbounds(x[1] + 1)\n\nf(x) = @inbounds #= c =# x[1]\n\nf(x, y) = g((@inbounds x[1]), @inbounds(y[1]))") ==
+           "f(x) = @inbounds x[1]\n\nf(x) = @inbounds x[1] + 1\n\n# c\nf(x) = @inbounds x[1]\n\nf(x, y) = g(@inbounds(x[1]), @inbounds y[1])\n"
+end
+
+function test_printer_keeps_the_head_of_a_loop()
+    pairs = FormPair[]
+    for sign in ["in", "="]
+        for variable in ["i", "(i, k)", "format"]
+            short = combine_texts(["for ", variable, " ", sign, " x\n        f(1)\n        break\n    end"])
+            long = combine_texts(["for ", variable, " in x\n        f(1)\n        break\n    end"])
+            push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+            short = combine_texts(["for a in y, ", variable, " ", sign, " x, b = 1:2\n        f(1)\n        continue\n    end"])
+            long = combine_texts(["for a in y\n for ", variable, " in x\n for b in 1:2\n f(1)\n continue\n end\n end\n end"])
+            push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+        end
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# A `break` leaves all loops of its head, and only them.
+function test_reader_counts_the_loops_that_a_break_leaves()
+    return describe_trees("function f(x)\n for i in x, j in i, k in j; i == 1 && break; end\nend") ==
+           describe_trees("function f(x)\n for i = x, j = i, k = j; i == 1 && break; end\nend") &&
+           has_text_part(describe_trees("function f(x)\n for i in x, j in i, k in j; try i == 1 && break; finally; end; end\nend"), "(break number 3)") &&
+           has_text_part(describe_trees("function f(x)\n for i in x, j in i; for k in x; break; end; end\nend"), "(break)") &&
+           has_text_part(describe_trees("function f(x)\n for i in x; for k in x, l in k; end; break; end\nend"), "(break)") &&
+           has_text_part(describe_trees("function f(x)\n for i in x; for k in x, l in k; break; end; end\nend"), "(break number 2)")
+end
+
+function test_printer_writes_the_head_of_a_loop_in_one_form()
+    name = fill_name("N", 50)
+    return print_text("function f(x)\n for(a , b)=x ,# one\n  # two\n  c in  a|# three\n b # four\n # five\n f(c) end\nend") ==
+           "function f(x)\n    # one\n    # two\n    # three\n    for (a, b) = x, c in a | b               # four\n        # five\n        f(c)\n    end\nend\n" &&
+           print_text(wrap_statement(combine_texts(["for a = ", name, ", b in ", name, ", c in x; end"]))) ==
+           combine_texts([wrap_statement(combine_texts(["for a = ", name, ",\n        b in ", name, ", c in x\n    end"])), "\n"]) &&
+           print_text(wrap_statement("for a in x\n # one\n for b in y; end; end")) ==
+           combine_texts([wrap_statement("for a in x\n        # one\n        for b in y\n        end\n    end"), "\n"])
+end
+
+function test_printer_keeps_a_chain_of_comparisons()
+    pairs = FormPair[]
+    for place in ["VALUE", "x || VALUE", "x && VALUE", "VALUE && x", "VALUE || x", "!(VALUE)", "(VALUE) == y", "[VALUE, x]", "z -> VALUE", "f(VALUE; z = VALUE)", "x + (VALUE)"]
+        for rest in ["< y", "<= y", "== y", "!== y", "in y", "isa Int", "<: Int"]
+            chain = combine_texts(["1 < x ", rest])
+            comparisons = combine_texts(["(1 < x && x ", rest, ")"])
+            push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", replace_text(place, "VALUE", chain)])),
+                                  wrap_statement(combine_texts(["x = ", replace_text(place, "VALUE", comparisons)]))))
+        end
+    end
+    push!(pairs, FormPair(wrap_statement("x = x < y == 1 > -2.50 != :a"), wrap_statement("x = x < y && (y == 1 && (1 > -2.50 && -2.50 != :a))")))
+    push!(pairs, FormPair(wrap_statement("x = x + 1 < y < (x | 1)"), wrap_statement("x = x + 1 < y && y < (x | 1)")))
+    push!(pairs, FormPair(wrap_statement("x > 0 < y || (x += 1)"), wrap_statement("(x > 0 && 0 < y) || (x += 1)")))
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_writes_a_chain_of_comparisons_in_one_form()
+    name = fill_name("N", 90)
+    return print_text("f(x, y) = (1<x)<y") == "f(x, y) = (1 < x) < y\n" && print_text("f(x, y) = ((1)<(x)<y+1)") == "f(x, y) = 1 < x < y + 1\n" &&
+           print_text("f(x, y) = 1 < x && x < y") == "f(x, y) = 1 < x && x < y\n" && print_text(wrap_statement("x = 1 < # one\n y <\n  2")) == combine_texts([wrap_statement("# one\n    x = 1 < y < 2"), "\n"]) &&
+           print_text(wrap_statement(combine_texts(["x = 1 < y < ", name]))) == combine_texts([wrap_statement(combine_texts(["x = 1 < y <\n        ", name])), "\n"]) &&
+           print_text(wrap_statement(combine_texts(["x = 1 < ", name, " < y"]))) == combine_texts([wrap_statement(combine_texts(["x = 1 <\n        ", name, " <\n        y"])), "\n"])
+end
+
+function test_printer_writes_an_update_in_one_form()
+    name = fill_name("N", 90)
+    return print_text("function f(x, y)\n (x)+=1; y.size  -= # one\n   (x) # two\n x *= 1, 2\n x > 1 && (x÷=2)\nend") ==
+           "function f(x, y)\n    x += 1\n    # one\n    y.size -= x                              # two\n    x *= (1, 2)\n    x > 1 && (x ÷= 2)\nend\n" &&
+           print_text(wrap_statement(combine_texts(["x += ", name]))) == combine_texts([wrap_statement(combine_texts(["x += ", name])), "\n"]) &&
+           print_text(wrap_statement(combine_texts(["x += y + ", name]))) == combine_texts([wrap_statement(combine_texts(["x += y +\n         ", name])), "\n"])
+end
+
+function test_printer_writes_a_short_method_in_one_form()
+    return print_text("area( box ,other::Int )=# why\n  (box.width) ;@noinline Base.:+(x::Box,y::Box)=x,y # two") ==
+           "# why\narea(box, other::Int) = box.width\n\n@noinline Base.:(+)(x::Box, y::Box) = (x, y) # two\n" &&
+           print_text("set!(x) = x.count = 1; get_end(x) = (the_end)") == "set!(x) = (x.count = 1)\n\nget_end(x) = the_end\n" &&
+           print_text("# why\n\n# more\narea(box) = return 1 # one") == "# why\n\n# more\narea(box) = 1                                # one\n"
+end
+
+# A body with more than one statement, or with an `if`, needs the long form.
+function test_printer_writes_a_short_method_with_a_block_in_the_long_form()
+    return print_text("area(x) = begin # one\n x = 1 # two\n return x\nend") == "function area(x)                             # one\n    x = 1                                    # two\n    return x\nend\n" &&
+           print_text("area(x) = if x\n return 1\nelse\n return 2\nend") == "function area(x)\n    if x\n        return 1\n    else\n        return 2\n    end\nend\n" &&
+           print_text("area(x) = begin return x end") == "function area(x)\n    return x\nend\n" &&
+           print_text("area(x) = other(y) = 1") == "function area(x)\n    other(y) = 1\nend\n"
+end
+
+function test_printer_breaks_a_long_short_method()
+    name = fill_name("N", 65)
+    return print_text(combine_texts(["area(box::Box, other::", name, ") = box.width * box.height"])) ==
+           combine_texts(["area(box::Box, other::", name, ") =\n        box.width * box.height\n"]) &&
+           print_text(combine_texts(["@noinline area(box::Box, first::Int, second::", name, ")::Int = 1"])) ==
+           combine_texts(["@noinline area(box::Box, first::Int,\n               second::", name, ")::Int = 1\n"])
+end
+
 # A condition is a statement at the start of the body.
 function test_printer_writes_the_conditions_in_their_form()
     return print_text("function f(a::Int) requires(a>0); provides( r->r>a ) ; return a+1 end") ==
@@ -873,6 +1155,38 @@ function test_printer_starts_a_new_line_before_a_long_value_beside_two_names()
     type = make_long_tuple_type()
     return print_text(combine_texts(["function f()\n first_name, second_name = (length(", type, "[]), 1)\n return first_name\nend"])) ==
            combine_texts(["function f()\n    first_name, second_name =\n            (length(", type, "[]), 1)\n    return first_name\nend\n"])
+end
+
+# What is wrong with a closure in a call that gives a `quote`, whose code has a name of each length from 1 to 40, or "". A new line can stand behind the `->`, and behind an `=` in the code.
+function find_quote_fault(head::String, rest::String)::String
+    name = "n"
+    for size in 1:40
+        name = combine_texts([name, "a"])
+        text = combine_texts(["function f()\n return find_the_first_place_of_a_value((x, y; size = 2, options...) -> :(", head, name, rest, "))\nend"])
+        fault = find_printer_fault(text)
+        if fault != ""
+            return combine_texts([fault, ": ", text])
+        end
+    end
+    return ""
+end
+
+function test_printer_breaks_a_quote_with_a_constant_behind_an_arrow()
+    return find_quote_fault("const ", " = ScopedValue(\$x)") == ""
+end
+
+function test_printer_breaks_a_quote_with_an_assignment_behind_an_arrow()
+    return find_quote_fault("", " = wrap(\$x, 12345)") == ""
+end
+
+function test_printer_breaks_a_quote_with_a_constant_in_a_part_of_a_macro_call()
+    return find_printer_fault("@n quote\nfunction Entry end\nstruct Item{T}\n\$b # note\nend\nend @wrap_at(a - 1, abstract type Item end, 1) x = ((x, y; size = 2, options...) -> :(const Entry = ScopedValue(\$c)))\n") == ""
+end
+
+function test_printer_starts_a_new_line_behind_an_arrow()
+    name = "find_the_place_of_each_value_in_the_list"
+    return print_text(combine_texts(["function f()\n return g(value -> ", name, ".", name, ")\nend"])) ==
+           combine_texts(["function f()\n    return g(value ->\n            ", name, ".", name, ")\nend\n"])
 end
 
 # What is wrong with a signature of the function `name` whose arguments have long default values, or "". The last value of the first one has
@@ -1241,4 +1555,44 @@ end
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_39()
     check = check_place(39)
     return check.fault == "" && check.accepted >= 423
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_40()
+    check = check_place(40)
+    return check.fault == "" && check.accepted >= 440
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_41()
+    check = check_place(41)
+    return check.fault == "" && check.accepted >= 440
+end
+
+# A side part has a mark in the place of each argument and of each type parameter, and the form around a name can depend on its letters: `2x`, but `2(e1)`.
+function test_printer_joins_the_side_parts_of_a_definition()
+    conditions = ["2x > 1", "2(e1) > 2x", "0(x1) + 0(x) + 1e3x > 1", "2x[1] < 2(e1[1])", "1 <= g(x) <= 0x1f", "@inline g(x)", "x ≤ e1",
+                  "f((; x), x = x, y = x)", "T == Vector{T} && 2T(x) > 1", "x == \"\"\"\n        a\"b\n        \"\"\" # c\n"]
+    return join_conditions(conditions) && find_printer_fault("\"a\" # b\nkeeps(f, ends)") == ""
+end
+
+# Whether a method with one of the conditions in a side part has the same text after its parts were divided and joined again.
+function join_conditions(conditions::Vector{String})::Bool
+    for condition in conditions
+        for part in ["requires(C)", "provides(r -> C)", "declares(ends)\n    declares(terminates, decreases = C)"]
+            text = combine_texts(["\"a\"\nfunction f(x::T, e1, x1) where {T}\n    ", replace_text(part, "C", condition), "\n    return 2x\nend\n"])
+            if find_printer_fault(text) != ""
+                return false
+            end
+        end
+    end
+    return true
+end
+
+# A quote in a character starts no text, so the name behind it is an argument (fault 225).
+function test_printer_joins_a_condition_with_a_quote_in_a_character()
+    return join_conditions(["x == '\"' || x == '#'", "x == '\"'", "'\"' == x || '\"' == e1", "x == '\\'' || x == \"\\\"\""])
+end
+
+# A value in a text or in a command can name an argument (fault 226).
+function test_printer_joins_a_condition_with_a_value_in_a_text()
+    return join_conditions(["\"\$x a\$(x)b \$(e1 + 1)\" == \"#\"", "\"\$x\" == x", "x == \"\\\$x \$(\"\$x1\")\"", "`git \$x \$(e1[1])` == x"])
 end
