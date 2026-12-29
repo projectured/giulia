@@ -141,6 +141,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `f(::Type{Label})`, `f(::Type{<:Item})`, `f(::Type{T}) where {T}` | an argument that takes a type as its value ([below](#a-type-that-selects-a-method)) |
 | `f(::Val{:dark})`, `f(::Val{3})`, `f(::Val{true})`, `f(::Val{K}) where {K}` | an argument that takes a `Val` with this value in its braces ([below](#a-value-that-selects-a-method)) |
 | `f(::typeof(double))` | an argument that takes only the function `double` ([below](#a-function-that-selects-a-method)) |
+| `Point{2,Int}`, `Tag{true}`, `parts::NTuple{N,T}` | a type with a number or a `Bool` as a part, and a tuple whose count of parts is a type parameter ([below](#a-number-as-a-part-of-a-type)) |
 
 - **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
 - **A type with other types in its braces is another type,** as in Julia: `Box{Int}` is below `Box` and `Box{<:Real}`, and it is not below `Box{Real}` or `Box{Any}`.
@@ -232,6 +233,38 @@ among the methods as in Julia.
   values, `typeof` of a `Val`, and an array such as `[Val(:a)]` without a written type, because Julia gives them the type with the value in its braces. Write `Val[Val(:a)]`.
 - **A type parameter can not be the type of a `Val`.** The checker refuses the call `f(Val(:dark))` of `f(x::T) where {T}`, and `Box(Val(:dark))` for a `Box{T}`, because `T` is `Val{:dark}` in Julia. A run stops there when
   only the run knows the value. In braces, as in `Vector{Val}`, `T` can be `Val`.
+
+### A number as a part of a type
+
+A struct and an abstract type of a program take a whole number, `true` or `false` in their braces, beside the types
+([decision 308](../../design/architecture-decisions.md#308-a-number-is-a-part-of-the-type-of-a-struct-and-the-definitions-say-what-a-type-parameter-stands-for)):
+
+```julia
+struct Point{N,T}                        # N is a number, because it is the count of the parts
+    parts::NTuple{N,T}
+end
+function add_parts(point::Point{N,Int}) where {N}
+    total = 0
+    for index in 1:N
+        total = total + point.parts[index]
+    end
+    return total
+end
+```
+
+`add_parts(Point((1, 2, 3)))` gives 6. The values give the types of the type parameters, so `Point((1, 2, 3))` makes a `Point{3,Int}`, and `string` gives `Point{3, Int64}((1, 2, 3))` for it.
+
+- **The number is a value in the method.** `N + 1`, `N == 2`, `Point{N,T}(parts)`, `NTuple{N,T}`, `Val{N}()` and `x isa Point{N,T}` are right. In the code for a value that only the run knows, the count of `NTuple{N,T}` has the type `Int`, and the `K` of a
+  `Tag{K}` has the type `Any`, because it can be a number, a `Bool` or a type.
+- **A number selects a method,** as in `name(point::Point{2})` beside `name(point::Point{N}) where {N}`. `Tag{1}` and `Tag{true}` are two types, as in Julia.
+- **The number is from -288230376151711744 to 288230376151711743.** The count of a tuple is from 0 to 100. The checker refuses each other number, and a run stops for one that only the run knows. A symbol stands only in a `Val`.
+- **A computed number is no part of a type.** `Point{N + 1,T}` is refused.
+- **`NTuple{N,T}` is a tuple with `N` parts of the type `T`.** `Vararg{T,N}` at the end of a `Tuple` is the same for the last parts. For `()`, no value gives `T` a type. So a method with `f(parts::NTuple{N,T}) where {N,T}` can use `N`, and the checker
+  refuses each use of `T` in it. A second argument, such as `point::Point{N,T}`, gives `T` its type.
+- **A call that leaves a type parameter without a type makes no struct.** `Point(())` is an error of the call, where Julia throws an `UndefVarError`. Write `Point{0,Int}(())`.
+- **A limit takes a number only through `Any`.** `Tag{3}` fits `Tag{<:Any}` and `Tag`, and not `Tag{<:Real}`, as in Julia. For `f(x::Tag{<:T}, y::T) where {T}` and `Tag{3}`, `T` is `Any`. The run stops when only it knows such a value. A method such as
+  `f(x::Tag{<:T}) where {T}` is an error of the call with `Tag{3}`, because `T` is then the number itself.
+- **A call selects no method by the types in a tuple** when only the run knows them. So `f(parts::NTuple{N,T})` takes a value of the type `Any` only after a test such as `value isa Tuple{Int,Int}`.
 
 ## The types
 
@@ -359,8 +392,8 @@ end
 ```
 
 - **`Vector{Int}` is below `AbstractVector{Int}`,** and not below `AbstractVector{Any}`, as in Julia. It is below `AbstractVector`, `AbstractVector{<:Integer}`, `AbstractArray{Int}` and `AbstractArray` too.
-- **The number of the dimensions is a whole number in the text,** from 0 on. `AbstractArray{Int}` has each number of dimensions. A type parameter there, as in `AbstractArray{T,N}`, is refused until an own struct
-  can have such a type parameter too. `AbstractArray{Int,0x01}` is refused, because it is another type than `AbstractArray{Int,1}` in Julia.
+- **The number of the dimensions is a whole number in the text,** from 0 on, or a type parameter, as in `count_dimensions(items::AbstractArray{T,N}) where {T,N} = N`. `AbstractArray{Int}` has each number of dimensions.
+  `AbstractArray{Int,0x01}` is refused, because it is another type than `AbstractArray{Int,1}` in Julia.
 - **The program shows the name:** `AbstractArray{Int,1}` prints as `AbstractVector{Int64}`, as in Julia.
 - **The language has no array with two dimensions.** A program can have an own type below `AbstractMatrix{T}`.
 - **An own array type needs methods of the program.** [The library](../library/library.md#the-functions-for-each-list) has them for each type below `AbstractVector` that has a `size` and a `getindex`. Without the library, a program writes its own ones. Julia computes `length`, `==`, `isequal`, `hash`, `copy` and an index from the `size` and the `getindex` of the program. The language refuses `==`, `isequal` and `hash`
@@ -1521,7 +1554,7 @@ end
 | Construct | Form |
 | --- | --- |
 | the type of each tuple without names | `Tuple` |
-| the type of a tuple whose parts all have one type | `Tuple{Vararg{Int}}`, and `NTuple{N,Int}` with `where {N}` when nothing else uses `N` |
+| the type of a tuple whose parts all have one type | `Tuple{Vararg{Int}}`, and `NTuple{N,Int}` with `where {N}`, where [`N` is the count of the parts](#a-number-as-a-part-of-a-type) |
 | the type of a tuple with some first parts | `Tuple{Int,Vararg{String}}`, and `Tuple{Int,Vararg}` when each type can follow |
 | a tuple with the elements of a list | `(steps..., step)`, `(1, steps..., names...)`, and `(steps...,)`, which needs its `,` |
 | a read | `steps[2]`, `steps[place]`, `steps[end]`, `length(steps)`, `for step in steps`, `first, second = steps` |
@@ -2741,7 +2774,13 @@ end
 | `` `T` is a type parameter here, so it can not be a variable`` | an argument, a variable or a loop with the name of a type parameter |
 | ``T is a type parameter, so nothing stands in braces behind it`` | `T{Int}` |
 | ``nothing stands in braces behind `Int` `` | braces behind another type or function of the language |
-| `` `Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, …`` | `Val{Int}`, and a value in the braces of another type, such as `Box{:dark}` |
+| `` `Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, …`` | `Val{Int}`, a symbol in the braces of another type, such as `Box{:dark}`, and a number in the braces of a type of the language, such as `Vector{3}` |
+| ``a computed part of a type, as in `Point{N + 1}`, is not in the language yet; …`` | `Tag{K + 1}`, `Tag{size(3)}` |
+| ``a whole number in the braces of a type is from -288230376151711744 to 288230376151711743 here`` | `Tag{288230376151711744}` |
+| ``K is a value in braces, as in `Val{K}` or `NTuple{K,Int}`, and no type`` | the type parameter of a value at the place of a type, such as `x::K` |
+| ``Point{Int,Int} has no value: the count of the parts of a tuple is Int, and no whole number from 0 to 100`` | the call of a struct whose field has a wrong count of parts |
+| ``Box{3} has no value: 3 is a value in braces, and no type`` | the call of a struct whose field has a number as its type |
+| ``the values give T of Point no type, so write the type in braces behind Point`` | `Point(())`, and `Holder(nothing)` for a field `value::Union{Nothing,T}` |
 | ``a symbol in the braces of `Val` has no comma, no brace, no quote, …`` | `Val{Symbol("a,b")}` |
 | ``write `Val{:dark}()` without a value, or `Val(name)` with one`` | `Val{:dark}(x)` |
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
@@ -2773,7 +2812,7 @@ end
 | ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.sort` |
 | ``there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, …`` | a power with a float as the exponent, in a program without the group `library/power.gl` of the library |
 | ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that takes a call that the language computes. For a function whose method can take an `AbstractVector{T}`, the text names this type too. |
-| ``the number of the dimensions of an array is a whole number in the text, …`` | `AbstractArray{T,N}`, or another value or type at the second place of `AbstractArray` |
+| ``the number of the dimensions of an array is a whole number in the text, …`` | another value or type than a whole number or a type parameter at the second place of `AbstractArray` |
 | ``a method of `Base.:(+)` has two arguments, as the operator`` | an own method of an operator with another number of arguments. A comparison and `-` have one or two. |
 | ``there is no method ==(Int); the language compares two values, and `==(value)` needs a method of the program, …`` | a comparison with one value, without a method of the program for it |
 | ``there is no method hash(Name, UInt64), and two equal values need one hash: the program has the method ==(Name, Name); write `Base.hash`, …`` | the hash of a struct with its own `==` or `isequal` and without its own `hash`, also in an array or a tuple |

@@ -6879,3 +6879,27 @@ method. It reads the fields by their names, copies each one, and gives them to a
 - **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
 - **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
 - **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
+
+## 308. A number is a part of the type of a struct, and the definitions say what a type parameter stands for
+
+**Built** on 2026-12-29, in step 1 of [the plan of the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md#the-design-of-step-1) ([Val.gl](../../compiler/Val.gl), [Tuple.gl](../../compiler/Tuple.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl),
+[MadeType.h](../../runtime/MadeType.h)). **The owner** approved the build on a branch on 2026-12-29. The points below are proposals of the assistant. It is the general form of [decision 236](#236-a-whole-number-is-a-part-of-a-type-first-for-the-abstract-types-of-the-arrays).
+[language.md](../package/compiler/language.md#a-number-as-a-part-of-a-type) has the rules for a program.
+
+```julia
+struct Point{N,T}
+    parts::NTuple{N,T}
+end
+get_size(point::Point{N,T}) where {N,T} = N      # 2 for Point((1, 2)), which is a Point{2,Int}
+```
+
+- **The name of the type is its text,** `Point{2,Int}`, with the number in it. So a type with a number has a layout, a description and code of its own, as each other type in braces, and no other table.
+- **`NTuple{N,T}` is `Tuple{Vararg{T,N}}`,** a tuple type with a counted part at its end. With a number for `N`, it becomes `Tuple{Int,Int}`, so exact code knows nothing of the count. Without a number, it becomes `Tuple{Vararg{T}}`.
+- **A type parameter has no written kind.** The compiler finds from the definitions what it stands for: a type (`value::T`, or a limit), a count (`NTuple{N,T}`, `AbstractArray{T,N}`), the value of a `Val`, or nothing certain (the `K` of a `Tag{K}` that no field names).
+  The search goes through the braces of other structs, so `f(point::Point{N}) where {N}` knows that `N` is a count from the field of `Point`.
+- **In exact code, the number is a literal.** In a general code, `%part(Val{N}(), 3)` reads it from the word of the selection, where the 3 says that it is a count. A count is an `Int` there, so `1:N` needs no test. A value without a certain kind has the type `Any`.
+- **A call whose values leave a type parameter without a type is an error,** also for `Holder(nothing)` with a field `value::Union{Nothing,T}`. Julia throws an `UndefVarError`, so no program loses a result. When only the run knows the value, the run stops.
+- **Rejected: a mark in the text,** such as `struct Point{N::Int,T}`. Julia does not read it.
+- **Rejected: each type parameter in a value place as a value of the type `Any`.** The loop `for index in 1:N` in a general code then selects a method of `:` in the run for each call.
+- **Rejected: a number of another type than `Int` or `Bool`,** such as the `0x01` of `Tag{0x01}`. It is another type than `Tag{1}` in Julia, and the word of a part has no room for the type of the number.
+- **Shown by:** [NumberParameterTest.jl](../../test/NumberParameterTest.jl), which compares each form with stock Julia, with a type that the compiler knows and with one that only the run knows, and the random structs and calls of [NumberParameterComparison.jl](../../test/NumberParameterComparison.jl).

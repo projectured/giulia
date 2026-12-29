@@ -243,7 +243,7 @@ For `f(::Tag{K}) where {K} = K`, the value is 3 for `Tag{3}` and the type `Int` 
 **A type that only the run knows.** The run process finds `Point{2,Int}` among the types of the program, or makes it, as it does for `Box{T}` today. The form of a type gets one new kind, the counted part, with the form of `T` and the place of `N`. The match in the run counts the parts of the tuple in the same way as the compiler.
 A made type needs a program that can not change, as each made type today.
 
-**The print** is that of Julia: `Point{2, Int64}((1, 2))`, and `Vector{Point{N, Int64} where N}` for a list with points of two lengths.
+**The print** is that of Julia: `Point{2, Int64}((1, 2))`.
 
 **The order of two methods** follows the rule of today
 ([decision 106](../../documentation/design/architecture-decisions.md)): the method that accepts fewer types wins. So `f(::Tuple{Int,Int})` wins against `f(::NTuple{N,T})`, and `f(::Tag{3})` against `f(::Tag{K})`. Julia has an order also for some pairs where none accepts fewer types:
@@ -260,10 +260,24 @@ Giulia refuses this call, or ends the run with "Julia can prefer one of them, an
 
 **The build** has four parts, each with a commit:
 
-- [ ] *Part 1:* a number in the braces of an own struct and of an own abstract type: the reader, the check, the match, the value `K` in exact code, the description and the print.
-- [ ] *Part 2:* `NTuple{N,T}` in fields, arguments, variables and results, for exact types.
-- [ ] *Part 3:* the same for types that only the run knows: the value `N` in a general code, the match and the made types in the run process.
-- [ ] *Part 4:* the random comparison with 10,000 structs and calls, with pairs of methods from its first day; the documents and the decision.
+- [x] *Part 1:* a number in the braces of an own struct and of an own abstract type: the reader, the check, the match, the value `K` in exact code, the description and the print.
+- [x] *Part 2:* `NTuple{N,T}` in fields, arguments, variables and results, for exact types.
+- [x] *Part 3:* the same for types that only the run knows: the value `N` in a general code, the match and the made types in the run process.
+- [x] *Part 4:* the random comparison with 10,000 structs and calls, with pairs of methods from its first day; the documents and the decision. On 2026-12-29, 46 random programs with 920 structs and 12,426 calls had no difference from stock Julia. The run
+  stopped in 842 of these calls with "is not in the language yet". The compiler refused 2,294 more calls: 1,724 of them throw in Julia too, and 570 have a limit that the next list names. The kind `type-parameters` makes 10 more such structs in each round.
+- [ ] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner.
+
+**What the build showed,** beside the design:
+
+- *What a type parameter stands for* is a question of its own: a type, a count, the value of a `Val`, or nothing certain. The compiler finds it from the limits, the fields and the supertypes of the structs that a method names, and no text writes it
+  ([decision 308](../../documentation/design/architecture-decisions.md#308-a-number-is-a-part-of-the-type-of-a-struct-and-the-definitions-say-what-a-type-parameter-stands-for)).
+- *`T` of `NTuple{N,T}` has no type for `()`.* So a method that takes only `x::NTuple{N,T}` and uses `T` in its body is refused at the definition, with "a call can leave T without a type, and this place uses it". This is the rule of today for each type parameter. It
+  refuses a common text: `make(x::NTuple{N,T}) where {N,T} = Point{N,T}(x)`. The text `Point(x)` works.
+- *`Point(())` was a fault of the server before step 1 too,* in the forms `Row(())` for `items::Tuple{Vararg{T}}` and `Holder(nothing)` for `value::Union{Nothing,T}`. All three are an error of the call now. Julia throws an `UndefVarError`.
+- *A number below a type parameter,* as `Tag{3}` for `f(x::Tag{<:T}, y::T) where {T}`, gives `T` the type `Any`, because nothing else is above a number and above a type. Stock Julia 1.14 selects the same method and then ends with "Unreachable reached" when the method reads
+  `T`. The run process stops for such a call, and `f(x::Tag{<:T}) where {T}` alone is an error of the call.
+- *The known limits in the random comparison* are those of each type with parameters today: a call that selects its method by the types in a tuple, two methods without an order by their types, and a tuple or an array that Julia changes into one of another type.
+- *The print of a list with points of two lengths* is `Point{<:Any, Int64}[…]`, and Julia writes `Point{N, Int64} where N[…]`. The language has this difference for each struct with two type parameters today, such as `Duo{<:Any, Int64}`. Step 1 does not change it.
 
 ### A computed number in a type
 
