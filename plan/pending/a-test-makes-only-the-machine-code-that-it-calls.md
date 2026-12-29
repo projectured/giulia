@@ -466,7 +466,7 @@ The computer was busy, so the time on the clock is rough. The numbers are the me
 
 So all three limits of step 3 hold, and the plan does not go back to the owner here.
 
-**A point for step 3: a later edit must not pay for the functions that nobody called.** After the first edit, 108,024 functions still have no code. Then `giulia test application --again` needs 4.0 s in place of 2.8 s, and 4.4 s of the processor in place of 2.9 s, because each request finds the texts of all these functions again and prepares them.
+**A point for step 3: a later edit must not pay for the functions that nobody called.** After the first edit, 108,024 functions still have no code. Then `giulia test application --again` needs 4.0 s in place of 2.8 s, and 4.4 s of the processor in place of 2.9 s, although the store has the code of each function that the tests call. The code of the server gives a cause: each request finds the texts of all functions without code again and prepares them. This cause is not measured, so step 3 starts with a measure of the parts of such a request.
 The rule of [section 6.5](#65-a-small-edit-stays-as-it-is) does not help, because it counts all functions without code, and there are always more than 16 of them. A proposal of the assistant for step 3: the exchange gets only the slots, and a compile process reads the text of a function from the store when a test calls it. And step 3
 gets one more limit: the second edit of the whole ProjecturEd is at most 2 % slower than with all code.
 
