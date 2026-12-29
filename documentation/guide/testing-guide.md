@@ -154,7 +154,7 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
    of the branch.
-2. GitHub runs all test files in three parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
+2. GitHub runs all test files in four parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
 3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
@@ -181,8 +181,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
-[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then three jobs run the test files at
-the same time, each with a third of them (`runtests.jl --part 1/3`). The limit of a job is 20 minutes.
+[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then four jobs run the test files at
+the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 20 minutes.
 
 | It starts | What it runs |
 | --- | --- |

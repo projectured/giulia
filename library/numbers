@@ -379,7 +379,9 @@ write(String, Vector{UInt8}) bppop5584i
 19(Char) p76mjylkur
 20 ganpfwp5zf
 20(AbstractString, Int) goydt8ry98
+20(AbstractString, Integer) b50ylteg1f
 20(Char, Int) trso7oo9nc
+20(Char, Integer) ksdrc5gp8v
 21 pa57lw3mau
 22 qaxunw861q
 23 q215l0b73s
@@ -2589,7 +2591,10 @@ write(String, Vector{UInt8}) bppop5584i
 8860(Type{Char}, Int) itamik5ida
 8860(Type{Char}, Union{Int32,UInt32,UInt8}) axzxby29oj
 8861 qb8nvsnn3c
+8861(8781) q4s7zcu9n8
 8861(AbstractString) tm253cnnja
+8861(Type{<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}) fhaz0y4lnk
+8861(Vector{<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}) mcsovpmdnu
 8862 uazmhr7tt2 library/trigonometry.gl
 8863 j8lp4g1o32
 8864 kydgteo2lv
@@ -3242,3 +3247,46 @@ write(String, Vector{UInt8}) bppop5584i
 9247 xhk2lo0cuf
 9438 je0a43frjw
 9439 q32rq2bcnb
+9440 fxyl12ay6q
+9440(7139) xgeatjrbym
+9440(AbstractVector) iwt7zac1wp
+9440(Type{<:7139{#1,#2}}) cwkognrgln
+9440(Type{<:AbstractVector{#1}}) z6gigkizod
+9441 jytxwuoaib
+9441(7139) sd5n8bq4pw
+9441(AbstractVector) xfynw6odyv
+9441(Type{<:7139{#1,#2}}) boirylhj50
+9441(Type{<:AbstractVector{#1}}) w2whe8qyy8
+9442 xdq8t3zzwh
+9442(AbstractMatrix) mm7i4tyf21
+9442(AbstractVector) qwu8zc4am2
+9442(Type{<:AbstractMatrix{#1}}) mz01ix4use
+9442(Type{<:AbstractVector{#1}}) nxek1l1pio
+9442(Type{<:Union{Char,Number}}) rl3nshhi1k
+9442(Union{Char,Number}) h7bnlmi997
+9443 vvz8lbm6xo
+9443(Any, Any) cj2yj53x27
+9444 nuj8o93m0y
+9444(Bool) vl0om3bn4j
+9444(Int) rvtrhs9l2z
+9444(Int16) br8aqjnzzb
+9444(Int32) w59niyxiv0
+9444(Int8) pvxk6wawwr
+9444(Type{<:Unsigned}) a1ju976wdl
+9444(Type{Bool}) oiak8wlo9o
+9444(Type{Int16}) fllee2zlld
+9444(Type{Int32}) hy6yd7w9ly
+9444(Type{Int8}) qftl01le1g
+9444(Type{Int}) pkn4bdgejc
+9444(Unsigned) q4domfu5nx
+9445 ba68nl0lrj
+9445(Number) itryvyww97
+9446 p2n3kkrxjd
+9446(AbstractVector{<:Integer}) gs143ki74c
+9446(Tuple) rng0e0j9jm
+9447 kyf0cjzig2
+9447(Any) zjsp25smhs
+9448 xv95u6xeav
+9448(Any, Any) q37q7kp4kt
+9449 eqtl686xl8
+9449(Vector) zau16sxgxc
