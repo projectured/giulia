@@ -1065,7 +1065,7 @@ const STOP_BODIES = [
     "count = rand(1:V)", "Random.seed!(V)", "GC.gc(V == 1)", "count = parse(Int, string(V))", "count = tryparse(Int, string(V))", "number = sqrt(V)", "count = round(Int, 1.5 * V)", "number = round(1.5 + V)",
     "number = reinterpret(UInt64, V)", "number = Float64(V)", "type = typeof(V)", "number = objectid([V])", "count = length([N, V])", "push!(numbers, V)", "count = pop!([V])", "count = popfirst!([N, V])", "items = copy([V])",
     "items = Vector{Int}(undef, V)", "byte = codeunit(\"abc\", V)", "count = ncodeunits(string(V))", "count = div(N, V)", "count = rem(V, 2)", "count = xor(N, V)", "test = isless(N, V)",
-    "if N == 1\n  error(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
+    "if N == 1\n  error(string(V))\n end", "if N == 1\n  stop_at_missing_form(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
     # The stop comes before the call reads or writes the memory of C.
     "number = ccall((:labs, LIBRARY), Clong, (Clong,), V)", "byte = unsafe_load(Ptr{UInt8}(C_NULL), V)", "unsafe_store!(Ptr{UInt8}(C_NULL), UInt8(1), V)", "text = unsafe_string(Ptr{UInt8}(C_NULL), V)",
     "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",

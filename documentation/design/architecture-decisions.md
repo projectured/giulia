@@ -7019,7 +7019,11 @@ takes the exception too, one time for each place. Without a `catch`, the program
 
 - **Why:** the editor has a `try` around each operation, because it must go on when one part of it has a fault ([decision 50](#50-a-fault-is-an-exception)). One missing form in one operation closed the window, and the document was lost.
 - **Why a test still ends:** a program with a `catch` could go another way than in Julia, and nobody would see it.
-- **The type is `MissingFormError`, with the field `msg`.** It is a type of the language, as `ConditionError` is. A program can not make one, so each one comes from a missing form.
+- **The type is `MissingFormError`, with the field `msg`.** It is a type of the language, as `ConditionError` is. A program can not make one as a value.
+- **`stop_at_missing_form(text)` throws one for the converter.** **The owner,** 2026-12-29: a method that the converter can not write, and whose body only stops, must always write its message to the error output too. Such a body stands for a form
+  that Giulia or the converter does not have yet. So it calls this function in place of `error(text)`, and the call stops exactly as a missing form does. A test then ends at such a body, where a `catch` took the `ErrorException` before.
+- **Why a function with a name of its own:** the exception as a value could be thrown without the text in the error output, and a program could keep it or change its text. With the function, the run process alone makes the exception. **Rejected:** a mark at `error(text)`, because
+  one function would then have two meanings.
 - **The process writes the text for each handler,** also for a `finally` and a task. A `finally` with a `return` and a task that nobody waits for lose an exception too.
 - **A place is the call together with the text,** because one call in a function of the library can come to a missing form for many types. After 1,000 places the process writes no more of them: a text can hold a value of the program, such as an exponent, so a loop could
   else write new texts without an end.

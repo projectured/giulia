@@ -405,7 +405,7 @@ end
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name
-    return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
+    return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_STOP_AT_MISSING_FORM || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
                                       name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || name == NAME_SHOWERROR ||
                                       is_print_name(name))
 end
@@ -470,9 +470,9 @@ function returns_nothing(node::Node)
     return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_SHOW || value.name == NAME_SHOWERROR || value.name == NAME_DROP)
 end
 
-# Whether a statement throws an exception and does nothing else.
+# Whether a statement throws an exception and does nothing else. The stop at a missing form is one, because no run goes on behind it.
 function is_throw(node::Node)
-    return node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
+    return node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW || node.name == NAME_STOP_AT_MISSING_FORM)
 end
 
 # The first statement of a block from which a run leaves the block only by an exception: the last statement throws, and this one and each one after it have no

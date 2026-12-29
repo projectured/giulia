@@ -468,6 +468,7 @@ end
 | an output of the program | `IOBuffer()`, `write(io, text)`, `print(io, a, b, …)`, `println(io, a, b, …)`, `Base.take!(io)` ([below](#an-output)) |
 | a number from a text | `parse(Int, text)` and `tryparse(Int, text)` ([below](#a-number-from-a-text)) |
 | an error | `error(text)` throws an `ErrorException` with the text |
+| a stop at a missing form | `stop_at_missing_form(text)`, which the converter writes ([below](#a-form-that-giulia-does-not-have-yet)). Stock Julia does not have it |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
 | a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
@@ -2402,8 +2403,10 @@ A run can come to a form that Julia has and that Giulia does not have yet. Some 
 - **In a test, in `giulia run`, and in a request to an instance, such a form ends the run,** and no `catch` takes the end. Otherwise the program could go another way than in Julia, and nobody would see it. Where this document says that no `catch` takes the end of a form that is not in the
   language, it means these runs.
 - **In an executable, it throws a `MissingFormError`.** This is a type of the language that stock Julia does not have. A `catch` takes the exception, a `finally` runs, and `showerror` writes the text that ends a test. Without a `catch`, the program ends with this text and the exit code 1.
-- **The field `msg`** has the text. A program can read it and can ask `exception isa MissingFormError`. It can not make such an exception, so each one comes from a form that Giulia does not have.
+- **The field `msg`** has the text. A program can read it and can ask `exception isa MissingFormError`. It can not make such an exception as a value.
 - **The text always goes to the error output of the program,** also when a `catch` takes the exception ([executable.md](../runtime/executable.md#a-form-that-giulia-does-not-have-yet)).
+- **`stop_at_missing_form(text)` is for the converter.** The converter writes it as the body of a method of Julia that it can not write in the language. The call stops exactly as a missing form does, with the text as the reason: a test ends, and an executable
+  throws a `MissingFormError` and writes the text to its error output. A program that a person writes uses `error(text)`, which a `catch` takes in a test too.
 - **The facts of a method** do not name this exception, as they do not name a full stack. So a method that declares `throws_nothing` keeps its declaration.
 
 ```julia

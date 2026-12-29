@@ -323,7 +323,7 @@ end
 # its struct. `value` is this value, or what the method gave, or `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
 # only in a place without a value, as for a `Symbol`.
-# A `MissingFormError` stands for a form of Julia that Giulia does not have yet, and `msg` says which one. Only the run process of an executable makes it.
+# A `MissingFormError` stands for a form of Julia that Giulia does not have yet, and `msg` says which one. Only the run process of an executable makes it, also for `stop_at_missing_form(text)`.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of

@@ -32,7 +32,7 @@ end
 ## 3. The form, as a proposal
 
 **The type is `MissingFormError`, with the field `msg::String`.** It is a type of the language below `Exception`, as `ConditionError` is, which stock Julia does not have either. `showerror` writes `msg`
-alone, which is the text of today. A program can name the type and read `msg`. It can not make a value of it, so each such exception comes from a real missing form, and its text is in the error output.
+alone, which is the text of today. A program can name the type and read `msg`. It can not make a value of it, so the text of each such exception is in the error output.
 
 **The error output of a caught one** has the two lines of an end, with other words at the start:
 
@@ -82,9 +82,10 @@ Only [Executable.c](../../runtime/Executable.c) tells the machine to throw. So a
 | a broken declaration, full memory, tasks that all wait, an `exit`, a constant that needs itself, `free_address!` of a value that is not fixed | `each task waits for another one` | ends | the same |
 | a method that the build left out by mistake | `internal error: this file has no code for …` | ends | the same: it is a fault of the build and no missing form |
 | `giulia run`, a test, `evaluate`, `explain` | all of them | ends the run | the same |
-| a body that the converter writes for a method that can only stop: it calls `error(text)` | `the program has no text for StructUtils.fieldnamestrings(::Type{T})` | `ErrorException`, which a `catch` takes; the text is in the error output only at an end | the same |
+| a body that the converter writes for a method that can only stop: it calls `error(text)` | `the program has no text for StructUtils.fieldnamestrings(::Type{T})` | `ErrorException`, which a `catch` takes; the text is in the error output only at an end | exception, after the converter calls `stop_at_missing_form(text)` (step 8) |
 
-The last program with the chat has 83 of these bodies. A program can not make a `MissingFormError`, so the converter can not throw one. If the text of such a body must always go to the error output too, this needs a decision of the owner.
+The last program with the chat has 83 of these bodies. **The owner decided on 2026-12-29** that they must always write their message to the error output too, as a later step on a branch without a land. A program can not make a `MissingFormError`, so
+the language gets a function for the converter: `stop_at_missing_form(text)`.
 
 ## 5. What can go wrong
 
@@ -115,3 +116,7 @@ The last program with the chat has 83 of these bodies. A program can not make a 
 7. [ ] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
    and all test files come with the land.
    - **The size:** the run process of an executable has 333,032 bytes, and 332,696 before.
+8. [ ] **The bodies of the converter.**
+   - [x] The function `stop_at_missing_form(text)` of the language, with its test and its documents. It takes one `String`, gives no value, and writes the same call of the run process as a missing form (`FAULT_NOT_YET`). So it needs no change of the run process.
+   - [ ] The converter calls it in place of `error(text)` in `StoppingMethod.jl` and in the support function `stop_call` of projectured-julia. The sessions of the converter do this when the branch is on `main`.
+   - **A difference for the converter:** in a test, `error(text)` gives an `ErrorException`, which a `catch` takes. `stop_at_missing_form(text)` ends the test, as each missing form does.

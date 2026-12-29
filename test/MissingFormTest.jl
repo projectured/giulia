@@ -1,4 +1,5 @@
 # A form that Julia has and that Giulia does not have yet: in an executable, it throws a `MissingFormError`, which a `catch` takes. In a test, it ends the run.
+# `stop_at_missing_form(text)` does the same with a text of the program.
 
 load_helpers("CallTableUse", "ExecutableComparison", "InstanceUse")
 
@@ -26,6 +27,9 @@ const MISSING_FORMS = """
     function count_links(value::T)::Int where {T}
         return length(Link{T}[])
     end
+    @noinline function count_rows(file)::Int
+        stop_at_missing_form(string("the program has no text for count_rows(file::", typeof(file), ")"))
+    end
     @noinline function name_type(value)::String
         return string(typeof(value))
     end
@@ -42,6 +46,8 @@ const MISSING_FORMS = """
             return string(1.0001 ^ (hide(30000)::Int))
         elseif kind == "tuple"
             return name_type(hide(((2.5, 'a', :b), Val(:a))))
+        elseif kind == "written"
+            return string(count_rows(hide(kind)))
         elseif kind == "endless"
             return string(count_links(hide('a'))::Int)
         end
@@ -139,7 +145,8 @@ const MISSING_FORM_TEXTS = [
     "question" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
     "parameter" => "the type T in a call that selects its method in the run is not in the language yet",
     "power" => "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have",
-    "tuple" => "the type of a tuple with a `Val` whose value only the run knows is not in the language yet"]
+    "tuple" => "the type of a tuple with a `Val` whose value only the run knows is not in the language yet",
+    "written" => "the program has no text for count_rows(file::String)"]
 const MISSING_FORM_KINDS = first.(MISSING_FORM_TEXTS)
 
 @testset "a missing form in an executable" begin
@@ -210,6 +217,11 @@ const MISSING_FORM_KINDS = first.(MISSING_FORM_TEXTS)
                     problem = problems["test_$kind()"]
                     @test startswith(problem["reason"], text) && !haskey(problem, "exception")
                 end
+            end
+            @testset "`stop_at_missing_form` takes one text and gives no value: $statement" for (statement, message) in [
+                    "stop_at_missing_form(5)" => "String", "stop_at_missing_form()" => "`stop_at_missing_form` needs 1 values", "return stop_at_missing_form(\"a\")" => "gives no value"]
+                errors = ask_json(send, "set", "main"; input = "function count_wrong()::Int\n    $statement\nend\n")["errors"]
+                @test [error["message"] for error in errors if !contains(error["message"], message)] == [] && length(errors) == 1
             end
         end
     end
