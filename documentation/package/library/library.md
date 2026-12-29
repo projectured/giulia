@@ -174,7 +174,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/pipe.gl](../../../library/library/pipe.gl) | `Pipe()`, `closewrite`, `readavailable`, `bytesavailable`, and each read and write of a stream | a stream between two programs, and one end of it or of a connection |
 | [library/address.gl](../../../library/library/address.gl) | `IPv4`, `IPv6`, `InetAddr`, `localhost`, `string`, `isless` | an address of a computer |
 | [library/socket.gl](../../../library/library/socket.gl) | `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getpeername`, `getaddrinfo`, `getalladdrinfo`, `nagle`, `quickack` | a server and a connection, at an address with a port or at a path |
-| [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|` | the changes of a folder or of a file |
+| [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|`; `make_watch_place` | the changes of a folder or of a file |
 | [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
@@ -960,7 +960,10 @@ end
 - **A monitor of a folder sees its files and its folders,** and not what is inside of these folders. A change of the watched folder or file itself has the last name of its path.
 - **The changes wait in Linux** until a `wait` reads them. Equal changes that follow each other then count as one, and after 16,384 of them the others are lost. Both are so in Julia while no task waits.
 - **After `close`,** each `wait` throws an `EOFError`, also that of a task that waits already.
-- **Linux gives a user 128 monitors at one time,** the sum over all programs. The next `FolderMonitor` throws an `IOError` with `EMFILE`. Julia uses one of the 128 for all monitors of a process.
+- **A program that watches many folders gives its monitors one place at its start:** `with(WATCH_PLACE => make_watch_place()) do … end`, beside [that of the log](#the-log) as `with(LOG_PLACE => make_log_place(), WATCH_PLACE => make_watch_place()) do`.
+  All its monitors then share one open file of `inotify`, as in Julia. Without the place, each monitor has a file of its own. Linux gives a user 128 of these files at one time, the sum over all programs, so the next `FolderMonitor` of any program then
+  throws an `IOError` with `EMFILE`.
+- **The end of a monitor** ends only the waits for this monitor. The others of the same place go on, also those of the same folder.
 - **A test** that uses a monitor needs `declares(outside_effect)`.
 - **What is missing:** `FileMonitor`, `PollingFileWatcher`, `FDWatcher`, `watch_folder`, `watch_file`, `poll_file` and `poll_fd`.
 
