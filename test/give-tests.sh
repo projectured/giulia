@@ -20,6 +20,12 @@ list=test/${branch%tests}groups
 
 for file in "${@:3}"; do grep -qxF "$file" "$list" || fail "$list does not name $file"; done
 
+# A test file that defines a name of the server changes the server without an error. The files of the other programs have texts of programs, whose lines look like definitions.
+if grep -q '^server/' "$list"; then
+    twice=$(xargs cat < "$list" | sed -nE 's/^((const|struct|mutable struct|abstract type) \w+).*/\1/p; s/^(function [^)]*\)).*/\1/p' | sort | uniq -d)
+    [ -z "$twice" ] || fail "two files of $list have the definition: $twice"
+fi
+
 # Give the text of the input to a branch. The words after the name of the branch say which part of the program it is.
 give() {
     local answer number

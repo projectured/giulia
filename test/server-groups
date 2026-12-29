@@ -144,6 +144,7 @@ server/Usage.gl
 server/Command.gl
 test/Reading.gl
 test/Serving.gl
+test/Explaining.gl
 test/WholeServerTest.gl
 test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl
@@ -151,3 +152,6 @@ test/ListCallServerTest.gl
 test/MacroServerTest.gl
 test/WholeTextTest.gl
 test/TestRunTest.gl
+test/OpenValueTest.gl
+test/ExplanationTest.gl
+test/RequestEndTest.gl

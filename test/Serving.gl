@@ -9,7 +9,7 @@ struct TestServer
     compiler::Int                            # the address of what `load_compiler!` reads
     process::Int                             # the whole server, or 0 when the test answers its requests
     output::Int                              # what the whole server writes
-    errors::Int                              # the file in memory for its log
+    errors::Int                              # the file for its log, mostly a file in memory
 end
 
 # Make a new folder with a name that no other process has, and make it the working folder. The process of the test has a lock of its folder until its end. A test that stops leaves
@@ -90,14 +90,20 @@ const SERVER_TEST_LIMIT = 30                 # seconds; a test that waits longer
 
 # Make the same server as a process of its own, and wait until it takes requests. The run process ends all that such a test leaves behind.
 function start_test_server()::TestServer
+    return start_test_server_with_log(make_memory_file())
+end
+
+# The same with a file for the log of the server.
+function start_test_server_with_log(errors::Int)::TestServer
     server = make_test_server()
     ccall((:alarm, LIBC), UInt32, (UInt32,), UInt32(SERVER_TEST_LIMIT))
     outputs = make_pipe()
-    errors = make_memory_file()
     process = copy_process()
     if process == 0
         replace_file(1, outputs[2])
         replace_file(2, errors)
+        # `PR_SET_DUMPABLE`: a test process hides its folder in `/proc`, and a test counts the open files of the server there.
+        ccall((:prctl, LIBC), Int32, (Int32, Int), Int32(4), 1)
         run_server(server.compiler)
     end
     close_file(outputs[2])
@@ -117,7 +123,7 @@ function run_server(compiler::Int)
             state = advance(state)
         catch exception
             if exception isa ErrorException
-                write_text(2, exception.msg)
+                write_log(combine_texts([exception.msg, "\n"]))
             end
             if get_process_number() != state.process
                 end_process(100)
