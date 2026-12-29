@@ -168,50 +168,75 @@ function find_next_code(reader::NoteReader, first::Int)
     return place
 end
 
-# The notes of the numbers, the texts and the characters that are not written in the usual way.
+# The notes of the forms, the numbers, the texts and the characters that are not written in the usual way. A name has none of them, and it is the most frequent node.
 function read_spellings!(reader::NoteReader, node::Node)
-    if can_have_mark(reader, node)
+    kind = node.kind
+    if kind == NODE_NAME
+        return
+    elseif can_have_mark(reader, node)
         words = String[]
         read_marks!(reader, words, find_mark_start(reader, node))
         push!(reader.notes, Note(node.number, NOTE_MARK, join_texts(words, " ")))
     end
-    if node.kind == NODE_INTEGER
+    if kind == NODE_INTEGER
         digits = get_text_part(reader.text, node.first, node.last)
         if digits != make_number_text(node.name)
             push!(reader.notes, Note(node.number, NOTE_DIGITS, digits))
         end
-    elseif is_based_number(reader.text, node)
-        push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
-        return
-    elseif node.kind == NODE_TEXT || node.kind == NODE_CHARACTER
+    elseif kind == NODE_TEXT || kind == NODE_CHARACTER
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
             push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
         end
-    elseif is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
-        push!(reader.notes, Note(node.number, NOTE_FORM, "="))
-    elseif is_update(node)
-        push!(reader.notes, Note(node.number, NOTE_FORM, "="))
-    elseif is_chain(node)
-        push!(reader.notes, Note(node.number, NOTE_FORM, "<"))
-    elseif is_product_without_sign(reader.text, node)
-        push!(reader.notes, Note(node.number, NOTE_FORM, " "))
-    elseif is_comparison_of_two(node) && find_letter_sign(reader, node) != 0
-        place = find_letter_sign(reader, node)
-        push!(reader.notes, Note(node.number, NOTE_FORM, get_text_part(reader.text, place, place + 2)))
-    elseif node.kind == NODE_FOR && get_loop_form(reader, node) != ""
-        push!(reader.notes, Note(node.number, NOTE_FORM, get_loop_form(reader, node)))
-    end
-    if node.kind == NODE_BREAK
+    elseif is_based_number(reader.text, node)
+        push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
+        return
+    elseif kind == NODE_BREAK
         return                               # its count is not in the text
+    else
+        form = get_form(reader, node)
+        if form != ""
+            push!(reader.notes, Note(node.number, NOTE_FORM, form))
+        end
     end
     for child in node.children
         read_spellings!(reader, child)
     end
 end
 
+# The text of the note of a node with a short form, or "".
+function get_form(reader::NoteReader, node::Node)
+    kind = node.kind
+    if kind == NODE_CALL && length(node.children) == 2
+        return get_operation_form(reader, node)
+    elseif kind == NODE_ASSIGNMENT && is_update(node) || is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
+        return "="
+    elseif kind == NODE_FOR
+        return get_loop_form(reader, node)
+    end
+    return ""
+end
+
+function get_operation_form(reader::NoteReader, node::Node)
+    if node.name == NAME_AND
+        if is_chain(node)
+            return "<"
+        end
+    elseif node.name == NAME_TIMES
+        if is_product_without_sign(reader.text, node)
+            return " "
+        end
+    elseif node.name == NAME_LESS_EQUAL || node.name == NAME_GREATER_EQUAL || node.name == NAME_NOT_EQUAL
+        place = find_letter_sign(reader, node)
+        if place != 0
+            return get_text_part(reader.text, place, place + 2)
+        end
+    end
+    return ""
+end
+
 # Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit.
 function is_based_number(text::String, node::Node)
-    return node.kind == NODE_CALL && get_rank(node.name) == 0 && is_digit(get_byte(text, node.first))
+    return node.kind == NODE_CALL && is_digit(get_byte(text, node.first)) && get_rank(node.name) == 0
 end
 
 # Whether a product has no `*`, as `2x` or `2(x + 1)`. The value stands directly behind the number.
