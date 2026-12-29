@@ -107,6 +107,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
+| 300 | a type with an open parameter can become a wrong type, by the chance of the numbers in a store: `fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second)` stops with "a value of AbstractArray{Label} has no field second". The right type is `Couple{Label}`. One of 60 seeds of the server shows it, so `NewServerTest` can be red by chance. | the seed 31 of `make_seed_source`, with a script from "Giulia memory management" |
 | 298 | a field `places::Dict{Int,Any}` keeps a `Dict{Int,Int}` when an own method of the struct makes the value, as in `Two() = Two(Dict{Int,Int}())`. A later `two.places[2] = "a"` then stops: "no method changes a value of String into Int64". A direct call `One(Dict{Int,Int}())` is right. | `test_an_empty_dictionary_from_a_constructor`, from "Giulia converter 2" |
 | 297 | a struct with one field `Vector{Any}` and an own method `Compound(operations...)`: `Compound(Move[...])` selects the own method, and Julia selects the default constructor, which converts the list. The rule in `language.md` says that an own method comes first. | a program of 17 lines from "Giulia converter 2". Five chart sets of ProjecturEd stop because of it. |
 | 105 | after an `update`, `evaluate` can read a type that the instance keeps with the layout of another one | |
@@ -198,7 +199,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 300 |
+| fault | 301 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
