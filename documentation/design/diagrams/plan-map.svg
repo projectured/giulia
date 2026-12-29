@@ -15,8 +15,8 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M135.9,-340.31C135.9,-340.31 38.25,-340.31 38.25,-340.31 32.25,-340.31 26.25,-334.31 26.25,-328.31 26.25,-328.31 26.25,-289.67 26.25,-289.67 26.25,-283.67 32.25,-277.67 38.25,-277.67 38.25,-277.67 135.9,-277.67 135.9,-277.67 141.9,-277.67 147.9,-283.67 147.9,-289.67 147.9,-289.67 147.9,-328.31 147.9,-328.31 147.9,-334.31 141.9,-340.31 135.9,-340.31"/>
 <text xml:space="preserve" text-anchor="middle" x="87.08" y="-325.54" font-family="Helvetica,sans-Serif" font-size="11.00">A build copies what</text>
 <text xml:space="preserve" text-anchor="middle" x="87.08" y="-312.04" font-family="Helvetica,sans-Serif" font-size="11.00">did not change</text>
-<text xml:space="preserve" text-anchor="middle" x="87.08" y="-298.54" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 4 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="87.08" y="-285.04" font-family="Helvetica,sans-Serif" font-size="11.00">(step 1 is in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="87.08" y="-298.54" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 4 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="87.08" y="-285.04" font-family="Helvetica,sans-Serif" font-size="11.00">(step 2 is in work)</text>
 </g>
 <!-- NC -->
 <g id="node2" class="node">
