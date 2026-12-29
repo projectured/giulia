@@ -89,7 +89,8 @@ The build compares its program with the program of the kept build. The store lis
 **The build copies the names and the texts of a function** when the code of the function has the same answer, and when its own definition did not change. This holds only when each difference between the two programs is one of these:
 
 - another body of a method, with the same name and the same types of the arguments,
-- a new or a deleted definition whose name no other definition has.
+- a new or a deleted definition whose name no other definition has,
+- any change of a group, because no text of the file names a group.
 
 After any other difference, the build makes all names and texts again. Examples are another name, an edit of a struct, or a change of a macro.
 
@@ -161,6 +162,10 @@ Each step lands alone, after its own word of the owner, and step 1 does not land
     in a job with 3 processors on a computer with other work. The store had the answers of a usual build with the same compiler. Without them, after a change of the compiler, the question needs 16 to 18 s.
   - **Both limits hold:** 75 of 100 edits need no new search, and the question needs less than 1.5 s. The numbers of [section 4](#4-what-it-gives) stay as they are.
 - [ ] **Step 2: the table of the kept builds, the new order, and the texts and names that stay.** *Done when* a build after another body needs at most 5.7 s in the measure of section 2.
+  - **The code is written** ([KeptBuild.gl](../../server/KeptBuild.gl), decision 315). A row of the whole editor has 16.3 MB: 13.4 MB of names, 0.2 MB of conditions and 2.7 MB for the entries.
+  - **The proof of the comparison itself:** five rules of the code were broken on purpose, one at a time, and the comparison `build-texts` must show a difference for each one. The first form of the comparison found three of them. It had no merge that brings a second definition of a name, and the
+    condition of its struct was so short that the compiler copied it into its callers, which changes their code.
+  - **Found in the whole editor:** a `set` without the name of a group puts a new function into a new group. The first rule took this group for a definition that can change other texts, so the build made all texts again. A group does not count now.
 - [ ] **Step 3: the list that stays or grows.** *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
