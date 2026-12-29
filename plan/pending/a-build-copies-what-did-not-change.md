@@ -166,4 +166,6 @@ Until then, B helps each person who needs the file only on this computer.
 
 - **A wrong rule for the list gives a file without a function that it needs.** The run then ends with an error at this call. The comparison with the complete build is the guard, and it runs each night.
 - **The branch `new-code-in-a-program` changes the same files** (`Build.gl`, `Collect.gl`, `Store.gl`), and both change the form of the store. The two sessions agree on the tables before the first of them lands, so that the form changes one time.
+  - Agreed on 2026-12-29: each branch has a table of its own, `builds` there and the kept builds here. A program that compiles new code reads no list of the file, so the new order in the file does not matter to it.
+  - **A rule for step 2:** the number of a build in `builds` is a hash of the bytes of the file. The build computes it after all parts are in place, and never takes it from a kept build.
 - **The numbers have an error.** Other programs used the computer at the same time, and the parts come from samples of one build.
