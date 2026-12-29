@@ -1261,6 +1261,7 @@ void correct_type_values(char **table, const OldTypes *types);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 size_t get_written_memory(void);
+size_t get_spare_memory(void);
 void give_back_free_memory(void);
 void delay_searches(int64_t reserve, int64_t percent);
 void end_search_delay(void);
