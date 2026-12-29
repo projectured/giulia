@@ -1104,7 +1104,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [ ] The message about the results of a method names the form `::Any` behind the arguments.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
-- [ ] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
+- [x] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
   - *Why:* 25 methods of the editor have such a call, and 18 of them stop only for it. An example is `apply(; text = …, regex = …)` in the widget of the filter bar. No limit of the machine forbids it: [decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)
     left it out. The other way was a form of the converter for each such function, which changes the text of the program.
   - [x] *Part 1, the call.* When the compiler knows the function, `f(x; size = 1)` is the call by the name, with the same code and the same time. When only the run knows it, the call makes one tuple with names of its keywords. The description of the type has one more entry for a function with a keyword,
@@ -1158,7 +1158,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
-- [ ] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
+  - *The land:* on `main` since 2026-12-28 as f2cd57246.
+- [x] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
   - *Why:* the converter of ProjecturEd translates the test sets of the editor. 12 sets stop only for one of these gaps. Each part compares its runs with stock Julia, and the converter does not change.
   - [x] *Part 1, `atexit(action)` and `exit(code)`* (6 sets). The editor ends the programs of its terminals and removes its folder with `atexit`. Its rules are those of Julia:
     - The action of the last call runs first. The exception of an action goes to the standard error, and the others still run.
@@ -1213,7 +1214,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     One program with 5,500 functions needs more memory in its first `set`: 808 to 817 MB, and 690 to 696 MB on `main`. The user approved the repair ("Land: yes") and this loss ("I accept the loss in that one program, land it") on 2026-12-29.
   - *The land also holds two corrections of the reader comparison* (`reader-texts`): two texts that Giulia and Julia each read by their rules are no difference. The user approved them on 2026-12-29 ("I approve the 8 points above").
   - *The first land stopped before `main` moved.* All 55 random comparisons were green. Two test files had old expectations: `UnionValueTest` for `supertype(Union)`, and the program `CheckerTest.gl` for an `invoke` with a written `Val`. Both now expect what the parts 3 and 6 give.
-  - *What is still open before the land:* all tests and the random comparisons at GitHub.
+  - *The land:* on `main` since 2026-12-29 as 944808ff0. All tests and the 55 random comparisons at GitHub passed.
   - *What can go away in the converter.* It does not change with this step.
 
     | Part | What the converter has for it today |
