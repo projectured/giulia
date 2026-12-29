@@ -1,0 +1,110 @@
+# What the program `giulia` sends to the server: a wrong command, many agents at the same time, and the text that stands at the `-` of a command.
+
+const AGENT_COUNT = 40
+
+# Many agents ask at the same time, some leave before their answer, and a second server does not start for the same store. Each agent that waits gets the help.
+function test_help_for_wrong_commands()
+    declares(outside_effect)
+    server = start_test_server()
+    help = write_usage("giulia")
+    wrong = send_request(server, ["tset", "main"], "")
+    check_text(wrong.text, help)
+    without_branch = send_request(server, ["list"], "")
+    check_text(without_branch.text, write_usage("list"))
+    for round in 1:5
+        agents = StartedProgram[]
+        for agent in 1:AGENT_COUNT
+            push!(agents, start_command(server, ["what"]))
+        end
+        for place in 1:length(agents)
+            if rem(place, 8) == 0
+                send_signal(agents[place].process, 9)
+            end
+        end
+        for place in 1:length(agents)
+            answer = finish_any_edit(agents[place])
+            if rem(place, 8) != 0 && (answer.is_good || answer.text != help)
+                error(answer.text)
+            end
+        end
+    end
+    second = run_program([combine_texts([server.folder, "/", COMMAND_FILE]), "start", server.folder], UInt8[])
+    check_text(ask_server(server, ["what"]), help)
+    end_test_server(server)
+    return !wrong.is_good && !without_branch.is_good && second.code != 0
+end
+
+function make_wrap_function(value::Int)::String
+    return combine_texts(["function wrap(value::Int)\n    return value - ", make_number_text(value), "\nend\n"])
+end
+
+function drop_word(words::Vector{String}, dropped::String)::Vector{String}
+    left = String[]
+    for word in words
+        if word != dropped
+            push!(left, word)
+        end
+    end
+    return left
+end
+
+# The `-` of `merge` stands for the text of the input, at each place of the command. Without it, both edits of `wrap` are a conflict.
+function test_input_at_each_place()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_wrap_function(1))
+    ask_good(server, ["branch", "alice", "main"], "")
+    change_branch(server, "alice", "set", String[], make_wrap_function(2))
+    for places in [["-"], ["-", "--all"], ["--all", "-"], ["--known", "-", "--all"], ["-", "--only", "wrap", "--all"], ["--message", "a text", "-"]]
+        ask_good(server, ["branch", "bob", "main"], "")
+        change_branch(server, "bob", "set", String[], make_wrap_function(3))
+        words = ["merge", "alice", "bob"]
+        for word in places
+            push!(words, word)
+        end
+        refused = send_request(server, drop_word(words, "-"), make_wrap_function(4))
+        check_parts(refused.text, ["\"conflicts\": [{\"slot\": \"wrap(Int)\""])
+        merged = send_request(server, words, make_wrap_function(4))
+        if refused.is_good || !merged.is_good || has_text_part(merged.text, "\"conflicts\"")
+            error(combine_texts([join_texts(words, " "), ": ", merged.text]))
+        end
+        check_parts(ask_server(server, ["show", "bob"]), ["value - 4"])
+        ask_good(server, ["delete-branch", "bob"], "")
+    end
+    # The end of a long text comes after the 65,536 bytes that a pipe holds, so the program reads the pipe to its end.
+    lines = ["function wrap(value::Int)\n"]
+    for index in 1:6000
+        push!(lines, "    # A comment.\n")
+    end
+    push!(lines, "    return value - 5\nend\n")
+    ask_good(server, ["branch", "bob", "main"], "")
+    change_branch(server, "bob", "set", String[], make_wrap_function(3))
+    ask_good(server, ["merge", "alice", "bob", "-"], combine_texts(lines))
+    check_parts(ask_server(server, ["show", "bob"]), ["value - 5"])
+    end_test_server(server)
+    return true
+end
+
+# In these commands, `-` is a text or a name. The input of the agent stays open, and the command must not wait for its end.
+function test_commands_without_input_do_not_wait()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_wrap_function(1))
+    ask_good(server, ["branch", "bob", "main"], "")
+    number = make_number_text(find_main_program(server))
+    for words in [["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"],
+                  ["merge", "--message", "-", "main", "bob"], ["evaluate", "--message", "-", "main", "1"]]
+        started = start_program(make_command(server, words))
+        # Without an end, the alarm of the test comes.
+        read_to_end(started.output)
+        code = wait_for_process(started.process)
+        if code != 0 && code != 1
+            error(combine_texts([join_texts(words, " "), " ended with ", make_number_text(code)]))
+        end
+        close_file(started.input)
+        close_file(started.output)
+    end
+    check_parts(ask_server(server, ["list", "main", "-"]), ["wrap(Int)"])
+    end_test_server(server)
+    return true
+end
