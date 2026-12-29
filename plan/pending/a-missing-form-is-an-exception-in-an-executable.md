@@ -1,0 +1,100 @@
+# A missing form is an exception in an executable
+
+> **Status (2026-12-29):** in work on the branch `missing-form-is-an-exception`. The owner decided the points of section 2 on 2026-12-29 ("way B"), for a branch without a land. The points of section 3
+> are proposals. The land and the push need the word of the owner. The decision has the number 317.
+
+## 1. The problem
+
+A running program can reach a form that Julia has and that Giulia does not have yet. Then the whole program ends, and no `catch` takes this end
+([decision 174](../../documentation/design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). A test needs this rule. Without
+it, a program could take another way than in Julia, and nobody would see it.
+
+In an executable, the same rule loses the work of a person. The editor has a `try` around each operation, because it must go on when one part of it has a fault
+([decision 50](../../documentation/design/architecture-decisions.md#50-a-fault-is-an-exception)). But one missing form in one operation closes the window, and the document is lost.
+
+```julia
+function run_operation(operation)
+    try
+        apply(operation)                       # comes to an operation of two types that only Julia has
+    catch exception
+        show_fault(exception)                  # today: never runs, the process ends with the exit code 1
+    end
+end
+```
+
+## 2. What the owner decided
+
+1. In an executable that `giulia build` makes, such a stop throws an exception of its own type. A `catch` takes it, `finally` runs, and `showerror` writes the text of today.
+2. The text also goes to the error output of the program, also when a `catch` takes the exception. So no missing form stays hidden. A place that throws again and again writes it one time.
+3. Without a `catch`, the program ends as today, with the same text and the same exit code.
+4. Tests, `evaluate`, `explain`, `run_code` in a test and all random comparisons stay as they are: the stop ends the run there.
+
+## 3. The form, as a proposal
+
+**The type is `MissingFormError`, with the field `msg::String`.** It is a type of the language below `Exception`, as `ConditionError` is, which stock Julia does not have either. `showerror` writes `msg`
+alone, which is the text of today. A program can name the type and read `msg`. It can not make a value of it, so each such exception comes from a real missing form, and its text is in the error output.
+
+**The error output of a caught one** has the two lines of an end, with other words at the start:
+
+```
+editor: a `catch` took a form that Giulia does not have yet: Giulia has no `length` of `Sheet` yet, and Julia has one
+editor: made from program 12 of main; calls 512:1a 77:3f 80:2c
+```
+
+The second line has all calls that waited, and `giulia explain-fault` gives the function and the expression of each one from it, as for an end. The file itself has no text of an expression today, and it
+gets none.
+
+**A place is the call that stopped, together with the text of the reason.** The call alone is not enough: a call in a function of the library can stop for many types, and only the first one would be
+shown. The process keeps a number for each place that it wrote. After 1,000 places it writes one last line, which says that it shows no more of them.
+
+**An end after a `finally` or a `rethrow()`** has the reason of the first throw, as each other exception. A `catch` that throws the exception again gives both texts: that of the `catch`, and that of the
+end.
+
+**A declaration says nothing about this exception,** as it says nothing about a full stack. `declares(throws_nothing)` is about the exceptions of Julia, and Julia throws none here. So the facts of a method
+do not name the type either.
+
+**The comparisons keep the old stop with a variable of the environment:** `GIULIA_MISSING_FORM=stop`. An executable reads it at its start. This is the smallest way: one test in the process, and the same file
+serves both. **Rejected: an option of `giulia build`.** It needs a word in the command, in the help and in the header of the file, and a comparison would test another file than the one that a person
+gets.
+
+**The switch is one place of the run process.** The code of a program does not change: it calls `stop` of [Machine.c](../../runtime/Machine.c) with the kind of the fault, in a test and in an executable.
+Only [Executable.c](../../runtime/Executable.c) tells the machine to throw. So a kept result of a test stays right, and a program without a missing form runs the same instructions as today.
+
+## 4. Each kind of stop
+
+| Kind of stop | Example of its text | Today | In an executable after the change |
+| --- | --- | --- | --- |
+| a place in the code where the check found a missing form (`STOP_NOT_YET`), also a call above 8 types inside each other | `the type T in a call that selects its method in the run is not in the language yet` | ends | exception |
+| an operation or a call that Julia has for these types | ``Giulia has no `length` of `Sheet` yet, and Julia has one`` | ends | exception |
+| an array without a written type, whose type no text names | ``an array without a written type, such as `Any[...]`, for values of the types … is not in the language yet`` | ends | exception |
+| a field, or a question about a type, that only Julia answers | `the language does not have the field size of Vector{Int}` | ends | exception |
+| a selection that the run refuses: by the types in a tuple, or with two methods of which Julia can prefer one | `…; Julia can prefer one of them, and the language does not know which one` | ends | exception |
+| a limit of the run process for types: 16 unions, 8 type parameters, the count and the names of the made types | `a type with more than 8 types in its braces is not in the language yet` | ends | exception |
+| the power of a float with an exponent outside of -4096 to 24576 | `the exponent 30000 of a float is outside of …` | ends | exception |
+| a use of the value of a call that gives none | `the called function gives no value, and the place of its call needs one` | ends | exception |
+| a fault of Julia, a broken `requires`, `provides` or `maintains`, a full stack | `the index 4 is outside, …` | exception | the same |
+| a broken declaration, full memory, tasks that all wait, an `exit`, a constant that needs itself, `free_address!` of a value that is not fixed | `each task waits for another one` | ends | the same |
+| a method that the build left out by mistake | `internal error: this file has no code for …` | ends | the same: it is a fault of the build and no missing form |
+| `giulia run`, a test, `evaluate`, `explain` | all of them | ends the run | the same |
+| a body that the converter writes for a method that can only stop | open: the converter session tells what it calls | | |
+
+## 5. What can go wrong
+
+- **A function of the machine can stop in the middle of its work.** Until now the process ended there. Now it goes on, so no list and no table can stay half changed. About 100 places call `stop` for a missing
+  form. Step 3 reads each one.
+- **The text lies in one buffer of the process,** and the `catch` makes the exception from it. The report must not change it between the two.
+- **A report must need no memory of the program,** because it runs before the jump to the `catch`.
+
+## 6. The steps
+
+1. [ ] **The type.** `MissingFormError` in the names, the fields, the print and `showerror` of the compiler, and in the list of the types that a `catch` gives to the machine.
+2. [ ] **The throw.** `stop` throws for the kinds of a missing form when the process asks for it. The report with its places, the end after a `finally` and a `rethrow()`, the declarations, and
+   `GIULIA_MISSING_FORM`.
+3. [ ] **Each place that stops** gets a look: what it changed before the stop. A place that leaves something half changed gets a repair, and the plan names it.
+4. [ ] **The tests:** a new file `MissingFormTest.jl` with one executable. For each kind in section 4: a `catch` takes it and the program goes on, `finally` runs, the text is written one time for each
+   place, an end without a `catch` has the text and the exit code of today, a task that fails gives it to its `wait`, and the variable brings the old stop back. A test and `evaluate` still stop.
+5. [ ] **The comparisons** that run executables set the variable.
+6. [ ] **The documents:** decision 317, a note at decision 174 and decision 50, [language.md](../../documentation/package/compiler/language.md),
+   [runtime.md](../../documentation/package/runtime/runtime.md), [executable.md](../../documentation/package/runtime/executable.md).
+7. [ ] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
+   and all test files come with the land.
