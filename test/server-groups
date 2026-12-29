@@ -191,3 +191,4 @@ test/CodeTest.gl
 test/StoreFormTest.gl
 test/OtherCompilerTest.gl
 test/ValueAnswerTest.gl
+test/CodeFaultTest.gl

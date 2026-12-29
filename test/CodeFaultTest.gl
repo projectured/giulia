@@ -1,0 +1,325 @@
+# Faults in what the store keeps: an answer about a function that no request can read, and a text for LLVM from which no machine code comes. Such a request changes nothing, the
+# answer names the function, and each other function has its result.
+#
+# No known program gives a text that LLVM refuses, so a test writes one into the store.
+
+# Replace a part in each stored answer of a kind.
+function change_stored_answers(kind::Int, old::String, new::String)
+    run_in_store(combine_texts(["UPDATE texts SET text = replace(text, '", old, "', '", new, "') WHERE number IN (SELECT answer FROM states WHERE question % ",
+                                make_number_text(KIND_ROOM), " = ", make_number_text(kind), ")"]))
+end
+
+# Change the stored texts for LLVM, and forget all machine code.
+function change_code_texts(old::String, new::String)
+    change_stored_answers(ASK_CODE, old, new)
+    run_in_store("DELETE FROM code")
+end
+
+# Start a process for the store of a test. It ends the one from before, which keeps answers and code in its memory.
+function start_process_again(server::TestServer)::TestServer
+    if server.process != 0
+        send_signal(server.process, 9)
+        wait_for_process(server.process)
+    end
+    return start_server_process(server, make_memory_file())
+end
+
+function make_good_function(value::Int)::String
+    return combine_texts(["function good()\n    return ", make_number_text(value), "\nend\n"])
+end
+
+function show_good_functions(server::TestServer)::String
+    texts = String[]
+    for branch in ["main", "newer", "other"]
+        push!(texts, ask_server(server, ["show", branch, "good"]))
+    end
+    return join_texts(texts, "\n")
+end
+
+# The answer about `bad` has a length that does not fit to its text. Each request that needs this answer ends with the fault, and no branch and no program changes.
+function test_fault_in_stored_answer_changes_no_branch()
+    declares(outside_effect)
+    server = make_test_server()
+    folder = make_load_repository(server)
+    set_main(server, combine_texts(["function bad()\n    return nothing_here()\nend\n", make_good_function(1)]))
+    ask_good(server, ["branch", "newer", "main"], "")
+    ask_good(server, ["branch", "other", "main"], "")
+    change_branch(server, "newer", "set", String[], make_good_function(2))
+    change_branch(server, "other", "set", String[], "const LIMIT = 3\n")
+    ask_good(server, ["save", "newer", folder], "")
+    commit_load_folder(folder, "newer")
+    message = "there is no function or struct nothing_here"
+    length_text = make_number_text(ncodeunits(message))
+    whole = combine_texts([length_text, ":", message])
+    broken = combine_texts([length_text, ":there"])
+    change_stored_answers(ASK_FUNCTION, whole, broken)
+    server = start_process_again(server)
+    shown = show_good_functions(server)
+    count = count_in_store(server, "SELECT COUNT(*) FROM programs")
+    merges = [["merge", "newer", "main"], ["merge", "newer", "other", "--only", "good"], ["merge", "newer", "other"]]
+    requests = copy(merges)
+    push!(requests, ["load", folder, "main"])
+    push!(requests, ["set", "main", "--from", "2"])
+    for words in requests
+        answer = send_request(server, words, make_good_function(3))
+        if answer.is_good || !starts_with(answer.text, "{\"error\": \"a fault in the server: ")
+            error(combine_texts([words[1], ": ", answer.text]))
+        end
+        check_text(show_good_functions(server), shown)
+        check_number(count_in_store(server, "SELECT COUNT(*) FROM programs"), count)
+    end
+    # With the right answer in the store, the same requests are good.
+    change_stored_answers(ASK_FUNCTION, broken, whole)
+    server = start_process_again(server)
+    for words in merges
+        ask_good(server, words, "")
+    end
+    end_test_server(server)
+    return true
+end
+
+# A server in which each function has code of its own.
+function make_server_without_copies()::TestServer
+    set_environment("GIULIA_SETTINGS", "copy limit=0")
+    return make_test_server()
+end
+
+const REFUSED_CODE_PROGRAM = """
+    function get_bad()
+        return 77001
+    end
+    function get_worse()
+        return 77002
+    end
+    function get_good()
+        return 1
+    end
+    function use_bad()
+        return get_bad() + get_good()
+    end
+    function test_bad()
+        return use_bad() == 77002
+    end
+    function test_worse()
+        return get_worse() == 77002
+    end
+    function test_both()
+        return get_bad() < get_worse()
+    end
+    function test_good()
+        return get_good() == 1
+    end
+    function test_failed()
+        return get_good() == 2
+    end
+    """
+
+# Only the tests that reach a function without machine code have no result, and the good code stays.
+function test_function_without_machine_code()
+    declares(outside_effect)
+    server = make_server_without_copies()
+    check_parts(set_main(server, REFUSED_CODE_PROGRAM), ["\"passed\": 4, \"problems\": [{\"test\": \"test_failed()\""])
+    count = count_in_store(server, "SELECT COUNT(*) FROM code")
+    change_code_texts("i64 77001", "i64 7700x")
+    change_code_texts("i64 77002", "i64 7700y")
+    server = start_process_again(server)
+    answer = send_request(server, ["test", "main", "--again"], "")
+    if answer.is_good || !starts_with(answer.text, "{\"error\": \"a fault in the server: the machine code of get_")
+        error(answer.text)
+    end
+    check_parts(answer.text, ["LLVM: ", "; the machine code of 1 more could not be made\"", "\"passed\": 1, ", "\"ran\": [\"test_failed()\", \"test_good()\"]",
+                              "{\"test\": \"test_bad()\", \"error_in\": \"get_bad()\"}", "{\"test\": \"test_both()\", \"error_in\": \"get_",
+                              "{\"test\": \"test_worse()\", \"error_in\": \"get_worse()\"}", "\"use_bad()\""])
+    check_text(list_field_values(answer.text, "outcome"), "failed")
+    compiled = get_text_part(answer.text, find_text_place(answer.text, "\"compiled\": [", 1), ncodeunits(answer.text))
+    if has_text_part(compiled, "\"get_bad()\"") || has_text_part(compiled, "\"get_worse()\"")
+        error(answer.text)
+    end
+    # The good code stays, so the next run makes no code.
+    check_number(count_in_store(server, "SELECT COUNT(*) FROM code"), count - 2)
+    check_parts(ask_server(server, ["test", "main", "--again"]), ["\"compiled\": []"])
+    # A branch whose rule needs the result of a test takes no edit when the test has none.
+    ask_good(server, ["branch-settings", "main", "tests=no-worse"], "")
+    refused = change_branch(server, "main", "set", String[], "function test_other()\n    return get_worse() > 1\nend")
+    check_parts(refused.text, ["\"setting\": \"tests=no-worse\", \"tests\": [\"test_other()\"]", "the machine code of get_worse(): "])
+    change_code_texts("i64 7700x", "i64 77001")
+    change_code_texts("i64 7700y", "i64 77002")
+    server = start_process_again(server)
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 4, \"problems\": [{\"test\": \"test_failed()\""])
+    end_test_server(server)
+    return !refused.is_good
+end
+
+# A constant that the code can change needs memory that is no part of the code. This is a limit of Giulia, so the answer names no fault in the server.
+function test_function_that_can_have_no_machine_code()
+    declares(outside_effect)
+    server = make_server_without_copies()
+    program = """
+        function get_word()
+            return "planted"
+        end
+        function count_letters()
+            return ncodeunits(get_word())
+        end
+        function test_letters()
+            return count_letters() == 7
+        end
+        function test_good()
+            return 1 + 1 == 2
+        end
+        """
+    check_parts(set_main(server, program), ["\"passed\": 2, \"problems\": []"])
+    # The two texts have the same length, because the store keeps the length of an answer.
+    run_in_store(combine_texts(["UPDATE texts SET text = replace(text, 'private unnamed_addr constant', 'dso_local global             ') WHERE text LIKE '%planted%' AND number IN ",
+                                "(SELECT answer FROM states WHERE question % ", make_number_text(KIND_ROOM), " = ", make_number_text(ASK_CODE), "); DELETE FROM code"]))
+    server = start_process_again(server)
+    reason = "Giulia can not make the machine code of get_word(): LLVM needs the section .data for it, which Giulia does not take"
+    tested = send_request(server, ["test", "main", "--again"], "")
+    check_parts(tested.text, [combine_texts(["{\"error\": \"", reason, "\""]), "\"passed\": 1, ", "\"blocked\": [{\"test\": \"test_letters()\", \"error_in\": \"get_word()\"}]"])
+    built = send_request(server, ["build", "main", "count_letters()", combine_texts([server.folder, "/count-letters"])], "")
+    check_parts(built.text, [reason])
+    end_test_server(server)
+    return !tested.is_good && !built.is_good && !has_text_part(built.text, "a fault in the server")
+end
+
+function make_called_state(supertype::String, number::String, last::String)::String
+    return combine_texts(["struct State", supertype, "\n    position::Int\nend\nfunction (state::State)(value::Int)\n    return value + ", number, "\nend\nfunction get_last()\n    return ",
+                          last, "\nend\n"])
+end
+
+const ADVANCE_WITH_STATE = """
+    abstract type Shape end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        return State(state.position + 77002)
+    end
+    function test_advance()
+        return advance(make_state()).position + get_last() == 77007
+    end
+    """
+
+# Check that a command fails for the machine code of a function, and that its answer names the function as the program writes it.
+function check_code_fault(server::TestServer, words::Vector{String}, name::String)::Bool
+    answer = send_request(server, words, "")
+    if answer.is_good
+        error(combine_texts([join_texts(words, " "), " is good: ", answer.text]))
+    end
+    return check_parts(answer.text, [combine_texts(["{\"error\": \"a fault in the server: the machine code of ", name, ": "]), "LLVM: "])
+end
+
+# `explain` runs a test that fails again, so the test of the program fails here.
+function test_commands_without_machine_code()
+    declares(outside_effect)
+    server = make_server_without_copies()
+    set_main(server, combine_texts([make_called_state("", "77001", "6"), ADVANCE_WITH_STATE]))
+    change_code_texts("77002", "7700x")
+    server = start_process_again(server)
+    ask_good(server, ["start", "main", "b"], "")
+    for words in [["run", "main", "200"], ["profile", "main", "test_advance()"], ["explain", "main", "test_advance()"], ["evaluate", "b", "advance(State(1))"]]
+        check_code_fault(server, words, "advance(State)")
+    end
+    end_test_server(server)
+    return true
+end
+
+# A program that runs asks for its code again after each edit of its branch.
+function test_update_of_run_without_machine_code()
+    declares(outside_effect)
+    server = start_process_again(make_server_without_copies())
+    set_main(server, combine_texts([make_called_state("", "77001", "5"), ADVANCE_WITH_STATE]))
+    run = start_run(server, "main", "5")
+    check_parts(read_line_bytes(run.output), ["{\"program\": "])
+    change_code_texts("77002", "7700x")
+    set_main(server, "const OTHER = 1")
+    check_parts(read_other_line(run), ["\"refused\": \"a fault in the server: the machine code of advance(State): "])
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+# An update of an instance needs the code of the program of the instance and that of the newest one, because the description of a type names the methods of its call. The fault is
+# in the one and then in the other.
+function test_update_of_instance_without_machine_code()
+    declares(outside_effect)
+    server = start_process_again(make_server_without_copies())
+    set_main(server, combine_texts([make_called_state(" <: Shape", "77001", "5"), ADVANCE_WITH_STATE]))
+    ask_good(server, ["start", "main", "a"], "")
+    ask_good(server, ["evaluate", "a", "state = State(4)"], "")
+    set_main(server, make_called_state("", "77003", "6"))
+    change_code_texts("77001", "7700x")
+    check_code_fault(server, ["update", "a"], "(::State)(Int)")
+    change_code_texts("7700x", "77001")
+    change_code_texts("77003", "7700x")
+    check_code_fault(server, ["update", "a"], "(::State)(Int)")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the compile processes
+
+const COMPILED_COUNT = 24
+
+# Functions whose texts have different lengths, and many of them the same length, with a test for each one.
+function make_compiled_program()::String
+    texts = ["function get_one()\n    return 1\nend\n"]
+    for index in 1:COMPILED_COUNT
+        name = make_number_text(index)
+        push!(texts, combine_texts(["function get_", name, "()\n    return ", make_number_text(77000 + index)]))
+        for count in 1:rem(index, 7)
+            push!(texts, " + get_one()")
+        end
+        push!(texts, combine_texts(["\nend\nfunction test_", name, "()\n    return get_", name, "() == ", make_number_text(77000 + index + rem(index, 7)), "\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+# Let this process, and each process that it starts, use only the first processor that it has.
+function use_one_processor()
+    processors = make_zeros(128)
+    check_call(Int(ccall((:sched_getaffinity, LIBC), Int32, (Int32, Int, Ptr{UInt8}), Int32(0), 1024, processors)), "read the processors")
+    has_one = false
+    for place in 1:128
+        word = processors[place]
+        if has_one || word == 0
+            processors[place] = 0
+        else
+            processors[place] = word & -word
+            has_one = true
+        end
+    end
+    check_call(Int(ccall((:sched_setaffinity, LIBC), Int32, (Int32, Int, Ptr{UInt8}), Int32(0), 1024, processors)), "choose a processor")
+end
+
+# The answers of an edit and of a run without four functions, and the files of the code of both.
+function list_compiled_results()::Vector{String}
+    server = make_server_without_copies()
+    server = start_process_again(server)
+    results = [set_main(server, make_compiled_program()), read_file("code-1")]
+    for number in ["77007", "77008", "77019", "77024"]
+        change_code_texts(combine_texts(["i64 ", number]), combine_texts(["i64 ", number, "x"]))
+    end
+    server = start_process_again(server)
+    push!(results, ask_server(server, ["test", "main", "--again"]))
+    push!(results, read_file("code-1"))
+    end_test_server(server)
+    return results
+end
+
+# The compile processes take the functions from one list, so nobody knows which one makes a function. The answer and the machine code are the same with one process.
+function test_count_of_compile_processes_changes_nothing()
+    declares(outside_effect)
+    many = list_compiled_results()
+    check_parts(many[1], ["\"passed\": 24, \"problems\": []"])
+    check_parts(many[3], ["{\"error\": \"a fault in the server: the machine code of get_7(): ", "LLVM: ", "; the machine code of 3 more could not be made\"", "\"passed\": 20, "])
+    check_text(list_field_values(many[3], "error_in"), "get_19()\nget_24()\nget_7()\nget_8()")
+    use_one_processor()
+    one = list_compiled_results()
+    for place in 1:4
+        if one[place] != many[place]
+            error(combine_texts(["the result ", make_number_text(place), " is another one:\n", get_text_part(one[place], 1, 1000)]))
+        end
+    end
+    return true
+end
