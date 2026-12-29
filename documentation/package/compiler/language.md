@@ -1569,8 +1569,8 @@ end
 - **`for part in pair` over one pair** calls the method of `iterate` that the library has for a pair. Without it, the loop works only when the run alone knows that the value is a pair.
 - **A struct of a program with the name `Pair` and two type parameters** has the same rules, because the language looks at the name and the form of the struct. So a new name of the struct repeats the tests that took
   such a value apart, also when only the run knew that it was a pair.
-- **An array of pairs needs one type for all.** `["a" => 1, "b" => 2]` is a `Vector{Pair{String,Int}}`. For pairs of different types, a program writes `Pair["a" => 1, "b" => 2.5]`. A pair does not change its type in a place with another one, so
-  `Pair{String,Any}["a" => 1]` is refused, and Julia takes it.
+- **An array of pairs** has one type for all its pairs, as [each other array](#an-array-without-a-written-type): `["a" => 1, "b" => 2]` is a `Vector{Pair{String,Int}}`, and `[:a => 1, :b => "x"]` a `Vector{Pair{Symbol,Any}}`. A pair changes its type in a place
+  with another one, as in `Pair{String,Any}["a" => 1]`.
 
 ## Tuples with names
 
@@ -2988,6 +2988,97 @@ end
 The messages are constants at the start of [Parser.gl](../../../compiler/Parser.gl) and in [Reader.gl](../../../compiler/Reader.gl). The
 messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
+## The differences from Julia
+
+A Julia program that Giulia accepts gives the result of stock Julia ([decision 1](../../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result)). These tables have each difference that is known. A difference that is in no table is a fault. The last column has the decision that accepted the
+difference, and "no decision yet" stands where nobody accepted it.
+
+**A value:**
+
+| The difference | Described in | Accepted by |
+| --- | --- | --- |
+| A `Dict`, an `IdDict` and a `Set` give their entries in the order in which the program put them in. Julia has the order of the hashes. | [library.md, the dictionaries](../library/library.md#the-dictionaries) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program) |
+| `hash(x)` gives other numbers than Julia. | [A key: `isequal` and `hash`](#a-key-isequal-and-hash) | [190](../../design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash) |
+| `objectid(x)` gives other numbers than Julia. | [decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) | [98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) |
+| A `NaN` can have other bits. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | [58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia) |
+| The sum of 16 floats or more can have other last bits. | [library.md, the sum, the smallest item and the places](../library/library.md#the-sum-the-smallest-item-and-the-places) | [58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia) |
+| `x ^ y` with a float as the exponent has the bits of Julia on a processor that multiplies and adds in one operation, also on a processor without it. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | [255](../../design/architecture-decisions.md#255-a-power-with-a-float-as-the-exponent-is-a-method-of-the-library) |
+| The last bit of a `cos` or of another function of angles differs for about 30 of a million values where Julia compiles the function into its caller. | [library.md, the angles](../library/library.md#the-angles) | no decision yet |
+| A number that no code wrote is 0, in a new array, behind the old end after a `resize!` and in an empty field. Julia gives any bits. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | [153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it), [204](../../design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language), [206](../../design/architecture-decisions.md#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check) |
+| An empty field with a union of numbers, such as `Union{Int,Float64}`, throws an `UndefRefError`, and `isdefined` is `false`. Julia gives any bits and `true`. | [A field without a value](#a-field-without-a-value) | [206](../../design/architecture-decisions.md#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check) |
+| An empty list from a rule, whose element has an open type, has the type that the compiler of Giulia knows. | [A list from a rule](#a-list-from-a-rule) | [288](../../design/architecture-decisions.md#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows) |
+| A list from a rule reads the length of its values in each pass. Julia reads it one time. | [A list from a rule](#a-list-from-a-rule) | no decision yet |
+| A struct with a method inside it that does not call `new` keeps its default constructor. | [Limits of today](#limits-of-today) | [110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text) |
+| A default value of a method in a struct can call `new`. Julia throws an `UndefVarError` when the program needs the value. | [Limits of today](#limits-of-today) | no decision yet |
+| The closures of all passes of a loop share a variable of the function. Julia gives another value in some forms. | [Closures and functions as values](#closures-and-functions-as-values) | no decision yet |
+| In `a, b = items`, `a` keeps its old value when `iterate` throws at the second element or has none. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
+| `!test` is an `OppositeFunction`, whose result is a `Bool`. Julia has a `ComposedFunction`, which can also give a `missing`. | [Limits of today](#limits-of-today) | no decision yet |
+| `IOBuffer(bytes)` also shows a change of the length of `bytes`. | [An output](#an-output) | no decision yet |
+| `sort`, `unique` and a `view` of a range of floats, and `reverse` and a part of a range of `Int32`, give an array or a list. Julia gives a range. | [library.md, the ranges](../library/library.md#the-ranges) | no decision yet |
+| `prevpow` near the largest `Int` gives the right power. Julia gives a wrong one. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
+| A search with a pattern has another result in nine cases. | [library.md, forms and results that differ from Julia](../library/library.md#forms-and-results-that-differ-from-julia) | [270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own) for the engine, no decision yet for the cases |
+| `addenv` keeps the order of the variables. | [library.md, commands and programs](../library/library.md#commands-and-programs) | no decision yet |
+| `readdir(path; sort = false)` gives the names in their order. | [library.md, files](../library/library.md#files) | no decision yet |
+| `walkdir` and `eachline` read all before the loop starts, so the loop sees no later change of the files. | [library.md, files](../library/library.md#files) | no decision yet |
+| A read after the end of a file asks the file again. Julia does it only after an `eof` or a `seek`. | [library.md, a file that stays open](../library/library.md#a-file-that-stays-open) | no decision yet |
+| `mktempdir()` without a `do` leaves its folder at the end of the program. | [library.md, files](../library/library.md#files) | no decision yet |
+| `isopen(stdin)` is always `true`, and `iswritable(stdin)` always `false`. | [library.md, the standard streams](../library/library.md#the-standard-streams) | no decision yet |
+| A function of `atexit` does not run after the signal `SIGTERM`. | [library.md, the end of a program](../library/library.md#the-end-of-a-program) | [301](../../design/architecture-decisions.md#301-the-run-process-calls-the-actions-of-atexit-after-the-end-of-the-run) |
+| A function of `atexit` takes no exit code, and it does not see the scoped values of the `atexit`. | [library.md, the end of a program](../library/library.md#the-end-of-a-program) | no decision yet |
+| A `WeakRef` of a value that can not change names a box, which can go away while the program has the value. | [memory.md](../runtime/memory.md) | no decision yet |
+
+**A text:**
+
+| The difference | Described in | Accepted by |
+| --- | --- | --- |
+| The print of a union, also in the text of an exception, has its members in another order. | [The questions about a type](#the-questions-about-a-type) | no decision yet |
+| A struct below `Integer`, `AbstractString` or `AbstractChar` has the print of a struct. The print of Julia stops there. | [The print of a value](#the-print-of-a-value) | [181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language) |
+| `print(a, b)` writes the texts of all values in one piece. So nothing goes out when the `show` of `b` throws, and a line that this `show` prints comes first. | [Limits of today](#limits-of-today) | [173](../../design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test) |
+| An own type of `IO` gets a text of the language as one `String`. Julia calls `write` for each value, and byte for byte for a character and a float. | [An output](#an-output) | [181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language) |
+| `print` of a `Ref(3)` writes `Ref{Int64}(3)`. Julia writes `Base.RefValue{Int64}(3)`. | [Limits of today](#limits-of-today) | [179](../../design/architecture-decisions.md#179-the-compiler-knows-a-ref-by-its-name-and-its-form) |
+| `nameof` of the type of a closure is a name that stays, such as `#closure 2 of make_page`. | [The questions about a type](#the-questions-about-a-type) | [216](../../design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists) |
+| The text of a `FieldError`, of a `MethodError` and of the list of the calls is shorter in some cases. | [The text of an exception](#the-text-of-an-exception) | no decision yet |
+| The message of an exception that the library throws can be another one. | [library.md, what it has](../library/library.md#what-it-has) | no decision yet |
+| A type of the library has no module before its name, such as `TwicePrecision{Float64}`. Julia writes `Base.TwicePrecision{Float64}`. | [library.md, the bytes of a text](../library/library.md#the-bytes-of-a-text) | no decision yet |
+| The type of a `view` has three types in its braces, and not five. | [library.md, a part of a list without a copy](../library/library.md#a-part-of-a-list-without-a-copy) | no decision yet |
+| The print of a connection says `open`, where Julia can say `active` or `paused`. | [library.md, connections](../library/library.md#connections) | no decision yet |
+| A line of the log has a list, a dictionary, a `Char` and a function as `show` prints them, whole and without colors. | [library.md, the log](../library/library.md#the-log) | no decision yet |
+
+**An exception:**
+
+| The difference | Described in | Accepted by |
+| --- | --- | --- |
+| A new key in a loop over its dictionary makes the next step of the loop throw. Julia goes on with a wrong list. | [library.md, the dictionaries](../library/library.md#the-dictionaries) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program) |
+| `hash` of a struct with an own `==` and without an own `hash` throws a `MethodError`, also when the struct is a key. | [A key: `isequal` and `hash`](#a-key-isequal-and-hash) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program), [190](../../design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash) |
+| `args` of a `MethodError` has only the values of the program: no keywords, and no `RoundingMode`. | [The exceptions of the faults](#the-exceptions-of-the-faults) | [196](../../design/architecture-decisions.md#196-the-call-that-finds-no-method-gives-its-values-to-the-exception) |
+| `i` of a `BoundsError` of a text is an `Int`, and `val` of a `DomainError` for a whole number too. Julia keeps the type, such as `Int8`. | [The exceptions of the faults](#the-exceptions-of-the-faults) | no decision yet |
+| `Ref{String}()` throws its `UndefRefError` at once. Julia throws it at the first read. | [library.md, `Ref`](../library/library.md#ref) | no decision yet |
+| `==(1)()` throws a `MethodError`. Julia 1.14 throws an `ArgumentError`. | [Limits of today](#limits-of-today) | no decision yet |
+| `iterate(text, state)` with a state inside of a character throws a `StringIndexError`. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
+| A tuple in a place of the type `NamedTuple` throws a `MethodError`. Julia throws a `BoundsError` or a `TypeError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
+| `append!` of an array that has a place without a value throws an `UndefRefError`. Julia copies the place. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
+| `summary` of a function throws an `ArgumentError`. | [library.md, texts from other values](../library/library.md#texts-from-other-values) | no decision yet |
+| `wait` of the task that runs throws an `ErrorException`. | [Tasks](#tasks) | no decision yet |
+| At a Ctrl-C, a `finally` runs to its end, and the exception comes in each run. | [The stop by a person](#the-stop-by-a-person) | [169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia) |
+| `global_logger(logger)` and a line of the log with `maxlog` throw in a program that does not set `LOG_PLACE` at its start. | [library.md, the log](../library/library.md#the-log) | [295](../../design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives) |
+
+**An end of the run where Julia goes on.** No `catch` takes such an end, so a program never goes another way than in Julia:
+
+| The difference | Described in | Accepted by |
+| --- | --- | --- |
+| the use of the result of a method that has no `return` | [Closures and functions as values](#closures-and-functions-as-values) | [131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none) |
+| a call for which only Julia finds a winner among its methods | [Limits of today](#limits-of-today) | [106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs) |
+| an operation with values of open types for which only Julia has a method, also of a sign that needs the library | [Operations with open types](#operations-with-open-types) | [172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types), [177](../../design/architecture-decisions.md#177-a-comparison-with-one-value-and-the-opposite-of-a-function-are-calls-of-methods-of-the-program), [189](../../design/architecture-decisions.md#189-two-signs-are-operators-without-a-meaning-in-the-language) |
+| a field that only Julia has, and a variable of a closure that Julia keeps in a `Core.Box` | [A field of a value of an open type](#a-field-of-a-value-of-an-open-type) | [158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table) |
+| a form that is "not in the language yet" for a type that only the run knows, and a type with more than 8 types inside each other | [Limits of today](#limits-of-today) | [174](../../design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) |
+| a value that Julia changes for its place, such as `(1,)` for a field of the type `Tuple{Float64}` | [Limits of today](#limits-of-today) | no decision yet |
+| `1:count` when only the run knows that `count` is a `Float64` | [Limits of today](#limits-of-today) | no decision yet |
+| a write into the value of a constant | [Constants](#constants) | [266](../../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it) |
+| a run in which each task waits. Julia hangs there. | [Tasks](#tasks) | [169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia) |
+| a full memory, and an array or a text that is larger than the memory of the run. Julia throws an `OutOfMemoryError`. | [Limits of today](#limits-of-today) | [50](../../design/architecture-decisions.md#50-a-fault-is-an-exception) |
+| an output that takes no more bytes, such as a file on a full disk. Julia throws an `IOError`. | [A print](#a-print) | [173](../../design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test) |
+| a power of a float with a whole number outside of -4,096 to 24,576 as the exponent | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | no decision yet |
+
 ## What the language does not have
 
 A program can hold [macros](#macros), but no macro runs yet. Of those of Julia, the language has only `@async`, `@noinline`, `@NamedTuple` and [the marks that change nothing](#the-marks). The language has no global state but the scoped values, and one thread. Its library has [the dictionaries and the sets](../library/library.md#the-dictionaries), and [the files](../library/library.md#files).
@@ -3015,13 +3106,11 @@ Each of them has a plan:
 - `hasmethod` and `invoke` take no type in braces as the function.
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values), such as one with methods that differ only in the types of tuples.
-- The two ends of a range and a text with values need values of exact types.
-- A value that Julia changes in a place is refused when it is no number, no `Bool` and no `Char`, and when neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert` for it: a tuple of
-  an `Int` for a field `Tuple{Float64}`, `(a = 1,)` for a field `@NamedTuple{a::Float64}`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a `Vector{Any}` in Julia.
-- `[a, b]` with a value of an open type needs values of one type, or numbers, also in the run. For `1` and `"a"`, the run stops and no `catch` takes this end, where Julia makes a `Vector{Any}`. In an
-  instance, the run also stops when no code that ran names the type of the array, so write `Any[a, b]` there.
-- `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`, and `log10` and `exp10` of a `Float64` or an `Int`.
-  `Float32 ^ Float32`, `sin`, `cos`, `exp` and `log` are not there. `Bool(x)` of a number is not in the language.
+- Some values that Julia changes in a place do not change here: those that are no number, no `Bool` and no `Char`, and for which neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert`. A tuple of
+  an `Int` for a field `Tuple{Float64}` ends the run, and no `catch` takes this end. `(a = 1,)` for a field `@NamedTuple{a::Float64}` and `C_NULL` for a field `Ptr{Int32}` are errors of the edit. Only `Ptr{Int32}[C_NULL]` changes an address.
+- In an instance, `[a, b]` with a value of an open type ends the run when no code that ran names the type of the array. Write `Any[a, b]` there.
+- `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`, [the angles](../library/library.md#the-angles) and
+  [the logarithms](../library/library.md#the-logarithms-and-the-power-of-10). `Float32 ^ Float32` and `exp` are not there. `Bool(x)` of a number is not in the language.
 - `exception.val` of a `DomainError` is an `Int` for each type of a whole number. Julia keeps the type, such as `Int8`.
 - `isless` and `<` of two texts, two symbols, two arrays or two tuples need [the library](../library/library.md#the-order-of-values). `isless` of two tuples with the same names has no method. Julia has it.
 - For a call without a meaning, the run selects no method by the types in a tuple, such as `Tuple{Int,Int}`, and `push!(value, item)` gives no value when only the run knows the type of `value`.
@@ -3059,7 +3148,6 @@ Each of them has a plan:
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
 - A symbol is written as `:name`, as `:+` and `:(==)` with an operator of the language, or as `Symbol(text)`. Julia also reads a number and another sign after `:`, such as `:1` and `:≤`. A value in parentheses after `:` is
   [code for a macro](#macros).
-- Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
 - A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.

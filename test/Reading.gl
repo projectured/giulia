@@ -60,6 +60,24 @@ function has_text_part(text::String, part::String)
     return false
 end
 
+# The text with `new` in the place of each `old`, as `replace` of Julia gives it.
+function replace_text(text::String, old::String, new::String)::String
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(text)
+        if has_text_at(text, index, old)
+            for place in 1:ncodeunits(new)
+                push!(bytes, codeunit(new, place))
+            end
+            index = index + ncodeunits(old)
+        else
+            push!(bytes, codeunit(text, index))
+            index = index + 1
+        end
+    end
+    return make_text(bytes)
+end
+
 # A function with two arguments around a body.
 function wrap_in_function(body::String)
     return combine_texts(["function f(a::Int, b::Bool)\n", body, "\nend"])
