@@ -1050,7 +1050,7 @@ end
 ```
 
 `find_wrong_test` puts the program into a store with the direct form and reads the results in the answer of the edit. This answer already has the outcome, the type of the exception and the reason of each test
-that does not pass. A new kind `programs` of `comparison/` reads the same texts out of the files of `test/`, and stock Julia runs their tests. So an agent writes the text one time, and stock Julia still checks
+that does not pass. A new kind `tests` of `comparison/` reads the same texts out of the files of `test/`, and stock Julia runs their tests. So an agent writes the text one time, and stock Julia still checks
 each expected result.
 
 ### The rule for a new test
@@ -1063,7 +1063,7 @@ refuses a branch that adds a test set in Julia.
 
 The number of parts is fixed. Each part ends with its tests green, the documents up to date, and at least one commit. No Julia test set goes away before measure 4 of its part (below).
 
-- [ ] **Part 1: the frame.** The two branches, the helpers of both forms, `find_wrong_test`, the kind `programs` of `comparison/`, and one Julia file that runs the two branches until part 6. The first tests are those of
+- [ ] **Part 1: the frame.** The two branches, the helpers of both forms, `find_wrong_test`, the kind `tests` of `comparison/`, and one Julia file that runs the two branches until part 6. The first tests are those of
   `QueryTest.jl` and `SaveTest.jl`. Then the rule holds.
   - *In work since 2026-12-29*, on the word of the owner of that day: "Continue with the bootstrap, no switch to the store yet, but we can remove the Julia dependency". The first tests come from `ScopedValueServerTest.jl`, because
     open branches change `QueryTest.jl` and `SaveTest.jl`. These two follow when the entry of the team is on `main`.
@@ -1073,7 +1073,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - **With ten tests, on the same two cores:** all tests again need 0.56 s. A fault in `get_outcome_name`, which all ten reach, needs 0.51 s with ten runs, and the same meaning with other code needs 0.43 s. One edit back to a program
     from before needed 2.5 s without a run, and the three next ones 45 to 51 ms. Its cause is open.
   - `giulia explain` shows the last calls of a test that does not pass with their values, so a test needs no print of its own to show the wrong answer.
-  - **The easy form works:** `find_wrong_test` is in [ProgramRun.gl](../../test/ProgramRun.gl), and the kind `programs` of `comparison/` ([ProgramsComparison.jl](../../comparison/ProgramsComparison.jl)) reads the same texts and runs their
+  - **The easy form works:** `find_wrong_test` is in [ProgramRun.gl](../../test/ProgramRun.gl), and the kind `tests` of `comparison/` ([TestsComparison.jl](../../comparison/TestsComparison.jl)) reads the same texts and runs their
     tests in stock Julia. It finds a planted wrong ending.
   - **[ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two branches, and it is over the limit of a test file.** Instructions of the server, one run each: the check of the whole server alone 110 G, with the 14 tests of
     `server-tests` and their machine code 531 G, with both branches 1,044 G. Two branches that start empty share no code, because equal functions have other numbers. So both start with a branch that has the server: 550 G. The whole

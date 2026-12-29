@@ -1,4 +1,4 @@
-# The easy form of a test of a program that runs: the text of a program with tests of its own, and the tests of it that must not pass. The kind `programs` of `comparison/` reads
+# The easy form of a test of a program that runs: the text of a program with tests of its own, and the tests of it that must not pass. The kind `tests` of `comparison/` reads
 # the same texts, and stock Julia runs their tests.
 
 # How a test of a program ends when it does not pass: the type of the exception, such as `BoundsError`, or an outcome of the server without one, such as `failed` or `time_over`.
