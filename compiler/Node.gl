@@ -422,6 +422,25 @@ function list_new_names(names::TextTable, variable::Node)
     return [variable.name]
 end
 
+# Add the new variables of a `local`. For the check, it has only one.
+function collect_local_names!(found::Vector{Int}, names::TextTable, node::Node)
+    if node.name != 0
+        add_name!(found, node.name)
+        return
+    end
+    for variable in node.children
+        for name in list_new_names(names, variable)
+            add_name!(found, name)
+        end
+    end
+end
+
+function add_name!(found::Vector{Int}, name::Int)
+    if !has_number(found, name)
+        push!(found, name)
+    end
+end
+
 # Whether the child `index` of a node stands in the place of a value, so that a block there gives its last value. The other blocks and the statements belong to a construct.
 function takes_value(node::Node, index::Int)
     kind = node.kind

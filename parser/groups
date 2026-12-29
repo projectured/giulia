@@ -16,7 +16,6 @@ compiler/BracesType.gl
 compiler/Tuple.gl
 compiler/NamedTuple.gl
 compiler/Selection.gl
-compiler/Closure.gl
 compiler/LanguageMethod.gl
 compiler/Checker.gl
 compiler/ClosureCheck.gl
@@ -25,7 +24,6 @@ compiler/OpenOperation.gl
 compiler/Stop.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
-compiler/BlockValue.gl
 compiler/ComputedConstant.gl
 compiler/Command.gl
 compiler/Request.gl
@@ -33,7 +31,6 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
-compiler/Iteration.gl
 compiler/JoinedLoop.gl
 compiler/Task.gl
 compiler/Random.gl

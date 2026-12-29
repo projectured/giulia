@@ -88,7 +88,7 @@ function add_scope_locals!(reader::PathReader, assigned::Vector{Bool}, part::Nod
         return
     end
     locals = Int[]
-    collect_scope_locals!(locals, reader.reading.names, part)
+    collect_names_in_scope!(locals, reader.reading.names, part, false)
     for name in locals
         if find_variable(reader, name) <= count
             add_path_variable!(reader, assigned, name, false)
@@ -103,18 +103,36 @@ function leave_path_scope!(reader::PathReader, count::Int)
     remove_path_variables!(reader, count)
 end
 
-# Add the names of each `local` in a scope, outside the scopes in it.
-function collect_scope_locals!(found::Vector{Int}, names::TextTable, node::Node)
-    if node.kind == NODE_FOR || node.kind == NODE_WHILE
-        collect_scope_locals!(found, names, get_loop_values(node))
+# Add the names that a part of a scope makes with a `local`, outside the scopes in it, and with `with_assigned` also those that it gives a value.
+function collect_names_in_scope!(found::Vector{Int}, names::TextTable, node::Node, with_assigned::Bool)
+    kind = node.kind
+    if kind == NODE_FOR || kind == NODE_WHILE
+        collect_names_in_scope!(found, names, node.children[1], with_assigned)
         return
-    elseif node.kind == NODE_TRY || node.kind == NODE_LET || node.kind == NODE_CLOSURE || node.kind == NODE_LIST_RULE || node.kind == NODE_QUOTE || defines_thing(node)
+    elseif kind == NODE_LIST_RULE
+        # The values of the first loop are computed around the list.
+        collect_names_in_scope!(found, names, node.children[2].children[1], with_assigned)
         return
-    elseif node.kind == NODE_LOCAL
+    elseif kind == NODE_CLOSURE && node.name != 0 && with_assigned
+        add_name!(found, node.name)
+        return
+    elseif kind == NODE_TRY || kind == NODE_LET || kind == NODE_CLOSURE || defines_thing(node)
+        return
+    elseif kind == NODE_LOCAL
         collect_local_names!(found, names, node)
+    elseif kind == NODE_ASSIGNMENT && with_assigned
+        for name in list_given_names(names, node)
+            add_name!(found, name)
+        end
     end
-    for child in node.children
-        collect_scope_locals!(found, names, child)
+    is_call = kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if is_call && is_assigned_keyword(child)
+            collect_names_in_scope!(found, names, child.children[2], with_assigned)
+        elseif kind != NODE_QUOTE || index > 1
+            collect_names_in_scope!(found, names, child, with_assigned)
+        end
     end
 end
 
@@ -132,7 +150,7 @@ function list_known_names(reader::PathReader, assigned::Vector{Bool})
             parts = scope.children
         end
         for part in parts
-            collect_scope_names!(known, reader.reading.names, part)
+            collect_names_in_scope!(known, reader.reading.names, part, true)
         end
     end
     return known
@@ -2154,7 +2172,7 @@ function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, give
         end
     end
     own_count = length(reader.variables)
-    push!(reader.scopes, make_let_block(reader.reading.names, node))
+    push!(reader.scopes, make_node(NODE_BLOCK, NAME_LET, [make_node(NODE_LOCAL, 0, get_new_variables(node)), node.children[2]]))
     for variable in get_new_variables(node)
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], inner)

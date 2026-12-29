@@ -360,25 +360,6 @@ function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     end
 end
 
-# Add the new variables of a `local`. For the check, it has only one.
-function collect_local_names!(found::Vector{Int}, names::TextTable, node::Node)
-    if node.name != 0
-        add_name!(found, node.name)
-        return
-    end
-    for variable in node.children
-        for name in list_new_names(names, variable)
-            add_name!(found, name)
-        end
-    end
-end
-
-function add_name!(found::Vector{Int}, name::Int)
-    if !has_number(found, name)
-        push!(found, name)
-    end
-end
-
 # The variable with a name that the place of the walk sees, or 0.
 function find_scan_variable(scan::ClosureScan, name::Int)
     place = length(scan.visible)
