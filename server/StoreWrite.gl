@@ -393,39 +393,40 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         error("a program at the safety level of a request writes no answer of a check")
     end
     link.written_states = Int[]
-    answer_made_slots!(program)
+    order = order_states!(program, has_parent)
     write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0)
-    written = make_number_map()
-    for number in program.answered
-        question = program.questions[number]
-        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && find_value(written, number) == 0
-            set_value!(written, number, 1)
+    for number in order
+        if get_question_state(program, number) == STATE_VALID && is_stored(program.questions[number].kind)
             write_state!(write, program, number)
         end
+    end
+    for number in program.answered
         push!(link.unnumbered, number)
     end
     write_pairs!(write, link.store)
     program.answered = Int[]
+    program.asked = Int[]
 end
 
-# Write a record for each new answer, without a state, so that no check has these answers and no edit looks at them. Another request that asks the same question finds the record
-# and takes its answer when all reads are equal.
+# Write a record for each new answer that the request asked, and for all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
+# same question finds the record and takes its answer when all reads are equal.
 function write_records!(program::Program)
     link = program.store
     write = StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
-    written = make_number_map()
-    for number in program.answered
+    for number in order_records!(program)
         question = program.questions[number]
-        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && !is_input(question.kind) && !question.is_in_circle && find_value(written, number) == 0
-            set_value!(written, number, 1)
+        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && !is_input(question.kind) && !question.is_in_circle
             store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
         end
+    end
+    for number in program.answered
         push!(link.unnumbered, number)
     end
     program.answered = Int[]
+    program.asked = Int[]
 end
 
-# Answer the function of each slot with a tree that the compiler makes, such as a method of default values, when a function asked for its result type or calls it,
+# Answer the function of each slot with a tree that the compiler makes, such as a method of default values, when a question asked for its result type or calls it,
 # also through the code of another such slot. The answer about a function names the slots that it calls. A function with an error, or one that needs a definition with an
 # error, has no code that asks for them, and it can stop before it asks for the result type of a call. The store then has the answers of these slots, with their errors
 # and their warnings, and a function that calls one of them is blocked by the definition behind it, as the server in Julia finds it. After an edit, the program answers
@@ -433,21 +434,9 @@ end
 # here too. A new struct can bring a new code to a use whose answer stays the same, so the answers about the bodies count as well.
 # The walk finds each slot that `find_needed_slots!` finds, and it can find more. It asks for few codes, because each code is a state in the store that the next edits carry, and a large
 # program has one for each open call and for each method behind it. The first run of a test makes the codes that it needs.
-function answer_made_slots!(program::Program)
-    names = program.names
-    for family in list_called_families(program)
-        answer_made_slot!(program, make_selection_slot(names, FORMS_SLOT_START, family))
-    end
-    has_own_property = false
-    for name in [NAME_GETPROPERTY, NAME_SETPROPERTY, NAME_PROPERTYNAMES]
-        has_own_property = has_own_property || length(ask_methods(program, name)) > 0
-    end
-    index = 1
-    while index <= length(program.answered)
-        for slot in list_reached_slots!(program, program.answered[index], has_own_property)
-            answer_made_slot!(program, slot)
-        end
-        index = index + 1
+function answer_made_slots!(program::Program, number::Int, has_own_property::Bool)
+    for slot in list_reached_slots!(program, number, has_own_property)
+        answer_made_slot!(program, slot)
     end
 end
 
@@ -528,10 +517,7 @@ end
 function answer_made_slot!(program::Program, slot::Int)
     kind = find_leading_kind(program, slot)
     if kind != 0
-        number = find_question(program, kind, slot)
-        if number == 0 || !has_known_answer(program, number)
-            find_answer!(program, get_question!(program, kind, slot))
-        end
+        find_answer!(program, get_question!(program, kind, slot))
     end
 end
 
