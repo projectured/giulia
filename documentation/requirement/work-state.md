@@ -16,7 +16,7 @@ it and gives the sign.
 
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
-| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | the run of all tests at GitHub is green, and the exact run is right. It waits for the commit of its records, and for one answer about 0.14 % more memory |
+| 2 | `macro-forms-next` with `selection-rows` | Giulia macro | the forms of the macros, `parse_code`, the functions for bytes, the repair of fault 277, a faster search for the row of a call, and the repair of fault 282 | the run of all tests at GitHub is green, and the exact run is right. Its records and the last two near tests are next, and then it lands |
 | 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | its near tests pass. After place 2 is on `main`: the merge, the exact run and the records |
 | 4 | `lists-in-brackets` with `names-of-function-types`, `library-log`, `memory-profile` and `method-types-once` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, `giulia profile --memory`, and a first check of the whole editor with 19 % fewer instructions | the seed is built. Then its exact run and all kinds of comparisons |
 | 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the final commit of place 4, then its kinds of comparisons and its exact run |
@@ -31,7 +31,7 @@ it and gives the sign.
 | `macro-forms-next` | the measures of the compile | 4 % |
 | `macro-forms-next` | the size of the seed | 3 % |
 | `macro-forms-next` | the memory of `CompilerRounds` | the new record is 583,956 kB, 12.1 % more. The search for free memory comes at another moment, and the same source needs the same memory as before. |
-| `macro-forms-next` | the largest memory of the compiler as a file | the new record is 562,412 kB, 7.8 % more, for the same reason |
+| `macro-forms-next` | the largest memory of the compiler as a file | the new record is 563,180 kB, 8.0 % more, for the same reason |
 | `library-log` | the load of the library into a new store, and the first edit there | 4.8 % and 2.4 % |
 
 ## The branches in work
@@ -130,8 +130,8 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 186 | `explain … --facts` for one method of a large program ends in the server | |
 | 189, 207 | an instance without a backup can end after a request that went over its time limit. The repair of 262 changes this part, so try both again after it. | `TimeLimitInsideSearch.jl` |
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
-| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right, and a new store with the same program is right too. It also stopped the count of the platform tests of ProjecturEd on 2026-12-29. "Giulia CI" makes a small program. | `servers` and `store` with the seed 290095 |
-| 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185 |
+| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right, and a new store with the same program is right too. It also stopped the count of the platform tests of ProjecturEd on 2026-12-29. "Giulia CI" makes a small program, and "Giulia server faults" repairs it on a branch. | `servers` and `store` with the seed 290095 |
+| 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. "Giulia server faults" repairs it on a branch. |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
