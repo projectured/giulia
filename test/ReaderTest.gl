@@ -472,6 +472,18 @@ function test_reader_refuses_a_function_with_a_name_of_the_language()
     return true
 end
 
+# In Julia, `importé` is a name, and only its start is a word of the language. The error is about the letter that no name of a program can have.
+function test_reader_refuses_a_name_with_another_letter()
+    for name in ["é", "aé", "importé", "endé", "inté", "iné", "whereé"]
+        if !is_rejected(combine_texts(["function f(a::Int, ", name, "::Int)\n return a\nend"]), 1, "a name holds only the letters") ||
+           !is_rejected(wrap_in_function(combine_texts([name, " = 1\nreturn a"])), 2, "a name holds only the letters")
+            return false
+        end
+    end
+    return is_rejected(wrap_in_function("return÷a"), 2, "a value is missing before `÷`") && is_rejected(wrap_in_function("return∘a"), 2, "a value is missing before `∘`") &&
+           is_read(wrap_in_function("if a == 1÷2\n return 1\nend\nreturn a÷2"))
+end
+
 function test_reader_refuses_a_name_that_no_thing_can_have()
     for name in ["_", "__", "ccall", "cglobal", "var\"a b\""]
         texts = [

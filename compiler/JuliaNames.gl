@@ -10,8 +10,9 @@ function is_julia_name(name::String)
     return has_word(JULIA_NAMES, name)
 end
 
+# Whether a macro has another meaning in Julia. `Threads.@spawn` and `Threads.@threads` are no exports of `Base`, and a program writes them with and without the `Threads.`.
 function is_julia_macro(name::String)
-    return has_word(JULIA_MACROS, name)
+    return name == "spawn" || name == "threads" || has_word(JULIA_MACROS, name)
 end
 
 # Whether a word is in a list of words with a space before and after each one. The words are in the order of their bytes, so each step leaves half of the list.
