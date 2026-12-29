@@ -82,8 +82,8 @@ when the program runs. Then the call is an error only when it can fit no method,
 of the three cases: a `MethodError`, a `TypeError` or an `UndefKeywordError`. A value of an open type for a keyword gets a test when the program runs
 too ([decision 144](../../design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs)).
 
-A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
-its methods and the default constructor, as each other call does
+A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. Another one
+[changes its values](#two-kinds-of-numbers). A call of a struct selects from its methods and the default constructors, as each other call does
 ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
 A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`. The text of a struct holds its
 inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
@@ -598,7 +598,9 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 - **A variable, an argument and a keyword change nothing,** as in Julia: `f(1)` finds no method `f(::Float64)`.
 - **An array, a dictionary, a set, a pair, a part of a text and a tuple of two or three parts** change by [a method of the library](../library/library.md#the-methods-of-convert), so a program that takes the library has `Row([1])` with a
   field `Vector{Float64}`. A struct changes only by [an own method](#an-own-method-of-convert), and `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}` is refused.
-- The default constructor changes a number only when no method of the struct takes the values, because in Julia it is a method for each type of values.
+- **The default constructor that changes its values is a method with `Any` for each field,** as in Julia. An own method that accepts fewer types wins against it, such as `Row(count::Int)`. It wins
+  against an own method such as `Row(items...)`: with the field `items::Vector{Any}`, `Row([1, 2])` changes the array, and `Row(1, 2)` calls `Row(items...)`. It also wins when it can not change the value. The call `Row(1)` is then an error,
+  and for a value of an open type the run throws the `MethodError` of `convert`. A program with such a call has one more method, as in Julia: `Row(count::Int)`.
 - **A struct below `AbstractChar` or `Number` with one field** changes fewer values, because Julia has a method of its own there: `Letter(Int8(1))` for a `Letter <: AbstractChar` with
   a field `Int`, and `Money('a')` for a `Money <: Number`. Julia finds no winner between the two methods, so the compiler refuses the call. `Letter(1)` is right.
 - **A wrong type can hide.** An `Int` that meets a `UInt64` gives a `UInt64`, so `UInt64(1) - 2` is a large number and no error.
@@ -1270,7 +1272,7 @@ end
 - **A condition** with an open type, such as `if x`, `while x` and the left value of `&&`, tests for a `Bool`. Another value throws a `TypeError`. `a && b` with an open `b` gives the value of `b`
   without a test, as in Julia.
 - **A place with a type** takes a value of an open type and changes a number, as for exact types. It calls [an own method of `convert`](#an-own-method-of-convert) when one takes the value. A value that does not fit throws the `MethodError` of `convert`, and a result of a method too.
-- **The default constructor** changes the numbers in values of open types. A struct with own methods calls it when no own method takes the values.
+- **The default constructor** changes the values of open types into the types of the fields. Beside own methods, a call selects it [as a call with exact types does](#two-kinds-of-numbers).
 - **An own method of `==` whose body compares values of open types, or that uses `==` as a value,** needs a written result type, because each of the two results needs the other one: `function Base.:(==)(a::Node, b::Node)::Bool`.
 - **An error of `==(Any, Any)` or of `isless(Any, Any)`,** such as an own `==` without a `return`, is also an error of each comparison that can reach it: of `a != b`, `a <= b`, `isequal(a, b)`, and of two arrays or tuples.
 - **An own `push!`, `getindex` or `setindex!` that takes an array beside its struct,** such as `Base.push!(items, color::Color)`, is an error where a call can give it an array. Julia finds such a call
@@ -1565,8 +1567,9 @@ end
 
 - **The method and its errors have the slot `count_cells(String, Vararg{Cell})`,** as Julia lowers the text.
 - **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. Julia compares the types from the
-  first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. When Julia needs a type
-  parameter or another rule for a union to find its winner, the call is an error that names both methods.
+  first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. Against a method with
+  `Any` at each place, `f(::Vector{T}...) where {T}` and `f(::T, ::T...) where {T}` win, and `f(::T...) where {T}` loses. When Julia needs another rule for a type parameter or for a union to find its winner, the call is an error that
+  names both methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
   for two lists, with `List <: Doc`.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
