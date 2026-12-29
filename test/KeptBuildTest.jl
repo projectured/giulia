@@ -107,16 +107,16 @@ load_helpers("NewServerUse")
                 return count
             end
             """
-        stop = """
-            struct Stop <: Exception
+        write_stop(name, check) = """
+            struct $name <: Exception
                 size::Int
             end
-            function check_size(size::Int)
+            function $check(size::Int)
                 count = 0
                 while count < size
                     count = count + 1
                     if count > 5
-                        throw(Stop(count))
+                        throw($name(count))
                     end
                 end
                 return count
@@ -143,10 +143,13 @@ load_helpers("NewServerUse")
             # Only the code of the open call names the type `Float64`: it makes the open value from the result of the method.
             "another type of a result behind an open call" => (circle_mark("shape.size + 0.5"), false, nothing),
             "a body after it" => (circle_mark("shape.size + 1.5"), true, 0),
-            "a value that ends the run, and no valid text for it" => (stop * write_stop_text("get_missing(exception.size)") * write_start("$all_calls + count_marks($size) + check_size($size)"), false, nothing),
+            "two values that end the run, and no valid text for one of them" => (write_stop("Stop", "check_size") * write_stop("Halt", "check_count") * write_stop_text("get_missing(exception.size)") *
+                                                                                write_start("$all_calls + count_marks($size) + check_size($size) + check_count($size)"), false, nothing),
             # The list has no function of the text before this edit.
-            "a valid text for the value that ends the run" => (write_stop_text("exception.size"), false, nothing),
-            "a body after the valid text" => (write_stop_text("exception.size + 1"), true, 0)]
+            "a valid text for the value" => (write_stop_text("exception.size"), false, nothing),
+            "a body after the valid text" => (write_stop_text("exception.size + 1"), true, 0),
+            # A new search finds the two values in the other order.
+            "the calls that can end the run in the other order" => (write_start("$all_calls + count_marks($size) + check_count($size) + check_size($size)"), true, 0)]
         mktempdir() do folder
             with_new_server(folder) do send
                 path = joinpath(folder, "areas")
