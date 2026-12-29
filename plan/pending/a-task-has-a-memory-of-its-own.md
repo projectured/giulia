@@ -1051,6 +1051,8 @@ No result of a program changes by these points. Each one is a proposal of the bu
 
 **The functions of `atexit` and the open arenas.** On `main`, these functions run after the end of the run, in the first task, and the other tasks go on when one of them waits. So the end of a run can not close all blocks. It closes the blocks of the
 first task and of the task that ended the run, because their functions never go on. A case of [EndTest.jl](../../test/EndTest.jl) ends a run in the arena of a task, while two other tasks wait in their arenas.
+Without this change, an open block of a frame that is gone takes the values of the action. When the action catches an exception, the run process ends this block and frees them, and the program crashes in this case. After the merge of 944808ff0,
+ten near test files pass, and the C test finds all 37 planted faults.
 
 **The proof of part 6,** on 2026-12-28:
 
