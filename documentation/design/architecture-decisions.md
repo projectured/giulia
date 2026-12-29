@@ -6572,3 +6572,17 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **A server has a file with samples for each of its processes,** which the memory of the process maps. Only the code of `write-seed --profile` has the tables that a sample needs, so a normal server stays 0.5 MB smaller. **Rejected: each process writes its samples at its end,** because the
   server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.
+
+## 304. The list of the living values has one way to each value
+
+**Built** ([LiveValue.h](../../runtime/LiveValue.h), [LiveProfile.gl](../../server/LiveProfile.gl)). **The owner** approved the build on a branch on 2026-12-28, from the design in section 13 of
+[the plan of the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md). The points below are proposals of the assistant. `giulia profile <branch> <function> --live` names the values that live at the moment with the most living bytes, and what
+holds them. `giulia profile <instance> --live` does the same for the variables of an instance ([profile.md](../package/runtime/profile.md#the-values-that-stay-alive)).
+
+- **Each value counts for the shortest way to it.** The sum of the list is then the number of living bytes. **Rejected: the bytes that become free when a holder goes away,** which is the exact answer for a value with two holders. It needs all pointers in both directions, so 2 to 3 times the memory in
+  a run that has too little memory already.
+- **Two runs of the function.** The first one finds the moment, and the second one stops there. Both take the same values, so a count of the taken bytes names the moment and no clock does. **Rejected: a list at each search,** because one list needs more time than the search.
+- **A search comes when 1/8 more bytes can live, and not after equal parts of the taken bytes.** With a search after each 1/32 of the taken bytes, a run of 0.4 s needed 8.6 s, and now it needs 6 s.
+- **A value on the stack belongs to the outermost call that has it.** A call often gives its table to the calls inside of it, so the innermost call would be the answer for each value. **Rejected: the call whose frame has the word,** because a function saves the registers of its callers in its own frame.
+- **A copy of the process of an instance makes the list.** So the instance keeps its pages as they are, and a fault of the walk does not end it.
+- **Shown by:** [LiveProfileTest.jl](../../test/LiveProfileTest.jl). Ten functions each keep one kind of value too long, and the first three rows name the cause of each one. The sum of the types is the number of living bytes.

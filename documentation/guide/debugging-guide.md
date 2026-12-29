@@ -27,7 +27,14 @@ This guide helps you find out why something does not work. Every section starts 
 3. Look at the first rows of `methods` and `calls` ([command-reference.md](command-reference.md#the-profile-of-a-function)).
 4. Change the method, or call it less often, and run the profile again.
 
-Executables and the server cannot be profiled yet ([profile.md](../package/runtime/profile.md#limits-of-today)).
+Executables cannot be profiled yet ([profile.md](../package/runtime/profile.md#limits-of-today)).
+
+## A program needs too much memory
+
+1. Run `giulia profile <branch> <function> --live` with a test, or with another function without arguments that needs the memory. For an instance, run `giulia profile <instance> --live`.
+2. Compare `living_bytes` with `taken_bytes`. If `living_bytes` is small, the program creates many values that it soon drops. Then `--memory` names the methods that create them.
+3. If `living_bytes` is large, look at the first rows of `holders`. `way` is the path from the holder to the values, such as `Table.rows[…].text`, and `start` names the call, the constant or the variable that holds the first value.
+4. Drop the holder earlier, or store less in it, and run the profile again.
 
 ## A command gives no answer, or a fault
 

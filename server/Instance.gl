@@ -15,6 +15,7 @@ const INSTANCE_STOP = 4
 const INSTANCE_UPDATE = 5
 const INSTANCE_COPY = 6
 const INSTANCE_TYPES = 7
+const INSTANCE_LIVE = 8
 const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
 const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
 const INSTANCE_HAS_OLD_VALUES = 1            # the outcome of an update when a value can not stay in the newer program

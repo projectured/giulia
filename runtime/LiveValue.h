@@ -1,11 +1,11 @@
 // The values that stay alive: which values live after a search for free memory, and what holds them. `Machine.c` includes this file after `OldValue.h`, whose walk through the parts of a value it
-// uses. Only `giulia profile --live` calls it (`ProfileRun.c`), so an executable does not have this code.
+// uses. Only `giulia profile --live` calls it (`ProfileRun.c`, `InstanceRun.c`), so an executable does not have this code.
 //
-// At the end of a function, almost nothing lives. So the function runs two times. The first run makes more searches than a run without a profile, and notes when the most bytes live. The second run
+// An instance keeps its values between two requests, so a copy of it makes the list at once. At the end of a function, almost nothing lives. So a function of a branch runs two times. The first run makes more searches than a run without a profile, and notes when the most bytes live. The second run
 // takes the same values, so it knows the moment by the bytes that it took. It makes a search there, writes the list, and ends.
 //
 // The list has a group for all values with the same way from the same start. A way is the fields from the start to the value, without the index of an element. The walk goes to the nearest values
-// first, and each value counts one time, for the first way to it. The starts are, in this order: the computed constants, the values that a `with` gives, the calls that wait, from the outermost one
+// first, and each value counts one time, for the first way to it. The starts are, in this order: the variables of an instance, the computed constants, the values that a `with` gives, the calls that wait, from the outermost one
 // to the innermost one, the values whose address C keeps, the tasks, and the rest of the words that a search reads.
 //
 //   function          a call waits with a value       the value holds others                 the group of the texts
@@ -314,14 +314,43 @@ static void follow_live_constants(LiveSearch *search) {
 
 static void follow_live_change(OldSearch *walk, const ScopedChange *change) { follow_live_value((LiveSearch *)walk, START_SCOPED_VALUE, change->slot, change->value); }
 
-static void follow_live_starts(LiveSearch *search, const char *const *low, const char *const *registers) {
+// The walk goes from all variables at the same time, so a value belongs to the variable with the shortest way to it.
+static void follow_live_variables(LiveSearch *search) {
+    const OldTypes *held = search->walk.old;
+    for (int64_t index = 0; index < held->variable_count; index++) {
+        if (!held->variables[index].type) continue;
+        use_live_start(search, START_VARIABLE, index);
+        walk_place(&search->walk, NULL, held->variables[index].type, held->variables[index].bytes);
+    }
+    follow_live_nodes(search);
+}
+
+// A variable without a description, and a number in a variable that a search takes for an address.
+static void follow_live_words(LiveSearch *search) {
+    const OldTypes *held = search->walk.old;
+    for (int64_t index = 0; index < held->variable_count; index++)
+        for (int64_t place = 0; place + 8 <= held->variables[index].size; place += 8)
+            for (int64_t shift = 0; shift < 2; shift++)
+                follow_live_value(search, START_WORD, index, find_variable_value(&search->walk, &held->variables[index], place, shift));
+}
+
+// The calls of the run that this process is in. An instance has none between two requests.
+static void follow_live_run_calls(LiveSearch *search, const char *const *low, const char *const *registers) {
     const TaskLine *tasks = get_machine(search->walk.table)->tasks;
-    use_live_start(search, START_STACK, 0);
-    follow_live_constants(search);
-    see_all_scoped_values(&search->walk, follow_live_change);
     if (tasks->current != &tasks->first_record)
         follow_stack(search, tasks->first_record.entry_stack, (const char *const *)tasks->first_record.place, (const char *const *)tasks->first_record.stack.end, NULL);
     follow_stack(search, entry_stack, low, (const char *const *)call_stack->end, registers);
+}
+
+// `low` is NULL for an instance.
+static void follow_live_starts(LiveSearch *search, const char *const *low, const char *const *registers) {
+    const TaskLine *tasks = get_machine(search->walk.table)->tasks;
+    use_live_start(search, START_STACK, 0);
+    follow_live_variables(search);
+    follow_live_constants(search);
+    see_all_scoped_values(&search->walk, follow_live_change);
+    if (low) follow_live_run_calls(search, low, registers);
+    follow_live_words(search);
     for (const TaskRecord *record = tasks->records; record; record = record->next)
         if (record != tasks->current) follow_stack(search, record->entry_stack, (const char *const *)record->place, (const char *const *)record->stack.end, NULL);
     for (int64_t index = 0; index < fixed_count; index++) follow_live_value(search, START_C, 0, fixed_values[index].value);
@@ -420,9 +449,13 @@ static void write_live_groups(LiveSearch *search) {
     }
 }
 
-// Writes the list right after a search, whose marks say what lives. The process ends then, so nothing here gives its memory back.
-static __attribute__((noinline)) void write_live_values(char **table, LiveReport *report) {
-    const OldTypes types = {.kinds = map_memory(SLOT_LIMIT + MADE_TYPE_LIMIT + 1, PROT_READ, MAP_PRIVATE | MAP_NORESERVE)};      // each type is a `KEPT_TYPE`
+// Writes the list right after a search, whose marks say what lives. The process ends then, so nothing here gives its memory back. `held` has the variables of an instance, or is NULL in a run.
+static __attribute__((noinline)) void write_live_values(char **table, LiveReport *report, const OldTypes *held) {
+    OldTypes types = {.kinds = map_memory(SLOT_LIMIT + MADE_TYPE_LIMIT + 1, PROT_READ, MAP_PRIVATE | MAP_NORESERVE)};      // each type is a `KEPT_TYPE`
+    if (held) {
+        types.variable_count = held->variable_count;
+        types.variables = held->variables;
+    }
     RegisterNote note = {0};
     const char *const *low = __builtin_frame_address(0);
     LiveSearch search = {.walk = {.actions = &LIVE_ACTIONS, .table = table, .old = &types, .sees_texts = true, .seen = make_bits(), .constants = get_machine(table)->constant_values},
@@ -430,9 +463,13 @@ static __attribute__((noinline)) void write_live_values(char **table, LiveReport
     clear_constant_bits(&search.walk);
     search.nodes = map_memory(search.node_room * sizeof *search.nodes, PROT_READ | PROT_WRITE, MAP_PRIVATE);
     search.places = allocate(search.place_room, sizeof *search.places);
-    if (see_c_frames && read_frame_register && read_frame_place) see_c_frames(note_registers, &note);
-    add_waiting_calls(&report->calls, *entry_stack - 1, true, entry_stack + 1, NULL);
-    follow_live_starts(&search, low, note.instruction == *entry_stack ? note.values : NULL);
+    if (held) {
+        follow_live_starts(&search, NULL, NULL);
+    } else {
+        if (see_c_frames && read_frame_register && read_frame_place) see_c_frames(note_registers, &note);
+        add_waiting_calls(&report->calls, *entry_stack - 1, true, entry_stack + 1, NULL);
+        follow_live_starts(&search, low, note.instruction == *entry_stack ? note.values : NULL);
+    }
     write_live_groups(&search);
     report->word_count = search.word_count;
 }
@@ -453,12 +490,14 @@ static int64_t count_living_bytes(char **table) {
 static void look_at_live_values(char **table) {
     LiveReport *report = live_watch.report;
     const int64_t taken = count_memory(table) - live_watch.start;
+    const int64_t living = count_living_bytes(table);
     if (live_watch.makes_list) {
         if (taken < report->moment_bytes) return;
-        write_live_values(table, report);
+        // An old word of the stack can keep a value in one run and not in the other. So the bytes come from the search whose values the list has.
+        report->living_bytes = living;
+        write_live_values(table, report, NULL);
         _exit(COMPLETE);
     }
-    const int64_t living = count_living_bytes(table);
     if (living > report->living_bytes) {
         report->living_bytes = living;
         report->moment_bytes = taken;
@@ -479,6 +518,13 @@ static void follow_live_bytes(char **table) {
     } else if (run->next && run->end - run->next > rest) {
         run->end = run->next + rest;
     }
+}
+
+// Searches for free memory between two requests of an instance, and lists what lives. The process must end soon after this.
+void list_held_values(char **table, const OldTypes *held, LiveReport *report) {
+    search_memory(table, INT64_MAX);
+    report->living_bytes = count_living_bytes(table);
+    write_live_values(table, report, held);
 }
 
 // Lets the run that starts now note its moment with the most living bytes in the report, or, when the report has this moment, make the list there.

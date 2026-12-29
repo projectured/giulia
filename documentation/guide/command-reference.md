@@ -28,7 +28,8 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | Run all tests, or the given ones, even if they have a result, and list every outcome that changed ([details](#a-test-runs-again)). |
 | `giulia explain <branch> <test> [--safety <level>]` | Explain why a test does not pass, and show what it printed. |
 | `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
-| `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments ([details](#the-profile-of-a-function)). |
+| `giulia profile <branch> <function> [--memory \| --live] [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments; with `--memory`, which ones allocate the memory; with `--live`, which values stay alive and what holds them ([details](#the-profile-of-a-function)). |
+| `giulia profile <instance> --live [--all]` | Show which values an instance holds, and through which variable. |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
@@ -330,6 +331,8 @@ $ giulia profile main test_report
 - **Start with `methods`.** The method with the largest `own` uses the time itself. A method with a large `with_calls` but a small `own` calls it.
 - **Then look at `calls`.** It shows which expression calls the slow method. It is often better to call it less than to make it faster.
 - **The function may fail or never end.** The answer still has the samples, and the field `end`.
+- **For a program that needs too much memory, use `--memory` and `--live`.** `--memory` names the methods that create the values. `--live` lists what is still alive when the program needs the most memory, and the path to it, such as `Table.rows[…].text`.
+  If few values are alive, create fewer of them. If many are alive, remove what holds them.
 - **Nothing in the store changes** except for newly compiled code. Every run is a new process and sees no values from earlier runs. If the function writes a file, it does so in every run.
 
 [profile.md](../package/runtime/profile.md) explains every field, and the limits.

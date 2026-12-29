@@ -5,6 +5,7 @@
 const PROFILE_OF_TIME = 0                    # `enum ProfileKind` of `runtime/ProfileRun.c`
 const PROFILE_OF_MEMORY = 1
 const PROFILE_OF_LIVE_VALUES = 2
+const LIVE_OPTION = "--live"
 const PROFILE_SAMPLE_COUNT = 1000            # no more run starts after so many samples
 const PROFILE_TIME_LIMIT = 10000000          # microseconds, of processor time and of time until the last run starts
 const PROFILE_HEADER_COUNT = 17              # the numbers at the start of the answer of the run process
@@ -67,7 +68,7 @@ function read_profile_request(options::Vector{String}, level::Int)
             has_all = true
         elseif options[index] == "--memory" && kind != PROFILE_OF_LIVE_VALUES
             kind = PROFILE_OF_MEMORY
-        elseif options[index] == "--live" && kind != PROFILE_OF_MEMORY
+        elseif options[index] == LIVE_OPTION && kind != PROFILE_OF_MEMORY
             kind = PROFILE_OF_LIVE_VALUES
         elseif options[index] == "--time" && index < length(options) && read_time_limit(options[index + 1]) > 0
             index = index + 1

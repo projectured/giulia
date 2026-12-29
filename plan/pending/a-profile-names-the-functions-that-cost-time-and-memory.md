@@ -383,7 +383,14 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 - **Changed: when a search of the first run comes.** A search after each 1/32 of the taken bytes made a run of 0.4 s need 8.6 s. Now the next search comes when 1/8 more than the most living bytes can live. So the moment of the answer has at least 8/9 of the most bytes, or at most 1/256 of the
   taken bytes less.
 
-Open: the time of a run with many living values (a run of 0.4 s with 4 million values still needs 5.7 s), the list of an instance, the tests of `ProfileTest`, the help text, `profile.md` and the decision.
+- **An instance has the list too,** as `giulia profile <instance> --live`. A copy of its process searches and makes the list, so the instance takes its next request at once. The copy gets the entries of the types of the variables, because the table can lack the type of a value that lies in a
+  variable. The way begins with the name of the variable, as in `table.rows[…].text`.
+- **The time of a run with many living values is accepted.** The living bytes of such a run grow all the time, so the searches cost about nine times the last one. A run of 0.4 s with 4 million living values needs 6 s. With 1/4 in place of 1/8 it would need about 3 s, and the moment could have only 4/5 of the most
+  bytes.
+
+- [x] The list of a function and of an instance, the help text, `profile.md`, the guides and [decision 304](../../documentation/design/architecture-decisions.md#304-the-list-of-the-living-values-has-one-way-to-each-value).
+- [x] The near tests, with the new file `LiveProfileTest`: 7 files pass.
+- [ ] `CloneTest` with a seed of this branch. With the older seed in git it is over its limit of instructions.
 
 ## 14. The results of step 4, the part for the server
 

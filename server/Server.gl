@@ -395,8 +395,8 @@ function find_request_branch(arguments::Vector{String})
     elseif length(arguments) >= 2 && is_held_command(arguments[1])
         branch = arguments[2]
     end
-    # The client gives a folder of samples its whole path.
-    if ncodeunits(branch) > BRANCH_LIMIT || (arguments[1] == "profile" && starts_with_text(branch, "/"))
+    # The client gives a folder of samples its whole path. An instance has a name in the place of a branch.
+    if ncodeunits(branch) > BRANCH_LIMIT || (arguments[1] == "profile" && (starts_with_text(branch, "/") || (length(arguments) >= 3 && arguments[3] == LIVE_OPTION)))
         return ""
     end
     return branch

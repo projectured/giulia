@@ -1188,6 +1188,7 @@ typedef struct {
 } LiveReport;
 void start_live_watch(char **table, LiveReport *report, bool makes_list);
 int64_t end_live_watch(char **table);
+void list_held_values(char **table, const OldTypes *held, LiveReport *report);
 
 // The frame of a function of the program on a stack. The words of the frame lie between the stack pointer and the return address.
 enum { SAVED_REGISTER_COUNT = 6 };      // `rbx`, `rbp` and `r12` to `r15`, which each function gives back as it got them
