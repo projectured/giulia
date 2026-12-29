@@ -687,7 +687,7 @@ function show_shared_node(name::String, levels::Int)::String
     return shown
 end
 
-# A long print shows the names that the program has now. The print of the instance has a long number of 11 bytes for each name, so the first name is shorter than it, and the second one longer.
+# A long print shows the names that the program has now, also of a value from before the new name. The size in the middle counts them.
 function test_names_in_long_print()
     declares(outside_effect)
     server = start_instance_server(LONG_PRINT_PROGRAM)
