@@ -505,7 +505,7 @@ end
 - **`sum` of floats has one order of its additions on each processor** ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)): rows of 8 floats, as Julia on a processor with AVX-512. Up to 15 floats it is the order of
   the list. Stock Julia gives another order in some processes on the same computer, so the last bits of a long sum can differ from it.
 - **`sum(measure, items)`** adds one item after the other, and a list with more than 1,024 items in halves.
-- **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. Only the first number changes its type, and each later one is added as it is: `sum((1, UInt8(2)))` is an `Int`.
+- **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. The first two numbers of a list decide this, and the first one of a tuple and of a rule, as in Julia: `sum(Any[UInt8(1), 2])` is an `Int`, and `sum((UInt8(1), 2))` is a `UInt64`.
 - **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
 - **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
 - **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.

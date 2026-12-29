@@ -12,6 +12,8 @@ const RULE_OF_SAME_FUNCTION = "use(Vector{Int}) gives a closure of its own to it
     for (has_library, value, message) in [
             (false, "sum(x + 1 for x in items)", RULE_WITHOUT_LIBRARY),
             (true, "sum(x for x in items, y in items)", "a `,` between two loops of a list makes a matrix"),
+            (true, "sum(1for x in items)", "a space must stand before the `for` of a list from a rule"),
+            (true, "[x for x in (items)for y in items]", "a space must stand before the `for` of a list from a rule"),
             (true, "sum(x for x in items if x > 1, y in items)", "no value can stand behind a list from a rule; put the list into parentheses of its own"),
             (true, "sum(x for x in items; y + 1 for y in items)", "this is not in the language"),
             (true, "sum(z for x in items)", "there is no variable or constant z"),

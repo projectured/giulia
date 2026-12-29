@@ -43,7 +43,7 @@ function sum₈₂₆₅(items::Vector{Float64}; init::Union{Nothing,Number} = n
     return add_floats(items, 1, length(items))
 end
 
-# The first number of a sum. A small whole number becomes an `Int` or a `UInt64`, and then the sum with each later number has this size too.
+# The first number of a tuple or of a loop, and the only one of a list. A small whole number becomes an `Int` or a `UInt64`, and then the sum with each later number has this size too.
 function widen_number₈₂₆₆(number::N) where {N}
     return number
 end
@@ -70,7 +70,7 @@ function find_zero₉₀₅₃(::Type{T})::Any where {T}
     return zero(T)
 end
 
-# The sum of two numbers. A sum that starts with the `init` of the program can start with a small number.
+# The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.
 function add_numbers₉₀₅₄(a::A, b::B) where {A, B}
     return a + b
 end
@@ -99,8 +99,11 @@ function add_part₈₂₆₈(change::F, items::A, first::Int, last::Int)::Any w
         middle = first + (last - first) ÷ 2
         return add_part(change, items, first, middle) + add_part(change, items, middle + 1, last)
     end
-    total = widen_number(change(items[first]))
-    for place in (first + 1):last
+    if first == last
+        return widen_number(change(items[first]))
+    end
+    total = add_numbers(change(items[first]), change(items[first + 1]))
+    for place in (first + 2):last
         total = total + change(items[place])
     end
     return total

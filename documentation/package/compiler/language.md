@@ -2810,6 +2810,8 @@ end
 | ``an array without a written type, such as `Any[...]`, for values of the types Pair{Int,String} and Pair{Int,Int} is not in the language yet`` | a message of the run: `[x for x in items]` with these two elements; `Any[x for x in items]` has the type |
 | ``a `,` between two loops of a list makes a matrix, …`` | `[x + y for x in items, y in others]` |
 | `` `...` can not stand behind the element of a list from a rule; …`` | `[x... for x in lists]` |
+| ``a space must stand before the `for` of a list from a rule`` | `[1for x in items]` |
+| ``no value can stand behind a list from a rule; …`` | `f(x for x in items if x > 1, y)` |
 | ``only a type can stand before the `[` of a list from a rule, …`` | `items.values[x for x in others]` |
 | ``no pass of this list gives an element; …`` | `[x for x in ()]` without a type before the `[` |
 | ``each part of a tuple goes to a variable, a field or an element, …`` | another form on the left side, such as `a, (b, c) = value` |

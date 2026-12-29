@@ -6818,3 +6818,21 @@ So the compiler refuses a call such as `measure(value)` with `value::Any` when a
 - **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
 - **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
 - **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+
+## 307. A list from a rule without brackets is a call of the library
+
+**Built** ([generator.gl](../../library/library/generator.gl), `parse_generator!` in [Parser.gl](../../compiler/Parser.gl)). **The owner** approved step 4.3.2 of [the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md) on
+2026-12-25. The points below are decisions of the assistant.
+
+- **The rule:** `(f(x) for x in items if test(x))` is the call `Base.Generator(x -> f(x), Base.Filter(x -> test(x), items))`, and a second `for` puts `Base.Flatten` around it. The parser makes these calls, and the printer writes the rule
+  again. So the checker, the code and the store have no new kind of value, and a program that uses no rule needs no group of the library.
+- **The variable of the rule has the type of the items.** The compiler sees the list beside the closure, so it gives the argument of the closure this type. Each other closure without a written type has `Any` there.
+- **`(x for x in items)` calls no function.** The parser writes the name `:x` in the place of the closure, and the generator gets `identity`, as in Julia. The printer needs the name to write the rule again.
+- **The functions for a rule take each collection whose items a loop computes.** `Generator`, `Filter` and `Flatten` stand below the abstract type `ComputedItems`, with `Take`, `Drop`, `Count` and `PartitionIterator`. Julia has no such type: there, the
+  functions take each value. A method for each value would take each open call of `sum` or `any`, and the compiler would then lose the type of its result.
+- **Each of these functions has a written result type,** such as `Any` for `sum`. A method can give a closure of its own only to such a function.
+- **The type of an empty result** is the one that the compiler knows, as for a list with brackets ([decision 288](#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows)). The zero of a `sum` comes from `eltype` of the items, because a
+  call that selects its method in the run knows no type before it.
+- **Rejected: a list in the place of the rule,** as the converter of ProjecturEd writes it. It computes the items behind the one at which `any` or `first` stops, and it takes memory for all of them.
+- **Rejected: a loop that the compiler writes for `sum`, `any` and each other known function.** A function of a program that takes a rule would need the value all the same.
+- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl) and [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.

@@ -1325,6 +1325,7 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
 end
 
 const SPLAT_RULE_FORM = "`...` can not stand behind the element of a list from a rule; write a second `for`, as in `[x for items in lists for x in items]`"
+const LOOP_SPACE_FORM = "a space must stand before the `for` of a list from a rule"
 const RULE_END_FORM = "no value can stand behind a list from a rule; put the list into parentheses of its own"
 const MATRIX_RULE_FORM = "a `,` between two loops of a list makes a matrix, which is not in the language yet; write a second `for`, which makes one list"
 
@@ -1356,8 +1357,12 @@ function parse_rule_loops!(parser::Parser, element::Node)::Vector{Node}
     loops = Node[]
     has_next = true
     while has_next
+        is_joined = is_adjacent(parser)
         start = take_token!(parser)
-        if element.kind == NODE_SPLAT
+        if is_joined
+            push!(loops, finish_other(parser, start, LOOP_SPACE_FORM))
+            return loops
+        elseif element.kind == NODE_SPLAT
             return [finish_other(parser, start, SPLAT_RULE_FORM)]
         end
         skip_new_lines!(parser)
