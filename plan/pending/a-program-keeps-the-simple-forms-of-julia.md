@@ -187,7 +187,6 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 - **Where a jump is refused.** Julia ends the inner loop with a `break` in the test of a `while` or in the values of a `for`, though the loop around it looks like the one that ends. The reader refuses a `break` and a `continue` there. It also refuses a `return`, a
   `break` and a `continue` that leave a list from a rule, as Julia does. The random programs found both: their loops and blocks run in Giulia and in Julia with a log of the steps.
 - **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. The reader looks for a `local` in a scope only when the text has one.
-- **The list of the files of the parser** ([parser/groups](../../parser/groups)) has `Closure.gl`, `Iteration.gl` and `BlockValue.gl` too, because the reader finds the variables of a scope with them.
 
 ### 4.4 A field that keeps its value
 
