@@ -144,7 +144,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     kept = ["function f(a, b)\n return $start[$element$loop]\nend" for start in ("", "Int") for element in elements[1:8] for loop in loops[1:10]]
     @test compare_readers(kept) == (; accepted = length(kept), rejected = 0, stricter = 0, different = 0)
     # The parser reads a value in parentheses behind an operator two times. A value that a chain keeps then has the same number as after one read.
-    places = ["x = !(@)", "x = ! (@)", "x = !(!(@))", "x = !(@) && !(@)", "x = -(f(@))", "x = f(y -> !(@), a)", "x = \"\$(!(@))\"", "x = !(@) ? !(@) : @", "if !(@) || !(@)\n end"]
+    places = ["x = !(@)", "x = ! (@)", "x = !(!(@))", "x = !(@) && !(@)", "x = -(f(@))", "x = !(y -> !(@))(a)", "x = f(y -> !(@), a)", "x = \"\$(!(@))\"", "while !(@) && !(@)\n end", "if !(@) || !(@)\n end"]
     statements = [replace(place, "@" => chain) for place in places for chain in ("a < f(b) < 3", "0 < f(a) < f(b) <= f(3)", "(a < f(b) < 3) == !(1 < f(x) < 2)")]
     @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
     # An operator alone is a value.
