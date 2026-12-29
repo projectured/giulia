@@ -202,6 +202,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | --- | --- |
 | `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
 | `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field; `new` can leave the last fields of a struct that can change [without a value](language.md#a-field-without-a-value) |
+| `Base._new_struct(value, fields)`, only in the library | makes a struct of the type of a value, with the same function of the run process. It gets the elements of the array `fields` as the values, and the last element is `nothing` for the fields without a value |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
 | `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
@@ -295,7 +296,7 @@ the 123rd is the number of the blocks that delay a stop ([Exceptions](#exception
 | `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
-| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
+| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)`, also with `nothing` in the place of the task, and `errormonitor(task)` |
 | `draw_number`, `fill_array`, `seed_numbers` | gives a random number of a range, from which the code makes the float of `rand()`; writes random elements into a new array; for `Random.seed!(number)` |
 | `call_system` | calls a function of Linux for files, and gives its number or that of its error below 0 |
 
@@ -944,6 +945,7 @@ The code of a task is the code of a closure, so a task needs no code of its own.
 fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
 wait(condition)               wait_for_notice(table, condition)
 Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
+Base._wait2(nothing, waiter)  add_waiter(table, null, waiter, types)
 sleep(seconds)                sleep_task(table, null, seconds, value, types)
 Base._wait2(seconds, waiter)  sleep_task(table, waiter, seconds, value, types)
 Base.isempty(condition)       a load of the first task that waits, and a comparison with 0

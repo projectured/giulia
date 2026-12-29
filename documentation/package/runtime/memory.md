@@ -294,6 +294,7 @@ It is the search of all pages, on fewer pages: it covers the pages of the arena 
 The arena joins in place of the copy when the copies need more than 64 KB and more than half of the bytes of the arena, when C has the address of a value of the result, when `fix_address!` holds a value of the arena, and when one of its values still waits for the check of its condition.
 
 An exception ends each block that it leaves, before the run goes on at the `catch` (`leave_blocks`). A run that ends leaves its blocks open. Their arenas then join the common memory, and in an instance the next search frees them.
+Before the functions of [`atexit`](tasks.md#the-functions-of-atexit), only the arenas of the first task and of the task that ended the run join (`leave_ended_blocks`). Another task can go on while such a function waits, so its blocks stay open. An open block of a frame that is gone would free the values of these functions at their first `catch`.
 
 ### The tasks
 

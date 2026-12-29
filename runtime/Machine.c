@@ -2077,6 +2077,23 @@ void check_outside_effect(char **table, const char *function_name) {
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
 
+static int64_t exit_code = -1;           // of the `exit` that ended the last run, or -1
+
+// `exit(code)` of the library: ends the run, and no `catch` and no `finally` runs. Only the program itself ends its process with this code. For a test and for each other
+// function that a server calls, this is a fault.
+_Noreturn void stop_at_exit(char **table, int64_t code) {
+    exit_code = code & 255;
+    snprintf(fault_text, sizeof fault_text, "`exit(%" PRId64 ")` ended the run", code);
+    stop(table, FAULT_FILE, 0, 0);
+}
+
+// The code of the `exit` that ended the last run, or -1 when none did. The next question gives -1.
+int64_t take_exit_code(void) {
+    int64_t code = exit_code;
+    exit_code = -1;
+    return code;
+}
+
 // Ends the run of a test that did with a file what no test can do.
 _Noreturn void stop_at_file(char **table, const char *text) {
     snprintf(fault_text, sizeof fault_text, "%s", text);
@@ -2551,8 +2568,8 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
             if (is_type_below(table, type, other_above[index], reads)) return true;
         return false;
     }
-    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union.
-    if (description->kind == DESCRIPTION_UNION) return false;
+    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union. The last type in the list of `Type` is `Core.AnyType`, which is above it too.
+    if (description->kind == DESCRIPTION_UNION) return above[1] != 0 && other == above[above[0]];
     // The list of the supertypes has other types for a tuple type whose last part repeats.
     TupleTypes parts, others;
     if (read_tuple_types(description, &parts)) return read_tuple_types(other_description, &others) && is_tuple_below(table, &parts, &others, reads);
@@ -6416,6 +6433,23 @@ void keep_region(void) { is_region_kept = true; }
 // Whether the next run continues with what another run made.
 bool has_run_before(void) { return is_region_kept && has_kept_run; }
 
+// The words of the machine at the start of a run. A run that a fault ended left them as they were at the fault.
+static void clear_run_words(void) {
+    machine.stop_delays = 0;
+    is_stop_asked = false;
+    thrown_calls.count = 0;
+    machine.active_declaration = 0;
+    machine.active_writes_declaration = 0;
+    machine.handler = NULL;
+    machine.exception = NULL;
+    last_walk = (TuplePart){0};
+    memset(machine.active_measures, 0, sizeof machine.active_measures);
+    machine.active_throws = NULL;
+    machine.active_constants = NULL;
+    machine.needed_type = NULL;         // the limit of the time can end a run between the write of this type and the call of `convert`
+    leave_scopes(machine.scoped_values, NULL);
+}
+
 // Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
 void start_run(Program *program, const CallStack *stack) {
     clear_near_rows();
@@ -6424,22 +6458,10 @@ void start_run(Program *program, const CallStack *stack) {
     machine.names = program->names;
     machine.name_count = program->slot_count;
     machine.field_names = program->field_names;
-    machine.stop_delays = 0;
-    is_stop_asked = false;
     read_waiting_calls = program->add_waiting_calls;
     lists_each_fault = program->lists_each_fault;
-    thrown_calls.count = 0;
-    machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
-    machine.active_writes_declaration = 0;
-    machine.handler = NULL;
-    machine.exception = NULL;
     has_emptied_reference = false;
-    last_walk = (TuplePart){0};
-    memset(machine.active_measures, 0, sizeof machine.active_measures);
-    machine.active_throws = NULL;
-    machine.active_constants = NULL;
-    machine.needed_type = NULL;         // the limit of the time can end a run between the write of this type and the call of `convert`
-    leave_scopes(machine.scoped_values, NULL);
+    clear_run_words();
     close_arenas(&machine);
     start_tasks(&machine, stack);
     clear_fault();
@@ -6472,6 +6494,14 @@ void start_run(Program *program, const CallStack *stack) {
         machine.next = machine.end = memory.room_end = NULL;
     }
     fixed_count = 0;
+}
+
+// Makes the machine ready for a function that runs after the end of the run, with the values and the tasks of this run.
+void restart_after_end(char **table) {
+    clear_run_words();
+    clear_fault();
+    close_constants(machine.constant_values);
+    return_to_first_task(table);
 }
 
 // Search for free memory between two runs of an instance, and give the system each free page, also those that the next run would take. No run has a value on

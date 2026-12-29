@@ -273,6 +273,7 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     give_back_records(tasks);
     tasks->first = tasks->last = NULL;
     tasks->sleeping = tasks->polling = (TaskList){0};
+    if (!has_run_before()) tasks->ending = (TaskList){0};
     tasks->look_time = 0;
     tasks->test_time = has_test_clock ? TEST_START : 0;
     tasks->folder = NULL;
@@ -290,8 +291,8 @@ void start_tasks(Machine *machine, const CallStack *stack) {
 void find_task_values(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     const TaskRecord *first = &tasks->first_record;
-    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->polling.first, tasks->polling.last, tasks->current->task,
-                          first->task};
+    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->polling.first, tasks->polling.last, tasks->ending.first,
+                          tasks->ending.last, tasks->current->task, first->task};
     hold_task_words(table, (const char *const *)held, sizeof held / sizeof *held, NULL, 0);
     if (tasks->current == first) return;
     hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
@@ -349,6 +350,7 @@ static TaskList *get_list(TaskLine *tasks, const Task *task) {
     if (task->wait == WAIT_LINE) return (TaskList *)&tasks->first;
     if (task->wait == WAIT_TIME) return &tasks->sleeping;
     if (task->wait == WAIT_FILE) return &tasks->polling;
+    if (task->wait == WAIT_END) return &tasks->ending;
     return task->wait == WAIT_TASK ? &((Task *)task->holder)->waiting : (TaskList *)task->holder;
 }
 
@@ -557,6 +559,42 @@ void end_tasks(char **table, bool is_complete) {
     for (TaskRecord *record = main_tasks.records; record; record = record->next) stop_open_task(table, record->task);
 }
 
+// The run ended, and a function for its end goes on in its first task. A fault can have ended the run in each task and at each place. The task that ran then fails as
+// if a person stopped it, and each other task that did not end goes on when this function waits.
+void return_to_first_task(char **table) {
+    Machine *machine = get_machine(table);
+    TaskLine *tasks = machine->tasks;
+    TaskRecord *record = tasks->current, *first = &tasks->first_record;
+    Task *task = first->task;
+    leave_ended_blocks(machine, machine->blocks);
+    if (record != first) leave_ended_blocks(machine, first->words.blocks);
+    if (task && task->wait != WAIT_NONE) take_from_list(tasks, task);
+    if (task) task->is_exception = false;
+    if (record != first) {
+        record->touched = machine->touched_values->list;
+        machine->touched_values->list = first->touched;
+        Task *stopped = record->task;
+        stop_open_task(table, stopped);
+        while (stopped->waiting.first) add_to_line(tasks, take_first(&stopped->waiting));
+        stopped->record = NULL;
+        unlink_record(tasks, record);
+        record->next = tasks->free;
+        tasks->free = record;
+    }
+    clear_touched_values(machine->touched_values);
+    finish_switch(tasks);
+    *first = (TaskRecord){.stack = first->stack, .task = task};
+    tasks->current = first;
+    machine->scoped_values->changes = machine->scoped_values->first_changes;
+    machine->scoped_values->change_count = 0;
+    machine->scoped_values->change_room = SCOPED_CHANGE_ROOM;
+    set_stack(&first->stack, NULL);
+}
+
+// Whether a function of `atexit` did not run yet, and the one of the last call among them.
+bool has_end_function(char **table) { return get_machine(table)->tasks->ending.first; }
+char *take_end_function(char **table) { return take_first(&get_machine(table)->tasks->ending)->code; }
+
 // ---------------------------------------------------------------------------------------------------------------- the functions of the language
 
 // `Task(f)`. The task gets the declarations and the scoped values of the task that makes it.
@@ -633,12 +671,32 @@ static void check_waiter(char **table, const Task *waiter) {
     if (waiter->is_ended || waiter->wait != WAIT_NONE || waiter == get_machine(table)->tasks->current->task) throw_error(table, "schedule: Task not runnable");
 }
 
-// `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it.
+// `Base._wait2(nothing, waiter)`: the process calls the function of the task at the end of the run, the one of the last call first. The function runs in the first task
+// of the run then, without the scoped values of this place, so the task needs no record.
+static void add_end_task(TaskLine *tasks, Task *waiter) {
+    TaskRecord *record = waiter->record;
+    if (record) {
+        waiter->record = NULL;
+        unlink_record(tasks, record);
+        record->next = tasks->free;
+        tasks->free = record;
+    }
+    waiter->wait = WAIT_END;
+    waiter->next = tasks->ending.first;
+    tasks->ending.first = waiter;
+    if (!tasks->ending.last) tasks->ending.last = waiter;
+}
+
+// `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it. Without a first task, it is one for the end of the run.
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types) {
     check_task_use(table, "Base._wait2", false);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     check_waiter(table, waiter);
+    if (!task) {
+        add_end_task(tasks, waiter);
+        return;
+    }
     if (task->is_ended) {
         add_to_line(tasks, waiter);
         return;

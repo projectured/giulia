@@ -384,11 +384,22 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]"
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
-        check_answers(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
-        @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
+        is_expected(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        # A wrong answer can depend on the numbers of the program, which come from the seed. So a red run shows the seed and what each answer says about the tests.
+        function check_answers(answers, seed)
+            is_expected(answers) && return true
+            println("the seed of the server: $seed")
+            for answer in answers
+                println("an answer: ", first(answer, 150))
+                foreach(part -> println("  ", part.match), eachmatch(r""""(ran_count|passed)": \d+|"ran": \[[^\]]*\]|"test": "[^"]*", "outcome": "[^"]*"(, "reason": "[^"]*")?""", answer))
+            end
+            return false
+        end
+        seed = (Giulia.draw_seed() >> 34) + 1
+        @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text); draw_seed = () -> seed), seed)
         mktempdir() do folder
-            with_new_server(folder) do send
-                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
+            with_new_server(folder; seed) do send
+                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))), seed)
             end
         end
     end
@@ -808,6 +819,44 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test code == 0 && contains(sort_selection_names(answer), warnings)
                 code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
                 @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
+    @testset "the list of warnings has the line in the newest text of each function" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b::Shape)
+                return 1
+            end
+            function combine(a::Shape, b::Box)
+                return 2
+            end
+            function combine_all(a::Shape, b::Shape)
+                return combine(a, b)
+            end
+            """
+        find_warnings(answer) = [(found[1], parse(Int, found[2]), found[3]) for found in
+                                 eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": (\d+), \"message\": \"the call (\w+)", answer)]
+        mktempdir() do folder
+            # One process keeps the program from edit to edit, so it can keep the lines of a text too.
+            with_new_server(folder) do send
+                _, answer = send("set", "main"; input = program)
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 2, "combine")]
+                _, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 2, "combine")]
+                _, answer = send("set", "main"; input = "function combine_all(a::Shape, b::Shape)\n    count = 1\n    return count + combine(a, b)\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "combine")]
+                number = match(r"^\{\"program\": (\d+)", answer)[1]
+                code, _ = send("rename", "main", "--from", number, "combine", "join_shapes")
+                @test code == 0
+                _, answer = send("set", "main"; input = "function other()\n    return 2\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "join_shapes")]
+                _, answer = send("set", "main"; input = "# Join two shapes.\nfunction combine_all(a::Shape, b::Shape)\n    return join_shapes(a, b)\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "join_shapes")]
             end
         end
     end

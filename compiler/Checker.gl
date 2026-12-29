@@ -537,6 +537,44 @@ function read_name_fields!(reader::TextReader, program::Program, names::Vector{I
     end
 end
 
+# The warnings in an answer about a function: the numbers of the nodes, and a message for each one.
+struct FunctionWarnings
+    is_valid::Bool                           # the answer has a result type, as `is_function_valid` says
+    nodes::Vector{Int}
+    messages::Vector{String}
+end
+
+# Read the warnings and no other field. The code of a function can be long, and each edit reads the warnings of the whole program again, so the other fields make no
+# text of their own.
+function read_function_warnings(text::String)
+    if text == ""
+        return FunctionWarnings(false, Int[], String[])
+    end
+    reader = TextReader(text, 1)
+    first = skip_field!(reader)              # the result type
+    warnings = FunctionWarnings(first < reader.place, Int[], String[])
+    skip_fields!(reader, 2)                  # the errors
+    skip_field!(reader)                      # the obstacle
+    skip_fields!(reader, 1)                  # the called slots
+    skip_fields!(reader, 1)                  # the slots of values
+    skip_field!(reader)                      # the three parts of the code
+    skip_field!(reader)
+    skip_field!(reader)
+    skip_fields!(reader, 1)                  # the callers
+    skip_fields!(reader, 1)                  # the helpers
+    skip_fields!(reader, 2)                  # the uses of fields
+    read_errors!(reader, warnings.nodes, warnings.messages)
+    return warnings
+end
+
+# Move the reader after a list: a field with the count of its entries, and `size` fields for each entry.
+function skip_fields!(reader::TextReader, size::Int)
+    count = size * read_number_field!(reader)
+    for index in 1:count
+        skip_field!(reader)
+    end
+end
+
 # The answer in a text. The text is empty for a slot without a tree, such as the exact code of a method for a type with too many types inside each other. A function with an error
 # in another call names such a slot all the same, so each walk from a function to those that it calls can come to one. Its answer has no result type and no calls.
 function read_function_answer(program::Program, text::String)
@@ -4771,6 +4809,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_type_question_type!(checker, node)
     elseif lists_types(node.name)
         return find_type_list_type!(checker, node)
+    elseif node.name == NAME_NEW_STRUCT
+        return find_copied_struct_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW
@@ -5468,7 +5508,7 @@ function find_question_types!(checker::FunctionChecker, node::Node)
         type = 0
         if member.kind == NODE_CALL
             type = find_questioned_type!(checker, member.children[1])
-        elseif node.name == NAME_HASMETHOD && is_val_in_braces(checker.program.names, member.name)
+        elseif is_val_in_braces(checker.program.names, member.name)
             type = find_val_type!(checker, member)
         else
             type = find_type!(checker, member.name, member)
@@ -5526,7 +5566,13 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         value = call.children[index]
         member = members[index]
         is_open = is_open_type(program, written_types[index])
-        if member.kind == NODE_CALL && is_open && !(value.kind == NODE_NAME && value.name == member.children[1].name)
+        if member.kind == NODE_NAME && is_val_in_braces(names, member.name)
+            has_error = !check_invoked_val!(checker, value, types[index], member.name) || has_error
+            if is_run
+                # The run selects by the value, which is the written `Val` after its test.
+                selecting_types[index] = NAME_VAL
+            end
+        elseif member.kind == NODE_CALL && is_open && !(value.kind == NODE_NAME && value.name == member.children[1].name)
             variable = get_text(names, member.children[1].name)
             add_check_error!(checker, value, combine_texts(["the value for `typeof(", variable, ")` of a value of an open type is `", variable, "` itself in an `invoke`"]))
             has_error = true
@@ -5553,6 +5599,11 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         push!(value_types, types[index])
     end
     value_types = list_selecting_types(program, call.name, call.children, value_types)
+    for index in 1:length(written_types)
+        if is_val_in_braces(names, written_types[index])
+            value_types[index] = written_types[index]
+        end
+    end
     invoked = find_invoked_slot(program, slot, value_types)
     if invoked == 0
         return keep_call_type!(call, find_called_type!(checker, call, slot))
@@ -5562,6 +5613,21 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
+end
+
+# Check that a value of an `invoke` can be the written `Val{:dark}`. The code compares the value with it, because each `Val` has the same type in a place.
+function check_invoked_val!(checker::FunctionChecker, value::Node, type::Int, written::Int)
+    program = checker.program
+    names = program.names
+    found = type
+    if type == NAME_VAL && is_val_call(names, value)
+        found = get_selecting_val(names, value)
+    end
+    if found == written || found == NAME_VAL || is_open_type(program, found) && can_meet(program, found, NAME_VAL)
+        return true
+    end
+    add_check_error!(checker, value, combine_texts(["the `invoke` needs ", get_text(names, written), " here, ", describe_value(checker, value), " gives ", get_text(names, found)]))
+    return false
 end
 
 # The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the

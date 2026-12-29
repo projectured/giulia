@@ -332,6 +332,53 @@ end
     end
 end
 
+@testset "an `invoke` with a written `Val`" begin
+    definitions = """
+        function name_mark(mark::Val, size)
+            return "each mark"
+        end
+        function name_mark(::Val{:dark}, size::Int)
+            return "dark"
+        end
+        function name_mark(::Val{:dark}, size)
+            return "dark with each size"
+        end
+        function name_mark(::Val{3}, size)
+            return "three"
+        end
+        function call_dark(mark, size)
+            return invoke(name_mark, Tuple{Val{:dark},Any}, mark, size)
+        end
+        function call_three(mark::Val, size::Int)
+            return invoke(name_mark, Tuple{Val{3},Int}, mark, size)
+        end
+        function call_light(mark, size)
+            return invoke(name_mark, Tuple{Val{:light},Int}, mark, size)
+        end
+        function call_known(size)
+            return string(invoke(name_mark, Tuple{Val{:dark},Int}, Val(:dark), 1), ", ", invoke(name_mark, Tuple{Val{:dark},Any}, Val(:dark), size), ", ",
+                          invoke(name_mark, Tuple{Val{true},Any}, Val(true), size), ", ", invoke(take_sized, Tuple{Val{-3},Int}, Val(-3), 1))
+        end
+        function name_failure(action::Function)
+            try
+                return action()
+            catch exception
+                return string(exception isa TypeError, exception isa MethodError)
+            end
+        end
+        """
+    calls = ["call_known(hide(1))", "call_known(\"a\")", "call_dark(Val(:dark), 1)", "call_dark(hide(Val(:dark)), hide(1))", "call_three(Val(3), 1)", "call_light(hide(Val(:light)), 1)",
+             # The value is another `Val`, or it is none.
+             "name_failure(() -> call_dark(Val(:light), 1))", "name_failure(() -> call_dark(hide(Val(3)), 1))", "name_failure(() -> call_dark(hide(1), 1))", "name_failure(() -> call_three(Val(4), 1))",
+             "name_failure(() -> call_light(hide(Val(:light)), \"a\"))", "name_failure(() -> call_light(hide(\"light\"), 1))"]
+    program, runs = make_call_program(VAL_METHODS * ASKED_METHODS * definitions, ["string($call)" for call in calls])
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test find_differences(program, runs; settings...) == []
+    end
+    messages = [last(error) for error in find_errors(ask_about(VAL_METHODS * ASKED_METHODS * definitions * "function f()\n    return invoke(name_mark, Tuple{Val{:dark},Int}, Val(:light), 1)\nend\n"))]
+    @test messages == ["the `invoke` needs Val{:dark} here, Val gives Val{:light}"]
+end
+
 @testset "a type parameter is never the type of a `Val`, as `Val{:dark}` in Julia" begin
     definitions = """
         struct Holder{T}

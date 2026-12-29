@@ -220,7 +220,7 @@ an edit in a copy of a process write few pages of memory
 `Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the first question without an answer, the open circle, and the marks of a
 walk over many questions. So an answer does not depend on the worker, and a second worker needs only a second object.
 
-The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A question whose answer is not newer than the last write is not in `asked`. A server
+The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A question whose answer is not newer than the last write is not in `asked`. A question is there one time, also when the caller asks it again before the next walk of a write: the check of a whole program asks each question about 13 times. A server
 visits only the slots of these questions
 ([decision 16](../../design/architecture-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)).
 

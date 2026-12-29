@@ -754,14 +754,15 @@ The owner approved on 2026-12-28 that the search on many threads, the search tha
   | the smallest executable | 352,347 bytes | 331,867 bytes |
   | the same with `--small` | 311,387 bytes | 286,811 bytes |
   | `giulia` | 918,944 bytes | 851,528 bytes |
-  | an edit of an older program beside 20 edits, to its results | 163.0 M instructions | 155.9 M instructions |
   | a build after an edit of one function | 1,275.5 M instructions | 1,284.3 M instructions |
   | a build without an edit | 1,178.3 M instructions | 1,186.3 M instructions |
+
+  The row of an edit of an older program beside 20 edits gave 155.9 M instructions in this run, against the record of 163.0 M. Six more runs gave 161.6 to 162.0 M, so the low value is rare and the record of `main` stays.
 
 - [x] **The near test files:** 14 files are green. The first run of `NewServerTest` in a new folder goes over the limit of a file also on `main` (105 %), because Julia compiles the code of the test then. The second run needs 76 % of the limit, and 70 % on `main`: the test of the option for the threads is new.
 - [x] **The comparison `proof` with and without helpers.** Some rounds needed 132 to 152 s with helpers and 110 to 120 s with one thread, so the helpers looked slow. But `giulia` uses 2 % of the processor time of a round, and the slow rounds had other cores. With the cores exchanged, the mean of two rounds is
   116.6 s with helpers and 116.1 s with one thread.
-- [ ] **The word of the owner** about the change of the build rows, and the flag of the coordinator.
+- [x] **The land.** It is on `main` since 2026-12-29 (944808ff0), together with the store without an order.
 
 **Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The branch `selection-rows` repairs this case too.
 
@@ -1047,6 +1048,9 @@ No result of a program changes by these points. Each one is a proposal of the bu
 - **A function that each search calls has no mark `RARE`.** Two such functions had it. The C compiler takes each path to such a call as rare, so it gave the whole search small and slow code: the walk over the values needed 36 % more
   instructions. Without the two marks, a build of the compiler without an edit needs 1,195 M instructions in place of 1,227 M (`main`: 1,186 M), and after an edit 1,293 M in place of 1,325 M (`main`: 1,284 M). The compiler as a file compiles its own
   source with 16.6 G in place of 17.0 G. The check of a write is only 3 M of these numbers.
+
+**The functions of `atexit` and the open arenas.** On `main`, these functions run after the end of the run, in the first task, and the other tasks go on when one of them waits. So the end of a run can not close all blocks. It closes the blocks of the
+first task and of the task that ended the run, because their functions never go on. A case of [EndTest.jl](../../test/EndTest.jl) ends a run in the arena of a task, while two other tasks wait in their arenas.
 
 **The proof of part 6,** on 2026-12-28:
 

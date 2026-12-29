@@ -469,6 +469,16 @@ void leave_lost_blocks(Block *blocks) {
     }
 }
 
+// The run ended in a task, and its function never goes on. The arenas of this task join the common memory, so the next search frees their values. The blocks of the other tasks stay open.
+// An open block of a frame that is gone would take the values of the functions of `atexit`, and the first `catch` there would free them with the block.
+void leave_ended_blocks(Machine *run, Block *blocks) {
+    if (!blocks) return;
+    if (run->blocks == blocks) switch_blocks(run, NULL);
+    for (const Block *block = blocks; block; block = block->before)
+        if (block->arena != COMMON_MEMORY) memory.since += memory_records[block->arena].since + memory_records[block->arena].live;
+    leave_lost_blocks(blocks);
+}
+
 // Each open arena joins the common memory, because its run ended: nothing knows any more which blocks were open. The next search frees the values.
 static RARE void close_arenas(Machine *run) {
     run->blocks = memory.free_block = NULL;
