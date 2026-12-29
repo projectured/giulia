@@ -340,14 +340,23 @@ function make_map_body(names::TextTable, type::Int)
 end
 
 # The result type that a method of the language needs in its text, or 0. A `convert` gives a value of the type that it gets, which its place changes. The type of a closure comes from the check of the whole method around it. So this method can not wait for
-# the result of `map(x -> x + 1, size)`, and it knows only the names of the parts.
+# the result of `map(x -> x + 1, size)`, and it knows only the names of the parts. A place that gets a value with such a closure, as `Pair{String,Function}["a" => (() -> 1)]`, has its own type for the same reason.
 function make_language_result(program::Program, name::Int, types::Vector{Int})::Int
-    if name == NAME_CONVERT
-        return find_convert_result(program, types[2], get_type_of_value(program.names, types[1]))
-    elseif is_language_name(name) || !is_closure_type(program.names, types[1])
+    names = program.names
+    if name == NAME_CONVERT || name == NAME_PLACED || name == NAME_CONVERTED
+        type = get_type_of_value(names, types[1])
+        result = 0
+        if name == NAME_CONVERT
+            result = find_convert_result(program, types[2], type)
+        end
+        if result == 0 && names_closure(names, types[2])
+            return type
+        end
+        return result
+    elseif is_language_name(name) || !is_closure_type(names, types[1])
         return 0
     end
-    part_names = get_part_names(program.names, types[2])
+    part_names = get_part_names(names, types[2])
     part_types = Int[]
     for part_name in part_names
         push!(part_types, NAME_ANY)

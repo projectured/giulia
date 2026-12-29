@@ -55,6 +55,8 @@
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one,
 #              also after small merges in the server in the language alone
 #   work-orders 30 commands, also builds of executables: a server that mixes the order in which it finds its answers has the same store and the same machine code as one that does not
+#   late-code  30 commands: a server that makes the machine code of a function only when a test calls it gives the answers and the store of one that makes all before the tests, also after signal 9
+#              and with a function that LLVM can not compile
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
 #              slow reading of all programs
 #   field-renames a new name for each field of a program, by `rename` or by a new text of the struct, and the old name again after it, in both servers: each test that a new name
@@ -141,6 +143,7 @@ const COMPARISONS = Dict(
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
     "work-orders" => (; helper = "WorkOrderComparison", short = 8, night = 300, least = "built" => 1, compare = random -> compare_work_orders(random, 30)),
+    "late-code" => (; helper = "LateCodeComparison", short = 8, night = 300, least = "uncalled" => 1, compare = random -> compare_late_code(random, 30)),
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),

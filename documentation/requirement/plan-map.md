@@ -3,10 +3,10 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-29, 19:06. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-29, 23:30. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 44 open plans in the pictures have 242 steps: 101 are done and on `main`, and 141 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
+The 43 open plans in the pictures have 240 steps: 106 are done and on `main`, and 134 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 27 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
 
@@ -18,7 +18,7 @@ picture does not show which other plan.
 ## What can start now
 
 The JSON editor is done since 2026-12-27: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia, and a person tested it in a real window. The owner decided that it gets no new
-feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 601 of 657 test sets of the kernel pass, 1,393 of 1,485 of the platform and 453 of 591 of the 16 formats. The next count uses one version of Giulia for all three parts. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
+feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 2,520 of 2,883 test sets pass. The owner decided that the 38 sets that test Julia itself do not count, such as its source text, its modules and its environment. So the goal is 2,845 sets. The next count uses one version of Giulia for all three parts. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
 
 | Step | Plan |
 | --- | --- |
@@ -77,7 +77,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Name | Plan |
 | --- | --- |
 | Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text |
+| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text. Its steps 1 to 3 are on `main`, and the editor uses them next. |
 | Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), [a fault in an executable names its place](../../plan/pending/a-fault-in-an-executable-names-its-place.md) |
 | New code in a program | [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), as `eval` does in Julia: a formula in a document, the code of a person, and the code of the assistant in the editor. The executable holds the compiler, and the store is a file beside it. The owner approved the plan on 2026-12-28. Its step 6 needs `parse_code` of the macros. It is only in the first two pictures. |
 | Options for the machine code | [the options decide the code, and the facts make it faster](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): ten options, such as direct calls and no check for Ctrl-C, more conditions in the source of the compiler and the server, and proofs that leave out a check which can not fail. The owner approved the plan on 2026-12-28, and each step starts with the word of the owner. Step 4 is in work. Its steps 6 to 8 wait until `exact-codes-for-each-method` and `open-arenas` are on `main`. It is only in the first two pictures. |
@@ -116,7 +116,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the start of a holder, the tests of a land on GitHub, the limits of the tests, the kept answers of a test request, the tests of Julia, the simple forms of Julia, the loop over an array, and the smaller executables](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the tests of a land on GitHub, the limits of the tests, the kept answers of a test request, the tests of Julia, the simple forms of Julia, the loop over an array, and the smaller executables](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -130,11 +130,10 @@ These plans are outside of the roadmap.
 | Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
 | Check on all processors | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md) |
 | Less garbage | [the compiler makes less garbage](../../plan/pending/the-compiler-makes-less-garbage.md) |
-| A holder again | [a holder starts again from the store](../../plan/pending/a-holder-starts-again-from-the-store.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
 | Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 2 s in place of 10 to 16 s |
-| A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. |
+| A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. Step 2 is on `main`, and only a setting of the tests turns it on. With it, this edit needs 41 s of the processors in place of 455 s. |
 | Faster build | [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md): a build of the whole editor after a small change needs at most 2 s in place of 8 s. Step 1, the probe, is done: 75 of 100 real edits need no new search, and the question which answers changed needs 0.67 s. The owner approved the start of step 2 on a branch. |
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
@@ -197,6 +196,9 @@ those of `main`.
 | on `main` | A5 | Done: `Sys.username()`, as in Julia. |
 | on `main` | All processors 4 | Done: with 32 processors, the longest share of the work is at most 1.24 times the mean. The first `set` of the program for one key press needs the same time as with 16 processors, about 20 s. |
 | on `main` | Own memory 2 | The measurement before the step is done, and the plan compares the ways to spend less time in the search for free memory. The owner decided the order. The first change is on `main`: the search fetches the next values before their use. The second one, a search on many threads, is built on `search-on-many-threads`: the first check of the whole ProjecturEd takes 66 s in place of 81 s with 8 processors. The open arenas come after it. |
+| on `main` | A test makes only the code that it calls | Done: step 2. A test can wait for the machine code of a function at its first call, so a function that no test calls needs none. It stays off until step 3. |
+| on `main` | outside of the pictures | Done: the repairs of thirteen faults with one new seed. Most of them were calls that took a wrong method, or a method that nobody could call, without a clear message. |
+| on `main` | E | Done: random programs that start other programs, connect them and send bytes between tasks give the same results as in Julia. Step 4 is complete except for two limits in milliseconds, which need a quiet computer. |
 | on `main` | outside of the pictures | Done: ten more repairs of faults with one new seed, such as a wrong `x ^ 2` near zero, a print of a union, and a store that a new `giulia` makes ready again. |
 | `exact-codes-for-each-method` | B5 | The owner decided on 2026-12-28 that each method gets exact machine code without a mark in the text, as in Julia. A trial with the JSON editor: a draw needs 11 % fewer instructions and a key 8 % fewer, and the file is not larger. With the whole ProjecturEd, a key needs 8 % and a draw 11 % fewer instructions, and the first check needs 10 % more time. The branch is in work. |
 | on `main` | Macros 2, A5 | Done: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`. No macro runs yet. It also brings a faster search for the row of a call (`selection-rows`): 16 % fewer cycles in three slow test sets of the editor. It also holds `String(bytes)`, `IOBuffer(text)` and the other functions for bytes. |
