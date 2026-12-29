@@ -254,6 +254,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl`, `Descriptions.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
+| `Serving.gl`, `ProgramRun.gl` | the helpers of the tests of the server and of programs in Giulia: a server in the test or as a process of its own, its requests, and the parts of an answer ([below](#a-test-of-the-server-in-giulia)); and the endings of the tests of a program |
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl`, which `PrinterTest.jl` compares |
 | `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
 | `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
@@ -314,16 +315,18 @@ A test file starts with the names of the helper files that it uses, for example
 The tests of the compiler move from Julia into Giulia, one file after the other, in
 [step 4 of the plan that removes Julia](../../plan/pending/the-system-needs-no-julia.md#13-the-design-of-step-4). A test in Giulia is a function
 `test_…()` without arguments that gives a `Bool`, as in each program of Giulia. A test has one version. So a Julia file such as `LanguageTest.jl` keeps only the
-tests that a program of Giulia can not have: those about the end of a run, a setting of the memory or of the compiler, or the memory of C, and those that compile with LLVM, use a
-store or a server, or make random programs. The folder [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia.
+tests that a program of Giulia can not have: those about the end of a run, a setting of the memory or of the compiler, or the memory of C, and those that make random programs. The tests of the server
+move in [step 5](../../plan/pending/the-system-needs-no-julia.md#15-the-design-of-step-5). The folder [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia.
 
-There are three programs of tests. Each one has its own branch, and a file that names its files in their order:
+There are five programs of tests. Each one has its own branch, and a file that names its files in their order:
 
 | Branch | List of its files | What it holds |
 |---|---|---|
 | `tests` | [groups](../../test/groups) | the compiler in its form without a store, the helpers, and the tests of the compiler |
 | `language-tests` | [language-groups](../../test/language-groups) | the programs that use each part of the language, and the results that stock Julia gave for their functions |
 | `full-stack-tests` | [full-stack-groups](../../test/full-stack-groups) | a program that fills the stack on each way that a program has, and goes on |
+| `server-tests` | [server-groups](../../test/server-groups) | the whole server, its helpers, and the [tests of the server](#a-test-of-the-server-in-giulia) |
+| `program-tests` | [program-groups](../../test/program-groups) | the whole server, its helpers, and the [tests of programs that run](#a-test-of-a-program-in-giulia) |
 
 - A file `<Name>Test.gl` holds the tests of one subject, and mostly takes the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as
   `Reading.gl`.
@@ -345,11 +348,46 @@ There are three programs of tests. Each one has its own branch, and a file that 
 - A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
   `find_wrong_row` has the results for each value of the last byte of the argument.
 - Each test has 1 s of processor time. A test with many texts gets split, as the test of the printer for each place of `make_places`.
-- The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The two other programs search after each
+- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two programs with the server in one store. Both start with a branch that has the server, so the store compiles it one time.
+- The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The other programs search after each
   1,000,000 values: the compiler makes many values, and a search reads the whole stack.
 - A test that reaches a C function needs `declares(outside_effect)`.
 - A place that asked stock Julia holds the answer that Julia gave on the day of the move. The kind `language`, `types` or `names` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks
   Julia again.
+
+### A test of the server in Giulia
+
+The program of these tests holds the server, so an edit of the server changes what a test calls, and it runs the tests that it reaches. The helpers are in [Serving.gl](../../test/Serving.gl). There are two forms:
+
+| Form | How it starts | What it is for | Time on a busy machine |
+|---|---|---|---|
+| direct | `make_test_server()` | each command that needs only the store: the test itself calls the function that answers a request | 25 ms for the store, 1 ms for a `show` |
+| whole server | `start_test_server()` | the loop, the holders, the socket, an instance, `run` and `build` | 10 ms more for the server, 3 ms for a `show`, 0.1 s for the start of an instance |
+
+```julia
+function test_requests_of_whole_server()
+    declares(outside_effect)
+    server = start_test_server()
+    answer = set_main(server, "function add(x::Int)\n    return x + 1\nend")
+    shown = ask_server(server, ["show", "main", "add"])
+    end_test_server(server)
+    return check_parts(answer, ["\"errors\": []"]) && check_parts(shown, ["return x + 1"])
+end
+```
+
+- Use the direct form when it is enough. The same functions send a request in both forms: `set_main`, `change_main`, `ask_server` and `send_request`.
+- The whole server is a copy of the process of the test. So it always runs the code of the branch, no test needs a build or a seed, and the test runs again when an edit changes a function that its server ran.
+  A test can not see the start from a seed: `runtime/Server.c`, the first start of a clone and the choice of the version stay with the tests that start the real program.
+- `giulia explain` shows the last calls of a test with their values, but not those inside of a whole server. So such a test compares with `check_parts` and `check_text`, which stop with the text that is wrong.
+- `start_command` starts a command that writes lines, such as `run`, and `read_line_bytes` reads the next one. `evaluate_code` gives the value of a code in an instance.
+- The run process ends each program that a test leaves behind. A test that waits longer than 30 s for its server ends with the signal 14.
+- A test that stops leaves its store in `/tmp/giulia-server-tests-<number of the user>/`, and the next test deletes it.
+- **An edit of the server runs in these tests with the rights of the person.** A wrong edit in the code that ends a process or deletes a file does this wrong thing at once, and not only when somebody starts the tests.
+
+### A test of a program in Giulia
+
+A test of a program that runs gives the text of a program with tests of its own to `find_wrong_test` ([ProgramRun.gl](../../test/ProgramRun.gl)), and names each test that must not pass with the type of its exception or its outcome. The kind
+`programs` of [comparison/](#the-comparison-with-stock-julia-by-commands) reads the same texts, and stock Julia runs their tests.
 
 ## What the tests prove
 

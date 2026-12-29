@@ -55,6 +55,12 @@ function make_state()
     if !has_needed_version()
         write_text(2, OTHER_VERSION_WARNING)
     end
+    return open_server(lock, compiler)
+end
+
+# Start the keeper of a store that is ready, open the socket for the agents, and say so. `lock` is the file of the lock, and `compiler` the address of what
+# `load_compiler!` reads.
+function open_server(lock::Int, compiler::Int)
     start_keeper(lock, compiler)
     listener = open_socket()
     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")

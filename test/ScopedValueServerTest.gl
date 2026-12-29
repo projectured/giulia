@@ -196,3 +196,132 @@ function test_scoped_value_breaks_declaration()
         find_missing_part(counter, ["\"slot\": \"count_twice(Box)\"", refused]) == "" && find_missing_part(text, ["\"errors\": []"]) == "" &&
         find_missing_part(other, ["\"slot\": \"count_twice(Box)\"", refused]) == "" && find_missing_part(deleted, ["\"errors\": []"]) == ""
 end
+
+const SCOPED_STEP_PROGRAM = """
+    struct State
+        position::Int
+        depth::Int
+    end
+
+    const LIMIT = ScopedValue(100)
+
+    const DEPTH = ScopedValue(0)
+
+    const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+    function get_depth()
+        return DEPTH[]
+    end
+
+    function wrap(x::Int)
+        limit = LIMIT[]
+        if limit === nothing || x < limit
+            return x
+        end
+        return 0
+    end
+
+    function make_state()
+        return State(0, 0)
+    end
+
+    function advance(state::State)
+        return with(() -> State(wrap(state.position + 2), get_depth()), DEPTH => state.position + 1)
+    end
+
+    function count_names(names::Vector{String})::Int
+        found = String[]
+        try
+            with(NAMES => found, DEPTH => 3) do
+                for name in names
+                    list = NAMES[]
+                    list isa Vector{String} && push!(list, name)
+                    length(names) >= DEPTH[] && error("many names")
+                end
+            end
+        catch exception
+            return 100 + 10 * length(found) + DEPTH[]
+        end
+        return length(found)
+    end
+    """
+
+# The position and the depth of the next state of a program that runs.
+function read_scoped_state(program::StartedProgram)::Vector{Int}
+    line = read_line_bytes(program.output)
+    return [read_number_field(line, "position"), read_number_field(line, "depth")]
+end
+
+# The line of an edit in the output of a program that runs, behind the states before it.
+function read_edit_line(program::StartedProgram)::String
+    line = read_line_bytes(program.output)
+    while has_text_part(line, "\"position\": ")
+        line = read_line_bytes(program.output)
+    end
+    return line
+end
+
+# An edit of a first value reaches the steps after it, also when the type changes. Each step gives DEPTH its own value.
+function test_scoped_values_of_running_program()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SCOPED_STEP_PROGRAM)
+    program = start_command(server, ["run", "main", "1"])
+    start = read_line_bytes(program.output)
+    first = [read_scoped_state(program), read_scoped_state(program), read_scoped_state(program)]
+    set_main(server, "const LIMIT = ScopedValue(4)")
+    small_edit = read_edit_line(program)
+    read_scoped_state(program)
+    small = [read_scoped_state(program), read_scoped_state(program)]
+    set_main(server, "const LIMIT = ScopedValue{Union{Int, Nothing}}(nothing)")
+    open_edit = read_edit_line(program)
+    before = read_scoped_state(program)
+    has_open_steps = true
+    for step in 1:9
+        after = read_scoped_state(program)
+        has_open_steps = has_open_steps && after == [before[1] + 2, before[1] + 1]
+        before = after
+    end
+    stop_command(program)
+    end_test_server(server)
+    return check_parts(start, ["\"first DEPTH()\", \"first LIMIT()\""]) && first == [[0, 0], [2, 1], [4, 3]] &&
+        check_parts(small_edit, ["\"changed\": [\"first LIMIT()\"]"]) && (small == [[0, 3], [2, 1]] || small == [[2, 1], [0, 3]]) &&
+        check_parts(open_edit, ["\"first LIMIT()\""]) && has_open_steps
+end
+
+# Without a backup, the next request runs in the process whose run a fault ended inside of a `with`.
+function test_scoped_values_of_instance()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SCOPED_STEP_PROGRAM)
+    ask_server(server, ["start", "main", "a"])
+    values = String[]
+    for code in ["inner = with(() -> (() -> DEPTH[]), DEPTH => 7)\nwith(inner, DEPTH => 8) + inner()", "with(DEPTH => 5) do\n    return get_depth() + DEPTH[]\nend",
+                 "depth = 9\nwith(() -> error(\"no\"), DEPTH => depth)", "get_depth()", "count_names([\"a\", \"b\", \"c\"])"]
+        push!(values, evaluate_code(server, "a", code))
+    end
+    ask_server(server, ["start", "main", "b", "--no-backup"])
+    for code in ["with(() -> error(\"no\"), DEPTH => 9)", "get_depth()"]
+        push!(values, evaluate_code(server, "b", code))
+    end
+    push!(values, evaluate_code(server, "a", "DEPTH"))
+    set_main(server, "const DEPTH = ScopedValue(4)")
+    ask_server(server, ["update", "a"])
+    push!(values, evaluate_code(server, "a", "get_depth() + inner()"))
+    end_test_server(server)
+    return check_text(join_texts(values, "|"), "8|10|no|0|110|no|0|DEPTH is a scoped value; `DEPTH[]` is its value|8")
+end
+
+function test_scoped_values_of_executable()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SCOPED_STEP_PROGRAM)
+    set_main(server, "const DEPTH = ScopedValue(4)")
+    path = combine_texts([server.folder, "/count-names"])
+    built = send_request(server, ["build", "main", "count_names(Vector{String})", path], "")
+    two = run_program([path, "a", "b"], UInt8[])
+    four = run_program([path, "a", "b", "c", "d"], UInt8[])
+    end_test_server(server)
+    codes = combine_texts([make_number_text(two.code), " ", make_number_text(four.code), " ", four.message])
+    return built.is_good && check_text(codes, "2 114 ") || check_text(built.text, "")
+end

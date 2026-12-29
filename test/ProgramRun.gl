@@ -7,16 +7,6 @@ struct Ending
     ending::String
 end
 
-# The place of the first `part` in a text from a place on, or 0.
-function find_text_place(text::String, part::String, first::Int)::Int
-    for place in first:ncodeunits(text)
-        if has_text_at(text, place, part)
-            return place
-        end
-    end
-    return 0
-end
-
 # The endings of the tests that did not pass, from the answer of an edit.
 function read_endings(answer::String)::Vector{Ending}
     start = "{\"test\": \""

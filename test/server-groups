@@ -143,5 +143,6 @@ server/Usage.gl
 server/Command.gl
 test/Reading.gl
 test/Serving.gl
+test/WholeServerTest.gl
 test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl
