@@ -888,7 +888,7 @@ static Text *write_made_name(char **table, const MadeType *type) {
 // Whether a new type has the type of a closure with a place in its braces, as its elements or as a part. A new type in it has no description yet.
 static bool names_placed_closure(char **table, const MadeType *type) {
     const FormTypes *parts = type->kind == VALUE_ARRAY || is_inline_tuple_kind(type->kind) ? &type->fields : &type->parts;
-    check_stack();
+    check_type_stack(table);
     for (int64_t index = 0; index < parts->count; index++) {
         int64_t part = parts->items[index].type;
         if (is_part_value(part)) continue;
