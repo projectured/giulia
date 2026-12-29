@@ -140,6 +140,103 @@ function test_program_takes_edits_between_steps()
     return true
 end
 
+const CLOSURE_RUN = """
+    struct State
+        position::Int
+    end
+    function apply(f::Function, value::Int)::Int
+        return f(value)::Int
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        next = state.position
+        apply(2) do step::Int
+            next = next + step
+            return next
+        end
+        return State(next)
+    end
+    """
+
+# An edit of the closure changes two slots: the closure, and its code for a call of a value. A state can not hold a function.
+function test_step_with_closure()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], CLOSURE_RUN)
+    run = start_run(server, "main", "2")
+    slots = "\"called closure 1 of advance(State)(Int)\", \"closure 1 of advance(State)(Int)\""
+    check_parts(read_line_bytes(run.output), ["{\"program\": 2, ", slots])
+    for step in 0:5
+        check_text(read_line_bytes(run.output),
+                   combine_texts(["{\"step\": ", make_number_text(step), ", \"state\": {\"position\": ", make_number_text(2 * step), "}}"]))
+    end
+    change_good(server, "main", "set", String[], replace_text(CLOSURE_RUN, "next + step", "next - step"))
+    check_text(read_other_line(run), combine_texts(["{\"program\": 3, \"changed\": [", slots, "]}"]))
+    position = read_number_field(read_line_bytes(run.output), "position")
+    for count in 1:2
+        next = read_number_field(read_line_bytes(run.output), "position")
+        check_text(make_number_text(next), make_number_text(position - 2))
+        position = next
+    end
+    stop_command(run)
+    holding = replace_text(replace_text(CLOSURE_RUN, "position::Int\n", "position::Int\n    act::Function\n"), "State(0)", "State(0, (x::Int) -> x)")
+    set_main(server, replace_text(holding, "State(next)", "State(next, (x::Int) -> x)"))
+    check_text(ask_server(server, ["run", "main"]), "{\"error\": \"a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold Function\"}\n")
+    end_test_server(server)
+    return true
+end
+
+const SEARCH_RUN = """
+    struct State
+        count::Int
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        texts = String[]
+        for index in 1:20000
+            push!(texts, string(index))
+        end
+        return State(length(texts))
+    end
+    """
+
+# At which look the process of a program had more than one thread, or 0 when it never did. A thread that helps lives only during a search for free memory, so the looks do not
+# wait for a line of the program. The lines of all looks fit into the pipe.
+function find_look_with_helper(run::StartedProgram, limit::Int)::Int
+    for look in 1:limit
+        if !has_text_part(read_file(make_process_path(run.process, "status")), "Threads:\t1\n")
+            return look
+        end
+        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(300))
+    end
+    return 0
+end
+
+function test_threads_of_search_in_run()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], SEARCH_RUN)
+    # The command gets this setting. With it, a search of few values starts its threads at once, and only when it has a number of threads.
+    set_environment("GIULIA_SEARCH_EACH", "100")
+    run = start_command(server, ["run", "main", "0", "--search-threads", "3"])
+    read_line_bytes(run.output)
+    look = find_look_with_helper(run, 3000)
+    stop_command(run)
+    if look == 0
+        error("the search for free memory had no thread that helps")
+    end
+    run = start_command(server, ["run", "main", "0"])
+    read_line_bytes(run.output)
+    other = find_look_with_helper(run, 5 * look + 100)
+    stop_command(run)
+    end_test_server(server)
+    return other == 0
+end
+
 const SELECTION_RUN = """
     abstract type Shape end
     struct Box <: Shape

@@ -528,3 +528,147 @@ function test_warning_has_line_of_newest_text()
     end_test_server(server)
     return true
 end
+
+# ------------------------------------------------------------------------------------------------ the limit of an answer
+
+const LONG_NAME_COUNT = 40
+
+# A function name of 170 characters, so the names of all functions do not fit into an answer.
+function make_long_name(index::Int)::String
+    name = "compute_"
+    for count in 1:30
+        name = combine_texts([name, "long_"])
+    end
+    return combine_texts([name, "name_", make_number_text(index)])
+end
+
+# A function that 40 functions call, each with its test.
+function make_long_name_program()::String
+    texts = ["function advance(count::Int)\n    return count + 1\nend\n"]
+    for index in 1:LONG_NAME_COUNT
+        name = make_long_name(index)
+        push!(texts, combine_texts(["function ", name, "()\n    return advance(", make_number_text(index), ") + 0\nend\nfunction test_", name, "()\n    return ", name, "() == ",
+                                    make_number_text(index + 1), "\nend\n"]))
+    end
+    return join_texts(texts, "")
+end
+
+function count_text_places(text::String, part::String)::Int
+    count = 0
+    place = find_text_place(text, part, 1)
+    while place > 0
+        count = count + 1
+        place = find_text_place(text, part, place + ncodeunits(part))
+    end
+    return count
+end
+
+# How many entries of a kind an answer says that it left out. The changes and the tests of an edit have a count each.
+function read_left_out(answer::String, kind::String)::Int
+    start = "\"left_out\": {"
+    count = 0
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        ending = find_text_place(answer, "}", place)
+        found = read_number_field(get_text_part(answer, place + ncodeunits(start), ending), kind)
+        if found > 0
+            count = count + found
+        end
+        place = find_text_place(answer, start, ending)
+    end
+    return count
+end
+
+# Check how many entries of a kind an answer has, and how many it left out. Each entry of the kind has the text `entry` one time.
+function check_entry_count(answer::String, entry::String, kind::String, least::Int, total::Int)::Bool
+    count = count_text_places(answer, entry)
+    left_out = read_left_out(answer, kind)
+    if count < least || count + left_out != total
+        error(combine_texts([kind, ": ", make_number_text(count), " entries and ", make_number_text(left_out), " left out"]))
+    end
+    return true
+end
+
+function check_size(answer::String, least::Int, most::Int)::Bool
+    if ncodeunits(answer) < least || ncodeunits(answer) >= most
+        error(combine_texts(["the answer has ", make_number_text(ncodeunits(answer)), " characters"]))
+    end
+    return true
+end
+
+function set_advance(server::TestServer, words::Vector{String}, result::String)::String
+    return change_branch(server, "main", "set", words, combine_texts(["function advance(count::Int)\n    return ", result, "\nend"])).text
+end
+
+const CHANGE_ENTRY = "\", \"change\": "
+const ERROR_ENTRY = ", \"message\": "
+const PROBLEM_ENTRY = "\", \"outcome\": "
+const BLOCKED_ENTRY = "\", \"error_in\": "
+const HALF_LIMIT = div(ANSWER_LIMIT, 2)
+
+# The changes and the errors of an edit have one half of the limit, and the tests have the other half. A problem that does not fit with its names has their number.
+function test_limit_of_problems_of_edit()
+    declares(outside_effect)
+    server = make_test_server()
+    first = set_main(server, make_long_name_program())
+    # The changes are the 81 definitions and their group.
+    check_entry_count(first, CHANGE_ENTRY, "changes", 10, 2 * LONG_NAME_COUNT + 2)
+    check_size(first, div(95 * HALF_LIMIT, 100), HALF_LIMIT + 300)
+    check_parts(first, ["\"tests\": {\"passed\": 40, \"problems\": []"])
+    failed = set_advance(server, String[], "count + 2")
+    check_entry_count(failed, PROBLEM_ENTRY, "problems", 10, LONG_NAME_COUNT)
+    check_entry_count(failed, "\"used_count\": 3", "problems", 10, LONG_NAME_COUNT)
+    check_size(failed, div(95 * HALF_LIMIT, 100), HALF_LIMIT + 300)
+    # An answer of the tests alone has the whole limit.
+    tested = ask_server(server, ["test", "main"])
+    check_entry_count(tested, "\"used_count\": 3", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_size(tested, HALF_LIMIT, ANSWER_LIMIT + 300)
+    all = ask_server(server, ["test", "main", "--all"])
+    check_entry_count(all, PROBLEM_ENTRY, "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_entry_count(all, "\"used\": [\"advance(Int)\", \"compute_", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    end_test_server(server)
+    return !has_text_part(tested, "left_out") && !has_text_part(all, "left_out")
+end
+
+# The names of the callers of a change do not fit, so the change has their number, and the errors get the rest of the half.
+function test_limit_of_errors_of_edit()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_long_name_program())
+    broken = set_advance(server, String[], "nothing")
+    check_entry_count(broken, CHANGE_ENTRY, "changes", 1, 1)
+    check_parts(broken, ["\"caller_count\": 40"])
+    check_entry_count(broken, ERROR_ENTRY, "errors", 11, LONG_NAME_COUNT)
+    blocked = ask_server(server, ["test", "main"])
+    check_entry_count(blocked, BLOCKED_ENTRY, "blocked", 10, LONG_NAME_COUNT)
+    check_parts(blocked, ["\"problems\": []"])
+    all = set_advance(server, ["--all"], "true")
+    check_entry_count(all, PROBLEM_ENTRY, "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_parts(all, [combine_texts(["\"callers\": [\"", make_long_name(1), "()\""])])
+    check_parts(set_advance(server, ["--all"], "count + 1"), ["\"errors\": []", "\"passed\": 40"])
+    end_test_server(server)
+    return !has_text_part(all, "left_out")
+end
+
+# The calls that waited have names too, so a problem that is short has their number. `--again` runs the tests again, and its answer has the same limit.
+function test_limit_of_calls_of_problems()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_long_name_program())
+    stopped = set_advance(server, String[], "div(count, 0)")
+    check_entry_count(stopped, "\"call_count\": 3", "problems", 10, LONG_NAME_COUNT)
+    check_size(stopped, 0, ANSWER_LIMIT + 300)
+    set_advance(server, String[], "count + 2")
+    again = ask_server(server, ["test", "main", "--again"])
+    check_entry_count(again, "\"used_count\": 3", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_parts(again, ["\"changed\": []", "\"ran_count\": 40"])
+    check_size(again, HALF_LIMIT, ANSWER_LIMIT + 300)
+    all = ask_server(server, ["test", "main", "--again", "--all"])
+    check_entry_count(all, "\"used\": [\"advance(Int)\", \"compute_", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    test = combine_texts(["test_", make_long_name(7), "()"])
+    one = ask_server(server, ["test", "main", "--again", "--all", test])
+    check_entry_count(one, PROBLEM_ENTRY, "problems", 1, 1)
+    check_parts(one, [combine_texts(["\"ran\": [\"", test, "\"]"])])
+    end_test_server(server)
+    return !has_text_part(stopped, "\"calls\": ") && !has_text_part(all, "left_out")
+end
