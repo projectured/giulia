@@ -124,8 +124,8 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 186 | `explain … --facts` for one method of a large program ends in the server | |
 | 189, 207 | an instance without a backup can end after a request that went over its time limit. The repair of 262 changes this part, so try both again after it. | `TimeLimitInsideSearch.jl` |
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
-| 286 | `set … --from <version>` with `const l = Val{:f}` in the program ends in the server: "the index 1 is outside, the number of elements is 0". "Giulia CI" makes a small program. | `servers` and `store` with the seed 290095 |
-| 287 | the tests after an edit stop with `KeyError: key "type ~pind7zrdkl" not found` in `use_code!`. "Giulia CI" makes a small program. | the second part of `forms` with the seed 295185 |
+| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right, and a new store with the same program is right too. It also stopped the count of the platform tests of ProjecturEd on 2026-12-29. "Giulia CI" makes a small program. | `servers` and `store` with the seed 290095 |
+| 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185 |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
