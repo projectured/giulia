@@ -77,6 +77,7 @@ The owner wants a more complete executable of ProjecturEd first. The 19 processo
 
 - **A type as a function,** `type(value)` for a type that only the run knows: step 4.5 of
   [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). 31 replacements of the converter exist only for it.
+- **The plan "`parse_code` gives the text as it was written"** on the branch `written-code` of "Giulia macro": a second function gives the tree of a text as a person wrote it, with its comments. It has four steps and four questions. The code of today takes 48 % of the 20,293 statements of the editor.
 - **The repairs of the open faults** below. None starts without a word.
 - **One run of the programs of the Adversary.** The branch `adversarial-faults-tuples` has 114 programs, and each one shows one fault. Nobody ran them on the `main` of today, so a fault in the
   list below can be gone. One run makes the list exact.
