@@ -242,7 +242,7 @@ static void wait_for_call(int64_t time, bool has_fault) {
 
 // Calls the functions of `atexit` at the end of a step, whose values go away with it. An `exit` of one ends the program.
 static void end_step(void) {
-    int64_t code = call_end_functions();
+    int64_t code = call_end_functions(true);
     SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
     if (code >= 0) exit((int)code);
 }

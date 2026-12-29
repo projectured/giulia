@@ -1034,7 +1034,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | the function returns | yes |
     | an exception, a full stack, no more memory, or a limit of the language | yes, after the text of the error |
     | Ctrl-C, when no `catch` takes the `InterruptException` | yes. A second Ctrl-C ends the action that runs, and the next one starts. |
-    | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions |
+    | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions, which have only the time that the run left. An instance that stops gives them the time of a new request. |
     | the limit of the memory of a test | yes, because this is the end by an error |
     | `SIGHUP`, `SIGKILL`, a crash of C, or `exit` of C | no |
     | `SIGTERM` | no, and this differs from Julia, which runs them. The repair is small, but it is no part of this step. |

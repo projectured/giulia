@@ -969,7 +969,7 @@ bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
-int64_t call_end_functions(void);
+int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
 // Each run after this one calls the function before its code starts, and at each way out of the run.
 void follow_runs(void (*follow)(const Program *program, bool is_start));

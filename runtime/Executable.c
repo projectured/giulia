@@ -425,7 +425,7 @@ void run_executable(int argument_count, char **arguments) {
         write_stop(reason, size, NULL);
         code = 1;
     } else if (code < 0) code = header.form & GIVES_NUMBER ? result : 0;
-    int64_t last_code = call_end_functions();
+    int64_t last_code = call_end_functions(true);
     finish_program_output(false);
     exit((int)(last_code < 0 ? code : last_code));
 }

@@ -28,6 +28,7 @@ static struct {
     void *result;
     const void *arguments;
     int64_t time_limit;
+    int64_t time_left;                  // of the limit at the end of the run, or 0 without a limit
     ucontext_t caller;
     volatile enum Outcome outcome;
 } call;
@@ -65,25 +66,32 @@ static int64_t take_time_limit(void) {
 }
 
 // Each run sets its limit at its start, and takes it away at its end, whichever way it ends. The mark goes after the timer changed, so none stays for later.
-static void set_time_limit(int64_t microseconds, bool is_start) {
-    if (follow_run) follow_run(call.program, is_start);
+static void start_time_limit(int64_t microseconds) {
+    if (follow_run) follow_run(call.program, true);
     set_timer(microseconds);
+    is_time_over = false;
+}
+
+static void end_time_limit(void) {
+    if (follow_run) follow_run(call.program, false);
+    call.time_left = take_time_limit();
     is_time_over = false;
 }
 
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
 static void enter_function(void) {
-    set_time_limit(call.time_limit, true);
+    start_time_limit(call.time_limit);
     call.code(call.table, call.function, call.result, call.arguments);
-    set_time_limit(0, false);
+    end_time_limit();
 }
 
-// Calls the function of the last `atexit` that did not run yet. Its value is only on this stack then, where the search for free memory finds it.
+// Calls the function of the last `atexit` that did not run yet. Its value is only on this stack then, where the search for free memory finds it. It has the time that the run and
+// the functions before it left, so functions that call `atexit` again and again end too.
 static void enter_end_function(void) {
     char *function = take_end_function(call.table);
-    set_time_limit(call.time_limit, true);
+    start_time_limit(call.time_left);
     call_function_value(call.table, function);
-    set_time_limit(0, false);
+    end_time_limit();
 }
 
 // Whether the last run had a full stack. How deep a program can call depends on the frames of its code, and on a function that could not start,
@@ -92,7 +100,7 @@ bool was_stack_full(void) { return is_stack_full; }
 
 // Leaves the function. Its machine code holds nothing that a later call needs.
 _Noreturn static void end_run(enum Outcome outcome) {
-    set_time_limit(0, false);
+    end_time_limit();
     call.outcome = outcome;
     setcontext(&call.caller);
     fail("cannot leave a run");
@@ -281,19 +289,35 @@ static void write_end_fault(void) {
 }
 
 // Calls the functions of `atexit` at the end of the run of `call_function`, the last one first, also when an error or an `exit` ended the run. The fault of a function ends only
-// this function. A limit of the time ends the run and all of them. The caller took the result and the fault of the run before, because these functions use the same memory.
+// this function. A limit of the time ends the run and all of them. The end of an instance is no part of its last request (`is_of_last_run` is false), so the functions have the whole
+// limit of a request there, also when the last request went over it. The caller took the result and the fault of the run before, because these functions use the same memory.
 // Gives the code of the last `exit` that ended one of them, or -1.
-int64_t call_end_functions(void) {
+int64_t call_end_functions(bool is_of_last_run) {
     int64_t code = -1;
+    if (!is_of_last_run) {
+        call.outcome = COMPLETE;
+        call.time_left = call.time_limit;
+    }
     take_exit_code();                   // that of the run itself
+    const bool is_limited = call.time_left > 0;
+    int64_t time = read_processor_time();
     while (call.program && call.outcome != TIME_OVER && has_end_function(call.program->table)) {
+        int64_t time_left = call.time_left;
         call.table = call.program->table;                   // an edit of an instance can move it
         restart_after_end(call.table);
         run_on_stack(enter_end_function);
-        if (call.outcome == COMPLETE) continue;
-        int64_t other_code = take_exit_code();
-        if (other_code >= 0) code = other_code;
-        else if (call.outcome != TIME_OVER) write_end_fault();
+        if (call.outcome != COMPLETE) {
+            int64_t other_code = take_exit_code();
+            if (other_code >= 0) code = other_code;
+            else if (call.outcome != TIME_OVER) write_end_fault();
+        }
+        if (!is_limited) continue;
+        // The work around a function counts too, because a function can need less time than the timer can measure. The timer also has the time of a sleep.
+        int64_t now = read_processor_time();
+        time_left -= now - time;
+        time = now;
+        if (time_left < call.time_left) call.time_left = time_left;
+        if (call.time_left <= 0) call.outcome = TIME_OVER;
     }
     return code;
 }
