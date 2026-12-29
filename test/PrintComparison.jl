@@ -251,12 +251,10 @@ function compare_prints(random, program_count::Int, value_count::Int)
         in_both += has_methods ? 0 : value_count
         different += length(differences)
         isempty(differences) && continue
-        path = tempname(; cleanup = false)
-        write(path, text)
-        println("the program is in $path")
         for (call, expected, result) in first(differences, 3)
             println(call isa Pair ? first(call) : call, "\n", expected[2], "\n---- the language gives ", result.outcome, " ", result.exception, "\n", result.text)
         end
+        println("the program is:\n", text)
     end
     return (; different, values, in_both)
 end

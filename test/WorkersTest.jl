@@ -149,6 +149,30 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "no temporary file of a job stays" begin
+        # The shell prints its folder first, and makes a file and a folder that nobody can write into.
+        run_try(end_of_job, time_limit = 60) = run_job(Job("files", `sh -c "echo \$TMPDIR; echo x > \$TMPDIR/file; mkdir -m 0 \$TMPDIR/locked; $end_of_job"`); time_limit, memory_limit = 2^30)
+        results = [run_try("exit 0"), run_try("exit 1"), run_try("kill -9 \$\$"), run_try("sleep 1000", 2)]
+        @test [result.fault for result in results] == ["", "failed", ENDED_BY_SYSTEM, "over the limit of 2 s"]
+        folders = [rstrip(result.output) for result in results]
+        @test allunique(folders) && all(folder -> dirname(folder) == PLACE_OF_FOLDERS && contains(basename(folder), NAME_OF_FOLDER) && !ispath(folder), folders)
+    end
+
+    @testset "the next process removes the folder of a process that a signal ended" begin
+        script = "include($(repr(joinpath(@__DIR__, "ProcessFolder.jl")))); println(make_process_folder()); sleep(1000)"
+        process = open(`$(make_julia_command()) -e $script`)
+        folder = readline(process)
+        write(joinpath(folder, "file"), "x")
+        # The process runs, so its folder stays. A folder with the number of a process that runs and another start time belongs to a process that ended.
+        old_folder = mktempdir(PLACE_OF_FOLDERS; prefix = "giulia-$(getpid())-1-")
+        remove_left_folders()
+        @test isfile(joinpath(folder, "file")) && !ispath(old_folder)
+        kill(process, Base.SIGKILL)
+        wait(process)
+        own_folder = make_process_folder()
+        @test !ispath(folder) && isdir(own_folder) && remove_folder(own_folder)
+    end
+
     @testset "a crash in a job waits for no report of the system" begin
         limits = run_job(Job("limits", `sh -c "grep 'Max core file size' /proc/self/limits"`); time_limit = 60, memory_limit = 2^30).output
         # A process can not raise the limit when its highest one is 0.

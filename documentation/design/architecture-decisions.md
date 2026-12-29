@@ -6927,3 +6927,17 @@ method. It reads the fields by their names, copies each one, and gives them to a
 - **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
 - **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
 - **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
+
+## 313. A test process gets a folder on the disk, and its parent removes it
+
+**Built** in [ProcessFolder.jl](../../test/ProcessFolder.jl) and [Workers.jl](../../test/Workers.jl). **The owner** approved the change on 2026-12-29, a proposal of the assistant. Each process of the tests gets a folder in `/var/tmp`
+as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works)). A run of `comparison/compare.jl` makes such a folder for itself.
+
+- **Why:** a process that gets `SIGKILL` removes nothing, and each limit ends a process in this way. On a computer with `/tmp` in the memory, 54 folders with a store or a server of Giulia held 2.3 GB of it on one afternoon.
+- **The time stays the same.** On 2 cores and two runs each, `ServerTest` took 16.0 and 16.2 s with its files in the memory, and 16.1 s two times with its files on the disk. A round of the comparison `servers` took 17.9 to 18.2 s in both places. These runs do
+  not show the time beside heavy work on the disk.
+- **A stopped parent:** the name of a folder has the number and the start time of the process that must remove it. The next run removes each folder whose process does not run any more. The number alone is not enough, because the system gives it to another process later.
+- **A text for a person stays in `/tmp`,** because the parent writes it. So the comparison `prints` prints a program with a difference, and writes no file for it.
+- **Rejected: the tool that limits a job gives the folder.** It would help only the runs that use such a tool, and it would also delete the texts for a person.
+- **Rejected: a removal by the process itself, at a softer signal.** A process that does not answer or has no memory can not do it.
+- **Shown by:** "no temporary file of a job stays" and "the next process removes the folder of a process that a signal ended" in [WorkersTest.jl](../../test/WorkersTest.jl).

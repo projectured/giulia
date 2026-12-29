@@ -54,6 +54,11 @@ full, the system ends a process. Such a file runs again when there is room, at m
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
+Each process also has a folder of its own for temporary files, `/var/tmp/giulia-<number>-<start>-…`, with the number and the start time of the command as the system gives them. The process gets it as `TMPDIR`, so
+`mktempdir()` and `tempname()` of a test make their files there. The command removes the folder after the end of the process, also when it stopped the process. When a signal ended the command itself, the next run of any
+test or comparison removes the folder. So only two things of the tests and the comparisons can stay in `/tmp`: the texts that a run writes for a person, whose paths it prints, and the folder with the sockets of `InstanceRequest.jl`, when a signal ended
+its process ([decision 313](../design/architecture-decisions.md#313-a-test-process-gets-a-folder-on-the-disk-and-its-parent-removes-it)).
+
 The runner switches off the report that the system writes of a crash. On GitHub, a program reads all the memory of the process for it, and the end of the process waits.
 
 The command builds the server in a process of its own before the files, when one of them uses it. The build needs up to 3 GB, so a file that made it could reach its
@@ -300,6 +305,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it, and the machine code of single functions in `build/machine-code`, with at most 512 MB on the disk |
+| `ProcessFolder.jl` | not a helper of a test: the folder for the temporary files of a process of the tests or of a comparison, and the removal of the folders whose command has ended ([above](#how-the-test-command-works)) |
 | `KnownDifferences.jl` | not a helper of a comparison: the runners of the comparisons read with it which causes of differences a plan names already ([above](#a-difference-with-a-known-cause)) |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
