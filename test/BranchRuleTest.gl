@@ -1,0 +1,700 @@
+# The setting `tests` of a branch: which moves it refuses, what the answers say, and what a request that ends before its work leaves.
+
+const RULE_LIMITS = "const LIMIT = 10\nconst OTHER_LIMIT = 20\nconst SAME_LIMIT = 10\n\n"
+const RULE_WRAP = "function wrap(x::Int)\n    return rem(x, LIMIT)\nend\n\n"
+const RULE_TESTS = "function check_wrap()\n    return wrap(12) == 5\nend\n\nfunction test_wrap()\n    return wrap(12) == 2\nend\n"
+const BAD_WRAP = "function wrap(x::Int)\n    return 1\nend"
+const GOOD_WRAP = "function wrap(x::Int)\n    return rem(x + 0, LIMIT)\nend"
+
+function make_rule_program()::String
+    return combine_texts([RULE_LIMITS, RULE_WRAP, RULE_TESTS])
+end
+
+# Let a branch have a value of the setting, or none with "".
+function set_rule(server::TestServer, branch::String, rule::String)::String
+    return ask_good(server, ["branch-settings", branch, combine_texts(["tests=", rule])], "")
+end
+
+# What the commands show of the branch `main`. A refused move changes nothing of it.
+function show_rule_state(server::TestServer)::String
+    answers = [ask_server(server, ["show", "main"]), ask_server(server, ["branches"]), ask_server(server, ["list", "main"]), ask_server(server, ["test", "main"]),
+               ask_server(server, ["branch-settings", "main"])]
+    return join_texts(answers, "\n")
+end
+
+# Send a request that the setting refuses, check that nothing changed, and return the answer.
+function refuse_move(server::TestServer, words::Vector{String}, input::String)::String
+    state = show_rule_state(server)
+    answer = send_request(server, words, input)
+    if answer.is_good || !has_text_part(answer.text, "\"refused\"")
+        error(combine_texts([join_texts(words, " "), " was not refused: ", answer.text]))
+    end
+    check_text(show_rule_state(server), state)
+    return answer.text
+end
+
+# The same for a command that changes the branch `main` from its newest program on.
+function refuse_change(server::TestServer, command::String, words::Vector{String}, input::String)::String
+    all_words = [command, "main", "--from", make_number_text(count_in_store(server, "SELECT program FROM branches WHERE name = 'main'"))]
+    for word in words
+        push!(all_words, word)
+    end
+    return refuse_move(server, all_words, input)
+end
+
+# Send a command that changes a branch and that must take effect, also with errors in the program. Return its answer.
+function accept_change(server::TestServer, branch::String, command::String, words::Vector{String}, input::String)::String
+    answer = change_branch(server, branch, command, words, input)
+    if !answer.is_good || has_text_part(answer.text, "\"refused\"")
+        error(combine_texts([command, " ", branch, ": ", answer.text]))
+    end
+    return answer.text
+end
+
+# The field `refused` for some tests without a definition with an error.
+function make_refusal(rule::String, test::String)::String
+    return combine_texts(["\"refused\": {\"setting\": \"tests=", rule, "\", \"tests\": [\"", test, "\"], \"errors_in\": []}"])
+end
+
+function count_candidates(server::TestServer)::Int
+    return count_in_store(server, "SELECT COUNT(*) FROM kept WHERE reason LIKE 'candidate %'")
+end
+
+# Prepare a server whose branch `main` has the program of these tests and a value of the setting.
+function prepare_rule(server::TestServer, rule::String)
+    change_good(server, "main", "set", ["main.gl"], make_rule_program())
+    check_text(set_rule(server, "main", rule), combine_texts(["{\"branch\": \"main\", \"program\": 2, \"settings\": {\"tests\": \"", rule, "\"}}\n"]))
+end
+
+# ---------------------------------------------------------------------------------------------------------------- each command that moves a branch
+
+function check_edits_with_rule(rule::String)::Bool
+    server = make_test_server()
+    prepare_rule(server, rule)
+    wrap = make_refusal(rule, "test_wrap()")
+    # An edit, also one from an older program.
+    answer = refuse_change(server, "set", String[], BAD_WRAP)
+    if !starts_with(answer, combine_texts(["{\"program\": 2, ", wrap, ", \"changes\": ["]))
+        error(answer)
+    end
+    check_parts(answer, ["\"problems\": [{\"test\": \"test_wrap()\", \"outcome\": \"failed\""])
+    check_parts(accept_change(server, "main", "set", String[], GOOD_WRAP), ["\"tests\": {\"passed\": 1, \"problems\": []"])
+    check_parts(refuse_move(server, ["set", "main", "--from", "2"], "function test_new()\n    return false\nend"), [make_refusal(rule, "test_new()")])
+    check_parts(refuse_change(server, "bind", ["LIMIT", "OTHER_LIMIT"], ""), [wrap])
+    accept_change(server, "main", "bind", ["LIMIT", "SAME_LIMIT"], "")
+    check_parts(refuse_change(server, "delete", ["wrap"], ""), ["\"tests\": [\"test_wrap()\"], \"errors_in\": [\"check_wrap()\", \"test_wrap()\"]}"])
+    accept_change(server, "main", "delete", ["OTHER_LIMIT"], "")
+    # A `move` of a definition changes no result.
+    accept_change(server, "main", "move", ["wrap", "other.gl"], "")
+    # A rename can make a function a test. Its answer has the results of the tests, because they ran.
+    check_parts(refuse_change(server, "rename", ["check_wrap", "test_it"], ""), [make_refusal(rule, "test_it()")])
+    check_parts(accept_change(server, "main", "rename", ["check_wrap", "check_it"], ""), ["\"tests\": {\"passed\": 1"])
+    check_text(make_number_text(count_candidates(server)), "0")
+    end_test_server(server)
+    return true
+end
+
+function test_edits_with_no_worse()
+    declares(outside_effect)
+    return check_edits_with_rule("no-worse")
+end
+
+function test_edits_with_all_pass()
+    declares(outside_effect)
+    return check_edits_with_rule("all-pass")
+end
+
+# A merge that takes the program of the other branch, one of two edits, and one of a single definition.
+function check_merges_with_rule(rule::String)::Bool
+    server = make_test_server()
+    prepare_rule(server, rule)
+    wrap = make_refusal(rule, "test_wrap()")
+    ask_good(server, ["branch", "agent", "main"], "")
+    accept_change(server, "agent", "set", String[], BAD_WRAP)
+    check_parts(refuse_move(server, ["merge", "agent", "main"], ""), [wrap])
+    check_parts(refuse_move(server, ["merge", "agent", "main", "--only", "wrap"], ""), [wrap])
+    accept_change(server, "main", "set", String[], "const A = 1")
+    check_parts(refuse_move(server, ["merge", "agent", "main"], ""), [wrap])
+    accept_change(server, "agent", "set", String[], combine_texts([GOOD_WRAP, "\n\nconst B = 1"]))
+    for words in [["merge", "agent", "main", "--only", "B"], ["merge", "agent", "main"], ["merge", "main", "agent"]]
+        ask_good(server, words, "")
+    end
+    accept_change(server, "agent", "set", String[], "const C = 1")
+    ask_good(server, ["merge", "agent", "main"], "")
+    check_parts(ask_server(server, ["show", "main"]), ["const A = 1", "const B = 1", "const C = 1", "return (x + 0) % LIMIT"])
+    check_text(make_number_text(count_candidates(server)), "0")
+    end_test_server(server)
+    return true
+end
+
+function test_merges_with_no_worse()
+    declares(outside_effect)
+    return check_merges_with_rule("no-worse")
+end
+
+function test_merges_with_all_pass()
+    declares(outside_effect)
+    return check_merges_with_rule("all-pass")
+end
+
+# Commit all files of a folder with git.
+function commit_all(folder::String)
+    run_git(folder, ["add", "-A"])
+    run_git(folder, ["commit", "-q", "-m", "a program"])
+end
+
+# A `load` of a commit of git.
+function test_load_with_rule()
+    declares(outside_effect)
+    server = make_test_server()
+    make_repository(server)
+    prepare_rule(server, "no-worse")
+    clone = combine_texts([server.folder, "/clone"])
+    program_folder = combine_texts([clone, "/program"])
+    run_git(server.folder, ["init", "-q", clone])
+    ask_good(server, ["branch", "agent", "main"], "")
+    accept_change(server, "agent", "set", String[], GOOD_WRAP)
+    ask_good(server, ["save", "agent", program_folder], "")
+    commit_all(clone)
+    accept_change(server, "agent", "set", String[], BAD_WRAP)
+    ask_good(server, ["save", "agent", program_folder], "")
+    commit_all(clone)
+    ask_good(server, ["load", program_folder, "main", "HEAD~1"], "")
+    answer = refuse_move(server, ["load", program_folder, "main"], "")
+    check_parts(answer, [make_refusal("no-worse", "test_wrap()"), "\"tests\": {\"passed\": 0, \"problems\": ["])
+    check_text(make_number_text(count_candidates(server)), "0")
+    end_test_server(server)
+    return true
+end
+
+# The code of an instance gets the edit of its request only when the tests hold, and otherwise the variables stay too.
+function test_edit_in_instance_with_rule()
+    declares(outside_effect)
+    server = start_test_server()
+    prepare_rule(server, "all-pass")
+    ask_good(server, ["start", "main", "work"], "")
+    answer = send_request(server, ["evaluate", "work", "-"], "count = 1\nset_text!(program, \"function wrap(x::Int)\\n    return 1\\nend\")\n0")
+    if answer.is_good
+        error(combine_texts(["the edit took effect: ", answer.text]))
+    end
+    check_parts(answer.text, ["\"outcome\": \"stopped\", \"reason\": \"the edit of the request did not take effect\", \"changed\": []", "\"edit\": {\"program\": ",
+                              make_refusal("all-pass", "test_wrap()")])
+    check_parts(ask_good(server, ["evaluate", "work", "-"], "set_text!(program, \"const IN_CODE = 1\")\n0"), ["\"edit\": {\"program\": ", "\"tests\": {\"passed\": 1,"])
+    check_parts(ask_server(server, ["show", "main"]), ["IN_CODE", "return x % LIMIT"])
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------- what the program before has decides
+
+const RULE_FAULTS = """
+    function find_nothing()
+        return missing_name()
+    end
+
+    function test_blocked()
+        return find_nothing() == 1
+    end
+
+    function test_broken()
+        return wrap(12) == 3
+    end
+    """
+
+# Prepare a program with a definition with an error, a test that reaches it, and a test that fails. The branch then gets the setting `no-worse`.
+function prepare_faults(server::TestServer)
+    change_good(server, "main", "set", ["main.gl"], make_rule_program())
+    accept_change(server, "main", "set", String[], RULE_FAULTS)
+    set_rule(server, "main", "no-worse")
+end
+
+function read_last_message(repository::String)::String
+    return run_git(repository, ["log", "-1", "--format=%B", "main"])
+end
+
+# What did not pass before stops no edit, and the answer and the commit name it. Another error of the same definition is no new one.
+function test_old_faults_with_no_worse()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    prepare_faults(server)
+    follow_main(server, repository)
+    answer = accept_change(server, "main", "set", String[], "const A = 1\n\nfunction find_nothing()\n    return other_name()\nend")
+    check_parts(answer, ["\"failed_before\": [\"test_blocked()\", \"test_broken()\"], \"errors_before\": [\"find_nothing()\"]", "\"tests\": {\"passed\": 1,"])
+    check_text(read_last_message(repository), "set: A, find_nothing()\n\nchanged: A, find_nothing()\nfailed before: test_blocked(), test_broken()\n")
+    # The same test and the same definition with other names.
+    check_parts(accept_change(server, "main", "rename", ["test_broken", "test_later"], ""), ["[\"test_blocked()\", \"test_later()\"]"])
+    check_parts(accept_change(server, "main", "rename", ["find_nothing", "find_none"], ""), ["\"errors_before\": [\"find_none()\"]"])
+    end_test_server(server)
+    return true
+end
+
+# A definition with an error where the program before has none, one where it has no such definition, and a test that reaches it.
+function test_new_faults_with_no_worse()
+    declares(outside_effect)
+    server = make_test_server()
+    prepare_faults(server)
+    answer = refuse_change(server, "set", String[], "function wrap(x::Int)\n    return missing_name(x)\nend")
+    check_parts(answer, ["\"refused\": {\"setting\": \"tests=no-worse\", \"tests\": [\"test_wrap()\"], \"errors_in\": [\"wrap(Int)\"]}",
+                         "\"failed_before\": [\"test_blocked()\", \"test_broken()\"], \"errors_before\": [\"find_nothing()\"]"])
+    check_parts(refuse_change(server, "set", String[], "struct Box\n    size::Missing\nend"), ["\"tests\": [], \"errors_in\": [\"Box\"]"])
+    end_test_server(server)
+    return true
+end
+
+# A test that goes away stops nothing: one that is deleted, one with another name, and one that gets an argument.
+function test_removed_tests_with_no_worse()
+    declares(outside_effect)
+    server = make_test_server()
+    repository = make_repository(server)
+    prepare_faults(server)
+    follow_main(server, repository)
+    check_parts(accept_change(server, "main", "delete", ["test_blocked"], ""), ["\"removed_tests\": [\"test_blocked()\"]"])
+    check_parts(accept_change(server, "main", "rename", ["test_broken", "check_later"], ""), ["\"removed_tests\": [\"test_broken()\"]"])
+    answer = accept_change(server, "main", "set", ["main.gl", "--whole"], replace_text(make_rule_program(), "test_wrap()", "test_wrap(count::Int)"))
+    check_parts(answer, ["\"removed_tests\": [\"test_wrap()\"]"])
+    if has_text_part(answer, "failed_before")
+        error(answer)
+    end
+    if !ends_with(read_last_message(repository), "removed tests: test_wrap()\n")
+        error(read_last_message(repository))
+    end
+    end_test_server(server)
+    return true
+end
+
+# Each test and each error counts with `all-pass`, also an old one. An edit that repairs all of it passes.
+function test_old_faults_with_all_pass()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", ["main.gl"], make_rule_program())
+    accept_change(server, "main", "set", String[], "function test_two()\n    return missing_name()\nend\n\nfunction test_one()\n    return false\nend")
+    check_parts(set_rule(server, "main", "all-pass"), ["\"tests\": \"all-pass\"}"])
+    refused = "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_one()\", \"test_two()\"], \"errors_in\": [\"test_two()\"]}"
+    check_parts(refuse_change(server, "move", ["LIMIT", "other.gl"], ""), [refused])
+    repair = "function test_two()\n    return true\nend\n\nfunction test_one()\n    return true\nend"
+    check_parts(accept_change(server, "main", "set", String[], repair), ["\"tests\": {\"passed\": 3,"])
+    check_parts(ask_server(server, ["branch-settings", "main", "tests=red"]), ["is no-worse or all-pass, and not red"])
+    end_test_server(server)
+    return true
+end
+
+# A `bind` gives the same function another type of an argument, so its error is an old one.
+function test_error_of_function_with_other_type()
+    declares(outside_effect)
+    server = make_test_server()
+    accept_change(server, "main", "set", String[], """
+        struct Box
+            size::Int
+        end
+
+        struct Crate
+            size::Int
+        end
+
+        function find_box(box::Box)
+            return missing_name(box)
+        end
+        """)
+    set_rule(server, "main", "no-worse")
+    check_parts(accept_change(server, "main", "bind", ["Box", "Crate"], ""), ["\"errors_before\": [\"find_box(Crate)\"]"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------ a request while its tests run
+
+# The program has a test that waits for a file. So an edit of `ROUND` stays between the write of its program and the move of the branch until this test makes the file.
+const RULE_WAITING_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const ROUND = 1
+
+    function has_file(path::String)
+        return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+    end
+
+    function test_wait()
+        declares(outside_effect)
+        while !has_file("GO_FILE")
+            ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
+        end
+        return ROUND > 0
+    end
+
+    function get_one()
+        return 1
+    end
+
+    function use_one()
+        return get_one() + 1
+    end
+
+    function test_one()
+        return use_one() == 2
+    end
+    """
+
+function get_go_file(server::TestServer)::String
+    return combine_texts([server.folder, "/go"])
+end
+
+# Give the branch `main` the program that waits, and the setting `no-worse`.
+function prepare_waiting(server::TestServer)
+    write_file(get_go_file(server), "")
+    accept_change(server, "main", "set", String[], replace_text(RULE_WAITING_PROGRAM, "GO_FILE", get_go_file(server)))
+    set_rule(server, "main", "no-worse")
+end
+
+function start_waiting_server()::TestServer
+    server = start_test_server()
+    prepare_waiting(server)
+    return server
+end
+
+function find_main_program(server::TestServer)::Int
+    return count_in_store(server, "SELECT program FROM branches WHERE name = 'main'")
+end
+
+# The text for an edit with which the test waits.
+function make_round(round::Int)::String
+    return combine_texts(["const ROUND = ", make_number_text(round), "\n"])
+end
+
+# Start an edit of a branch that waits in its tests, and return it when its program is a candidate.
+function start_waiting_edit(server::TestServer, branch::String, input::String)::StartedProgram
+    delete_file(get_go_file(server))
+    program = count_in_store(server, combine_texts(["SELECT program FROM branches WHERE name = '", branch, "'"]))
+    started = start_edit(server, branch, program, input)
+    wait_for_candidate(server)
+    return started
+end
+
+function wait_for_candidate(server::TestServer)
+    while count_candidates(server) != 1
+        wait_shortly()
+    end
+end
+
+# Whether a process below another one waits for the lock of a file.
+function has_process_at_lock(process::Int)::Bool
+    for child in list_children(process)
+        if has_text_part(read_process_file(child, "wchan"), "lock") || has_process_at_lock(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Wait until a request read its program and waits for another one that has the lock of the branch.
+function wait_for_request_at_lock(server::TestServer)
+    while !has_process_at_lock(server.process)
+        wait_shortly()
+    end
+end
+
+# Let the tests that wait go on.
+function end_waiting(server::TestServer)
+    write_file(get_go_file(server), "")
+end
+
+# The answer of an edit, which the setting can refuse.
+function finish_any_edit(started::StartedProgram)::Answer
+    text = read_to_end(started.output)
+    close_file(started.output)
+    code = wait_for_process(started.process)
+    return Answer(code == 0, combine_texts([text, read_memory_file(started.errors)]))
+end
+
+# The others see the program before, the second edit waits for the first one, and `collect` keeps the candidate.
+function test_other_requests_while_tests_run()
+    declares(outside_effect)
+    server = start_waiting_server()
+    text = ask_server(server, ["show", "main"])
+    branches = ask_server(server, ["branches"])
+    program = find_main_program(server)
+    first = start_waiting_edit(server, "main", combine_texts([make_round(2), "const A = 1"]))
+    second = start_edit(server, "main", program, "const B = 1")
+    wait_for_request_at_lock(server)
+    check_text(ask_server(server, ["show", "main"]), text)
+    check_text(ask_server(server, ["branches"]), branches)
+    ask_good(server, ["collect"], "")
+    check_text(make_number_text(count_candidates(server)), "1")
+    check_text(ask_server(server, ["show", "main"]), text)
+    end_waiting(server)
+    finish_edit(first)
+    finish_edit(second)
+    check_parts(ask_server(server, ["show", "main"]), ["const A = 1", "const B = 1", "const ROUND = 2"])
+    check_text(make_number_text(count_candidates(server)), "0")
+    end_test_server(server)
+    return true
+end
+
+# An edit brings an old text back. It read its program, and then waits for an edit that is refused. A `collect` between the two deletes what the store had of the old text.
+function test_old_text_after_refused_edit()
+    declares(outside_effect)
+    server = start_waiting_server()
+    accept_change(server, "main", "set", String[], "function get_one()\n    return 1.0\nend")
+    program = find_main_program(server)
+    first = start_waiting_edit(server, "main", combine_texts([make_round(2), "function test_bad()\n    return false\nend"]))
+    late = start_edit(server, "main", program, "function get_one()\n    return 1\nend")
+    wait_for_request_at_lock(server)
+    ask_good(server, ["collect"], "")
+    end_waiting(server)
+    answer = finish_any_edit(first)
+    if answer.is_good
+        error(combine_texts(["the edit was not refused: ", answer.text]))
+    end
+    check_parts(finish_edit(late), ["\"callers\": [\"use_one()\"]", "\"tests\": {\"passed\": 2,"])
+    query = "SELECT COUNT(*) FROM states WHERE record != 0 AND ABS(record) NOT IN (SELECT number FROM records)"
+    check_text(make_number_text(count_in_store(server, query)), "0")
+    end_test_server(server)
+    return true
+end
+
+# A `collect` beside a merge, whose program no holder has, deletes the first program of the line. Git still gets the whole program.
+function test_collect_while_merge_runs_tests()
+    declares(outside_effect)
+    folder_server = make_test_server()
+    repository = make_repository(folder_server)
+    server = start_server_process(folder_server, make_memory_file())
+    prepare_waiting(server)
+    for index in 1:3
+        accept_change(server, "main", "set", String[], combine_texts(["const B", make_number_text(index), " = 1"]))
+    end
+    ask_good(server, ["branch", "agent", "main"], "")
+    follow_main(server, repository)
+    for index in 1:3
+        accept_change(server, "agent", "set", String[], combine_texts(["const C", make_number_text(index), " = 1"]))
+    end
+    accept_change(server, "agent", "set", String[], make_round(2))
+    # The result of the last edit holds for the program of the merge too, so the merge changes one more definition that the test reads.
+    accept_change(server, "main", "set", String[], "function get_one()\n    return 3 - 2\nend")
+    delete_file(get_go_file(server))
+    merge = start_program(make_command(server, ["merge", "agent", "main"]))
+    close_file(merge.input)
+    wait_for_candidate(server)
+    ask_good(server, ["collect"], "")
+    end_waiting(server)
+    check_parts(finish_edit(merge), ["\"tests\": {\"passed\": 2,"])
+    check_newest_files(server, repository, "saved")
+    end_test_server(server)
+    return true
+end
+
+# The branch goes away while the tests of its new program run.
+function test_deleted_branch_while_tests_run()
+    declares(outside_effect)
+    server = start_waiting_server()
+    ask_good(server, ["branch", "agent", "main"], "")
+    set_rule(server, "agent", "all-pass")
+    edit = start_waiting_edit(server, "agent", make_round(2))
+    ask_good(server, ["delete-branch", "agent"], "")
+    end_waiting(server)
+    check_refusal(finish_any_edit(edit), "the branch agent went away while the tests of its new program ran")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM kept")), "0")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM branch_settings")), "1")
+    end_test_server(server)
+    return true
+end
+
+# The setting comes while a request is on its way: this test writes it in a transaction for which the request waits.
+function test_setting_while_edit_is_on_its_way()
+    declares(outside_effect)
+    server = start_test_server()
+    accept_change(server, "main", "set", String[], "const A = 1")
+    known = Int[]
+    add_sleeping_processes!(known, server.process)
+    store = open_test_store(server)
+    start_writing!(store)
+    run_commands!(store.database, "INSERT INTO branch_settings SELECT number, 'tests', 'all-pass' FROM branches WHERE name = 'main'")
+    edit = start_edit(server, "main", 2, "function test_late()\n    return false\nend")
+    wait_for_sleeping_process(server.process, known)
+    end_writing!(store)
+    disconnect_store!(store)
+    check_parts(finish_any_edit(edit).text, ["\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_late()\"]"])
+    end_test_server(server)
+    return true
+end
+
+# The server stops while the tests run. The branch has the program before, and the next request that moves it deletes the candidate.
+function test_server_that_stops_while_tests_run()
+    declares(outside_effect)
+    server = start_waiting_server()
+    text = ask_server(server, ["show", "main"])
+    lost = start_waiting_edit(server, "main", combine_texts([make_round(2), "const LOST = 1"]))
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(server.process), Int32(9))
+    wait_for_process(server.process)
+    if finish_any_edit(lost).is_good
+        error("the edit has a good answer without a server")
+    end
+    check_text(make_number_text(count_candidates(server)), "1")
+    end_waiting(server)
+    next = start_server_process(server, make_memory_file())
+    check_text(ask_server(next, ["show", "main"]), text)
+    accept_change(next, "main", "set", String[], "const NEXT = 1")
+    check_text(make_number_text(count_candidates(next)), "0")
+    answer = ask_server(next, ["show", "main"])
+    check_parts(answer, ["const NEXT = 1"])
+    end_test_server(next)
+    return !has_text_part(answer, "LOST")
+end
+
+# A test has a kept result that says it passed, and it does not pass now, also not in the program before. So the edit is not the reason, and it is good. The new result takes the place
+# of the kept one, although other functions ran.
+function test_kept_result_that_is_old()
+    declares(outside_effect)
+    server = make_test_server()
+    flag = combine_texts([server.folder, "/flag"])
+    write_file(flag, "")
+    accept_change(server, "main", "set", String[], replace_text("""
+        const LIBC = "libc.so.6"
+        const LIBC_euidaccess_is_pure = true
+
+        function has_flag(path::String)
+            return ccall((:euidaccess, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+        end
+
+        function test_flag()
+            if has_flag("FLAG_FILE")
+                return true
+            end
+            return count_flags(3) == 1
+        end
+
+        function count_flags(limit::Int)
+            total = 0
+            for index in 1:limit
+                total = total + rem(index * 7, 5)
+            end
+            return total
+        end
+        """, "FLAG_FILE", flag))
+    check_parts(set_rule(server, "main", "no-worse"), ["no-worse"])
+    ask_good(server, ["branch", "before", "main"], "")
+    delete_file(flag)
+    answer = accept_change(server, "main", "set", String[], "function has_flag(path::String)\n    return Int32(0) == ccall((:euidaccess, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))\nend")
+    check_parts(answer, ["\"failed_before\": [\"test_flag()\"]"])
+    query = "SELECT COUNT(*) FROM (SELECT test FROM runs JOIN results ON run = number GROUP BY test HAVING COUNT(DISTINCT outcome) > 1)"
+    check_text(make_number_text(count_in_store(server, query)), "0")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------ the answers after a write that failed
+
+# Each number of a struct gives all functions another type, so the new answer about `make_box` is in the records of all of them. The write stores its text one time and keeps its
+# number, and this number must end with the write.
+function make_box_program(value::Int, size::Int)::String
+    box = combine_texts(["Box", make_number_text(value)])
+    parts = [combine_texts(["struct ", box, "\n    size::Int\nend\n\nfunction make_box(size::Int)\n    return ", box, "(size)\nend\n\n"])]
+    for index in 1:30
+        number = make_number_text(index)
+        push!(parts, combine_texts(["function work_", number, "(size::Int)\n    return make_box(size + ", number, ")\nend\n\n"]))
+    end
+    push!(parts, combine_texts(["function test_works()\n    return work_1(1).size == ", make_number_text(size), "\nend\n"]))
+    return combine_texts(parts)
+end
+
+function edit_boxes(server::TestServer, value::Int, size::Int)::Answer
+    return change_branch(server, "main", "set", ["main.gl", "--whole"], make_box_program(value, size))
+end
+
+# Check that each answer in the store names a text that the store has.
+function check_answer_texts(server::TestServer)
+    for query in ["SELECT answer FROM states", "SELECT answer FROM records", "SELECT first_answer FROM records"]
+        lost = count_in_store(server, combine_texts(["SELECT COUNT(*) FROM (", query, " EXCEPT SELECT number FROM texts EXCEPT SELECT 0)"]))
+        check_text(combine_texts([query, ": ", make_number_text(lost)]), combine_texts([query, ": 0"]))
+    end
+end
+
+# The query that gives the newest answer of each question about the program of the branch `main` of a store, by the text of its name and its kind.
+function make_answer_query(store::String)::String
+    return replace_text("""
+        WITH RECURSIVE line (number) AS (SELECT MAX(checks.number) FROM STORE.checks JOIN STORE.branches USING (program) WHERE name = 'main'
+            UNION ALL SELECT parent FROM STORE.checks JOIN line USING (number) WHERE parent != 0)
+        SELECT names.text AS name, question % 64 AS kind, (SELECT text FROM STORE.texts WHERE number = states.answer) AS answer, MAX(check_number) FROM STORE.states AS states
+            JOIN STORE.texts AS names ON names.number = question / 64 WHERE check_number IN (SELECT number FROM line) GROUP BY question
+        """, "STORE", store)
+end
+
+# Compare the answers of the store with those of a new store that gets the program from git. A check asks only the questions that it needs, so each store can have answers that the
+# other one does not have.
+function check_answers_of_new_store(server::TestServer)
+    check_answer_texts(server)
+    ask_good(server, ["test", "main"], "")
+    make_repository(server)
+    files = save_branch(server, "main", "files")
+    run_git(files, ["init", "-q"])
+    commit_all(files)
+    other = make_test_server()
+    ask_good(other, ["load", files, "main"], "")
+    ask_good(other, ["test", "main"], "")
+    database = open_database(STORE_FILE)
+    run_commands!(database, combine_texts(["ATTACH '", server.folder, "/", STORE_FILE, "' AS old"]))
+    both = combine_texts([" FROM (", make_answer_query("main"), ") AS new JOIN (", make_answer_query("old"), ") AS old USING (name, kind)"])
+    count = read_first_number(database, combine_texts(["SELECT COUNT(*)", both]))
+    wrong = read_first_number(database, combine_texts(["SELECT COUNT(*)", both, " WHERE new.answer IS NOT old.answer"]))
+    close_database(database)
+    end_test_server(other)
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), server.folder)
+    if count < 200 || wrong > 0
+        error(combine_texts([make_number_text(wrong), " of ", make_number_text(count), " answers are not those of a new store"]))
+    end
+end
+
+# The second time, `collect` deletes the texts of the refused program before the next write.
+function test_answers_after_refused_edits()
+    declares(outside_effect)
+    server = start_test_server()
+    if !edit_boxes(server, 1, 2).is_good
+        error("the first edit is refused")
+    end
+    set_rule(server, "main", "all-pass")
+    for value in 2:3
+        answer = edit_boxes(server, value, 3)
+        check_parts(answer.text, ["\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_works()\"]"])
+        if value == 3
+            ask_good(server, ["collect"], "")
+        end
+        if !edit_boxes(server, value, 2).is_good
+            error("the good edit is refused")
+        end
+        check_answer_texts(server)
+    end
+    check_answers_of_new_store(server)
+    end_test_server(server)
+    return true
+end
+
+# A write that breaks in its middle leaves nothing, also not in the memory of its holder. The next write has the same new answers.
+function test_answers_after_broken_writes()
+    declares(outside_effect)
+    server = start_test_server()
+    if !edit_boxes(server, 1, 2).is_good
+        error("the first edit is refused")
+    end
+    value = 1
+    for event in ["INSERT ON changes", "INSERT ON states", "INSERT ON records", "UPDATE ON branches"]
+        value = value + 1
+        change_tables(server, combine_texts(["CREATE TRIGGER break_write BEFORE ", event, " BEGIN SELECT RAISE(ABORT, 'the write breaks'); END"]))
+        answer = edit_boxes(server, value, 2)
+        if answer.is_good || !has_text_part(answer.text, "the write breaks")
+            error(combine_texts([event, ": ", answer.text]))
+        end
+        change_tables(server, "DROP TRIGGER break_write")
+        check_answer_texts(server)
+        answer = edit_boxes(server, value, 2)
+        if !answer.is_good
+            error(combine_texts([event, ", and then: ", answer.text]))
+        end
+    end
+    check_answers_of_new_store(server)
+    end_test_server(server)
+    return true
+end
+
+function change_tables(server::TestServer, command::String)
+    database = open_database(combine_texts([server.folder, "/", STORE_FILE]))
+    run_commands!(database, command)
+    close_database(database)
+end
