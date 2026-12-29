@@ -2117,6 +2117,9 @@ end
         "y = @async x -1" => "`@async x -1`: $async_form",
         "if @async h(x) g()\n end" => "`@async h(x) g()`: $async_form", "while x == @async h(x)  !true\n end" => "`@async h(x)  !true`: $async_form",
         "if @async x, x h(x)\n end" => "`@async x, x h(x)`: $async_form", "if @async h(x) if true\n end\n end" => "`@async h(x) if true`: $async_form",
+        # The rest of the line with its block belongs to the refused call, also behind a macro in a macro.
+        "@async h(x) if true\n end" => "`@async h(x) if true`: $async_form", "@async h(x) for z in 1:x\n end" => "`@async h(x) for z in 1:x`: $async_form",
+        "@async @inbounds h(x) if true\n end" => "`@inbounds h(x) if true`: $(Compiler.MARK_FORM)", "@async @foo h(x) -1 if true\n end" => "`@foo h(x) -1 if true`: $(Compiler.MACRO_SIGN_FORM)",
         "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)",
         "y = Threads.@spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)", "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
@@ -2139,7 +2142,7 @@ end
         "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = wait" => "wait is a function of the language, which is no value; write a closure that calls it, such as `value -> wait(value)`")
         @test (body, find_messages(body)) == (body, [message])
     end
-    for body in ("y = @async g()", "@async begin\n g()\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
+    for body in ("y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
                  "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "Base._wait2(x, Task(g))", "Base._wait2(0.5, Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end
