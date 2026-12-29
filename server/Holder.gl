@@ -27,7 +27,7 @@ const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
 const ANSWER_PAUSE = 100                     # the milliseconds that a holder waits for an agent to take more bytes of an answer
 const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
 const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
-const COPY_ROOM = 268435456                  # the written bytes from which a process gives its garbage back before it waits for copies of itself
+const COPY_ROOM = 268435456                  # the bytes of garbage and of free pages from which a process gives them back before it waits for copies of itself
 const SEARCH_LIMIT = 134217728               # the bytes after which the next holder of an edit searches before its first request
 const END_PAUSE = 1000                       # the most milliseconds that it then waits for the end of each process that shares its memory; they end after the answer
 
@@ -245,10 +245,10 @@ function give_garbage_back()
     ccall((:give_back_free_memory, RUNTIME), Cvoid, ())
 end
 
-# Do this before a process makes copies of itself and waits for them, when it wrote much memory. Its garbage would stay for the whole wait, and a copy that uses a page of it again
-# would need a page of its own.
+# Do this before a process makes copies of itself and waits for them. Much garbage would stay for the whole wait, and a copy that uses a page of it again would need a page of its own.
+# A small request of a large program has little garbage, so it does no search here.
 function prepare_copies()
-    if get_written_memory() >= COPY_ROOM
+    if ccall((:get_spare_memory, RUNTIME), Int, ()) >= COPY_ROOM
         give_garbage_back()
     end
 end
