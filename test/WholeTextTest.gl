@@ -1,0 +1,603 @@
+# The edits by text: the form of a whole program, `set --whole`, the numbers in a text, and the tests that run after an edit.
+
+const ADVANCE_TEXT = """
+    function advance(state::State)
+        return State(wrap(state.position + state.speed), state.speed)
+    end
+
+    """
+
+const STATE_TEXT = """
+    struct State
+        position::Int
+        speed::Int
+    end
+
+    """
+
+const WRAP_STATE_TEXT = """
+    function wrap(state::State)
+        return wrap(state.position)
+    end
+    """
+
+const MOTION_TEXT = """
+    # How a body moves.
+
+    const LIMIT = 100
+    const STEP = 1
+
+    # Keep a position below the limit.
+    function wrap(position::Int)
+        return position % LIMIT
+    end
+
+    """
+
+# The program of most tests: the groups `motion.gl` and `state.gl`.
+function make_two_groups()::String
+    return combine_texts(["# group motion.gl\n", MOTION_TEXT, ADVANCE_TEXT, "# group state.gl\n\n", STATE_TEXT, WRAP_STATE_TEXT])
+end
+
+function make_server_with_two_groups()::TestServer
+    server = make_test_server()
+    set_main(server, make_two_groups())
+    return server
+end
+
+# The text that `show` gives for the branch `main` and some words, without the line about the program.
+function show_main(server::TestServer, words::Vector{String})::String
+    all_words = ["show", "main"]
+    for word in words
+        push!(all_words, word)
+    end
+    text = ask_server(server, all_words)
+    if !starts_with(text, "# program ")
+        return text
+    end
+    return get_text_part(text, find_text_place(text, "\n\n", 1) + 2, ncodeunits(text))
+end
+
+# What an edit changed, in the order of the texts: the kind and the slot of each change, without the numbers of the things. An answer without changes is returned as it is.
+function list_changes(answer::String)::String
+    start = "{\"slot\": \""
+    kind_start = "\", \"change\": \""
+    if !has_text_part(answer, "\"changes\": [")
+        return hide_numbers(answer)
+    end
+    changes = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        slot = read_value_text(answer, place + ncodeunits(start))
+        place = place + ncodeunits(start) + ncodeunits(slot)
+        if has_text_at(answer, place, kind_start)
+            push!(changes, combine_texts([read_value_text(answer, place + ncodeunits(kind_start)), " ", hide_numbers(slot)]))
+        end
+        place = find_text_place(answer, start, place)
+    end
+    sort_texts!(changes)
+    return join_texts(changes, ", ")
+end
+
+# The changes of an edit that gives a whole program, or a whole group.
+function set_whole_program(server::TestServer, text::String)::String
+    return list_changes(change_main(server, "set", ["--whole"], text))
+end
+
+function set_whole_group(server::TestServer, group::String, text::String)::String
+    return list_changes(change_main(server, "set", [group, "--whole"], text))
+end
+
+# The name of a thing with its small number, such as `wrap₄`, from the first line of the program that holds a text.
+function find_name_after(server::TestServer, line_start::String, name::String)::String
+    text = show_main(server, ["--numbers"])
+    place = find_text_place(text, combine_texts([line_start, name]), 1)
+    return find_numbered_name(get_text_part(text, place, ncodeunits(text)), name)
+end
+
+function test_form_of_whole_program()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    check_text(show_main(server, String[]), make_two_groups())
+    check_parts(ask_server(server, ["show", "main"]), ["# program 2, groups: motion.gl, state.gl\n\n# group motion.gl\n# How a body moves.\n\nconst LIMIT"])
+    # The text of one group has no line for the group.
+    check_text(show_main(server, ["state.gl"]), combine_texts([STATE_TEXT, WRAP_STATE_TEXT]))
+    # An empty group, one with only a comment, and a comment with a line that is like the one of a group.
+    set_main(server, "# group a.gl\n# group b.gl\n# group c.gl\n# Only a note.\n# group d.gl\n\n# group e.gl\nconst E = 1")
+    check_text(show_main(server, String[]), combine_texts(["# group a.gl\n# group b.gl\n# group c.gl\n# Only a note.\n# group d.gl\n\n# group e.gl\n\nconst E = 1\n\n", make_two_groups()]))
+    changes = set_whole_program(server, show_main(server, String[]))
+    end_test_server(server)
+    return check_text(changes, "")
+end
+
+function test_two_groups_with_one_name()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    set_main(server, "# group e.gl\nconst E = 1")
+    change_main(server, "rename", ["e.gl", "motion.gl"], "")
+    shown = show_main(server, String[])
+    check_text(set_whole_program(server, shown), "")
+    # Both groups show their numbers. The one with the comment is the older one.
+    check_parts(hide_numbers(shown), ["# group motionₙ.gl\n\nconst E = 1\n", "# group motionₙ.gl\n# How a body moves.\n"])
+    comment = find_text_place(shown, "# How", 1)
+    place = 1
+    for first in 1:comment
+        if has_text_at(shown, first, "# group motion")
+            place = first
+        end
+    end
+    group = combine_texts([find_numbered_name(get_text_part(shown, place, comment), "motion"), ".gl"])
+    check_text(list_changes(change_main(server, "set", [group], "const F = 1")), "added F")
+    check_text(list_changes(change_main(server, "move", ["E", group], "")), "moved E")
+    refused = list_changes(change_main(server, "set", ["motion.gl"], "const G = 1"))
+    end_test_server(server)
+    return check_parts(refused, ["{\"error\": \"more than one thing has the name motion.gl: motionₙ.gl, motionₙ.gl; "])
+end
+
+# Give a text in both forms, and check that it changes nothing.
+function check_same_program(server::TestServer, text::String)
+    check_text(list_changes(set_main(server, text)), "")
+    check_text(set_whole_program(server, text), "")
+end
+
+# Give a text in both forms, and check that both get the same refusal.
+function check_refused_program(server::TestServer, text::String, reason::String)
+    check_refusal(change_branch(server, "main", "set", String[], text), reason)
+    check_refusal(change_branch(server, "main", "set", ["--whole"], text), reason)
+end
+
+# Windows ends a line with two bytes, and an editor can leave a tab at the end of a line.
+function test_line_of_group_of_other_editor()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    text = make_two_groups()
+    check_same_program(server, replace_text(text, "\n", "\r\n"))
+    check_same_program(server, replace_text(text, ".gl\n", ".gl\t\n"))
+    check_same_program(server, replace_text(text, ".gl\n", ".gl \r\n"))
+    check_text(show_main(server, String[]), text)
+    # A group with only a comment, and one with nothing.
+    set_main(server, "# group a.gl\r\n# Only a note.\r\n\r\n# group b.gl\r\n\r\n")
+    check_text(show_main(server, String[]), combine_texts(["# group a.gl\n# Only a note.\n\n# group b.gl\n\n", text]))
+    # Directly above a definition, the line is a comment.
+    change_main(server, "set", ["b.gl"], "# group theory\nconst ORDER = 2")
+    set_main(server, "# group theory needs it.\nconst ORDER = 3")
+    shown = show_main(server, ["b.gl"])
+    end_test_server(server)
+    return check_text(shown, "# group theory needs it.\nconst ORDER = 3\n")
+end
+
+function test_wrong_line_of_group()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    for text in ["# group motion\n\nconst A = 1", "# group motion\n", "# group motion\n# How a body moves.\n\nconst A = 1"]
+        check_refused_program(server, text, "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`")
+    end
+    # A right line with a space in front of it.
+    text = "# group c.gl\n\nfunction get_count()\n    return 3\nend\n"
+    for start in [" ", "\t", "\n ", "\r\n  "]
+        check_refused_program(server, combine_texts([start, text]), "the line `# group c.gl` has a space in front of it; write it at the start of the line")
+    end
+    check_refused_program(server, "    # group c.gl\n\n    function get_count()\n        return 3\n    end\n",
+                          "the line `# group c.gl` has a space in front of it; write it at the start of the line")
+    shown = show_main(server, String[])
+    end_test_server(server)
+    return check_text(shown, make_two_groups())
+end
+
+function test_numbers_of_things()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    text = show_main(server, ["--numbers"])
+    limit = find_numbered_name(text, "LIMIT")
+    state = find_numbered_name(text, "State")
+    speed = find_numbered_name(text, "speed")
+    wrap = find_numbered_name(text, "wrap")
+    # A use needs no number.
+    check_parts(text, [combine_texts(["const ", limit, " = 100"]), combine_texts(["struct ", state, "\n"]), combine_texts(["    ", speed, "::Int\n"]),
+                       combine_texts(["function ", wrap, "(position::Int)\n    return position % LIMIT\n"])])
+    check_parts(show_main(server, ["wrap(Int)", "--numbers"]), [combine_texts(["function ", wrap, "(position::Int)"])])
+    check_parts(show_main(server, ["--numbers", "state.gl"]), [combine_texts(["struct ", state, "\n"])])
+    check_parts(show_main(server, ["State", "LIMIT", "--numbers"]), [combine_texts(["struct ", state, "\\n    position"])])
+    check_text(set_whole_program(server, text), "")
+    # With its number, a thing with another name in the text is the same thing. Its uses in the text can have the new name only.
+    renamed = replace_text(replace_text(text, "LIMIT", "BOUND"), "speed", "velocity")
+    check_text(set_whole_program(server, renamed), "renamed BOUND, renamed State.velocity")
+    # Without the number, it is another thing.
+    changes = set_whole_program(server, replace_text(show_main(server, String[]), "BOUND", "LIMIT"))
+    end_test_server(server)
+    return check_text(changes, "added LIMIT, changed wrap(Int), removed BOUND")
+end
+
+function test_text_is_whole_program()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    text = make_two_groups()
+    without = replace_text(text, ADVANCE_TEXT, "")
+    # What is not in the text goes away, and what has another place moves.
+    check_text(set_whole_program(server, without), "removed advance(State)")
+    check_text(show_main(server, String[]), without)
+    check_text(set_whole_program(server, text), "added advance(State)")
+    check_text(show_main(server, String[]), text)
+    moved = combine_texts([without, "\n", get_text_part(ADVANCE_TEXT, 1, ncodeunits(ADVANCE_TEXT) - 1)])
+    check_text(set_whole_program(server, moved), "moved advance(State)")
+    check_text(show_main(server, String[]), moved)
+    check_text(set_whole_program(server, text), "moved advance(State)")
+    # One of two constants that change their places moves.
+    changes = set_whole_program(server, replace_text(text, "const LIMIT = 100\nconst STEP = 1\n", "const STEP = 1\nconst LIMIT = 100\n"))
+    check_parts(show_main(server, String[]), ["const STEP = 1\nconst LIMIT = 100\n"])
+    back = set_whole_program(server, text)
+    shown = show_main(server, String[])
+    end_test_server(server)
+    return (changes == "moved LIMIT" || changes == "moved STEP") && (back == "moved LIMIT" || back == "moved STEP") && check_text(shown, text)
+end
+
+function test_whole_program_keeps_things()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    text = make_two_groups()
+    # A new body keeps the thing, with its number.
+    wrap = find_name_after(server, "function ", "wrap")
+    text = replace_text(text, "position % LIMIT", "position % LIMIT + STEP")
+    check_text(set_whole_program(server, text), "changed wrap(Int)")
+    check_text(find_name_after(server, "function ", "wrap"), wrap)
+    # The comment of a group, and a group that is not in the text.
+    text = replace_text(text, "# How a body moves.\n", "# Motion.\n")
+    check_text(set_whole_program(server, text), "changed motion.gl")
+    text = replace_text(text, "# Motion.\n", "")
+    check_text(set_whole_program(server, text), "changed motion.gl")
+    text = combine_texts(["# group one.gl\n\n", replace_text(replace_text(text, "# group motion.gl\n\n", ""), "# group state.gl\n\n", "")])
+    check_text(set_whole_program(server, text),
+               "added one.gl, moved LIMIT, moved STEP, moved State, moved advance(State), moved wrap(Int), moved wrap(State), removed motion.gl, removed state.gl")
+    # A name can get another kind, because the old thing is not in the text.
+    text = replace_text(text, STATE_TEXT, "const State = 1\n\n")
+    changes = set_whole_program(server, text)
+    shown = show_main(server, String[])
+    end_test_server(server)
+    return check_parts(changes, ["added State", "removed State"]) && check_parts(shown, ["const State = 1"])
+end
+
+const STATE_METHOD = "\nfunction State(position::Int)\n    return State(position, 1)\nend\n"
+
+function test_struct_goes_and_its_method_stays()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    # The method stands in another group than its struct.
+    text = replace_text(make_two_groups(), "\n# group state.gl", combine_texts([STATE_METHOD, "\n# group state.gl"]))
+    check_text(set_whole_program(server, text), "added State(Int)")
+    check_text(show_main(server, String[]), text)
+    check_text(set_whole_program(server, text), "")
+    check_text(set_whole_group(server, "motion.gl", show_main(server, ["motion.gl"])), "")
+    # Without the struct, the method belongs to a function: the thing of the struct, with its number.
+    state = find_name_after(server, "struct ", "State")
+    without = replace_text(text, STATE_TEXT, "")
+    check_parts(set_whole_program(server, without), ["changed State"])
+    check_text(show_main(server, String[]), without)
+    check_text(find_name_after(server, "function ", "State"), state)
+    # The text with the numbers gives the same.
+    changes = set_whole_program(server, show_main(server, ["--numbers"]))
+    end_test_server(server)
+    return check_text(changes, "")
+end
+
+# The number of a method says which struct it belongs to when two structs have one name.
+function test_method_of_two_structs_with_one_name()
+    declares(outside_effect)
+    server = make_test_server()
+    start = "# group main.gl\n\n"
+    row = "struct Row\n    a::Int\nend\n\n"
+    text = combine_texts([start, row, "function Row(a::Int, b::Int)\n    return 1\nend\n\nstruct Other\n    b::Int\nend\n"])
+    set_whole_program(server, text)
+    first = find_name_after(server, "struct ", "Row")
+    # A struct without its number, beside its method with a number, is the same struct.
+    numbered = show_main(server, ["--numbers"])
+    check_text(set_whole_program(server, replace_text(numbered, combine_texts(["struct ", first]), "struct Row")), "")
+    change_main(server, "rename", ["Other", "Row"], "")
+    numbered = show_main(server, ["--numbers"])
+    check_text(find_name_after(server, "function ", "Row"), first)
+    field = find_numbered_name(numbered, "a")
+    second = find_numbered_name(replace_text(numbered, first, "Row"), "Row")
+    set_whole_program(server, replace_text(numbered, combine_texts(["struct ", first, "\n    ", field, "::Int\nend\n\n"]), ""))
+    check_text(find_name_after(server, "struct ", "Row"), second)
+    kept = find_name_after(server, "function ", "Row")
+    end_test_server(server)
+    return first != second && check_text(kept, first)
+end
+
+# The text of one group leaves the struct out, and methods of it stay in other groups. Nothing uses the struct, so only its methods have its name.
+function test_group_without_struct_of_methods()
+    declares(outside_effect)
+    server = make_test_server()
+    rest = "# group more.gl\n\nconst B = 1\n\nfunction Row(a::Bool)\n    return 1\nend\n\n# group others.gl\n\nfunction Row(a::String)\n    return 2\nend\n"
+    text = combine_texts(["# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n", rest])
+    set_whole_program(server, text)
+    row = find_name_after(server, "struct ", "Row")
+    check_text(set_whole_group(server, "first.gl", "const A = 1"), "changed Row")
+    check_text(show_main(server, String[]), combine_texts(["# group first.gl\n\nconst A = 1\n\n", rest]))
+    check_text(find_name_after(server, "function ", "Row"), row)
+    check_text(set_whole_program(server, show_main(server, String[])), "")
+    check_text(set_whole_program(server, show_main(server, ["--numbers"])), "")
+    # A name keeps its kind in an edit, so the struct comes back only in a text that has its methods too.
+    check_parts(set_whole_group(server, "first.gl", combine_texts(["struct ", row, "\n    a::Int\nend"])), ["is a function, and the text has a struct with this name"])
+    check_parts(set_whole_program(server, text), ["added Row"])
+    check_text(show_main(server, String[]), text)
+    # Without the last method, the function goes away.
+    set_whole_group(server, "first.gl", "const A = 1")
+    set_whole_group(server, "more.gl", "const B = 1")
+    set_whole_group(server, "others.gl", "const C = 1")
+    refused = ask_server(server, ["show", "main", "Row"])
+    end_test_server(server)
+    return check_parts(refused, ["\"error\": ", "Row"])
+end
+
+# A method that makes the value with `new` stands inside its struct, and a whole text without it deletes it.
+function test_method_inside_struct_in_whole_group()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    state = combine_texts([STATE_TEXT, WRAP_STATE_TEXT])
+    inner = replace_text(state, "    speed::Int\nend", "    speed::Int\n\n    function State(position::Int, speed::Int, fast::Bool)\n        return new(position, speed)\n    end\nend")
+    check_text(set_whole_group(server, "state.gl", inner), "added State(Int, Int, Bool)")
+    check_text(show_main(server, ["state.gl"]), inner)
+    check_text(set_whole_group(server, "state.gl", inner), "")
+    check_text(set_whole_program(server, show_main(server, String[])), "")
+    check_text(set_whole_group(server, "state.gl", state), "removed State(Int, Int, Bool)")
+    shown = show_main(server, ["state.gl"])
+    end_test_server(server)
+    return check_text(shown, state)
+end
+
+function test_text_is_whole_group()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    state = combine_texts([STATE_TEXT, WRAP_STATE_TEXT])
+    check_text(set_whole_group(server, "state.gl", state), "")
+    check_text(set_whole_group(server, "state.gl", combine_texts(["# group state.gl\n\n", state])), "")
+    # Only the method of this group goes away. The function stays, because another group has a method of it.
+    check_text(set_whole_group(server, "state.gl", STATE_TEXT), "removed wrap(State)")
+    check_parts(show_main(server, String[]), [combine_texts(["# group motion.gl\n", MOTION_TEXT, ADVANCE_TEXT])])
+    # A definition of another group moves here.
+    check_text(set_whole_group(server, "state.gl", combine_texts([STATE_TEXT, "const STEP = 1\n"])), "moved STEP")
+    check_text(show_main(server, ["motion.gl"]), combine_texts([replace_text(MOTION_TEXT, "const STEP = 1\n", ""), get_text_part(ADVANCE_TEXT, 1, ncodeunits(ADVANCE_TEXT) - 1)]))
+    # An empty text is a mistake, and a text with only the line of the group is none.
+    check_text(set_whole_group(server, "state.gl", ""), "{\"errors\": [{\"line\": 1, \"message\": \"the text holds no definition\"}]}\n")
+    check_text(set_whole_group(server, "state.gl", "# group state.gl\n"), "removed STEP, removed Stateₙ")
+    check_parts(show_main(server, String[]), ["end\n\n# group state.gl\n"])
+    # A group that is new.
+    changes = set_whole_group(server, "new.gl", "const NEW = 1")
+    end_test_server(server)
+    return check_text(changes, "added NEW, added new.gl")
+end
+
+const SOLVE_METHOD = "function solve(x::Int)\n    return x\nend\n"
+
+function test_line_of_function()
+    declares(outside_effect)
+    server = make_test_server()
+    # A function without a method is only a line.
+    set_whole_program(server, "# group one.gl\n\nfunction solve end\n")
+    check_text(show_main(server, String[]), "# group one.gl\n\nfunction solve end\n")
+    check_text(set_whole_program(server, "# group one.gl\n\nconst A = 1\n"), "added A, removed solve")
+    # The line goes before the first method that the text gives, also when it was in another group.
+    set_whole_program(server, "# group one.gl\nconst A = 1\n# group two.gl\nfunction solve end\nconst B = 1")
+    check_text(set_whole_group(server, "one.gl", combine_texts(["const A = 1\n\n", SOLVE_METHOD])), "added solve(Int), moved solve")
+    check_text(show_main(server, String[]), combine_texts(["# group one.gl\n\nconst A = 1\n\n", SOLVE_METHOD, "\n# group two.gl\n\nconst B = 1\n"]))
+    set_whole_program(server, "# group one.gl\nfunction solve end\nconst A = 1")
+    check_text(set_whole_program(server, combine_texts(["# group one.gl\n\nconst A = 1\n\n", SOLVE_METHOD])), "added solve(Int), moved A")
+    # The function goes with its last method, when no text shows its line.
+    set_whole_program(server, "# group one.gl\nconst A = 1\n# group two.gl\nfunction solve end")
+    change_main(server, "set", ["one.gl"], SOLVE_METHOD)
+    check_text(set_whole_group(server, "one.gl", "const A = 1"), "removed solve(Int)")
+    check_text(show_main(server, String[]), "# group one.gl\n\nconst A = 1\n\n# group two.gl\n")
+    # A comment shows it.
+    set_whole_program(server, "# group one.gl\nconst A = 1\n# group two.gl\n# For each number.\nfunction solve end")
+    change_main(server, "set", ["one.gl"], SOLVE_METHOD)
+    check_text(set_whole_group(server, "one.gl", "const A = 1"), "removed solve(Int)")
+    shown = show_main(server, String[])
+    end_test_server(server)
+    return check_text(shown, "# group one.gl\n\nconst A = 1\n\n# group two.gl\n\n# For each number.\nfunction solve end\n")
+end
+
+# A set of restrictions shows the line of a function too. A whole text without the line takes the set away, and a new method does not.
+function test_line_of_function_with_set()
+    declares(outside_effect)
+    server = make_test_server()
+    set_whole_program(server, "# group one.gl\nconst A = 1\n# group two.gl\nkeeps(solve, ends)")
+    change_main(server, "set", ["one.gl"], SOLVE_METHOD)
+    check_text(show_main(server, String[]), combine_texts(["# group one.gl\n\nconst A = 1\n\n", SOLVE_METHOD, "\n# group two.gl\n\nkeeps(solve, ends)\n"]))
+    check_text(set_whole_group(server, "one.gl", "const A = 1"), "removed solve(Int)")
+    check_text(show_main(server, String[]), "# group one.gl\n\nconst A = 1\n\n# group two.gl\n\nkeeps(solve, ends)\n")
+    with_set = combine_texts(["# group one.gl\n\nkeeps(solve, ends)\n\n", SOLVE_METHOD])
+    check_parts(set_whole_program(server, with_set), ["moved solve"])
+    check_text(show_main(server, String[]), with_set)
+    check_text(set_whole_program(server, with_set), "")
+    check_text(set_whole_program(server, replace_text(with_set, "ends", "reads_only")), "changed solve")
+    without_set = combine_texts(["# group one.gl\n\n", SOLVE_METHOD])
+    check_text(set_whole_program(server, without_set), "changed solve")
+    check_text(show_main(server, String[]), without_set)
+    # The line with a set in a text of one group is about its own function, and not about each function with this set.
+    set_whole_program(server, "# group one.gl\nconst A = 1\n# group two.gl\nkeeps(walk, ends)")
+    check_text(set_whole_group(server, "one.gl", "const A = 1\nkeeps(solve, ends)"), "added solve")
+    shown = show_main(server, String[])
+    end_test_server(server)
+    return check_text(shown, "# group one.gl\n\nconst A = 1\n\nkeeps(solve, ends)\n\n# group two.gl\n\nkeeps(walk, ends)\n")
+end
+
+# The number in the line of a function says which function it is, as in the line without a set. The old name is then a new function.
+function test_number_in_line_of_function()
+    declares(outside_effect)
+    server = make_test_server()
+    set_whole_program(server, "# group one.gl\n\nfunction solve end\n")
+    solve = find_name_after(server, "function ", "solve")
+    run = replace_text(solve, "solve", "run")
+    for line in [combine_texts(["function ", run, " end"]), combine_texts(["keeps(", run, ", reads_only)"])]
+        set_whole_program(server, combine_texts(["# group one.gl\n\n", line, "\n\nfunction solve end\n"]))
+        numbered = show_main(server, ["--numbers"])
+        check_text(find_numbered_name(numbered, "run"), run)
+        if find_numbered_name(numbered, "solve") == solve
+            error("the new function has the number of the old one")
+        end
+        set_whole_program(server, combine_texts(["# group one.gl\n\nfunction ", solve, " end\n"]))
+        check_text(find_name_after(server, "function ", "solve"), solve)
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_spaces_and_empty_lines()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    text = make_two_groups()
+    check_text(set_whole_program(server, combine_texts(["\n  \n", replace_text(text, ".gl\n", ".gl  \n")])), "")
+    check_text(set_whole_program(server, combine_texts([text, "\n# group a.gl\n   \n\n# group b.gl\n \n"])), "added a.gl, added b.gl")
+    refused = set_whole_program(server, combine_texts([show_main(server, String[]), "\n# gr"]))
+    end_test_server(server)
+    return check_text(refused, "{\"errors\": [{\"line\": 31, \"message\": \"no definition is below this comment; write a comment above its definition\"}]}\n")
+end
+
+const TOP_LEVEL_FORMS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"
+
+# Without `--whole`, new things go into the group above them, and the others stay where they are.
+function test_lines_of_groups_without_whole()
+    declares(outside_effect)
+    server = make_test_server()
+    ask_server(server, ["branch", "empty", "main"])
+    set_main(server, make_two_groups())
+    changes = list_changes(set_main(server, "const A = 1\n# group state.gl\nconst B = 2\nconst LIMIT = 50\n\n# group new.gl\n# New things.\n\nconst C = 3"))
+    check_text(changes, "added A, added B, added C, added main.gl, added new.gl, changed LIMIT")
+    check_parts(show_main(server, ["state.gl"]), ["const B = 2\n"])
+    check_parts(show_main(server, ["motion.gl"]), ["const LIMIT = 50\n"])
+    check_text(show_main(server, ["new.gl"]), "# New things.\n\nconst C = 3\n")
+    check_text(show_main(server, ["main.gl"]), "const A = 1\n")
+    # The whole text of one program makes the same program in an empty branch.
+    text = show_main(server, String[])
+    change_branch(server, "empty", "set", String[], text)
+    check_parts(ask_server(server, ["show", "empty"]), [text])
+    # The line of an error counts from the start of the text.
+    refused = set_main(server, "const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n")
+    end_test_server(server)
+    return check_text(refused, combine_texts(["{\"errors\": [{\"line\": 6, \"message\": \"`x = 1`: ", TOP_LEVEL_FORMS, "\"}, {\"line\": 9, \"message\": \"`y = 2`: ", TOP_LEVEL_FORMS, "\"}]}\n"]))
+end
+
+const WRAP_METHOD = "function wrap(position::Int)\n    return position\nend\n"
+
+function test_refused_whole_texts()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    needs_line = "the text of a whole program starts each group with a line such as `# group main.gl`"
+    check_refusal(change_branch(server, "main", "set", ["--whole"], WRAP_METHOD), needs_line)
+    check_refusal(change_branch(server, "main", "set", ["--whole"], combine_texts([WRAP_METHOD, "\n# group state.gl\nconst A = 1"])), needs_line)
+    check_text(set_whole_program(server, ""), "{\"errors\": [{\"line\": 1, \"message\": \"the text holds no definition\"}]}\n")
+    other_group = "the request is about the group motion.gl, and the text has a line for the group state.gl"
+    check_refusal(change_branch(server, "main", "set", ["motion.gl"], "# group state.gl\nconst A = 1"), other_group)
+    check_refusal(change_branch(server, "main", "set", ["motion.gl", "--whole"], "# group state.gl\nconst A = 1"), other_group)
+    check_refusal(change_branch(server, "main", "set", String[], "# group a.gl\nconst A = 1\n# group b.gl\nconst B = 1\n# group a.gl\nconst C = 1"), "the text has two parts for the group a.gl")
+    check_text(set_whole_program(server, "# group a.gl\n# One.\n\n# Two.\n"), "{\"errors\": [{\"line\": 4, \"message\": \"no definition is below this comment; write a comment above its definition\"}]}\n")
+    check_text(list_changes(set_main(server, "# group state₉₉₉.gl\nconst A = 1")), "{\"error\": \"the program has no stateₙ.gl\"}\n")
+    check_parts(ask_server(server, ["set", "main", "--from", "2", "a.gl", "b.gl", "--whole"]), ["usage: giulia set "])
+    shown = ask_server(server, ["show", "main"])
+    end_test_server(server)
+    return check_text(shown, combine_texts(["# program 2, groups: motion.gl, state.gl\n\n", make_two_groups()]))
+end
+
+function test_refused_names_in_whole_texts()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    wrap = find_name_after(server, "function ", "wrap")
+    turn = replace_text(wrap, "wrap", "turn")
+    two_names = combine_texts(["# group a.gl\n", replace_text(WRAP_METHOD, "wrap", turn), replace_text(replace_text(WRAP_METHOD, "wrap", wrap), "Int", "Bool")])
+    check_text(set_whole_program(server, two_names), "{\"error\": \"the text gives wrapₙ the name turn too\"}\n")
+    # A new thing can not have the name of one that stays.
+    check_parts(set_whole_program(server, combine_texts(["# group a.gl\nconst wrap = 1\n", replace_text(WRAP_METHOD, "wrap", wrap)])), ["\"more than one thing has the name wrap: wrapₙ, wrapₙ; "])
+    refused = set_whole_group(server, "motion.gl", "const State = 1")
+    end_test_server(server)
+    return check_parts(refused, ["\"more than one thing has the name State: Stateₙ, Stateₙ; "])
+end
+
+# A thing with its number can get a new name while another thing takes the old one, in each order.
+function test_thing_takes_old_name()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "function f()\n return 1\nend")
+    number = find_name_after(server, "function ", "f")
+    first = "function g()\n    return 1\nend\n"
+    second = "function f()\n    return 2\nend\n"
+    numbered = replace_text(first, "g", replace_text(number, "f", "g"))
+    for branch in ["one", "two", "three"]
+        ask_server(server, ["branch", branch, "main"])
+    end
+    change_branch(server, "one", "set", String[], combine_texts([numbered, "\n", second]))
+    check_parts(ask_server(server, ["show", "one"]), [combine_texts(["# group main.gl\n\n", first, "\n", second])])
+    change_branch(server, "two", "set", String[], combine_texts([second, "\n", numbered]))
+    check_parts(ask_server(server, ["show", "two"]), [combine_texts(["# group main.gl\n\n", first, "\n", second])])
+    change_branch(server, "three", "set", ["--whole"], combine_texts(["# group main.gl\n", second, "\n", numbered]))
+    shown = ask_server(server, ["show", "three"])
+    end_test_server(server)
+    return check_parts(shown, [combine_texts(["# group main.gl\n\n", second, "\n", first])])
+end
+
+# The text does not have the new constant, because the agent read the program before it. So it stays.
+function test_whole_text_from_older_program()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    set_main(server, "const NEW = 1")
+    text = replace_text(replace_text(make_two_groups(), "const STEP = 1\n", ""), "= 100", "= 50")
+    answer = send_request(server, ["set", "main", "--from", "2", "--whole"], text).text
+    shown = show_main(server, String[])
+    end_test_server(server)
+    return check_text(list_changes(answer), "changed LIMIT, removed STEP") && check_parts(shown, ["const NEW = 1"])
+end
+
+# The part of an answer with the results of the tests, from the word `tests` on.
+function get_results(answer::String)::String
+    return get_text_part(answer, find_text_place(answer, "\"tests\": ", 1), ncodeunits(answer))
+end
+
+# How many tests pass, how many functions the edit compiled, and how many tests ran.
+function count_results(answer::String)::String
+    results = get_results(answer)
+    return join_texts([make_number_text(read_number_field(results, "passed")), make_number_text(read_number_field(results, "compiled_count")),
+                       make_number_text(read_number_field(results, "ran_count"))], " ")
+end
+
+function test_results_after_edit()
+    declares(outside_effect)
+    server = make_test_server()
+    text = make_example_text()
+    check_text(get_results(set_main(server, text)), "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": [], \"compiled_count\": 7, \"ran_count\": 4}}\n")
+    # A comment compiles nothing and runs nothing.
+    check_text(count_results(set_main(server, replace_text(text, "function wrap(", "# A note.\nfunction wrap("))), "4 0 0")
+    failed = set_main(server, replace_text(text, "< 100", "< 5"))
+    check_parts(get_results(failed), ["{\"passed\": 3, \"problems\": [{\"test\": \"test_advance()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": ["])
+    # `wrap`, and two functions with a copy of it.
+    check_text(count_results(failed), "3 3 3")
+    # The exit code says only whether the edit is in the store.
+    answer = change_branch(server, "main", "set", String[], replace_text(text, "< 100", "< 4"))
+    renamed = change_main(server, "rename", ["wrap", "turn"], "")
+    end_test_server(server)
+    return answer.is_good && !has_text_part(renamed, "\"tests\"")
+end
+
+# The other edits that can change a result have the results too.
+function test_results_after_other_edits()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_example_text())
+    ask_server(server, ["branch", "other", "main"])
+    check_text(count_results(change_main(server, "delete", ["test_wrap"], "")), "3 0 0")
+    deleted = change_main(server, "delete", ["wrap"], "")
+    check_text(count_results(deleted), "1 0 0")
+    check_parts(deleted, ["\"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, "])
+    set_main(server, "function keep(x::Int)\n    return 0 * x\nend")
+    bound = change_main(server, "bind", [find_numbered_name(deleted, "wrap"), "keep"], "")
+    check_text(count_results(bound), "2 4 2")
+    check_parts(bound, ["{\"test\": \"test_advance()\", \"outcome\": \"failed\""])
+    change_branch(server, "other", "set", String[], "function make_state()\n    return State(1, 2)\nend")
+    # `test_second_step` uses the new `make_state` of one branch and the new `advance` of the other one. The other tests have their results from the branches.
+    check_text(count_results(ask_server(server, ["merge", "other", "main"])), "2 1 1")
+    # Nothing is left to merge.
+    check_text(count_results(ask_server(server, ["merge", "other", "main"])), "2 0 0")
+    # The exit code says only whether the edit is in the store.
+    merged = send_request(server, ["merge", "main", "other"], "")
+    tested = send_request(server, ["test", "other"], "")
+    end_test_server(server)
+    return merged.is_good && !tested.is_good
+end

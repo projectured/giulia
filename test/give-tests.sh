@@ -3,7 +3,7 @@
 # do not pass.
 #
 # The server of the store must run, in another terminal or as a job: `./giulia start <store>`. The branch is `server-tests`, `program-tests` or another
-# program of tests, and a list in `test/` names its files. The first call gives all files, which needs about a minute. Each later call gives the files that
+# program of tests, and a list in `test/` names its files. The first call gives all files, which needs about half a minute. Each later call gives the files that
 # changed in the checkout since the last one, or only the named files. The folder `given` of the store has a copy of each file that the branch has.
 # The exit code is 0 when each test passes, 1 when one does not or a file has an error, and 2 when the script can not run.
 set -euo pipefail

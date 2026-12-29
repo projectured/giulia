@@ -149,3 +149,4 @@ test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl
 test/ListCallServerTest.gl
 test/MacroServerTest.gl
+test/WholeTextTest.gl
