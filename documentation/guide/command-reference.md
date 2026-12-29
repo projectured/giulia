@@ -450,8 +450,9 @@ If the processor lacks an instruction set that the code needs, the executable ex
 
 ### A small executable
 
-An executable contains the names of the C functions of its run process. Debuggers and profilers show them, for example after a crash in a C library. `--small` leaves them out, which makes the file smaller. Use it for files
-that you release:
+An executable contains the names of the C functions of its run process. Debuggers and profilers show them, for example after a crash in a C library. An executable has no
+unwind tables (`.eh_frame`), so a debugger or a profiler may not show the callers of such a function ([how to add them](debugging-guide.md#a-debugger-shows-no-callers-of-a-c-function)). `--small` also leaves
+out the names, which makes the file smaller. Use it for files that you release:
 
 ```
 $ giulia build main 'count_words(Vector{String})' count-words

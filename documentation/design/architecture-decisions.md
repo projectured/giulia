@@ -4279,6 +4279,11 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
   room for them before the page where the code starts.
 - **The default keeps the names.** A person who looks at a crash in C with a debugger, or at the time of a run with a profiler, reads them. The names of the program of
   the build, which the lines at the end of a run show, are in both files.
+- **No executable has the tables for a walk of the stack,** with or without `--small`: `compile.sh` gives `cc` the options `-fno-asynchronous-unwind-tables` and `-fno-unwind-tables`. **The owner** decided it on 2026-12-29, when the threads of
+  [a long search](#293-a-long-search-uses-many-threads) made each executable 3 to 5 % larger. The tables need 37 kB of the smallest executable, which has 331,867 bytes without them and 368,731 with them. Only an outside debugger or profiler reads
+  them. `giulia profile` and the report of a fault find the callers with data of their own. **Cost:** `gdb` and `perf` still show the function that runs, but they can lose the callers of a C function.
+  `sh runtime/compile.sh giulia -fasynchronous-unwind-tables` gives the tables back, in `giulia` and in each executable that it builds. **Rejected: an option of `giulia build`,** because the tables are inside the run process that `giulia`
+  carries, so `giulia` would carry it two times.
 - **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
@@ -6815,7 +6820,7 @@ of each value that moved. Helper threads now share these two steps with the thre
   against 84.8 s and 86.2 s.
 - **Rejected, because a measurement showed it:** the count of the threads that run in `/proc/loadavg` as the limit. It is for the whole computer. Four checks that shared 4 of its 32 processors each saw 24 free ones, and became 12 % and 7 % slower than with one thread.
 - **Rejected:** only the compiler uses helpers, and another program asks for them. **Rejected:** helpers that wait between two searches, because a copy of the process has only the thread that made it.
-- **Cost:** the smallest executable has 344,155 bytes, 12 kB more (3.7 %), and `giulia` 891,928 bytes, 21 kB more (2.5 %). The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
+- **Cost:** the run process of an executable has 365,280 bytes, 13.5 kB more (3.8 %), and `giulia` 945,736 bytes, 26 kB more (2.8 %). [Decision 171](#171-a-small-build-leaves-out-the-names-for-a-debugger) then takes more away than this: 327,936 and 851,528 bytes. The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
 - **Shown by:** [SearchThreadsTest.jl](../../test/SearchThreadsTest.jl), where a program in C makes the same random values with 1, 2, 3 and 8 threads and compares each place after each search. With `GIULIA_CHECK_MEMORY`, each search with helpers marks again on one thread and compares. The comparison
   `memory` runs its random programs also with three threads. The check for data races of the C compiler found nothing in runs with 8 threads.
 
