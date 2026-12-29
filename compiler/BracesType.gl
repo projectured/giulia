@@ -549,6 +549,13 @@ function has_unfit_braces(program::Program, type::Int)::Bool
         return false
     elseif is_named_tuple_type(names, type)
         return has_unfit_braces(program, get_parts_tuple(names, type))
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if has_unfit_braces(program, member)
+                return true
+            end
+        end
+        return false
     end
     for part in get_type_parts(names, type)
         if !is_type_value(names, part) && has_unfit_braces(program, get_part_type(names, part))

@@ -810,6 +810,16 @@ function test_checker_takes_a_method_for_each_number_of_values()
     return length(check.errors) == 0 && check.blocked_by == ""
 end
 
+# The call gives `T` no type, so the check takes the braces from the text of the method. There, `T` can be each type below the limit of the struct.
+function test_checker_takes_a_union_whose_braces_get_no_type()
+    checked = check_text(combine_texts(["struct Bag{T<:Real} item::T end\nstruct Box{T} item::T end\n",
+                                        "function pick(bag::Union{Nothing,Bag{T}}, other::S)::S where {T,S} return other end\n",
+                                        "function take(bag::Union{Nothing,Box{Bag{T}}}, other::S; more::Int = 1)::S where {T<:Integer,S} return other end\n",
+                                        "function use_it() return pick(nothing, 1) + take(nothing, 1) + take(nothing, 1; more = 2) end\n"]))
+    check = get_slot_check(checked, "use_it()")
+    return length(check.errors) == 0 && check.blocked_by == ""
+end
+
 # Two methods that accept the same calls are one method in Julia
 
 function make_item_types()::String

@@ -1469,6 +1469,21 @@ end
             @test contains(answer, "\"blocked\": [{\"test\": \"test_item()\"")
             code, answer = send("set", "main"; input = "function get_item(row::Row, place::Int)::Int\n    return row.items[place]\nend")
             @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
+            # The type is a member of a union, and the body has an error of its own for each type.
+            for type in ("Union{Nothing,Row{T}}", "Union{Nothing,Tuple{Row{T},Int}}")
+                value = contains(type, "Tuple") ? "(Row([1]), 1)" : "Row([1])"
+                code, answer = send("set", "main"; input = """
+                    function find_item(row::$type, other::S)::Int where {T,S}
+                        return missing_function(other)
+                    end
+
+                    function test_find()
+                        return find_item($value, 1) == 1
+                    end
+                    """)
+                @test code == 0 && contains(answer, "Row has no type parameters, so nothing stands in braces behind it")
+                @test contains(answer, "\"blocked\": [{\"test\": \"test_find()\"")
+            end
         end
     end
 end

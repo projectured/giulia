@@ -75,26 +75,31 @@ const SELECTED_PROGRAM = """
     end
     """
 
-@testset "the facts of a method name its general code when a call selects it in the run" begin
+# The same program, whose methods with type parameters have a keyword. The slot of such a method has the keyword, and its body has a slot of its own.
+const KEYWORD_PROGRAM = replace(SELECTED_PROGRAM, "pass(value::P)" => "pass(value::P; count::Int = 1)", "pass(\"a\")" => "pass(\"a\"; count = 2)",
+                                "add!(list::List, item::T)" => "add!(list::List, item::T; count::Int = 1)", "add!(list, \"a\")" => "add!(list, \"a\"; count = 1)")
+
+@testset "the facts of a method name its general code when a call selects it in the run" for (program, pass, add) in ((SELECTED_PROGRAM, "pass(Any)", "add!(List, Any)"),
+                                                                                                                       (KEYWORD_PROGRAM, "pass(Any; count::Int)", "add!(List, Any; count::Int)"))
     with_new_server(mktempdir()) do send
         ask(command, arguments...; options...) = last(send(command, "main", arguments...; options...))
         "The codes of a method, each one with the fact that no exception leaves it."
         list_codes(method) = [String(found[1]) => String(found[2]) for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\": .*?\"throws_nothing\": \{\"value\": \"(\w+)\"", ask("explain", method, "--facts"))]
         "The codes that can break the condition of a struct."
         list_breakers(type) = unique(String(found[1]) for found in eachmatch(r"\"method\": \"([^\"]*)\"", ask("explain", type, "--facts")))
-        answer = ask("set"; input = TWO_WRAPS * SELECTED_PROGRAM)
+        answer = ask("set"; input = TWO_WRAPS * program)
         # The exact code throws nothing, and the general code does.
         @test contains(answer, "\"test\": \"test_number()\"") && contains(answer, "MethodError") && !contains(answer, "\"test\": \"test_open()\"")
-        @test list_codes("pass") == ["pass(Any) where {*}" => "unknown", "pass(Any) where {String}" => "yes"]
-        @test contains(ask("explain", "pass", "--facts"), "{\"method\": \"pass(Any) where {*}\", \"line\": 2, \"step\": \"calls select wrap(Any)\"}")
-        @test list_breakers("List") == ["add!(List, Any) where {*}", "add!(List, Any) where {String}"]
+        @test list_codes("pass") == ["$pass where {*}" => "unknown", "$pass where {String}" => "yes"]
+        @test contains(ask("explain", "pass", "--facts"), "{\"method\": \"$pass where {*}\", \"line\": 2, \"step\": \"calls select wrap(Any)\"}")
+        @test list_breakers("List") == ["$add where {*}", "$add where {String}"]
         # When only the run selects the method, the general code is the only one.
         ask("delete", "use_text"), ask("delete", "fill_text!")
-        @test list_codes("pass") == ["pass(Any) where {*}" => "unknown"] && list_breakers("List") == ["add!(List, Any) where {*}"]
+        @test list_codes("pass") == ["$pass where {*}" => "unknown"] && list_breakers("List") == ["$add where {*}"]
         # When no call selects it, no run comes to the general code.
         foreach(name -> ask("delete", name), ("test_open", "test_number", "use_open", "fill_open!"))
         @test list_codes("pass") == ["pass(Any)" => "unknown"] && contains(ask("explain", "pass", "--facts"), "has type parameters, and no call gives them types")
         ask("set"; input = "function use_text()\n    return pass(\"a\")\nend\nfunction fill_text!(list::List)\n    return add!(list, \"a\")\nend\n")
-        @test list_codes("pass") == ["pass(Any) where {String}" => "yes"] && list_breakers("List") == ["add!(List, Any) where {String}"]
+        @test list_codes("pass") == ["$pass where {String}" => "yes"] && list_breakers("List") == ["$add where {String}"]
     end
 end
