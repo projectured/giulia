@@ -11,7 +11,7 @@ digraph plan_map {
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 is done on a branch)"];
   MO [label="A task has a memory\nof its own\n1 of 7 steps\n(step 2 is in work)"];
   SF [label="The simple forms of Julia\n0 of 4 steps\n(step 1 is in work)"];
-  M [label="Macros\n1 of 6 steps\n(in work)"];
+  M [label="Macros\n2 of 6 steps"];
   MJ [label="More code of Julia as it is\n3 of 9 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
