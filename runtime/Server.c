@@ -8,6 +8,7 @@
 // The server of a store needs the program `giulia` of its version, which the folder of the store has too. So each start of such a store goes on in this file.
 
 #include "File.h"
+#include "Samples.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -228,6 +229,25 @@ static void open_code(void) {
     close(table);
 }
 
+// The settings `GIULIA_PROFILE` and `GIULIA_MEMORY_PROFILE` name a new folder for the samples of the server and of its copies. The file `slots` of the code, which `write-seed --profile` writes, says how
+// `giulia profile` finds the names of the functions, so the folder gets a copy of it.
+static void start_profile(void) {
+    const char *time_folder = getenv("GIULIA_PROFILE"), *folder = getenv("GIULIA_MEMORY_PROFILE");
+    if (!time_folder && !folder) return;
+    const bool is_memory = folder;
+    if (!folder) folder = time_folder;
+    char path[PATH_SIZE + 16], new_path[PATH_SIZE + 16];
+    snprintf(path, sizeof path, "%sslots", code_folder);
+    snprintf(new_path, sizeof new_path, "%s/slots", folder);
+    const bool has_slots = access(path, F_OK) == 0;
+    errno = 0;
+    if (!has_slots) fail("a profile needs the code that `giulia write-seed --profile` writes");
+    if (folder[0] != '/' || strlen(folder) > PATH_SIZE - 100) fail("the folder of a profile must be a whole path, which starts with /");
+    if (mkdir(folder, 0755) < 0) fail(folder);
+    copy_file(path, new_path);
+    sample_processes(folder, is_memory);
+}
+
 _Noreturn void start_server(const char *folder) {
     if (mkdir(folder, 0755) < 0 && errno != EEXIST) fail(folder);
     if (chdir(folder) < 0) fail(folder);
@@ -241,6 +261,8 @@ _Noreturn void start_server(const char *folder) {
     has_log = true;
     prepare_calls(SERVER_MEMORY_LIMIT);
     watch_free_memory(MEMORY_LIMIT, SYSTEM_RESERVE);
+    start_profile();
+    errno = 0;
     pid_t server = getpid();
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, 0);
