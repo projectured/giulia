@@ -510,6 +510,20 @@ function test_load_beside_collect()
     return true
 end
 
+# End a server, and start another one for the same store whose compiler has other settings. Such a compiler has another number in the store.
+function start_with_other_settings(server::TestServer)::TestServer
+    send_signal(server.process, 9)
+    wait_for_process(server.process)
+    set_environment("GIULIA_SETTINGS", "copy limit=0")
+    store = open_test_store(server)
+    start_writing!(store)
+    compiler = store_compiler_hash!(store, "test with other settings")
+    end_writing!(store)
+    disconnect_store!(store)
+    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), server.compiler, [compiler], 8)
+    return start_server_process(server, make_memory_file())
+end
+
 # With other settings of the compiler, the first request checks a program again, and finds the answers of the check of `old`. The server checks the program of `main` at its start.
 function test_new_check_beside_collect()
     declares(outside_effect)
@@ -518,17 +532,7 @@ function test_new_check_beside_collect()
     change_good(first_server, "agent", "set", ["tools.gl"], write_tools("1.0"))
     ask_good(first_server, ["branch", "old", "agent"], "")
     change_good(first_server, "old", "set", String[], "const A = 1")
-    send_signal(first_server.process, 9)
-    wait_for_process(first_server.process)
-    set_environment("GIULIA_SETTINGS", "copy limit=0")
-    # A compiler with other settings has another number in the store.
-    store = open_test_store(first_server)
-    start_writing!(store)
-    compiler = store_compiler_hash!(store, "test with other settings")
-    end_writing!(store)
-    disconnect_store!(store)
-    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), first_server.compiler, [compiler], 8)
-    server = start_server_process(first_server, make_memory_file())
+    server = start_with_other_settings(first_server)
     ask_good(server, ["show", "old", "use_one"], "")
     ask_good(server, ["delete-branch", "old"], "")
     check_parts(collect_before_write(server, ["show", "agent", "use_one"], ""), ["\"result\": \"Float64\""])

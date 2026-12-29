@@ -156,6 +156,7 @@ test/WholeTextTest.gl
 test/MergeTest.gl
 test/TestRunTest.gl
 test/OpenValueTest.gl
+test/TypeQuestionServerTest.gl
 test/ExplanationTest.gl
 test/RequestEndTest.gl
 test/GitBranchTest.gl
