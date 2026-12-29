@@ -561,7 +561,7 @@ end
             end
             """
         ask(call) = last(send("evaluate", "work", call))
-        refusal = "\"outcome\": \"stopped\", \"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet"
+        refusal = "\"outcome\": \"stopped\", \"reason\": \"a type that no code of this run names, in a run whose program can change, is not in the language yet"
         @test first(send("set", "main"; input = make_text("", "", "") * others)) == 0
         @test first(send("start", "main", "work")) == 0
         @test contains(ask("read_open(1)"), "\\\"true true\\\"") && contains(ask("read_open(\"a\")"), refusal)
@@ -569,6 +569,8 @@ end
         # A field more changes the value that a general code makes. `Box{String}` comes with the function that names it.
         @test first(send("set", "main"; input = make_text("\n    count::Int", ", 2", ", \" \", box.count") * "function read_text()\n    return read(hide(Box{String}(\"b\", 1)))\nend\n")) == 0
         @test first(send("update", "work")) == 0
+        # The code of a function comes with its first call, so before this call no code of the run names the type.
+        @test contains(ask("read_open(\"a\")"), refusal)
         @test contains(ask("read_open(1)"), "\\\"true true 2\\\"") && contains(ask("read_text()"), "\\\"true false 1\\\"") && contains(ask("read_open(\"a\")"), "\\\"true false 2\\\"")
     end
 end

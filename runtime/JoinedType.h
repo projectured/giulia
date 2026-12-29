@@ -99,7 +99,7 @@ static int64_t join_tuple_types(char **table, int64_t type, int64_t other, const
 
 // `typejoin` of Julia for two types that are no unions: the nearest type above both.
 static int64_t join_types(char **table, int64_t type, int64_t other, const int64_t *types) {
-    check_stack();
+    check_type_stack(table);
     mark_type(table, type);
     mark_type(table, other);
     if (is_type_below(table, type, other, NULL)) return other;

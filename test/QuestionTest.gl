@@ -295,12 +295,16 @@ function make_chain_program()::Program
         "function other(values::Vector{Int})\n return leaf(values)\nend"]))
 end
 
-function describe_chain_changes(program::Program)::String
+function describe_changes(program::Program, slots::Vector{String})::String
     changed = Int[]
-    for slot in make_chain_slots()
+    for slot in slots
         push!(changed, read_slot_summary(program, slot).changed)
     end
     return describe_numbers(changed)
+end
+
+function describe_chain_changes(program::Program)::String
+    return describe_changes(program, make_chain_slots())
 end
 
 function describe_chain_edit(program::Program, slot::String, text::String)::String
@@ -349,6 +353,84 @@ function test_question_writer_outside_of_a_cycle_and_a_cycle_that_goes_away()
         return gone == remaining
     end
     return get_answer_of(program, ASK_CYCLE_FACTS, "f(Vector{Int}, Int)") == ""
+end
+
+function make_early_text(call::String)::String
+    return combine_texts(["function early(values::Vector{Int}, count::Int)::Int\n if count == 0\n  push!(values, 0)\n  return 0\n end\n return ", call, "\nend"])
+end
+
+# A method whose slot comes before `f` joins the cycle of `f` and `g`. So the question about the facts of the cycle gets another name, and the
+# question with the name `f` gets an empty answer.
+function test_question_method_before_the_first_one_joins_a_cycle()
+    program = make_program_of_text(combine_texts([
+        make_early_text("count"), "\n",
+        "function f(values::Vector{Int}, count::Int)::Int\n if count == 0\n  return 0\n end\n return g(values, count - 1)\nend\n",
+        "function g(values::Vector{Int}, count::Int)::Int\n return f(values, count) + early(values, count)\nend"]))
+    slots = ["early(Vector{Int}, Int)", "f(Vector{Int}, Int)", "g(Vector{Int}, Int)"]
+    before = describe_changes(program, slots)
+    is_first = get_answer_of(program, ASK_CYCLE_FACTS, slots[2]) != ""
+    edit_slot!(program, slots[1], make_early_text("f(values, count - 1)"))
+    after = describe_changes(program, slots)
+    return is_first && before == "1 1 1" && after == "1 1 1" &&
+           get_answer_of(program, ASK_CYCLE_FACTS, slots[1]) != "" && get_answer_of(program, ASK_CYCLE_FACTS, slots[2]) == ""
+end
+
+const PAIR_COUNT = 8
+
+function make_pair_slot(name::String, index::Int)::String
+    return combine_texts([name, "_", make_number_text(index), "(Vector{Int}, Int)"])
+end
+
+# The second method of a pair. It calls the first one of its pair, and that one of another pair, or none for the number 0.
+function make_pair_end_text(index::Int, next::Int)::String
+    number = make_number_text(index)
+    call = ""
+    if next > 0
+        call = combine_texts([" + a_", make_number_text(next), "(values, count - 1)"])
+    end
+    return combine_texts(["function b_", number, "(values::Vector{Int}, count::Int)::Int\n if count == 0\n  return 0\n end\n return a_", number,
+                          "(values, count - 1)", call, "\nend"])
+end
+
+# Pairs of methods that call each other. Each pair calls the next one, and the last one calls the first one, so all are one cycle.
+function make_pair_program()::Program
+    texts = String[]
+    for index in 1:PAIR_COUNT
+        number = make_number_text(index)
+        push!(texts, combine_texts(["function a_", number, "(values::Vector{Int}, count::Int)::Int\n return b_", number, "(values, count)\nend"]))
+        push!(texts, make_pair_end_text(index, rem(index, PAIR_COUNT) + 1))
+    end
+    return make_program_of_text(join_texts(texts, "\n"))
+end
+
+# How many of the pairs have an answer with the facts of a cycle, after each method has its summary.
+function count_cycle_answers(program::Program)::Int
+    count = 0
+    for index in 1:PAIR_COUNT
+        read_slot_summary(program, make_pair_slot("a", index))
+        read_slot_summary(program, make_pair_slot("b", index))
+    end
+    for index in 1:PAIR_COUNT
+        if get_answer_of(program, ASK_CYCLE_FACTS, make_pair_slot("a", index)) != ""
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# One edit cuts a large cycle into its pairs, and the edit back joins them again. Then each pair has a question about the facts of a cycle, and
+# only the one with the first method solves the large cycle.
+function test_question_cycles_that_join_are_solved_one_time()
+    program = make_pair_program()
+    first_answer = get_answer_of(program, ASK_CYCLE_FACTS, make_pair_slot("a", 1))
+    whole = count_cycle_answers(program)
+    last = make_pair_slot("b", PAIR_COUNT)
+    edit_slot!(program, last, make_pair_end_text(PAIR_COUNT, 0))
+    cut = count_cycle_answers(program)
+    edit_slot!(program, last, make_pair_end_text(PAIR_COUNT, 1))
+    joined = count_cycle_answers(program)
+    return first_answer != "" && whole == 1 && cut == PAIR_COUNT && joined == 1 &&
+           get_answer_of(program, ASK_CYCLE_FACTS, make_pair_slot("a", 1)) == first_answer
 end
 
 # The facts of a method

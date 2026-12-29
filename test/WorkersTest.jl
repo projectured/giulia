@@ -223,7 +223,12 @@ read_group(path) = parse(Int, read(path * ".group", String))
 
     @testset "the parts of the files have each file one time" begin
         @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
-        @test sort!(reduce(vcat, [choose_files(String[], "$number/3") for number in 1:3])) == sort(TEST_FILES)
+        parts = [choose_files(String[], "$number/3") for number in 1:3]
+        @test sort!(reduce(vcat, parts)) == sort(TEST_FILES)
+        # Each part with one of these files makes the store.
+        store_files = filter(uses_prepared_store, TEST_FILES)
+        @test issetequal(store_files, ["TestProgramTest", "ServerProgramTest", "ReaderProgramTest"]) && count(part -> !isempty(intersect(store_files, part)), parts) == 1
+        @test choose_files(["NamesTest", "TestProgramTest", "PrinterTest", "ReaderProgramTest"], "2/3") == ["TestProgramTest", "ReaderProgramTest"]
     end
 
     @testset "a run without a name and a part leaves some files to GitHub" begin
@@ -264,6 +269,13 @@ read_group(path) = parse(Int, read(path * ".group", String))
             work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:4 * 10^8; s += j % 7; end; s); f()"`
             @test run_job(Job("large", work); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == "over the limit of 1 G instructions"
             @test run_job(Job("own", work; own_instructions = 10^12); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == ""
+            # The first run of new code costs more, so a file over its limit runs one more time, and this run counts.
+            mktempdir() do folder
+                command = "echo x >> \$0; test \$(wc -l < \$0) -gt \$1 || exec \"\${@:2}\""
+                run_try(name, count) = only(run_jobs(result -> nothing, [Job(name, `bash -c $command $folder/$name $count $(work.exec)`)]; time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9))
+                @test run_try("first", 1).fault == "" && countlines(joinpath(folder, "first")) == 2
+                @test run_try("each", 9).fault == "over the limit of 1 G instructions" && countlines(joinpath(folder, "each")) == 2
+            end
         end
     end
 

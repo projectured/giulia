@@ -9,7 +9,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   BC [label="A build copies what\ndid not change\n1 of 4 steps\n(step 2 is in work)"];
   NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(step 3 is in work)"];
-  TC [label="A test makes only\nthe code that it calls\n1 of 4 steps"];
+  TC [label="A test makes only\nthe code that it calls\n2 of 4 steps"];
   MX [label="Matrices\n0 of 6 steps\n(step 1 is in work)"];
   WT [label="The written text of code\n3 of 4 steps\n(step 4 is in work)"];
   KA [label="The kept answers of\na test request\n0 of 3 steps\n(step 2 is done on a branch)"];

@@ -580,7 +580,7 @@ end
 @testset "a run whose program can change has only the tuple types that a text names" begin
     with_new_server(mktempdir()) do send
         ask(call) = last(send("evaluate", "work", call))
-        refusal = "\"outcome\": \"stopped\", \"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet"
+        refusal = "\"outcome\": \"stopped\", \"reason\": \"a type that no code of this run names, in a run whose program can change, is not in the language yet"
         text = "$(TUPLE_TYPES)function show_type(value)\n return string(typeof(value))\nend\nfunction show_box(value)\n return string(typeof(make_box(value)))\nend\nfunction take_name(value)\n return catch_text(() -> value.name)\nend\n"
         named = "function name_types()\n return string(Tuple{Int,Int}, Box{Tuple{Int,Int}})\nend\nfunction main()\n return nothing\nend\n"
         @test first(send("set", "main"; input = text * named)) == 0

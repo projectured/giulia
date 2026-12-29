@@ -480,7 +480,7 @@ static bool has_julia_keywords(const char *type_name) {
 
 // The number at the start of a text, such as a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
-static int64_t read_count(const char *text) {
+int64_t read_count(const char *text) {
     int64_t count = 0;
     for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
     return count;
@@ -1031,6 +1031,15 @@ _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
 // A function of the machine that calls itself for the values in a value does this check before such a call.
 static void check_stack(void) {
     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
+}
+
+static void forget_unfinished_types(char **table);
+
+// The same in the work on the types that the run makes.
+static void check_type_stack(char **table) {
+    if ((const char *)__builtin_frame_address(0) >= stack_limit) return;
+    forget_unfinished_types(table);
+    read_limit_page();
 }
 
 // The texts of Julia 1.14 in its exceptions.
@@ -2481,7 +2490,7 @@ static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || k
 
 // Whether no part of a tuple type leaves its type to the run.
 static bool has_exact_parts(char **table, const JuliaPart *part, TypeReads *reads) {
-    check_stack();
+    check_type_stack(table);
     for (int64_t index = 0; index < part->count; index++) {
         const TypeDescription *description = read_type(table, part->fields[2 * index + 1], reads);
         const JuliaPart *inner = find_julia_part(description);
@@ -2536,7 +2545,7 @@ static bool has_members(const TypeDescription *description) {
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
     if (type == other) return true;
     if (is_part_value(other)) return false;
-    check_stack();
+    check_type_stack(table);
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;

@@ -1,6 +1,6 @@
 # The tests of the server in Giulia: the program of the server and these tests are a program in a branch of its own, and so are the tests of programs that run.
 
-load_helpers("TestPrograms")
+load_helpers("PreparedStore")
 
 @testset "each program has the files of the server" begin
     for (; files) in SERVER_TEST_PROGRAMS
@@ -20,4 +20,14 @@ list_definitions(name) = [found.match for found in eachmatch(r"^(?:(?:const|stru
     end
 end
 
-test_server_programs()
+check_branch(SERVER_BRANCH, read_server_problems())
+
+@testset "each thing that makes the prepared store changes its key" begin
+    key = compute_store_key()
+    @test key == compute_store_key() && key == read_prepared("key")
+    @test key != withenv(compute_store_key, "GIULIA_SETTINGS" => "copy limit=1")
+    @test last(list_prepared_tests()) == "test/WholeServerTest.gl"
+end
+
+# The branches start with the server, so they get only the other files.
+test_programs_after_server([(; program..., files = filter(startswith("test/"), program.files)) for program in SERVER_TEST_PROGRAMS])

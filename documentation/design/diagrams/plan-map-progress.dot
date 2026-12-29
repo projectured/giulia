@@ -49,12 +49,13 @@ digraph plan_map_progress {
   SX [label="Smaller\nexecutables\n2 of 3 done", group=SX];
   TL [label="Limits of the\ntests\n1 of 5 done", group=TL];
   KA [label="Kept answers of a\ntest request\n0 of 3 done", group=KA];
-  TC [label="A test makes only\nthe code it calls\n1 of 4 done", group=TC];
+  TC [label="A test makes only\nthe code it calls\n2 of 4 done", group=TC];
   BC [label="A build copies what\ndid not change\n1 of 4 done", group=BC];
   Y [label="Tests of a land\nrun on GitHub\n4 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  TC2 [label="2 · run asks for\na function", group=TC];
   WT3 [label="3 · comments,\nunknown statements", group=WT];
   WT2 [label="2 · the\nwritten tree", group=WT];
   WT1 [label="1 · more than one\nstatement", group=WT];
@@ -166,7 +167,6 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   MO2 [label="2 · open arena,\none thread\n(done on a branch)", group=MO];
   MX1 [label="1 · number as a\ntype parameter\n(done on a branch)", group=MX];
-  TC2 [label="2 · run asks for\na function\n(done on a branch)", group=TC];
   KA2 [label="2 · the copy\nbecomes the holder\n(done on a branch)", group=KA];
   NC2 [label="2 · program\nfinds its store\n(done on a branch)", group=NC];
   NC1 [label="1 · measurement\n(done on a branch)", group=NC];
@@ -177,6 +177,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  TC3 [label="3 · set and\ntest use it\n(in work)", group=TC];
   N5 [label="5 · tests of\nthe server\n(in work)", group=N];
   BC2 [label="2 · texts and\nnames stay\n(in work)", group=BC];
   SF3 [label="3 · a block\nwith a value\n(in work)", group=SF];
@@ -194,7 +195,7 @@ digraph plan_map_progress {
   D4 [label="4 · own getproperty\n4 of 5 parts done\n(5, the proof, later)", group=D];
   C4 [label="4 · scoped values,\ndictionaries\n4 of 5 parts done", group=C];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
-  E4 [label="4 · processes,\nsockets, files\n(proof is open)", group=E];
+  E4 [label="4 · processes,\nsockets, files\n(two limits open)", group=E];
   R3 [label="3 · function as\nan argument\n(in work)", group=R];
   B4 [label="4 · type parameters\n3 of 6 parts done,\n4 almost done", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
@@ -219,7 +220,6 @@ digraph plan_map_progress {
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  TC3 [label="3 · set and\ntest use it", group=TC];
   TC4 [label="4 · build and run\nmake the rest", group=TC];
   BC3 [label="3 · list of the\nfunctions stays", group=BC];
   BC4 [label="4 · copy in\nparts", group=BC];
@@ -258,7 +258,7 @@ digraph plan_map_progress {
   TL2 [label="2 · jobs at\nGitHub", group=TL];
   TL4 [label="4 · compile\nthem one time", group=TL];
   TL5 [label="5 · proof", group=TL];
-  SF2 [label="2 · the last value\nis the result", group=SF];
+  SF2 [label="2 · goes out of\nthe plan: a block\nneeds `return`", group=SF];
   SF4 [label="4 · const field,\nand the proof", group=SF];
   LO2 [label="2 · four kinds\nof memory", group=LO];
   LO3 [label="3 · one check\nfor a block", group=LO];

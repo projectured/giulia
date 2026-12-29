@@ -187,10 +187,15 @@ function list_server_slots(program)
     return slots
 end
 
-"The number of each slot. A slot keeps the number that it has in a file."
+"""
+The number of each slot. A slot keeps the number that it has in a file, so the build compiles few functions again. The numbers have no gap: the server copies, clears and reads one
+mark for each number up to the largest one of a function of the compiler, at each question. With a gap, the instructions of a request depend on the builds before in this folder.
+"""
 function number_slots!(path::String, slots::Vector{String}, parts::Set{String})
     known = isfile(path) ? Dict(slot => parse(Int, number) for (number, slot) in split.(readlines(path), ' '; limit = 2)) : Dict{String,Int}()
-    numbers = Dict{String,Int}(slot => known[slot] for slot in slots if haskey(known, slot) && (known[slot] < FIRST_SERVER_SLOT) == (slot in parts))
+    part_count = count(in(parts), slots)
+    part_numbers, server_numbers = 1:part_count, range(FIRST_SERVER_SLOT; length = length(slots) - part_count)
+    numbers = Dict{String,Int}(slot => known[slot] for slot in slots if get(known, slot, 0) in (slot in parts ? part_numbers : server_numbers))
     used, next_numbers = Set(values(numbers)), Dict(true => 1, false => FIRST_SERVER_SLOT)
     for slot in slots
         haskey(numbers, slot) && continue
