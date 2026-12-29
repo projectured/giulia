@@ -637,8 +637,9 @@ one code for each type with a type parameter: `f(a::A) where {A<:Item}` in place
 **Built** by [decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows). **The owner.** A method with a type parameter has an exact code for each type that the text
 of the program or its tests use, and one general code for all others. The general code reads the types while it runs.
 
-- **Why:** a program never waits for the compiler, and it needs no compiler when a user gets it. Which codes exist depends only on the
-  program and its tests.
+- **Why:** a program never waits for the compiler, and it needs no compiler when a user gets it. Which codes can exist depends only on the
+  program and its tests. Which of them the store has already also depends on what ran, and no result depends on it.
+- **The run of a test can wait** at the first call of a function, and only there ([decision 309](#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)).
 - **Rejected:** the program waits until the code exists, as in Julia. The first key press is then late.
 - **Rejected:** an error for a type that the compiler did not know. A correct Julia program then fails.
 - **Cost:** two kinds of code must give the same result, so the proof must cover both.
@@ -7020,6 +7021,33 @@ The other points below are proposals of the assistant.
 - **Rejected: the list of the monitors in the run process.** It needs no line at the start, but new code in C, a new seed, and bytes in each executable.
 - **Rejected: a task in the background that reads for all.** A monitor of an instance must also work in the next request, and no task has to run between the requests.
 - **Shown by:** [MonitorTest.jl](../../test/MonitorTest.jl), in which 200 watched folders use one file of `inotify`, and the cases with several monitors run with and without the place.
+
+## 309. A test can wait for the machine code of a function, and `set` names only a missing function that a test calls
+
+**Built** behind the variable `GIULIA_LATE_CODE`, which only the tests of Giulia use, in step 2 of [the plan](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md) ([LateCode.gl](../../server/LateCode.gl), [LateCode.c](../../runtime/LateCode.c)). **The owner** decided on 2026-12-29
+that the run of a test can wait for the compiler at the first call of a function, and that a program, an instance and an executable never wait. **The owner** also decided that `set` says nothing about a function that LLVM can not compile when no test calls it. The points below are proposals of the
+assistant.
+
+- **Why:** the tests of a large program reach many more functions than they call. In the whole ProjecturEd, the first run of the tests makes 108,243 functions, and the tests call 290 of them.
+- **A function that LLVM can not compile is a fault of Giulia,** and not of the program. `build`, `run` and `start` need all functions, so they still name it.
+- **All data is there before the tests start.** A run reads the description of a type without a call, so it can not ask for it. A run that finds a description later gives the type two numbers, and `isa` is then wrong.
+- **Each missing function has an entry of its own.** The table has the address of this entry in the place of the code. The entry waits for the code and then goes to its start, with each register as the call left it. So the code of the callers is the same as in an executable.
+- **The wait has a stack of its own.** So the wait does not change how deep a test can call.
+- **The processes share one state for each function,** in a common memory. Each step from one state to the next is one instruction of the processor. So signal 9 can end each process at each moment, and no function stays between two states. The language has no such instruction, so these steps are in C.
+- **The store gets only the functions that a test called,** after the last test and in the order of the request. So it does not depend on the time that a process needed ([decision 290](#290-the-store-does-not-depend-on-the-order-of-the-work)).
+- **Rejected: an address without access for each missing function, and a wait in the handler of the signal.** A test can call a C function that takes the signal `SIGSEGV` away, and the next late call then ended the process of the test.
+- **Rejected: a pipe for the questions.** A test can make processes of its own, and two of them can mix their answers.
+- **Rejected: the code of a function together with the data that it names.** The type of another function that nobody called is then not there.
+- **Shown by:** the random comparison `late-code` ([LateCodeComparison.jl](../../test/LateCodeComparison.jl)) and [LateCodeTest.jl](../../test/LateCodeTest.jl).
+
+## 310. The steady clock of a test stands still while the test waits for machine code
+
+**Built** with decision 309 ([Call.c](../../runtime/Call.c), `read_steady_time`). **The owner** decided this on 2026-12-29. A test that declares `outside_effect` has the clock of the system. `time_ns()` does not count the time in which the test waits for a function, so a test that measures a key press
+does not measure the compiler. `time()` is the time of the system. The limit of a test counts the time of the processor, so it does not count the wait either.
+
+- **A process that a test makes counts its own waits.** So the values of `time_ns()` in two processes can differ by their waits.
+- **Rejected: the wait counts.** The first run of such a test then gives another number than each later run.
+- **Shown by:** "the steady clock of a test stands still while it waits for a function" in [LateCodeTest.jl](../../test/LateCodeTest.jl).
 
 ## 313. A test process gets a folder on the disk, and its parent removes it
 

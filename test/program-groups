@@ -108,6 +108,7 @@ server/CodeBlock.gl
 server/CallTable.gl
 server/FrameSizes.gl
 server/Code.gl
+server/LateCode.gl
 server/WaitingCalls.gl
 server/ProgramOutput.gl
 server/AnswerList.gl
@@ -118,6 +119,7 @@ server/LostField.gl
 server/BranchRule.gl
 server/MergeAnswer.gl
 server/MergeReport.gl
+server/QueryPart.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl

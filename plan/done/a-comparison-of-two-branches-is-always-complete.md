@@ -195,3 +195,20 @@ program changes:
 - **The rule for the scoped values has no test of its own.** In the trials a new scoped value changed only the message of an error. No program is known in which it makes a valid method invalid. The rule can only add a
   definition to the part.
 - **The price:** the part of a function with an error is larger. The part of a function without an error is the same as before, but for `subtypes`.
+
+### 6.7 The merge with the `main` of 2026-12-29
+
+The branch waited four days and was a part of a shared entry. It became a land of its own on 2026-12-29, with the repair of the fault 114. `main` had new kinds of definitions by then, and `--reached-by` follows them now:
+
+| New on `main` | What `--reached-by` does |
+|---|---|
+| the call of a macro between the definitions, which defines structs and constants | the call has one text, so each definition in it brings the call, all that the call defines, the macro and what the text names |
+| a constant with a computed value | its code calls methods as a method does, also a method of a function that it has as a value |
+| an own `getproperty`, which `label.size` calls | nothing new: the rules of section 6.6 find it, also for a value of an open type, and the test has three cases |
+| the methods of an abstract type, which are members of the type | the list of these methods is that of the program, so the search takes a copy before it adds the methods of the call of a value |
+
+- **The help of the command line** has the options, and no longer a text in the server: [Help.txt](../../runtime/Help.txt).
+- **The checks:** 22 test files with 5,647 checks, 4 rounds each of `reached` and `reached-edits`, 3 of `servers` and `queries`, and 2 of `small-merges`. One test failed, because two lists of the files of the server did not have
+  `QueryPart.gl`.
+- **Three corrections of other comparisons are in this land.** The reader of the tests took a line `$(list...)` in a struct for a statement of the loop around it. The comparison of the readers did not know that Julia reads
+  `declares(writes, part; x = 1)` as a call. And the comparison `type-parameters` made a limit with a union and a type parameter, which the language refuses.
