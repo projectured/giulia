@@ -551,15 +551,23 @@ returns nothing, or an Int, which becomes the exit status.
 If the program stops with an error, the last line on standard error lists the
 calls that were active, as numbers. See 'giulia help explain-fault'.
 
+If the program needs something that Julia has and Giulia does not have yet, a
+MissingFormError is thrown there. The program can catch it and continue; the
+message and the active calls are written to standard error in any case, once
+for each place. In a test, the same place ends the run. To end the program
+there as well, set the environment variable GIULIA_MISSING_FORM to 'stop'.
+
 Example:
   giulia build main 'main(Vector{String})' shop --processor x86-64
 
 == explain-fault
 usage: giulia explain-fault <file> < <output>
 
-Show where an executable stopped with an error. <file> is the executable, and
-standard input is what it wrote to standard error. An executable names no
-functions; the last line of its error message lists the active calls as numbers:
+Show where an executable stopped with an error, or where it needed something
+that Giulia does not have yet. <file> is the executable, and standard input is
+what it wrote to standard error. If that contains several messages, the last one
+is explained. An executable names no functions; the last line of its error
+message lists the active calls as numbers:
 
   shop: the index 5 is outside, the number of elements is 4
   shop: made from program 12 of main; calls 512:1a 77:3f

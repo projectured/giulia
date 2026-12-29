@@ -417,6 +417,7 @@ Some kinds of tests are special:
   [ExecutableTaskTest.jl](../../test/ExecutableTaskTest.jl) runs files with tasks: the clock and the random numbers of the system, a task that fails,
   the end of `main` before its tasks, and tasks that wait for each other. It also runs a small round of the comparison `executable-tasks`.
   [FaultPlaceTest.jl](../../test/FaultPlaceTest.jl) ends a file with each kind of fault, and `explain-fault` must give the calls of a test with the same call. The comparison `executables` does this for each random program too.
+  [MissingFormTest.jl](../../test/MissingFormTest.jl) runs a file that comes to forms that Giulia does not have yet: a `catch` takes them, and each text is in the error output one time.
 - **A window:** a program opens a window of SDL2, draws, reads its pixels and takes an event out of the queue. A test of the program in the server, an
   executable and stock Julia give the same pixels ([WindowTest.jl](../../test/WindowTest.jl)). It uses the driver `dummy` of SDL, so it needs no
   screen.
@@ -774,6 +775,7 @@ solved runs, Fisher's exact test says whether one way is less safe.
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
 | `GIULIA_ORDER_SEED` | mixes the order in which the server in the language finds its answers, for the comparison `work-orders` |
 | `GIULIA_EXECUTABLES` | a folder into which the comparison `executables` writes each file and each call |
+| `GIULIA_MISSING_FORM` | with `stop`, a missing form ends an executable, as it ends a test. `run_executable` and the comparisons of executables set it |
 | `GIULIA_TEST_POINTS` | the points at which a build of `giulia` for the tests stops an instance |
 
 The tests of the holders and of the instances also set variables of the server, such as `GIULIA_HOLDERS`, `GIULIA_HOLDER_PAUSE` and

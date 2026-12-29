@@ -96,6 +96,7 @@ END
   different than in the last program in which the test passed.
 - If an executable of `build` stops with an error, the last line on its standard error ends with numbers, such as `calls 512:1a 77:3f`. Save its standard error to a file, and
   `store/giulia explain-fault shop < error.txt` names the calls that were active.
+- A line such as `shop: a missing form: …` on standard error says that the program needed something that Julia has and Giulia does not have yet. The executable throws a `MissingFormError` there, which a `catch` takes. A test ends at the same place.
 - `store/giulia start agent-a work` starts an instance called `work`, which keeps variables like a REPL. `store/giulia evaluate work 'items = make_sample_cart()'` runs code in it and
   prints the value. For several lines of code, use `store/giulia evaluate work - <<'END'`. The code is stopped after 10 seconds, or after 60 seconds if you add `--time 60` at the end of
   the command. What the code prints is in the field `output`.

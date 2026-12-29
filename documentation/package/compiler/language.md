@@ -2382,12 +2382,9 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 - **A program can make a `BoundsError`,** such as `BoundsError(items, (5,))`. It can not make an `InexactError`, whose method takes any number of values, or a `MethodError`.
 - **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** as each print of a union does, and it keeps a type below another one of them. The order of Julia depends on the names and the
   fields of the types, and a server shows a kept result with the names of now.
-- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
-  of the result of a called value that gave none, some uses of [a field of a value of an open type](#a-field-of-a-value-of-an-open-type) and of
-  [the functions that find a field](#the-functions-that-find-a-field-by-its-name), a name that no part of a tuple has ([Tuples with names](#tuples-with-names)), and a run in
-  which each task waits. A broken
+- **What no `catch` takes:** full memory, the time limit, and a run in which each task waits. A broken
   declaration ends the run too, because the program then states a wrong fact about itself. A full stack inside a function of a C library ends the run
-  ([runtime.md](../runtime/runtime.md#a-full-stack)).
+  ([runtime.md](../runtime/runtime.md#a-full-stack)). In a test, [a form that Giulia does not have yet](#a-form-that-giulia-does-not-have-yet) also ends the run.
 - **A `try` always takes a full stack of its body.** Stock Julia does not count a full stack as a throw of a function. So it removes the `catch` of a call
   that can throw nothing else, and the exception goes to the `try` before it. Stock Julia also warns that a full stack can damage its own state.
 - **A `ConditionError`** has no `msg`, and `showerror` writes its two fields. The reason of a run that it ends names the condition and the method with the names of now, also
@@ -2396,6 +2393,28 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 - **`catch_backtrace()`** gives the calls that waited at the throw that its `catch` took. A `rethrow()` and the end of a `finally` keep these calls. In stock Julia the value is a vector of
   machine addresses, which differ from run to run. Here it is closed: a program can keep it, pass it on, and print it as `Base.Backtrace()`, and it can not name its type. The answer of
   `giulia evaluate` shows the calls of such a value ([instance.md](../runtime/instance.md#a-request-takes-effect-completely-or-not-at-all)), and [`showerror`](#the-text-of-an-exception) writes them into a text.
+
+### A form that Giulia does not have yet
+
+A run can come to a form that Julia has and that Giulia does not have yet. Some examples are an operation of two types that only Julia has, the exponent of a float outside of -4096 to 24576, a use of the result of a called value that gave none, some uses of
+[a field of a value of an open type](#a-field-of-a-value-of-an-open-type) and of [the functions that find a field](#the-functions-that-find-a-field-by-its-name), and a name that no part of a tuple has ([Tuples with names](#tuples-with-names)).
+
+- **In a test, in `giulia run`, and in a request to an instance, such a form ends the run,** and no `catch` takes the end. Otherwise the program could go another way than in Julia, and nobody would see it. Where this document says that no `catch` takes the end of a form that is not in the
+  language, it means these runs.
+- **In an executable, it throws a `MissingFormError`.** This is a type of the language that stock Julia does not have. A `catch` takes the exception, a `finally` runs, and `showerror` writes the text that ends a test. Without a `catch`, the program ends with this text and the exit code 1.
+- **The field `msg`** has the text. A program can read it and can ask `exception isa MissingFormError`. It can not make such an exception, so each one comes from a form that Giulia does not have.
+- **The text always goes to the error output of the program,** also when a `catch` takes the exception ([executable.md](../runtime/executable.md#a-form-that-giulia-does-not-have-yet)).
+- **The facts of a method** do not name this exception, as they do not name a full stack. So a method that declares `throws_nothing` keeps its declaration.
+
+```julia
+function run_operation(operation::Function)
+    try
+        operation()
+    catch exception
+        println("The operation failed: ", sprint(showerror, exception))     # the program goes on, also after a missing form
+    end
+end
+```
 
 ## The line `precompile`
 
