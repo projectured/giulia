@@ -141,6 +141,38 @@ const CLOSURE_PAIRS = [
     @test find_call_differences(CLOSURE_PLACE_PROGRAM, calls; library = CLOSURE_PLACE_LIBRARY) == []
 end
 
+@testset "a closure that uses a number in the braces of a type has this number in its type" begin
+    program = CLOSURE_PLACE_PROGRAM * """
+        struct Row{N}
+            parts::NTuple{N,Int}
+        end
+        struct Tag{K}
+            value::Int
+        end
+        function make_width(row::Row{N}) where {N}
+            return () -> N
+        end
+        function make_free(row::Row{N}) where {N}
+            return () -> 1
+        end
+        function make_rows(row::Row{N}) where {N}
+            return () -> Row{N}[]
+        end
+        function make_kind(tag::Tag{K}) where {K}
+            return () -> K
+        end
+        function have_one_type(first, second)
+            return typeof(first) === typeof(second)
+        end
+        """
+    rows, tags = ("Row((1,))", "Row((2,))", "Row((1, 2))"), ("Tag{1}(1)", "Tag{1}(2)", "Tag{2}(1)", "Tag{true}(1)", "Tag{Int}(1)")
+    pairs = [("$make($start$(values[1])$stop)", "$make($(replace(form, "VALUE" => other)))") for (makes, values) in (("make_width", "make_free", "make_rows") => rows, ("make_kind",) => tags)
+                 for make in makes for (start, stop) in (("", ""), ("hide(", ")")) for other in values for form in ("VALUE", "hide(VALUE)")]
+    calls = [call for (first, second) in pairs
+                  for call in ("tell_pair($first, $second)", "string($first === $second, objectid($first) == objectid($second), typeof($first) === typeof($second), have_one_type($first, $second))")]
+    @test find_call_differences(program, calls; library = CLOSURE_PLACE_LIBRARY) == []
+end
+
 @testset "a closure with a variable that changes is the same only as itself" begin
     @test find_call_differences(CLOSURE_PLACE_PROGRAM * """
         function tell_same(value)::String
