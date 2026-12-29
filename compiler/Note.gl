@@ -256,9 +256,9 @@ function get_operation_form(reader::NoteReader, node::Node)
     return ""
 end
 
-# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit.
+# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit. The text of the rule `(1 for x in items)` can start with one too.
 function is_based_number(text::String, node::Node)
-    return node.kind == NODE_CALL && is_digit(get_byte(text, node.first)) && get_rank(node.name) == 0
+    return node.kind == NODE_CALL && is_digit(get_byte(text, node.first)) && get_rank(node.name) == 0 && !is_rule_name(node.name)
 end
 
 # Whether a product has no `*`, as `2x` or `2(x + 1)`. The value stands directly behind the number.
