@@ -1023,10 +1023,10 @@ two tests. One core of a busy machine gave these times:
 
 - **The direct form is the usual one.** Each command goes through `answer_request(store, holder, arguments, input)` of [Command.gl](../../server/Command.gl), which gives an `Answer`. A test makes a store in an empty folder,
   calls this function, and compares the text of the answer. The program of the tests holds the server, so an edit of the server changes what the test calls, and `giulia explain` names the changed function.
-- **A server of its own** is for what the direct form does not have: the loop of the server, the holders, the socket, the instances, the programs that run, and the end of a process. Section 4 names this form, and
-  the test starts it with `start_program` of [System.gl](../../server/System.gl).
-- **The server that such a test starts has the source of the branch.** `giulia write-seed server-tests <folder>` writes its machine code in 1.3 to 2.2 s on one core, and the command `giulia` stands beside it. So no
-  test needs the build in Julia.
+- **A server of its own** is for what the direct form does not have: the loop of the server, the holders, the socket, the instances, the programs that run, and the end of a process. Section 4 names this form.
+- **This server is a copy of the process of the test** (a proposal of the assistant of 2026-12-29). The copy calls `open_server` and then `advance` in a loop, as `runtime/Server.c` does it, and the requests come over the socket from the
+  program `giulia`. So it always has the code of the branch, also after an edit, and the marks of the functions that it runs belong to the test. The other way was a seed of the branch, as in the probe: `giulia write-seed`
+  needs 1.3 to 2.2 s, and the seed is old after each edit. What the copy does not have is the start itself: `runtime/Server.c`, the seed, and the first start of a clone.
 - **The first run in a new store compiles the whole server** for the tests: 49 s on one core, one time. After an edit, only the changed functions compile. A second branch with the same functions uses the same code.
 - **Both forms call C,** so each such test declares `outside_effect`, and the limit of 1 s for a test holds for the test itself.
 
@@ -1050,7 +1050,7 @@ end
 ```
 
 `find_wrong_test` puts the program into a store with the direct form and reads the results in the answer of the edit. This answer already has the outcome, the type of the exception and the reason of each test
-that does not pass. A new kind `programs` of `comparison/` reads the same texts out of the files of `test/`, and stock Julia runs their tests. So an agent writes the text one time, and stock Julia still checks
+that does not pass. A new kind `tests` of `comparison/` reads the same texts out of the files of `test/`, and stock Julia runs their tests. So an agent writes the text one time, and stock Julia still checks
 each expected result.
 
 ### The rule for a new test
@@ -1063,8 +1063,81 @@ refuses a branch that adds a test set in Julia.
 
 The number of parts is fixed. Each part ends with its tests green, the documents up to date, and at least one commit. No Julia test set goes away before measure 4 of its part (below).
 
-- [ ] **Part 1: the frame.** The two branches, the helpers of both forms, `find_wrong_test`, the kind `programs` of `comparison/`, and one Julia file that runs the two branches until part 6. The first tests are those of
+- [ ] **Part 1: the frame.** The two branches, the helpers of both forms, `find_wrong_test`, the kind `tests` of `comparison/`, and one Julia file that runs the two branches until part 6. The first tests are those of
   `QueryTest.jl` and `SaveTest.jl`. Then the rule holds.
+  - *In work since 2026-12-29*, on the word of the owner of that day: "Continue with the bootstrap, no switch to the store yet, but we can remove the Julia dependency". The first tests come from `ScopedValueServerTest.jl`, because
+    open branches change `QueryTest.jl` and `SaveTest.jl`. These two follow when the entry of the team is on `main`.
+  - The helpers of the direct form are in [Serving.gl](../../test/Serving.gl), and the list is [server-groups](../../test/server-groups).
+  - **The first measure, with three tests on two cores of a busy machine, one run each:** the first edit with the tests compiles 5,783 functions in 24.8 s. An edit of a function that no test reaches runs no test and needs 52 to 67 ms,
+    because an edit now runs only the tests that it reaches. An edit of `get_outcome_name`, which the three tests reach, compiles 5 functions and needs 0.48 s. So the first risk below holds only for an edit of code that many tests reach.
+  - **With ten tests, on the same two cores:** all tests again need 0.56 s. A fault in `get_outcome_name`, which all ten reach, needs 0.51 s with ten runs, and the same meaning with other code needs 0.43 s. One edit back to a program
+    from before needed 2.5 s without a run, and the three next ones 45 to 51 ms. Its cause is open.
+  - `giulia explain` shows the last calls of a test that does not pass with their values, so a test needs no print of its own to show the wrong answer.
+  - **The easy form works:** `find_wrong_test` is in [ProgramRun.gl](../../test/ProgramRun.gl), and the kind `tests` of `comparison/` ([TestsComparison.jl](../../comparison/TestsComparison.jl)) reads the same texts and runs their
+    tests in stock Julia. It finds a planted wrong ending.
+  - **[ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two branches, and it is over the limit of a test file.** Instructions of the server, one run each: the check of the whole server alone 110 G, with the 14 tests of
+    `server-tests` and their machine code 531 G, with both branches 1,044 G. Two branches that start empty share no code, because equal functions have other numbers. So both start with a branch that has the server: 550 G. The whole
+    file is at 131 % of the limit of 429 G. Without copies of functions (`copy limit=0`), one branch needs 469 G, but one test counts the compiled functions and fails.
+  - A test runs about 2,000 of the 5,783 functions that its edit compiles. [A test makes only the machine code that it calls](a-test-makes-only-the-machine-code-that-it-calls.md) would save this, and the owner stopped that plan on 2026-12-26.
+    So the owner gave this file a limit of 650 G on 2026-12-29.
+  - **The same edits in both forms,** on two cores of a busy machine, one run each: a `+ 1` that becomes `+ 2` in a random function of the compiler or the server, from the edit to the results, with the store open. In Giulia, 12 edits need
+    0.04 to 1.06 s, and the median is 0.11 s. 7 of them reach no test, and the 5 others need 0.36 to 1.06 s. In Julia, with the same subjects without the test set that this branch does not have yet, an edit of the server needs 12.5 and 13.9 s, and an edit of the compiler 112 s,
+    because Julia compiles the package again.
+  - **The form with a whole server works** since 2026-12-29: `start_test_server` in [Serving.gl](../../test/Serving.gl). For it, `make_state` gives its second half to `open_server`. The first four tests are one of the requests
+    themselves ([WholeServerTest.gl](../../test/WholeServerTest.gl)), and `run`, an instance and `build` with scoped values. So all of `ScopedValueServerTest.jl` and `FunctionTypeServerTest.jl` have tests in Giulia now.
+  - **Its cost, on two cores of a busy machine:** the store 25 ms, the server 10 ms more, `show` 3 ms, `set` 24 to 60 ms, the start of an instance 0.08 to 0.12 s, an `evaluate` 18 to 36 ms. An edit that one such test reaches needs 0.39 to
+    0.52 s, and one that all four reach 1.3 s. From this, an edit that 60 such tests reach needs about 2 s on 8 cores, which is calculated and not measured.
+  - **Instructions:** `ServerProgramTest` needs 562 G with the four tests, and it needed about 561 G without them. The check and the machine code of the server are nearly all of it.
+  - **Planted faults:** a wrong list of the changed functions of `run`, a wrong size of a page of an executable, and an empty answer of a holder each fail the test of their command, and no other one. Without the renewal of the
+    program of a holder, all tests pass, because the holder then opens the program later: only the time changes. A fault in a request gives the agent its reason, and the server goes on.
+  - **The worst case:** after an edit with which the server takes no request, each test waits for its limit of 30 s. With four tests and two cores this is 60 s. A shorter limit could end a good test on a machine with a high load.
+  - **A risk that stays:** these tests run an edit of the server with the rights of the person, as soon as the edit is there. A wrong edit of the code that ends a process or deletes a file does its damage without a separate start of the tests.
+  - A test that stopped left its folder of 225 KB in `/tmp`. Now each folder has a lock, and the next test deletes the folders whose lock is free.
+  - **The subjects of `ListCallServerTest.jl` and of a half of `MacroServerTest.jl` have tests in Giulia too** ([ListCallServerTest.gl](../../test/ListCallServerTest.gl), [MacroServerTest.gl](../../test/MacroServerTest.gl)). The branch
+    `server-tests` has 36 tests. Not there yet from the file of the macros: the sets that spoil a table of the store, and the sets with a repository of git.
+  - **Each request of the direct form opens the store again,** as a real request does. With one open store for all requests, a test did not see what a request forgot to write.
+  - **The new tests found a fault of `main`:** the delete or the edit of a macro call left the things that the call defines, when the program came from the store and no holder kept it (`GIULIA_HOLDERS=0`). `remove_links!` now loads
+    these things first. `MacroServerTest.jl` has the same check, because open branches run it.
+  - **An edit that reaches all 36 tests,** on two cores of a busy machine, nine runs with a new number in the code each time: 2.0 to 3.6 s from the edit to the results, and 3.9 to 7.0 s of processor time. So one test needs 0.11 to 0.19 s of a core, about 3 times the
+    40 ms of the probe, because it has more requests and each edit in it compiles. The profile of one such edit: 47 % is in LLVM, 27 % in the kernel, 6 % in SQLite, 5 % in the load of libraries. Each test process loads LLVM
+    again, which is 19 ms. If the run process loaded it once before its copies, this would save about 14 %. This is an idea, and not a part of this plan.
+  - **What this means for the limit of 5 s,** calculated and not measured: with 400 tests, an edit that reaches all of them needs 45 to 75 s of processor time, thus 6 to 10 s on 8 cores. This holds only for the code that each request uses, such as
+    `remove_links!`. An edit of a function that one command uses reaches the tests of this command. So part 2 measures the edits of random functions with all its tests, before a Julia test set goes away.
+  - **Seven more Julia files have tests in Giulia** since 2026-12-29, and the branch `server-tests` has 139 tests: the edits by text (`WholeTextTest`, 23 tests), the run process (`TestRunTest`, 10), the reports of a wrong test
+    (`ExplanationTest` with the cases of `OpenValueProgram.jl`, 45), the end of a request (`RequestEndTest`, 4), a git branch that follows a branch (`GitBranchTest`, 16), the keeper (`KeeperTest`, 2), and many agents at the same time
+    (`ManyAgentsTest`, 3). They stay in Julia too until measure 4 of the part.
+  - **What did not move from these files.** To the branch `tests` or part 5: four checks of the compiler in `WholeTextTest.jl`, and the random comparisons of `WholeTextTest.jl`, `GitBranchTest.jl` and `ManyAgentsTest.jl`. Not at all: the checks
+    that only the server in Julia needs, such as one compile of a code for many agents. The server in Giulia can compile a code two times at the same moment and stores one block, and a test checks this. From `TestRunTest.jl`, the build of the runtime
+    with two C compilers and a run process that somebody stops stay for part 6.
+  - **No test stops the parent of a process.** The `git` with faults of `GitBranchUse.jl` ends its parent, which once ended the service manager of a user. In Giulia, a test writes the lock files itself, and it ends only a copy that it made.
+  - **`test/give-tests.sh <store> <branch>` gives the changed files of a program of tests to a store** and shows the tests that do not pass. The first call needs 34 s on two cores, a second branch 1.7 s, and one changed test file 0.3 to 0.5 s.
+  - **A trap: two files that define one name.** The last text of a definition counts, so a test file with `const FILE_LIMIT` changed the constant of the server, without an error. `give-tests.sh` and `ServerProgramTest.jl` refuse this now.
+  - **A second trap:** a test process hides its folder in `/proc`, and its copies do too. So a count of the open files of the server was always 0, and its checks were empty. The server of a test opens its folder now, and a count of 0 is an error.
+  - **32 planted faults in the functions that the last seven files cover:** 24 failed a test at once. For four more, a test got one check more. The other four fail no test: two need a race of two processes, one changes only the time, and one belongs to
+    the names in `ShowTest.jl`, which moves later. A fault that lets a request wait costs up to 30 s for each test that meets it.
+  - **Six more files have tests in Giulia,** and `server-tests` has 338 tests: what the store keeps (`StoreTest`, 6 tests), the machine code of a function (`CodeTest`, 5), the form of a store (`StoreFormTest`, 17), the merge
+    (`MergeTest`, 112), `save` (`SaveTest`, 13) and `load` (`LoadTest`, 46). They use only the commands of `giulia` and the files of the store.
+  - **A start of a server on a store that is there works in the direct form:** `start_on_store` in `StoreFormTest.gl` calls `run_preparation` of the server. `check_ready_tables` compares the computed tables with a slow reading of the
+    programs, which is a query of SQL.
+  - **What did not move from the six files.** To part 5: the random merges, the random requests, the random programs of `load`, and in `StoreTest.jl` a program that comes from any other one. To the script of part 6: the check that
+    `list_row_constants` names each constant, because it reads the text of the source, as the check of double definitions does. Not at all: a merge with an empty base (no command makes it), and the check of a damaged block, which the
+    server in Giulia does not have.
+  - **Where these tests check less.** `LoadTest.gl` compares the files of two stores, and not each part of each thing. Two new functions at one place of a merge can come in both orders, and the test takes both.
+  - **63 more planted faults:** 57 failed a test. The six others: one needs a merge whose result has no part of one side, and belongs to `CollectTest.jl`. One needs the call of a macro that a merge deletes (`remove_emptied_calls!`), and no test of
+    `server-tests` finds it. One needs a history where a file `origins` names a commit beside the branch (`order_commits`). One changes only the number of the pieces of a line. For two of `save` and `load`, no input with a wrong answer was found.
+  - **A gap that a planted fault showed:** a copy of a test process had no limit. A fault that lets such a copy compute without an end stopped the edit for as long as the server ran. Now each test ends after a wait of 30 s, and each copy after
+    5 s of processor time. With such a limit, the system gives `clock` of C in steps, so a test may not need that it is above 0.
+  - **The cost of the 338 tests,** on one core of a busy machine: 83 s of processor time together, 0.24 s for each one. `MergeTest` needs 19 s, `ExplanationTest` 14 s and `LoadTest` 10 s.
+  - **An edit of a random function,** 30 functions of the compiler and the server with a new local value, on the same core: the median is 3.6 s of processor time and 16 tests, the mean 11 s, and the largest one 40 s and 327 tests.
+    So on 8 cores the largest edit needs about 5 s, which is calculated and not measured. This is the limit of the risk below. The tests that still come from Julia make it larger, so part 2 must measure it again and lower the cost of a test.
+  - **`ServerProgramTest` with both branches needs 861 G instructions** and 104 s on two cores, with a limit that was changed only for this measure. So it is over its limit of 650 G. The server with one test alone needs 535 G and 51 s, in two
+    runs with a difference below 1 %. So the 340 tests need about 326 G, thus 1 G for each one.
+  - **A split of this file does not help.** Each new file pays the 535 G again. Two files need about 700 G each, which is still over the limit, and three files about 645 G each and 1,930 G together. So a higher limit is the better way.
+    The proposal of the assistant is 1,200 G, which has room for about 340 more tests and needs about 160 s on two cores (calculated). The owner agreed to it on 2026-12-29. In part 6, the script runs the tests in a store that has the
+    server already, and the limit goes away with the runner.
+  - **The rule for a new test is in `CLAUDE.md` and in the testing guide.** Two exceptions are proposals of the assistant: a test of the start from a seed and a test of the runtime in C stay in Julia until part 6.
+  - **Which files wait for other branches,** as the coordinator said on 2026-12-29. `ShowTest` and `ServerTest` wait for the branch `wrong-answers`, and `QueryTest` and `SmallMergeTest` for `compare-forms`. `MergeTest`, `LoadTest`, `SaveTest` and
+    `StoreFormTest` waited for none, and the later branch `store-identifier` brings its new tests in Giulia.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
   D do not need them. The tasks for agents get the server in Giulia. The random comparison `servers` goes away. The nine others that use this server (`proof`, `programs`, `agents`, `collect`, `tasks`, `store`, `forms`, `field-renames` and `exchange`) use the server in Giulia.
@@ -1082,7 +1155,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 ### Measure 4 for the server
 
 1. The 1,000 random faults are in the files of `server/`. Parts 2 and 4 share them, by the files of the server that their tests reach. Part 3 takes random faults in the compiler and the run of its programs.
-2. A fault is an edit of the branch, so the direct tests see it with no build. For the other form, `write-seed` gives a server with the fault.
+2. A fault is an edit of the branch, so the tests of both forms see it with no build. A test with a whole server runs the fault for real, so the random faults leave out the functions that end a process or delete a file.
 3. Only a fault that no test in Giulia finds goes to the Julia files of the part. `GIULIA_TEST_SERVER` gives them the server with the fault, so they build nothing.
 4. The part ends when the Julia files find no fault that the tests in Giulia missed, or when each one that is left has its reason here.
 

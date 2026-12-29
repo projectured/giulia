@@ -1,0 +1,118 @@
+# Many agents work with one store at the same time.
+
+# A program with many functions, each of which calls the one before it.
+function make_long_program(count::Int)::String
+    parts = ["function f0(x::Int)\n    return x\nend\n"]
+    for index in 1:count
+        number = make_number_text(index)
+        push!(parts, combine_texts(["function f", number, "(x::Int)\n    return f", make_number_text(index - 1), "(x + ", number, ")\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# A test that calls the last function of such a program, and which passes.
+function make_last_test(count::Int, name::String)::String
+    return combine_texts(["function test_", name, "()\n    return f", make_number_text(count), "(0) == ", make_number_text(div(count * (count + 1), 2)), "\nend\n"])
+end
+
+# Start an edit of a branch from a program, in a process of its own.
+function start_edit(server::TestServer, branch::String, program::Int, input::String)::StartedProgram
+    started = start_program(make_command(server, ["set", branch, "--from", make_number_text(program)]))
+    write_text(started.input, input)
+    close_file(started.input)
+    return started
+end
+
+# The answer of a program that has its whole input, and that must end without a fault.
+function finish_edit(started::StartedProgram)::String
+    answer = read_to_end(started.output)
+    close_file(started.output)
+    if wait_for_process(started.process) != 0
+        error(combine_texts(["the edit of an agent failed: ", answer, read_memory_file(started.errors)]))
+    end
+    return answer
+end
+
+# Whether a program wrote nothing until now and did not end.
+function is_at_work(started::StartedProgram)::Bool
+    return !wait_for_file(started.output, WAIT_FOR_READ, 0)
+end
+
+# Some agents need the code of the same functions at the same time. Each one gets its answer, and the store has one block for each code.
+function test_equal_code_for_many_agents()
+    declares(outside_effect)
+    server = start_test_server()
+    program = read_number_field(set_main(server, make_long_program(20)), "program")
+    for agent in 1:4
+        ask_server(server, ["branch", combine_texts(["agent-", make_number_text(agent)]), "main"])
+    end
+    count = count_in_store(server, "SELECT COUNT(*) FROM code")
+    agents = StartedProgram[]
+    for agent in 1:4
+        number = make_number_text(agent)
+        push!(agents, start_edit(server, combine_texts(["agent-", number]), program, make_last_test(20, number)))
+    end
+    for started in agents
+        check_parts(finish_edit(started), ["\"errors\": []", "\"passed\": 1, \"problems\": []"])
+    end
+    check_blocks(server)
+    # The 21 functions, the test of each agent, and one call from C, which has the same form for all these tests.
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM code") - count), "26")
+    end_test_server(server)
+    return true
+end
+
+# The edit of a large program does not hold the edits of another branch.
+function test_long_work_beside_short_work()
+    declares(outside_effect)
+    server = start_test_server()
+    program = read_number_field(set_main(server, make_example_text()), "program")
+    ask_server(server, ["branch", "large", "main"])
+    large = start_edit(server, "large", program, combine_texts([make_long_program(300), make_last_test(300, "last")]))
+    check_parts(set_main(server, replace_text(make_example_text(), "< 100", "< 50")), ["\"errors\": []"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"problems\": []"])
+    if !is_at_work(large)
+        error("the short work waited for the long one")
+    end
+    check_parts(finish_edit(large), ["\"errors\": []", "\"problems\": []"])
+    end_test_server(server)
+    return true
+end
+
+function make_agent_text(agent::Int, value::Int)::String
+    name = make_number_text(agent)
+    number = make_number_text(value)
+    return combine_texts(["function f_", name, "()\n    return ", number, "\nend\n\nfunction test_", name, "()\n    return f_", name, "() == ", number, "\nend\n"])
+end
+
+# Agents edit one branch at the same time, each one its own functions. No edit goes away.
+function test_edits_of_one_branch_by_many_agents()
+    declares(outside_effect)
+    server = start_test_server()
+    agents = Int[]
+    for agent in 1:5
+        process = copy_process()
+        if process == 0
+            for value in 1:3
+                answer = set_main(server, make_agent_text(agent, value))
+                if !has_text_part(answer, "\"errors\": []") || !has_text_part(ask_server(server, ["test", "main"]), "\"problems\": []")
+                    end_process(1)
+                end
+            end
+            end_process(0)
+        end
+        push!(agents, process)
+    end
+    for process in agents
+        if wait_for_process(process) != 0
+            error("an edit of an agent failed")
+        end
+    end
+    text = ask_server(server, ["show", "main"])
+    for agent in 1:5
+        check_parts(text, [make_agent_text(agent, 3)])
+    end
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 5,"])
+    end_test_server(server)
+    return true
+end
