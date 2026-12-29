@@ -8,8 +8,11 @@ const DRIVER_GROUP = "comparison/CompilerAnswer.gl"
 const MEMORY_SETTINGS = ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")
 foreach(name -> ENV[name] = "100", MEMORY_SETTINGS)
 
-"The folder of this run, with the store and the executables. It goes away at the end of the process."
-const WORK_FOLDER = mktempdir()
+include(joinpath(ROOT_FOLDER, "test", "ProcessFolder.jl"))
+
+"The folder of this run, with the store, the executables and each temporary file. It goes away at the end of the process, or with the next run when a signal ended the process."
+const WORK_FOLDER = make_process_folder()
+ENV["TMPDIR"] = WORK_FOLDER
 
 """
 The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process.

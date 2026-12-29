@@ -238,15 +238,11 @@ end
 
 # Read the parts of a call up to the end of the line, also in parentheses. Return what is wrong with them, or "".
 function parse_line_parts!(parser::Parser, parts::Vector{Node})
-    parentheses = parser.parentheses
-    was_in_brackets = parser.is_in_brackets
-    parser.parentheses = 0
-    # A space before a sign such as the one of `a -b` ends a value, as in `[a -b]`.
-    parser.is_in_brackets = true
+    context = enter_macro_line!(parser)
     message = ""
     while message == "" && !parser.has_fault && has_other_value(parser, false)
         token = parser.tokens[parser.place]
-        if is_keyword(token, NAME_FOR) && (parentheses > 0 || was_in_brackets)
+        if is_keyword(token, NAME_FOR) && !parser.is_in_macro_line
             message = MACRO_CALL_FORM
         elseif token.first == parser.tokens[parser.place - 1].last + 1
             message = MACRO_CALL_FORM
@@ -266,8 +262,7 @@ function parse_line_parts!(parser::Parser, parts::Vector{Node})
         # Julia reads `@name - 1` as a call with the value `-1`, and finds an error in `@name == 1`. Behind the `end` of a definition, it reads each sign as an operator.
         message = MACRO_CALL_FORM
     end
-    parser.parentheses = parentheses
-    parser.is_in_brackets = was_in_brackets
+    leave_construct!(parser, context)
     return message
 end
 

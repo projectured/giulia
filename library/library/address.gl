@@ -1,0 +1,255 @@
+# The addresses of computers, with the names, the texts and the exceptions of the package `Sockets` of Julia.
+
+abstract type IPAddr₉₀₇₂ end
+
+struct IPv4₉₀₇₃ <: IPAddr
+    host₉₁₉₅::UInt32
+
+    function IPv4₉₀₇₃(host::UInt32)
+        return new(host)
+    end
+
+    function IPv4₉₀₇₃(host::N) where {N<:Integer}
+        if host < 0
+            throw(ArgumentError("IPv4 address must be positive"))
+        elseif host > 4294967295
+            throw(ArgumentError("IPv4 address must fit within 32 bits"))
+        end
+        return new(UInt32(host))
+    end
+
+    function IPv4₉₀₇₃(a::Int, b::Int, c::Int, d::Int)
+        host = 0
+        for part in (a, b, c, d)
+            if part < 0 || part > 255
+                throw(ArgumentError(WRONG_IPV4_PART))
+            end
+            host = 256 * host + part
+        end
+        return new(UInt32(host))
+    end
+
+    # The address in a text such as `127.0.0.1`.
+    function IPv4₉₀₇₃(text::S) where {S<:AbstractString}
+        parts = split_address(text, '.')
+        if length(parts) != 4
+            throw(ArgumentError("IPv4 addresses must be specified as a dotted quad"))
+        end
+        host = 0
+        for part in parts
+            host = (host << 8) | read_ipv4_part(part)
+        end
+        return new(UInt32(host))
+    end
+end
+
+function split_address₉₀₇₄(text::S, separator::Char)::Vector{String} where {S<:AbstractString}
+    parts = String[]
+    for part in split(text, separator)
+        push!(parts, String(part))
+    end
+    return parts
+end
+
+const WRONG_IPV4_PART₉₀₇₅ = "IPv4 field out of range (must be 0-255)"
+
+function read_ipv4_part₉₀₇₆(text::String)::Int
+    if text == ""
+        throw(ArgumentError("empty field in IPv4 address"))
+    elseif ncodeunits(text) > 1 && startswith(text, "0")
+        throw(ArgumentError("Leading zeros in IPv4 addresses are disallowed due to ambiguity.
+If the address is in octal or hexadecimal, convert it to decimal, otherwise remove the leading zero.
+"))
+    end
+    number = parse(Int, text)
+    if number < 0 || number > 255
+        throw(ArgumentError(WRONG_IPV4_PART))
+    end
+    return number
+end
+
+function Base.isless(a::IPv4, b::IPv4)::Bool
+    return a.host < b.host
+end
+
+function Base.print(io::IO, address::IPv4)
+    host = Int(address.host)
+    print(io, host >> 24, ".", (host >> 16) & 255, ".", (host >> 8) & 255, ".", host & 255)
+end
+
+function Base.show(io::IO, address::IPv4)
+    print(io, "ip\"", address, "\"")
+end
+
+# An address with 128 bits, as its upper and its lower 64 bits. The language has no `UInt128`, which Julia has in the field `host`.
+struct IPv6₉₀₇₇ <: IPAddr
+    upper₉₁₉₆::UInt64
+    lower₉₁₉₇::UInt64
+
+    function IPv6₉₀₇₇(upper::UInt64, lower::UInt64)
+        return new(upper, lower)
+    end
+
+    function IPv6₉₀₇₇(host::N) where {N<:Integer}
+        if host < 0
+            throw(ArgumentError("IPv6 address must be positive"))
+        end
+        return new(UInt64(0), UInt64(host))
+    end
+
+    function IPv6₉₀₇₇(a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int)
+        for part in (a, b, c, d, e, f, g, h)
+            if part < 0 || part > 65535
+                throw(ArgumentError("IPv6 field out of range (must be 0-65535)"))
+            end
+        end
+        return new(join_ipv6_parts(a, b, c, d), join_ipv6_parts(e, f, g, h))
+    end
+
+    # The address in a text such as `::1` or `::ffff:127.0.0.1`.
+    function IPv6₉₀₇₇(text::S) where {S<:AbstractString}
+        texts = split_address(text, ':')
+        if length(texts) > 8
+            throw(ArgumentError(TOO_MANY_IPV6_PARTS))
+        elseif length(texts) == 8 || !occursin('.', texts[end])
+            parts = read_ipv6_parts(texts, 8)
+        else
+            last = IPv4(pop!(texts))
+            parts = read_ipv6_parts(texts, 6)
+            parts[7] = parts[7] | Int(last.host >> 16)
+            parts[8] = parts[8] | Int(last.host & UInt32(65535))
+        end
+        return new(join_ipv6_parts(parts[1], parts[2], parts[3], parts[4]),
+                   join_ipv6_parts(parts[5], parts[6], parts[7], parts[8]))
+    end
+end
+
+const TOO_MANY_IPV6_PARTS₉₀₇₈ = "too many fields in IPv6 address"
+
+function join_ipv6_parts₉₀₇₉(a::Int, b::Int, c::Int, d::Int)::UInt64
+    return (UInt64(a) << 48) | (UInt64(b) << 32) | (UInt64(c) << 16) | UInt64(d)
+end
+
+# The eight parts of an address from the texts between its colons, of which `count` can be there. An empty text stands for all parts that lack.
+function read_ipv6_parts₉₀₈₀(texts::Vector{String}, count::Int)::Vector{Int}
+    if length(texts) > count
+        throw(ArgumentError(TOO_MANY_IPV6_PARTS))
+    end
+    parts = zeros(Int, 8)
+    place = 1
+    for text in texts
+        if text == ""
+            if place != 1 && place != 8
+                place = place + count - length(texts)
+            end
+        else
+            parts[place] = read_ipv6_part(text)
+        end
+        place = place + 1
+    end
+    return parts
+end
+
+# Julia also takes a part above `ffff`, and then the address has other bits than its text says.
+function read_ipv6_part₉₀₈₁(text::String)::Int
+    if all(isspace, text)
+        throw(ArgumentError("input string is empty or only contains whitespace"))
+    end
+    number = 0
+    for character in text
+        digit = findfirst(lowercase(character), "0123456789abcdef")
+        if digit === nothing
+            throw(ArgumentError(string("invalid base 16 digit ", repr(character), " in ",
+                                       repr(text))))
+        end
+        number = min(16 * number + digit - 1, 65536)
+    end
+    if number > 65535
+        throw(ArgumentError("IPv6 field out of range (must be 0-65535)"))
+    end
+    return number
+end
+
+function list_ipv6_parts₉₀₈₂(address::IPv6)::Vector{Int}
+    parts = Int[]
+    for half in (address.upper, address.lower)
+        for shift in (48, 32, 16, 0)
+            push!(parts, Int((half >> shift) & UInt64(65535)))
+        end
+    end
+    return parts
+end
+
+function Base.isless(a::IPv6, b::IPv6)::Bool
+    return a.upper < b.upper || a.upper == b.upper && a.lower < b.lower
+end
+
+# Two colons stand for the longest row of zeros, the first one of two equal rows. A single zero stays.
+function Base.print(io::IO, address::IPv6)
+    parts = list_ipv6_parts(address)
+    first, count = find_zeros(parts)
+    place = 1
+    while place <= 8
+        if place == first
+            print(io, "::")
+            place = place + count
+        else
+            print(io, string(parts[place]; base = 16))
+            place = place + 1
+            if place <= 8 && place != first
+                print(io, ":")
+            end
+        end
+    end
+end
+
+# Where the longest row of at least two zeros starts, and its length.
+function find_zeros₉₀₈₃(parts::Vector{Int})::Tuple{Int,Int}
+    first = 0
+    longest = 1
+    count = 0
+    for place in 1:length(parts)
+        if parts[place] == 0
+            count = count + 1
+        else
+            count = 0
+        end
+        if count > longest
+            longest = count
+            first = place - count + 1
+        end
+    end
+    return (first, longest)
+end
+
+function Base.show(io::IO, address::IPv6)
+    print(io, "ip\"", address, "\"")
+end
+
+const localhost₉₀₈₄ = IPv4(127, 0, 0, 1)
+
+# An address with the number of a port.
+struct InetAddr₉₀₈₅{T<:IPAddr}
+    host₉₁₉₈::T
+    port₉₁₉₉::UInt16
+end
+
+function InetAddr₉₀₈₅(host::T, port::N)::InetAddr{T} where {T<:IPAddr, N<:Integer}
+    return InetAddr(host, UInt16(port))
+end
+
+function InetAddr₉₀₈₅(text::S, port::N) where {S<:AbstractString, N<:Integer}
+    return InetAddr(read_address(text), port)
+end
+
+# The address in a text. Only an `IPv6` has a colon.
+function read_address₉₀₈₆(text::S)::IPAddr where {S<:AbstractString}
+    if occursin(':', text)
+        return IPv6(text)
+    end
+    return IPv4(text)
+end
+
+function Base.show(io::IO, address::InetAddr{T}) where {T}
+    print(io, "Sockets.", typeof(address), "(", repr(address.host), ", ", address.port, ")")
+end

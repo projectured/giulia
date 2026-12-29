@@ -77,6 +77,7 @@ mutable struct Parser
     place::Int                               # the next token
     parentheses::Int                         # how many are open; in them, a new line is a space
     is_in_brackets::Bool                     # directly in `[…]`, where a space ends a value before an operator such as the one of `[a -b]`
+    is_in_macro_line::Bool                   # `is_in_brackets` is from the line of a macro call outside of brackets, where a space ends a value in the same way
     is_in_question::Bool                     # between `?` and `:`, where `:` is not an operator
     is_in_index::Bool                        # in the index of an array, where `begin` and `end` are places
     is_in_limit::Bool                        # in a type parameter without braces, such as `S<:T` of `where S<:T where T`, whose next `where` is one of the method
@@ -91,20 +92,21 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, 0, false, false, false, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
 struct BracketContext
     parentheses::Int
     is_in_brackets::Bool
+    is_in_macro_line::Bool
     is_in_question::Bool
     is_in_index::Bool
 end
 
 # Start a construct with an `end`. In it, a new line ends a statement also when the construct is in brackets.
 function enter_construct!(parser::Parser)
-    context = BracketContext(parser.parentheses, parser.is_in_brackets, parser.is_in_question, parser.is_in_index)
+    context = BracketContext(parser.parentheses, parser.is_in_brackets, parser.is_in_macro_line, parser.is_in_question, parser.is_in_index)
     parser.parentheses = 0
     parser.is_in_brackets = false
     parser.is_in_question = false
@@ -112,9 +114,21 @@ function enter_construct!(parser::Parser)
     return context
 end
 
+# Start the values of a macro call without parentheses. As in `[a -b]`, a space before a sign ends a value, and the values end with their line, also in brackets. They take the `:` of a `?` around them too.
+# `leave_construct!` ends them.
+function enter_macro_line!(parser::Parser)
+    context = BracketContext(parser.parentheses, parser.is_in_brackets, parser.is_in_macro_line, parser.is_in_question, parser.is_in_index)
+    parser.is_in_macro_line = !is_in_list(parser)
+    parser.parentheses = 0
+    parser.is_in_brackets = true
+    parser.is_in_question = false
+    return context
+end
+
 function leave_construct!(parser::Parser, context::BracketContext)
     parser.parentheses = context.parentheses
     parser.is_in_brackets = context.is_in_brackets
+    parser.is_in_macro_line = context.is_in_macro_line
     parser.is_in_question = context.is_in_question
     parser.is_in_index = context.is_in_index
 end
@@ -324,11 +338,16 @@ function close_bracket!(open::Vector{Int})
     end
 end
 
+# Whether the parser is directly in brackets, where a `for` or an `if` behind a value can belong to a list from a rule.
+function is_in_list(parser::Parser)
+    return parser.parentheses > 0 || parser.is_in_brackets && !parser.is_in_macro_line
+end
+
 # Whether the start of a construct is none: in a bracket, a `for` or an `if` behind a value belongs to a list from a rule, and in an index, `begin` is the first place.
 function belongs_to_bracket(parser::Parser, open::Vector{Int})
     name = parser.tokens[parser.place].name
     if name == NAME_FOR || name == NAME_IF
-        is_in_bracket = parser.parentheses > 0 || parser.is_in_brackets
+        is_in_bracket = is_in_list(parser)
         if length(open) > 0
             is_in_bracket = open[length(open)] != OPEN_BLOCK
         end
@@ -646,25 +665,18 @@ function parse_macro_value!(parser::Parser)::Node
     next = parser.tokens[parser.place]
     if is_statement_end(next) || is_sign(next, NAME_COMMA) || get_bracket_step(next) == -1
         return make_node(NODE_NONE, 0, Node[])
-    elseif is_keyword(next, NAME_FOR) && (parser.parentheses > 0 || parser.is_in_brackets)
+    elseif is_keyword(next, NAME_FOR) && is_in_list(parser)
         # Julia reads the `for` as a part of the list in the brackets.
         skip_statement!(parser)
         return make_node(NODE_NONE, 0, Node[])
     end
-    parentheses = parser.parentheses
-    was_in_brackets = parser.is_in_brackets
-    was_in_question = parser.is_in_question
-    parser.parentheses = 0
-    parser.is_in_brackets = true
-    parser.is_in_question = false
+    context = enter_macro_line!(parser)
     value = parse_expression!(parser, true)
-    if has_other_value(parser, parentheses > 0 || was_in_brackets)
+    if has_other_value(parser, !parser.is_in_macro_line)
         skip_statement!(parser)
         value = make_node(NODE_NONE, 0, Node[])
     end
-    parser.parentheses = parentheses
-    parser.is_in_brackets = was_in_brackets
-    parser.is_in_question = was_in_question
+    leave_construct!(parser, context)
     return value
 end
 
@@ -1568,6 +1580,12 @@ function is_bracket_space(parser::Parser)
            token.last + 1 == parser.tokens[parser.place + 1].first && parser.tokens[parser.place + 1].kind != TOKEN_NEW_LINE
 end
 
+# Go back to a place, to read the values from there again. The kept values of the first read do not count.
+function go_back!(parser::Parser, place::Int, kept_count::Int)
+    parser.place = place
+    parser.kept_count = kept_count
+end
+
 # A value with the operators before it.
 function parse_prefix!(parser::Parser)::Node
     start = get_token(parser)
@@ -1603,6 +1621,7 @@ function parse_prefix!(parser::Parser)::Node
     if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser) && start.name != NAME_AMPERSAND
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses. Julia reads `-(a; b) -> a` as the operator before a closure, and `-(a, b) -> a` as an arrow after a call.
         place = parser.place
+        kept_count = parser.kept_count
         is_closure = has_arrow_after_bracket(parser)
         arguments = parse_arguments!(parser)
         if is_closure && !parser.has_fault && is_prefix_operator(start.name) && has_kind(arguments, NODE_KEYWORD)
@@ -1616,7 +1635,7 @@ function parse_prefix!(parser::Parser)::Node
             return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
         end
         if !parser.has_fault
-            parser.place = place
+            go_back!(parser, place, kept_count)
         end
     end
     if !is_prefix_operator(start.name)
@@ -1631,10 +1650,11 @@ function parse_prefix!(parser::Parser)::Node
         # Julia reads a list after an operator as the arguments of a call, and no space stands before them. One argument is a value in parentheses.
         is_closure = has_arrow_after_bracket(parser)
         place = parser.place
+        kept_count = parser.kept_count
         arguments = parse_arguments!(parser)
         is_list = length(arguments) != 1 || has_last_comma(parser)
         if !parser.has_fault
-            parser.place = place
+            go_back!(parser, place, kept_count)
             if is_list && is_closure
                 return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
             elseif is_list || has_kind(arguments, NODE_KEYWORD)
@@ -1912,9 +1932,11 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
     take_token!(parser)
     was_in_question = parser.is_in_question
     was_in_brackets = parser.is_in_brackets
+    was_in_macro_line = parser.is_in_macro_line
     parentheses = parser.parentheses
     parser.is_in_question = false
     parser.is_in_brackets = !is_behind_name
+    parser.is_in_macro_line = false
     parser.parentheses = 0
     if is_behind_name
         parser.parentheses = 1
@@ -1960,6 +1982,7 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
     end
     parser.is_in_question = was_in_question
     parser.is_in_brackets = was_in_brackets
+    parser.is_in_macro_line = was_in_macro_line
     parser.parentheses = parentheses
     return is_list
 end
