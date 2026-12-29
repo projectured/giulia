@@ -80,7 +80,7 @@ const STATE_VALID = 3
 const MARK_ANSWERED = 1                      # it got another record or another input, and it has no place in the order
 const MARK_PLACED = 2                        # it has a place in the order
 const MARK_CONFIRMED = 3                     # its record from before fits, so only a check by another compiler writes its state again
-const MARK_RECORDED = 4                      # a build took it for its records, and no check has a state for it
+const MARK_RECORDED = 4                      # as `MARK_ANSWERED`, and the store has its record already
 
 # What an answer read: a question, its answer, the next question, its answer, … in the order in which it asked.
 struct Record
@@ -492,6 +492,9 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
             return outcome
         elseif outcome == READS_FIT
             set_answer!(program, number, record.reads, record.answer, false)
+            if record.number != 0 && program.order_marks[number] == MARK_ANSWERED
+                program.order_marks[number] = UInt8(MARK_RECORDED)
+            end
             return 0
         end
         start_record!(open, open.record - 1)
