@@ -1169,6 +1169,16 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     check catches). Each one that a test missed at first and can find has a new check now.
   - **A part of the server that does nothing:** `show_answer_print` puts the names into the print of an instance, but the run process prints the names of now already. So `AnswerPrint.names` and its counts can go away. This is a proposal for a later change of the
     server, not for this branch.
+  - **The first half of this part is on `main`** since 2026-12-29 (2c1b6192e, the branch `server-tests-frame`): the frame, 338 tests, the rule for a new test and the limit of 1,200 G. The whole run of GitHub needed 23 minutes. In it,
+    `ServerProgramTest` needed 164 s and `TestProgramTest` 112 s.
+  - **The rest waits for one prepared store.** The start of a new store with the server needs 535 G instructions, and each test about 1 G. So about 1,100 tests in `ServerProgramTest` are over 1,200 G. The session "Giulia CI" prepares a
+    way in which the test command makes one store with the branch `server` first, and each program of tests starts from a copy of it. This branch does not land before it, and it asks for no higher limit.
+  - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
+    from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
+    holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,134 tests.
+  - **The compiler and the checker, each apart.** A test can name the functions that the compiler checked again since a record of the store (`list_checked_since` in `CallMethodTest.gl`), and those whose machine code is new (`set_and_list` in
+    `LanguageServerTest.gl`), as `measure_edit` of `EditCost.jl` does it.
+  - **What did not move from these files.** To part 3: the two sets of `OwnPrintTest.jl` that ask stock Julia, and the towers of Hanoi of `NumberTextTest.jl`.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
   D do not need them. The tasks for agents get the server in Giulia. The random comparison `servers` goes away. The nine others that use this server (`proof`, `programs`, `agents`, `collect`, `tasks`, `store`, `forms`, `field-renames` and `exchange`) use the server in Giulia.
