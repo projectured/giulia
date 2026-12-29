@@ -38,6 +38,7 @@ const NUMBER_CALLS = [
     "sum(x > 2 ? x : -x for x in numbers)", "collect((y = x + 1; y * y) for x in numbers)", "collect(if x > 2\n x\nelse\n -x\nend for x in numbers)", "collect(let y = x\n y + 1\nend for x in numbers if x > 1)",
     "collect(begin\n y = x\n y > 2 && (y = -y)\n y\nend for x in numbers)", "collect((y = x;) for x in numbers)", "collect(x for x in numbers if (y = x; y > 2))", "sum(x for x in (list = numbers; list))",
     "collect(y for x in numbers for y in (last_one = x; 1:last_one))", "collect(try\n open(x) > 2 ? x : error(\"a\")\ncatch _\n 0\nend for x in numbers)", "Tuple(x > 2 ? \"a\" : \"b\" for x in numbers)",
+    "scale_parts(Grid((half, 1.5, 2.0)))", "scale_parts(open(Grid((1, 2))))", "sum_places(Grid((1, 2, 3)))", "sum_places(open(Grid((half,))))", "join_types(Grid((1, 2)))", "join_types(open(Grid((\"a\", \"b\", \"c\"))))",
 ]
 const TEXT_CALLS = [
     "collect(c for c in text)", "join(c for c in text if c != ' ')", "join((uppercase(c) for c in text), \"-\")", "sum(Int(c) for c in text)", "any(c == 'a' for c in text)", "all(isdigit(c) for c in text)",
@@ -69,6 +70,12 @@ const ORDER_CALLS = [
 ]
 
 const GENERATOR_PROGRAM = """
+    struct Grid{N,T}
+        parts::NTuple{N,T}
+    end
+    scale_parts(grid::Grid{N,T}) where {N,T} = collect(part * N for part in grid.parts)
+    sum_places(grid::Grid{N,T}) where {N,T} = sum(place * N for place in 1:N if place != 2; init = 0)
+    join_types(grid::Grid{N,T}) where {N,T} = join((string(T, N, part isa T) for part in grid.parts), " ")
     struct Sheet
         name::String
         size::Int
