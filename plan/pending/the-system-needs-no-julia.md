@@ -1193,6 +1193,33 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 
 **The value comes early.** After part 2, a change of a command has one place. After part 5, no change of the compiler needs a line of `src/`.
 
+### The converter moves the tests that are left
+
+**The decision of the owner (2026-12-29):** nobody writes a test again by hand, because a conversion can do it. The files of part 1 that a person or an agent wrote stay.
+
+**Why it fits.** The programs inside of the Julia tests are Giulia code already. Only the Julia code around them must change its form, and this is what the converter of ProjecturEd does
+for each Julia program. The assistant did not try it before, and said without a trial that it does not fit. The trial of the same evening shows the opposite.
+
+**The way** (proposals of the assistant):
+
+1. A script puts each Julia file as it is into a module. A test set becomes a function with a name from its title. It changes no check.
+2. The converter writes each definition in Giulia. A second script brings back what the converter drops: the comments, the docstrings, the titles, and the lines of long texts.
+3. The helpers of the server in Julia get a short form in Giulia one time, for example `with_both_servers`, which starts one server.
+4. A test program starts from the branch `library`, because the converted code calls `match`, `replace`, `join` and others. The library shares 36 names with the compiler and the server, and
+   only 9 of them collide: 6 constants, one struct and two functions.
+5. A test that asks stock Julia gets its results from a record. The Julia file runs one last time and writes down what Julia answers, as part 3 says.
+6. What the converter refuses is a gap of the converter or of the library, and it closes there.
+
+**The trial so far, only the text and without a check by Giulia:**
+
+| | Converted | Refused |
+|---|---:|---:|
+| `TypeParameterServerTest.jl`, test functions | 33 | 0 |
+| `ShortFormServerTest.jl`, definitions | 4 | 1 |
+| the first 32 files with programs, test functions | 115 | 29 |
+
+The most refusals have few causes: the random numbers of Julia, a list from a rule with two `for`, and names of helpers that the script did not find.
+
 ### Measure 4 for the server
 
 1. The 1,000 random faults are in the files of `server/`. Parts 2 and 4 share them, by the files of the server that their tests reach. Part 3 takes random faults in the compiler and the run of its programs.
