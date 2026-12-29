@@ -7,6 +7,10 @@ const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "Langua
 "The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
 read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
 
+"The groups of the library with a method of `convert`, and those that they use."
+const CONVERT_LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "fold.gl", "number.gl", "list.gl", "range.gl", "array.gl", "function.gl", "text.gl", "character.gl",
+                                                              "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl"]), "\n"), "\n", TEXT_FUNCTIONS)
+
 # The struct of a pair and the method of `a => b`, for a program that needs nothing more of the group of the library. Stock Julia has its own ones.
 const PAIR_TEXT = """
     struct Pair{A, B}

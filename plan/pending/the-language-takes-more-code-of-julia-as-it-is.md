@@ -868,6 +868,77 @@ of the chance had the fault. The server in the language starts with the slot of 
 
 The number of `AbstractArray` is now -3, which no slot can have ([Runtime.h](../../runtime/Runtime.h), [Description.gl](../../compiler/Description.gl)). `Type` and `Val` have -1 and -2. `TypeQuestionServerTest` gives the first number to each type of a program, one after the other.
 
+### A call behind code that never comes back had a place in an old list
+
+**An edit stopped with "a fault in the server: the index 2 is outside, the number of elements is 1"** (fault 296), in both servers. It needs a closure with a call that never comes back, and behind it another call or closure:
+
+```julia
+function start(plan::Plan)
+    return run() do
+        before = copy_it(plan)
+        return build(plan, 1)
+    end
+end
+```
+
+`copy_it(plan)` has an exact code that stops, because no `copy_inner` takes a `Plan`. The first check of `start` does not know this, and gives `build(plan, 1)` the place 2 in the list of the calls of the closure. Then the compiler puts the stop into the tree and checks again. Now `build(plan, 1)` never runs, so the new list
+has only one call, but the node kept the place 2. The code that never runs leaves the tree of a method after the check, but it stays in a closure, whose code comes from another tree. The search for the line of the warning goes through all nodes of the closure and read the place 2. A closure in the code that never runs kept its
+type in the same way.
+
+`skip_code!` in [Checker.gl](../../compiler/Checker.gl) now takes the place from each call and the type from each closure that never runs, so each reader of the tree sees no call there. The library hid the fault for `deepcopy` of a struct, because this call has a method now. `TypeParameterServerTest` has 13 forms, in both servers.
+
+### A call beside an own method put its values into the fields without a change
+
+**A field `Vector{Any}` kept a `Vector{Int}`** (fault 298), so the machine code read numbers as addresses. It needs a struct with an own method, and a call that goes to the default constructor with a value of another type:
+
+```julia
+struct Two
+    places::Vector{Any}
+end
+function Two()
+    return Two([1, 2])
+end
+```
+
+A struct without an own method has a check that places each value into its field, with a call of `convert` around it. For a struct with an own method, the selection gives the default constructor, and the check then only gave the call its type. The code changes numbers itself, so only a value that needs a method of `convert` was wrong. When
+the value has an open type, the run changes it, and the result was right.
+
+`find_called_type!` in [Checker.gl](../../compiler/Checker.gl) now calls the same check of the fields, `find_struct_type!`. `ConstructorConvertTest` compares 20 calls of five structs with stock Julia.
+
+### The default constructor that changes its values wins against a method with a rest
+
+**`Compound(Move[Move(1), Move(2)])` made another value than in stock Julia** (fault 297), without a message:
+
+```julia
+struct Compound
+    operations::Vector{Any}
+end
+function Compound(operations...)
+    return Compound(Any[operations...])
+end
+```
+
+Julia has two default constructors here: `Compound(operations::Vector{Any})`, and `Compound(operations)`, which changes the value. The second one is a method as each other one, so it wins against `Compound(operations...)`, and the value has two operations. The language took the second one only when no own method fits, so the value had one
+operation, the array.
+
+**The owner approved the rule of Julia on 2026-12-29.** The second default constructor `new Compound(Any)` now takes part in the selection:
+
+- **For known types,** `list_best_methods` in [Selection.gl](../../compiler/Selection.gl) adds it when only methods with a rest fit the call. Each other method accepts fewer types than it. The check then places each value into its field, as for the first default constructor.
+- **For a value of an open type,** `find_general_constructor` adds it to the methods that the run selects from. It did this before only when no method takes each value.
+- **It also wins when it can not change the value.** `Compound(Move(1))` is an error now, "field operations needs Vector{Any}, Move(1) gives Move". Stock Julia throws the `MethodError` of `convert`. A program that needs this call has a method `Compound(operation::Move)`.
+- **An own method that takes the same values** takes its place, as `Compound(operations)`, `Compound(operations::T) where {T}` and `Compound(operations, count = 1)`.
+
+**The order of two methods knows one more rule of Julia.** `Parts(items::Vector{T}...) where {T}` wins against the second default constructor in stock Julia, but `wins_against` in [TypeMatch.gl](../../compiler/TypeMatch.gl) found no order, because a type parameter stands in the types. Against a method with `Any` at each place, the
+method with a rest wins when a type there does not take each value, or when a type parameter stands in two arguments. Else it loses, as `Pairs(values::T...) where {T}` beside a struct with two fields. This order holds for each function, so `f(items::Vector{T}...) where {T}` beside `f(item)` is no error now.
+
+**A method with a rest does not take the place of the default constructor.** For the struct `Open` with one field of the type `Any` and the method `Open(items...)`, the call `Open(value)` with an open value was blocked, and the answer named an error that did not exist. The check of the made method `rest Open(Vararg{Any,1})` found the types of the
+fields in it.
+
+**The programs that get another result** have a struct without an inner method, a method with a rest, and a call with as many values as the struct has fields, of which one does not have the type of its field. The library, the compiler and the server have no such struct. ProjecturEd has one,
+`CompoundOperation(operations...)`: a call with an array of another type than `Vector{Any}` gave one operation, and gives the operations of the array now. Its method `CompoundOperation(operation::Operation)` wins as before.
+
+`ConstructorConvertTest` compares 25 structs with stock Julia, with seven values at each field, for known and for open types.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
