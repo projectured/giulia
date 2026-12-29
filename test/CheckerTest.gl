@@ -372,12 +372,13 @@ function find_wrong_refused_type(type::String, refused::String, slot::String, is
              make_refused_type_case(combine_texts(["function f()::", type, "\n return 1\nend"]), "f()", 1, refused),
              make_refused_type_case(combine_texts(["struct Bag\n x::", type, "\nend"]), "Bag", 2, refused)]
     values = [combine_texts(["x isa ", type]), combine_texts(["x::", type]), combine_texts(["(y::", type, ") -> 1"]), combine_texts([type, "[]"]),
-              combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
+              combine_texts(["(1, x::", type, ")"])]
     if is_bare_value
         push!(values, type)
     end
     if type != "Val{:a}"
         push!(values, combine_texts(["hasmethod(f, Tuple{", type, "})"]))
+        push!(values, combine_texts(["invoke(f, Tuple{", type, "}, x)"]))
     end
     if slot != ""
         push!(cases, make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused))

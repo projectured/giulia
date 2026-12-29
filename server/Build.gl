@@ -104,7 +104,7 @@ function keep_build_answers!(bound::BoundProgram)
         return
     elseif length(program.answered) == 0
         # The next check has no state for a code only because this build asked it.
-        program.asked = Int[]
+        empty_asked!(program)
         return
     end
     start_writing!(store)

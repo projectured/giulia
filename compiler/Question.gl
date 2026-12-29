@@ -163,6 +163,7 @@ mutable struct Program
     known_marks::Vector{String}              # for each kind of question, the marks of its last computation, or an empty text
     known_parts::Vector{Int}                 # the name of the set of functions that each of these marks says
     asked::Vector{Int}                       # the questions that no computation asked, but the caller of the compiler, since the caller emptied this list; only those with a mark in `order_marks`
+    is_asked::Vector{UInt8}                  # for each question, 1 when it is in `asked` and the walk of a write did not look at it yet
     order_marks::Vector{UInt8}               # for each question, 0 or its mark in the order of a write, such as `MARK_ANSWERED`
     order_seed::Int                          # 0, or a number that mixes the order of the work, for a test: no answer depends on this order
     store::ProgramStore                      # where the rest of the program is, which no question asked for yet
@@ -175,7 +176,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, Int[], UInt8[], 0,
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, Int[], UInt8[], UInt8[], 0,
                    make_program_store())
 end
 
@@ -227,6 +228,7 @@ function get_question!(program::Program, kind::Int, name::Int)
         push!(program.worker.question_marks, 0)
         push!(program.states, UInt8(STATE_NEW))
         push!(program.order_marks, UInt8(0))
+        push!(program.is_asked, UInt8(0))
         number = length(program.questions)
         push!(program.older_questions, program.newest_questions[name] * KIND_ROOM + kind)
         program.newest_questions[name] = number
@@ -265,11 +267,19 @@ function ask(program::Program, kind::Int, name::Int)
 end
 
 # Write down that the caller of the compiler asked a question. A question whose answer is not newer than the last write of the store needs no entry: the walk over the functions that the tests of
-# an edit reach asks thousands of them.
+# an edit reach asks thousands of them. The walk of a write over a whole program asks most questions many times, so a question gets no second entry before the walk looks at its first one.
 function add_asked!(program::Program, number::Int)
-    if program.order_marks[number] != 0
+    if program.order_marks[number] != 0 && program.is_asked[number] == 0
+        program.is_asked[number] = UInt8(1)
         push!(program.asked, number)
     end
+end
+
+function empty_asked!(program::Program)
+    for number in program.asked
+        program.is_asked[number] = UInt8(0)
+    end
+    program.asked = Int[]
 end
 
 # Write down that a question got another record or another input.
