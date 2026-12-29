@@ -507,7 +507,7 @@ end
     end
     program = ask_about(text * "function h()\n return run_in_arena(g)\nend")
     checked_code = read_code_of(program)
-    @test occursin("@check_reference", checked_code)
+    @test occursin("@keep_reference", checked_code)
     slot = Compiler.get_number!(program.names, "h()")
     Compiler.set_definition!(program, slot, "function h()\n return 5 + run_in_arena(() -> 7)\nend")
     Compiler.update_program!(program)

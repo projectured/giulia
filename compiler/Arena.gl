@@ -277,68 +277,26 @@ end
 
 # The entries of the machine for the arenas, as `runtime/Runtime.h` has them.
 const KEEP_REFERENCE_PLACE = 148             # the functions for the start and the end of a block and for the search follow it
-const REGION_SIZE_PLACE = 154
 const PAGE_MEMORIES_PLACE = 158
 const SET_SEARCH_LIMIT_PLACE = 184
-const REGION_PLACE = 200
 # What the end of a block gets in place of the number of a type.
 const BLOCK_END_ADDRESS = "-1"
 const BLOCK_END_PLAIN = "0"
 
-# The first test of the check of a write: no block is open.
+# The first test of the check of a write: no block is open. While one is open, the run process decides (`runtime/ArenaValue.h`).
 function write_keep_reference_helper()
     return combine_texts(["define internal ptr @keep_reference(ptr %table, ptr %owner, ptr %value) alwaysinline #0 {
 start:
 ", read_machine(PAGE_MEMORIES_PLACE), "  %has_block = icmp ne ptr %f, null
   br i1 %has_block, label %open, label %done
 open:
-  %kept = call ptr @check_reference(ptr %table, ptr %owner, ptr %value)
+  %keep_entry = getelementptr ptr, ptr %m, i64 ", make_number_text(KEEP_REFERENCE_PLACE - 1), "
+  %keep = load ptr, ptr %keep_entry
+  %kept = call ptr %keep(ptr %table, ptr %owner, ptr %value)
   br label %done
 done:
   %result = phi ptr [ %value, %start ], [ %kept, %open ]
   ret ptr %result
-}
-"])
-end
-
-# The check while a block is open. A value outside of the pages, one of the common memory and one of the memory of the owner stay as they are. The run process decides about each other one.
-function write_check_reference_helper()
-    return combine_texts(["define internal ptr @check_reference(ptr %table, ptr %owner, ptr %value) noinline #0 {
-start:
-", read_machine(PAGE_MEMORIES_PLACE), "  %region_entry = getelementptr ptr, ptr %m, i64 ", make_number_text(REGION_PLACE - 1), "
-  %region = load ptr, ptr %region_entry
-  %size_entry = getelementptr i64, ptr %m, i64 ", make_number_text(REGION_SIZE_PLACE - 1), "
-  %size = load i64, ptr %size_entry
-  %first = ptrtoint ptr %region to i64
-  %first_value = add i64 %first, 8
-  %value_address = ptrtoint ptr %value to i64
-  %value_place = sub i64 %value_address, %first_value
-  %is_inside = icmp ult i64 %value_place, %size
-  br i1 %is_inside, label %inside, label %stay
-inside:
-  %value_page = lshr i64 %value_place, 16
-  %value_entry = getelementptr i16, ptr %f, i64 %value_page
-  %value_memory = load i16, ptr %value_entry
-  %is_common = icmp eq i16 %value_memory, 0
-  br i1 %is_common, label %stay, label %younger
-younger:
-  %owner_address = ptrtoint ptr %owner to i64
-  %owner_place = sub i64 %owner_address, %first_value
-  %has_page = icmp ult i64 %owner_place, %size
-  br i1 %has_page, label %compare, label %decide
-compare:
-  %owner_page = lshr i64 %owner_place, 16
-  %owner_entry = getelementptr i16, ptr %f, i64 %owner_page
-  %owner_memory = load i16, ptr %owner_entry
-  %is_same = icmp eq i16 %value_memory, %owner_memory
-  br i1 %is_same, label %stay, label %decide
-decide:
-  %keep_entry = getelementptr ptr, ptr %m, i64 ", make_number_text(KEEP_REFERENCE_PLACE - 1), "
-  %keep = load ptr, ptr %keep_entry
-  %kept = call ptr %keep(ptr %table, ptr %owner, ptr %value)
-  ret ptr %kept
-stay:
-  ret ptr %value
 }
 "])
 end

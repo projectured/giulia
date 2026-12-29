@@ -981,8 +981,8 @@ The end of a block copies the result out, so the code writes the result into its
 | a variable that functions share | `write_store_variable!` |
 | a value of an open type, a value for another task | `write_kept_value` and the functions of [Task.c](../../../runtime/Task.c), in the run process |
 
-`write_kept!` writes the check for each reference in the value, so a struct with two references has two. The check has two helpers. `@keep_reference` is a part of the code of the function: it reads the entry `page_memories` of the machine, which is null while no
-block is open. `@check_reference` compares the numbers of the memories of the two values, and calls the run process only when they differ and that of the value is not the common memory.
+`write_kept!` writes the check for each reference in the value, so a struct with two references has two. The first test of the check is a part of the code of the function (`@keep_reference`): it reads the entry `page_memories` of the machine, which is null while no
+block is open. The rest exists only one time, in the run process: the entry `keep_reference` compares the numbers of the memories of the two values first, and does more only when they differ and that of the value is not the common memory.
 
 **The first values of a new value have no check,** because no other value is younger. In a `make_beside`, the new value lies in an older memory. So the end of this block looks at each of its new values
 ([memory.md](../runtime/memory.md#the-open-arenas)), and the code stays without a check there too.

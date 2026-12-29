@@ -766,8 +766,8 @@ typedef struct Machine {
     int64_t (*describe_value)(char **table, int64_t question, const char *value, int64_t index);
     const TypeDescription *(*get_part_type)(char **table, const TypeDescription *type, int64_t index);
     // The check of a write, in a program that uses `run_in_arena`. While a block is open, this is the address of the numbers of the memories of all pages, and else NULL. The code
-    // looks there for the memories of the value and of its new owner. When they are different and the value has not the common one, it calls `keep_reference`. The entry `region` has the
-    // address of the first page.
+    // calls the entry `keep_reference` only while a block is open. The entry looks here for the memories of the value and of its new owner, and calls the function only when they are
+    // different and the value has not the common one. The entry `region` has the address of the first page.
     const uint16_t *page_memories;
     // The functions that find a field by its name, such as `getfield(x, name)`, use the next four. `name` is the symbol of a name that is a value, or NULL: then
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an

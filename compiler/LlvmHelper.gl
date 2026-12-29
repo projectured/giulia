@@ -471,13 +471,12 @@ const HELPER_LIST_TYPES = 141
 const HELPER_START_CONSTANT = 142
 const HELPER_KEEP_CONSTANT = 143
 const HELPER_KEEP_REFERENCE = 144            # the check of a write in a program with arenas
-const HELPER_CHECK_REFERENCE = 145
-const HELPER_START_ARENA = 146               # the functions for the arenas, in the order of the machine
-const HELPER_START_BESIDE = 147
-const HELPER_END_BLOCK = 148
-const HELPER_SEARCH_ARENA = 149
-const HELPER_SET_SEARCH_LIMIT = 150
-const HELPER_COUNT = 150
+const HELPER_START_ARENA = 145               # the functions for the arenas, in the order of the machine
+const HELPER_START_BESIDE = 146
+const HELPER_END_BLOCK = 147
+const HELPER_SEARCH_ARENA = 148
+const HELPER_SET_SEARCH_LIMIT = 149
+const HELPER_COUNT = 149
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
@@ -507,7 +506,7 @@ function get_helper_name(helper::Int)
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
              "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types",
              "@start_constant", "@keep_constant",
-             "@keep_reference", "@check_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit"]
+             "@keep_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit"]
     return names[helper]
 end
 
@@ -543,8 +542,6 @@ function get_needed_helpers(helper::Int)
         return [HELPER_FIND_CHARACTER_START]
     elseif helper == HELPER_KEEP_CALLS
         return [HELPER_COPY_BYTES]
-    elseif helper == HELPER_KEEP_REFERENCE
-        return [HELPER_CHECK_REFERENCE]
     end
     return Int[]
 end
@@ -685,8 +682,6 @@ function write_helper(helper::Int)::String
             "  %backtrace = call ptr %f(ptr %table, ptr %calls, i64 %type, i64 %array_type)\n  ret ptr %backtrace\n}\n"])
     elseif helper == HELPER_KEEP_REFERENCE
         return write_keep_reference_helper()
-    elseif helper == HELPER_CHECK_REFERENCE
-        return write_check_reference_helper()
     elseif helper >= HELPER_START_ARENA && helper <= HELPER_SET_SEARCH_LIMIT
         return write_block_helper(helper)
     elseif helper == HELPER_READ_SCOPED_VALUE

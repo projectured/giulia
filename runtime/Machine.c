@@ -4543,7 +4543,7 @@ _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offs
 _Static_assert(offsetof(Machine, is_subtype) == 140 * sizeof(void *), "the test of a value for a type in braces reads the wrong place");
 _Static_assert(offsetof(Machine, page_memories) == 157 * sizeof(void *) && offsetof(Machine, keep_reference) == 147 * sizeof(void *) &&
                offsetof(Machine, region_size) == 153 * sizeof(void *) && offsetof(Machine, region) == 199 * sizeof(void *) && offsetof(Machine, set_search_limit) == 183 * sizeof(void *),
-               "the check of a write reads the wrong place");
+               "the check of a write and its entry read the wrong place");
 _Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
 _Static_assert(offsetof(Machine, make_computed_type) == 186 * sizeof(void *), "the code of `new{typeof(a)}(a)` calls `make_computed_type` at the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
@@ -4654,7 +4654,15 @@ MAKE_OPEN_ENTRY(draw_number, "");
 MAKE_OPEN_ENTRY(fill_array, "");
 MAKE_OPEN_ENTRY(seed_numbers, "");
 MAKE_OPEN_ENTRY(call_system, "");
-MAKE_OPEN_ENTRY(keep_reference, "");
+// The check of a write calls this entry while a block is open. Most values can stay as they are: a value outside of the pages, one of the common memory, and one of the memory
+// of its new owner. So the entry looks at the numbers of the memories first, and only the other values reach the function.
+MAKE_OPEN_ENTRY(keep_reference,
+                "\tmovq (%rdi), %rax\n\tmovq 1256(%rax), %r9\n\tmovq 1592(%rax), %r8\n\tmovq 1224(%rax), %rcx\n\taddq $8, %r8\n"      // `page_memories`, `region`, `region_size`
+                "\tmovq %rdx, %r10\n\tsubq %r8, %r10\n\tcmpq %rcx, %r10\n\tjae 1f\n"                                             // a value outside of the pages
+                "\tshrq $16, %r10\n\tmovzwl (%r9,%r10,2), %r10d\n\ttestl %r10d, %r10d\n\tje 1f\n"                                // the common memory
+                "\tmovq %rsi, %r11\n\tsubq %r8, %r11\n\tcmpq %rcx, %r11\n\tjae 2f\n"                                             // an owner outside of the pages
+                "\tshrq $16, %r11\n\tcmpw (%r9,%r11,2), %r10w\n\tjne 2f\n"
+                "1:\n\tmovq %rdx, %rax\n\tret\n2:\n");
 MAKE_ENTRY(start_arena_block, "");
 MAKE_ENTRY(start_beside_block, "");
 MAKE_ENTRY(end_block, "");
