@@ -110,66 +110,127 @@ function find_named_definitions(bound::BoundProgram, reference::String)
     return found
 end
 
-# The definitions that some definitions reach: these, what they use, what this uses, and so on. `list_used_things` says what a definition uses. No definition that a run
+# What a search for the definitions that some definitions reach found: the definitions, and the codes that the compiler makes from a method for the types of a call.
+struct ReachedParts
+    bound::BoundProgram
+    things::DistinctNumbers
+    codes::DistinctNumbers
+end
+
+# The definitions that some definitions reach: these, what they use, what this uses, and so on. `list_direct_uses!` says what a definition uses. No definition that a run
 # can need is missing, so a definition also reaches each method that it can call in a way that the checker does not know.
 function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
-    found = make_distinct_numbers()
+    reached = ReachedParts(bound, make_distinct_numbers(), make_distinct_numbers())
+    things = reached.things
+    codes = reached.codes
     for index in starts
-        add_number!(found, index)
+        add_open_thing!(reached, index)
     end
     has_hidden_calls = false
     place = 1
-    while place <= length(found.numbers)
-        index = found.numbers[place]
-        # The call of a macro has the text of all that it defines, so the call and these definitions come together.
-        add_number!(found, get_defining_thing(bound, index))
-        for defined in list_defined_things(bound, index)
-            add_number!(found, defined)
-        end
-        for used in list_used_things(bound, index)
-            thing = load_thing!(bound, used)
-            if is_live(thing) && !is_field(thing)
-                add_number!(found, used)
+    code_place = 1
+    while place <= length(things.numbers) || code_place <= length(codes.numbers)
+        index = 0
+        code = 0
+        if place <= length(things.numbers)
+            index = things.numbers[place]
+            code = find_thing_code(bound, index)
+            place = place + 1
+            # The call of a macro has the text of all that it defines, so the call and these definitions come together.
+            add_number!(things, get_defining_thing(bound, index))
+            for defined in list_defined_things(bound, index)
+                add_number!(things, defined)
+            end
+            for used in list_direct_uses!(codes, bound, index)
+                thing = load_thing!(bound, used)
+                if is_live(thing) && !is_field(thing)
+                    add_number!(things, used)
+                end
+            end
+            add_own_methods!(reached, index)
+        else
+            code = codes.numbers[code_place]
+            code_place = code_place + 1
+            index = find_slot_thing(bound, find_made_method(bound.program, code))
+            for used in list_called_things!(codes, bound, code)
+                add_number!(things, used)
             end
         end
-        if add_possible_methods!(found, bound, index)
+        if code != 0 && index != 0 && add_possible_methods!(reached, index, code)
             has_hidden_calls = true
         end
-        place = place + 1
-        if has_hidden_calls && place > length(found.numbers)
+        if has_hidden_calls && place > length(things.numbers) && code_place > length(codes.numbers)
             # These definitions can read more fields, until nothing is new.
-            add_unnamed_uses!(found, bound)
+            add_unnamed_uses!(reached)
         end
     end
-    return found.numbers
+    return things.numbers
 end
 
-# Add the methods that a definition can call and that its own check does not name. A type comes with its methods, because each code that gets the type or one of its values
-# can call it. A method comes with each method of a function that it has as a value. When it has an error or calls a function with one, the checker does not know each
-# call, so it comes with the methods of each function that its text names. Return whether the method has such hidden calls.
-function add_possible_methods!(found::DistinctNumbers, bound::BoundProgram, index::Int)
-    for method in list_own_methods(bound, index)
-        add_number!(found, method)
+# Add a definition that a run can use with values of any type. A method then also comes with the codes that such a call runs.
+function add_open_thing!(reached::ReachedParts, index::Int)
+    add_number!(reached.things, index)
+    thing = load_thing!(reached.bound, index)
+    if thing.kind == NODE_FUNCTION
+        for code in list_open_codes(reached.bound.program, thing.slot)
+            add_number!(reached.codes, code)
+        end
     end
-    code = find_thing_code(bound, index)
-    if code == 0
-        return false
+end
+
+# The codes that a call of a method with values of any type can run, without the code of the method itself: the general code of a method with type parameters, that of its body with
+# keywords, and the code of each call that leaves out default values.
+function list_open_codes(program::Program, method::Int)
+    names = program.names
+    codes = Int[]
+    tree = ask_tree(program, method)
+    general = find_run_code(program, method)
+    if general != method
+        push!(codes, general)
+        if length(list_keywords(tree)) > 0
+            push!(codes, get_body_slot(names, general, list_keywords(ask_tree(program, general))))
+        end
     end
+    count = 0
+    for argument in tree.children[1].children
+        if argument.kind != NODE_KEYWORD
+            if length(argument.children) == 2
+                call = get_slot!(names, find_function_name(program, method), copy_first_types(get_slot_types(names, method), count))
+                push!(codes, find_run_code(program, make_selection_slot(names, DEFAULT_SLOT_START, call)))
+            end
+            count = count + 1
+        end
+    end
+    return codes
+end
+
+# Add the methods that come with a definition. Each code that gets a type or one of its values can call the methods of the type.
+function add_own_methods!(reached::ReachedParts, index::Int)
+    is_type = is_type_thing(load_thing!(reached.bound, index))
+    for method in list_own_methods(reached.bound, index)
+        if is_type
+            add_open_thing!(reached, method)
+        else
+            add_number!(reached.things, method)
+        end
+    end
+end
+
+# Add the methods that a code of a definition can call and that its check does not name. A function that it has as a value comes with each of its methods. When the code has an error or
+# calls a function with one, the checker does not know each call, so it comes with the methods of each function that the text of the definition names. Return whether the code has such
+# hidden calls.
+function add_possible_methods!(reached::ReachedParts, index::Int, code::Int)
+    bound = reached.bound
     names = bound.program.names
     answer = ask_function_answer(bound, code)
     has_hidden_calls = length(answer.error_nodes) > 0 || answer.obstacle != 0
-    for slot in answer.called_slots
-        if has_slot_start(names, slot, BELOW_SLOT_START)
-            add_types_below!(found, bound, get_inner_slot(names, slot))
-        end
-    end
     for used in load_thing!(bound, get_defining_thing(bound, index)).uses
         other = load_thing!(bound, used)
         if other.kind == NODE_FUNCTION_NAME
             value_slot = get_type_slot(names, make_named_function_type(names, other.number))
             if has_hidden_calls || has_number(answer.value_slots, value_slot)
                 for method in load_members!(bound, used)
-                    add_number!(found, method)
+                    add_open_thing!(reached, method)
                 end
             end
         end
@@ -177,28 +238,13 @@ function add_possible_methods!(found::DistinctNumbers, bound::BoundProgram, inde
     return has_hidden_calls
 end
 
-# Add the types of the program below a type, which `subtypes(T)` gives to a run.
-function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int)
-    waiting = [type]
-    place = 1
-    while place <= length(waiting)
-        for subtype in find_subtypes(bound.program, waiting[place])
-            index = find_known_thing!(bound, get_type_name(bound.program.names, subtype))
-            if index != 0
-                add_number!(found, index)
-                add_number!(waiting, subtype)
-            end
-        end
-        place = place + 1
-    end
-end
-
 # Add what can be the reason of an error in the part although no text of the part names it: the inputs of the compiler that a new definition anywhere in the program changes. No text
 # names the function of a call such as `value[2]`, and an open value can select each of its methods. A read such as `value.size` of an open value has the types of this field in
 # each struct that has it. And a method keeps `reads_only` only when it changes no object of a scoped value.
-function add_unnamed_uses!(found::DistinctNumbers, bound::BoundProgram)
+function add_unnamed_uses!(reached::ReachedParts)
+    bound = reached.bound
     fields = make_distinct_numbers()
-    for index in found.numbers
+    for index in reached.things.numbers
         for name in load_thing!(bound, index).open_fields
             add_number!(fields, name)
         end
@@ -207,20 +253,20 @@ function add_unnamed_uses!(found::DistinctNumbers, bound::BoundProgram)
         for index in get_named_things!(bound, name).others
             thing = load_thing!(bound, index)
             if is_field(thing) && is_live(load_thing!(bound, thing.owner))
-                add_number!(found, thing.owner)
+                add_number!(reached.things, thing.owner)
             end
         end
     end
     for name in 1:LAST_SIGN
         if takes_methods(name)
             for method in load_members!(bound, get_thing!(bound, name))
-                add_number!(found, method)
+                add_open_thing!(reached, method)
             end
         end
     end
     for slot in read_lines(bound.program, ask(bound.program, ASK_SCOPED_VALUES, NAME_MODULE))
         if find_slot_thing(bound, slot) != 0
-            add_number!(found, find_slot_thing(bound, slot))
+            add_number!(reached.things, find_slot_thing(bound, slot))
         end
     end
 end

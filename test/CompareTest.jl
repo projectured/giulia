@@ -314,7 +314,17 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         ("an own property of a value of an open type", "open_it(Label(1)).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return 2 * getfield(label, name)\nend", "getproperty(Label, Symbol)"),
         ("an own property with an error", "open_it(Label(1)).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return find_nothing(label, name)\nend", "getproperty(Label, Symbol)"),
         ("a new type in the list of the types below a type", "length(subtypes(Mark)) == 1", "struct Dot <: Mark\nend", "Dot"),
-        ("a new method in the list of the types of an argument", "length(list_argument_types(double, 1)) == 1", "function double(other::Other)\n    return 2\nend", "double(Other)")]
+        ("a new method in the list of the types of an argument", "length(list_argument_types(double, 1)) == 1", "function double(other::Other)\n    return 2\nend", "double(Other)"),
+        # A method with type parameters stands between these definitions and the test, so only its code for the types of the call has them.
+        ("a method of `==` for a type parameter", "is_same(Label(1), Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),
+        ("such a method for the elements of an array", "is_same([Label(1)], [Label(1)])", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),
+        ("such a method behind a closure", "call_it(label -> is_same(label, Label(1)), Label(1)) === true", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),
+        ("such a method behind a default value", "is_like(Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),
+        ("such a method behind a keyword", "is_like(Label(1), Label(1); limit = Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),
+        ("an own property of a type parameter", "get_size(Label(1)) == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return 2 * getfield(label, name)\nend", "getproperty(Label, Symbol)"),
+        ("an own text of a type parameter", "write_it(Label(1)) == \"Label(1)\"", "function Base.show(io::IO, label::Label)\n    print(io, \"label\")\nend", "show(IO, Label)"),
+        ("an own `convert` to a type parameter", "make_list(Label, 3)[1].size == 3", "function Base.convert(::Type{Label}, size::Int)::Label\n    return Label(size)\nend", "convert(Type{Label}, Int)"),
+        ("a new type below a type parameter", "count_types(Mark) == 1", "struct Dot <: Mark\nend", "Dot")]
         text = """
             # group main.gl
 
@@ -346,6 +356,34 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                 return label.size
             end
 
+            function call_it(work, value)
+                return work(value)
+            end
+
+            function is_same(first::T, second::T) where {T}
+                return first == second
+            end
+
+            function is_like(first::T, second::T = first; limit::T = second) where {T}
+                return is_same(first, second) && is_same(second, limit)
+            end
+
+            function get_size(value::T) where {T}
+                return value.size
+            end
+
+            function write_it(value::T) where {T}
+                return "\$value"
+            end
+
+            function make_list(::Type{T}, size) where {T}
+                return T[size]
+            end
+
+            function count_types(::Type{T}) where {T}
+                return length(subtypes(T))
+            end
+
             function test_label()
                 return $value
             end
@@ -357,6 +395,37 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             @test !allequal(result -> (result["passed"], [problem["outcome"] for problem in result["problems"]], length(result["blocked"])), results)
             @test list_names(read_json(ask("compare", "main", "agent-a", "--reached-by", "test_label"))) == [slot]
             @test contains(ask("list", "agent-a", "--reached-by", "test_label"), "\"slot\": \"$slot\"")
+        end
+    end
+
+    @testset "the types of a call say what a method with a type parameter reaches" begin
+        with_program("""
+            # group main.gl
+
+            struct Label
+                size::Int
+            end
+
+            function open_it(value)::Any
+                return value
+            end
+
+            function is_same(first::T, second::T) where {T}
+                return first == second
+            end
+            """) do ask
+            ask("branch", "agent-a", "main")
+            ask("set", "main"; input = "function Base.:(==)(first::Label, second::Label)\n    return first.size == second.size\nend\nfunction test_number()\n    return is_same(1, 1)\nend\n" *
+                                       "function test_label()\n    return is_same(Label(1), Label(1))\nend\nfunction test_open()\n    return is_same(open_it(1), open_it(1))\nend")
+            list_slots(name) = Set(found[1] for found in eachmatch(r"\"slot\": \"([^\"]*)\"", ask("list", "main", "--reached-by", name)))
+            method = only(filter(startswith("is_same("), list_slots("test_number")))
+            @test list_slots("test_number") == Set([method, "test_number()"])
+            @test list_slots("test_label") == Set([method, "test_label()", "Label", "==(Label, Label)"])
+            # A call that selects its method in the run, and the method itself, can have each type.
+            @test list_slots("test_open") == Set([method, "test_open()", "open_it(Any)", "Label", "==(Label, Label)"]) && list_slots("is_same") == Set([method, "Label", "==(Label, Label)"])
+            # A merge of the test brings what this call uses, also when the method with the type parameter is in both branches (fault 333).
+            @test !contains(ask("merge", "main", "agent-a", "--only", "test_number", "--with-used"), "==(Label, Label)")
+            @test contains(ask("merge", "main", "agent-a", "--only", "test_label", "--with-used"), "\"slot\": \"==(Label, Label)\"")
         end
     end
 

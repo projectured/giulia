@@ -57,14 +57,15 @@ function list_definitions(send, text, words...)
 end
 
 """
-Make random edits of a random program with tests, each one in a new branch. An edit gives or deletes one definition, and many give an error, which blocks a part of the tests. When a
+Make random edits of a random program with tests, each one in a new branch. Half of the tests call their function through a method with type parameters. An edit gives or deletes one
+definition, and many give an error, which blocks a part of the tests. When a
 test then has another result, `compare --reached-by` with this test names the edit. Most edits that block a test go away again, so that the next ones find tests that run. Return how
 many edits were made, and how many results of tests moved, with those that an error blocks before or after the edit.
 """
 function compare_reached_edits(random, edit_count)
     counts = Dict(name => 0 for name in (:edits, :refused, :kept, :moved, :blocked, :different))
     with_new_server(mktempdir()) do send
-        text = make_tested_program(random; condition_chance = 0.2, operation_chance = 0.3)
+        text = make_tested_program(random; condition_chance = 0.2, operation_chance = 0.3, parameter_chance = 0.5)
         code, answer = send("set", "main"; input = text)
         code == 0 || error("the server does not take the program: $answer\n$text")
         branch, definitions, results = "main", make_program(text).definitions, read_test_results(send, "main")

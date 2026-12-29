@@ -5425,11 +5425,15 @@ the assistant. [command-reference.md](../guide/command-reference.md#a-comparison
   type, and each scoped value. These are the inputs of the compiler that a new definition anywhere in the program changes.
 - **Rejected:** only the own methods whose argument types are in the part. The checker looks at each method that a value of an open type can select, also at one for a type that the test never makes.
 - **It uses the search of `merge --with-used`,** which follows each kind of definition, also constants and types. The search of the tests follows only the code that runs, so it knows no constant and no definition with an error.
+- **The types of a call decide what a method with type parameters uses.** For `is_same(x::T, y::T) where {T}` with `x == y`, only the code for a call with two values of `Own` names the own `==` of `Own`. So what this code uses
+  more than the method itself belongs to the caller, in a merge and in a part. The method without a caller comes with the code that a run selects, which can call each `==`: when a command names the method, when the method is a value,
+  and when it is a method of a type.
+- **Rejected:** the code that a run selects for each method with type parameters in the part. A test of `is_same(1, 1)` would then reach each own `==` of the program.
 - **A type comes with all its methods.** Any code that gets a value can call it, and the checker does not always know where. The same rule holds for the names in a command.
 - **Rejected:** lines for the first definitions and names for the others. Which definitions have lines would depend on the order of their names.
 - **Rejected:** `--numbers` for the counts, because `show --numbers` prints the numbers of the things.
 - **Rejected:** an option for the lines. It would give an answer without some of the changes, and `--all` or a part gives all lines.
-- **Shown by:** [CompareTest.jl](../../test/CompareTest.jl); the comparison `servers`, where a plain model selects the changes of random names, groups and definitions, and gives each form; the comparison `reached`, where each function of a random
+- **Shown by:** [CompareTest.jl](../../test/CompareTest.jl) and [TypeParameterReachTest.jl](../../test/TypeParameterReachTest.jl); the comparison `servers`, where a plain model selects the changes of random names, groups and definitions, and gives each form; the comparison `reached`, where each function of a random
   program gives the same result in a program that has only the definitions that it reaches; and the comparison `reached-edits`, where the part of a test has each random edit that gives the test another result.
 
 ## 226. A search for callers computes the slots of an open call once

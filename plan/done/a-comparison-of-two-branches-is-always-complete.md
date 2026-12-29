@@ -212,3 +212,25 @@ The branch waited four days and was a part of a shared entry. It became a land o
   `QueryPart.gl`.
 - **Three corrections of other comparisons are in this land.** The reader of the tests took a line `$(list...)` in a struct for a statement of the loop around it. The comparison of the readers did not know that Julia reads
   `declares(writes, part; x = 1)` as a call. And the comparison `type-parameters` made a limit with a union and a type parameter, which the language refuses.
+
+### 6.8 A definition behind a method with a type parameter (fault 333)
+
+"Giulia adversarial" compared 158 pairs of branches before the land. In 64 of them, the answer of `--reached-by` missed the edit that gave the test another result. Each of these pairs has a method with a type parameter:
+
+```julia
+function use(x::T, y::T) where {T}
+    return x == y
+end
+```
+
+A test calls `use(Own(1), Own(2))`, and an edit changes the own `==` of `Own`. `merge --with-used` on `main` had the same gap, so a merge of the test left the own `==` behind. This is fault 333.
+
+- **The cause:** both searches asked for the calls of the method in its own slot. This answer leaves out each call with a value of the type `T`, because the check of the method does not know the type. Only the code for the types of
+  a call, `use(T, T) where {Own}`, names `==(Own, Own)`.
+- **The repair:** the search also reads the codes that a definition calls. What such a code uses more than its method belongs to the caller. So the test uses `==(Own, Own)`, and `use` does not.
+- **A method without a caller** comes with the code that a run selects. A command can name the method, a function can have it as a value, and a value of a type can call it.
+- **The types below a type** came only with `--reached-by`. They come with `merge --with-used` too now, because a test with `length(subtypes(Shape))` needs them.
+- **A first repair gave the caller too much.** It took everything that the called code uses. A merge of `wrap` then said that `wrap` uses `double`, and only the default value of `add(x, y = double(x))` uses it.
+- **The random comparison `reached-edits` could not find this,** because its programs had no type parameters. Now half of its tests call their function through a method with a type parameter for each argument.
+  With the search before the repair, 8 rounds have 9 results without the edit in the part. With the repair, they have none.
+- **The checks:** 11 test files, 8 rounds of `reached-edits`, 2 each of `reached`, `servers` and `queries`, and 3 of `small-merges`. [TypeParameterReachTest.jl](../../test/TypeParameterReachTest.jl) has 17 programs of "Giulia adversarial".

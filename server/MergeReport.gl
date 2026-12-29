@@ -76,35 +76,72 @@ function add_user_name!(used::UsedThings, index::Int, user::String)
     end
 end
 
-# The things that a definition of a program uses: those that its text names, the struct of each field, and the methods that its calls select. A function is
-# in the list only when the definition calls no method of it by its name, such as a function that is an argument.
+# The things that a definition of a program uses: those that its text names, the struct of each field, the methods that its calls select, and the types below a type whose
+# subtypes it lists. A function is in the list only when the definition calls no method of it by its name, such as a function that is an argument. The code that the compiler
+# makes from another method for the types of a call can use more than this method itself, and that belongs to the caller. So a test with `is_same(Own(1), Own(2))` uses the own
+# `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only.
 function list_used_things(bound::BoundProgram, index::Int)
-    thing = load_thing!(bound, index)
-    methods = Int[]
+    codes = make_distinct_numbers()
+    found = make_distinct_numbers()
+    for used in list_direct_uses!(codes, bound, index)
+        add_number!(found, used)
+    end
+    place = 1
+    while place <= length(codes.numbers)
+        code = codes.numbers[place]
+        method = find_slot_thing(bound, find_made_method(bound.program, code))
+        method_codes = make_distinct_numbers()
+        method_uses = Int[]
+        if method != 0
+            method_uses = list_direct_uses!(method_codes, bound, method)
+        end
+        called_codes = make_distinct_numbers()
+        for used in list_called_things!(called_codes, bound, code)
+            if !has_number(method_uses, used) && !is_own_part(bound, index, used)
+                add_number!(found, used)
+            end
+        end
+        for called in called_codes.numbers
+            if find_value(method_codes.is_listed, called) == 0
+                add_number!(codes, called)
+            end
+        end
+        place = place + 1
+    end
+    return found.numbers
+end
+
+# These things, without what the codes of other methods call. Each such code goes to the end of `codes`.
+function list_direct_uses!(codes::DistinctNumbers, bound::BoundProgram, index::Int)
+    called_things = Int[]
     if find_thing_code(bound, index) != 0
-        methods = list_called_methods(bound, find_thing_code(bound, index))
+        called_things = list_called_things!(codes, bound, find_thing_code(bound, index))
     end
     found = make_distinct_numbers()
-    for used in thing.uses
+    for used in load_thing!(bound, index).uses
         other = load_thing!(bound, used)
         if is_field(other)
             add_number!(found, other.owner)
         end
-        if other.kind != NODE_FUNCTION_NAME || !has_method_of(bound, methods, used)
+        if other.kind != NODE_FUNCTION_NAME || !has_method_of(bound, called_things, used)
             add_number!(found, used)
         end
     end
-    for method in methods
-        add_number!(found, method)
+    for called in called_things
+        add_number!(found, called)
     end
     used_things = Int[]
     for used in found.numbers
-        # A definition is no use of itself, of its function, of its own fields or of what it defines as the call of a macro.
-        if used != index && used != thing.owner && load_thing!(bound, used).owner != index
+        if !is_own_part(bound, index, used)
             push!(used_things, used)
         end
     end
     return used_things
+end
+
+# Whether a thing is a definition itself, its function, a field of it, or what it defines as the call of a macro. This is no use of the definition.
+function is_own_part(bound::BoundProgram, index::Int, used::Int)
+    return used == index || used == load_thing!(bound, index).owner || load_thing!(bound, used).owner == index
 end
 
 function has_method_of(bound::BoundProgram, methods::Vector{Int}, owner::Int)
@@ -116,46 +153,65 @@ function has_method_of(bound::BoundProgram, methods::Vector{Int}, owner::Int)
     return false
 end
 
-# The methods that the definition in a slot calls. A call that leaves out an argument or that names a keyword goes to a slot that is made from the definition
-# of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as `a != b`
-# goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the
-# language as a value, as in `apply(length, x)`, can call each of its methods.
-function list_called_methods(bound::BoundProgram, slot::Int)
+# The methods that the code in a slot calls, and the types below each type whose subtypes it lists. A call that leaves out an argument or that names a keyword goes to a slot
+# that is made from the definition of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as
+# `a != b` goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the language as a
+# value, as in `apply(length, x)`, can call each of its methods. A slot that is made from another method for the types of a call goes to the end of `codes`.
+function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::Int)
     program = bound.program
-    methods = make_distinct_numbers()
+    names = program.names
+    things = make_distinct_numbers()
     slots = make_distinct_numbers()
     add_number!(slots, slot)
-    tree = ask_tree(program, slot)
-    if !has_type_parameters(tree)
+    if find_made_method(program, slot) == 0 && !has_type_parameters(ask_tree(program, slot))
         # The body of a method with keywords has a slot of its own, which the code of the definition calls only when each keyword has a default value. The answer about a
         # method with type parameters is that of its body.
-        add_number!(slots, get_body_slot(program.names, slot, list_keywords(tree)))
+        add_number!(slots, get_body_slot(names, slot, list_keywords(ask_tree(program, slot))))
     end
     place = 1
     while place <= length(slots.numbers)
         for called in list_reached_slots(bound, slots.numbers[place])
             method = find_made_method(program, called)
-            function_name = get_language_value(program.names, called)
+            function_name = get_language_value(names, called)
             if function_name != 0
                 for index in load_members!(bound, get_thing!(bound, function_name))
-                    add_number!(methods, index)
+                    add_number!(things, index)
                 end
-            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START) ||
-                   has_slot_start(program.names, called, SPREAD_SLOT_START)
+            elseif has_slot_start(names, called, BELOW_SLOT_START)
+                add_types_below!(things, bound, get_inner_slot(names, called))
+            elseif method == slot || has_made_code(names, called) || has_slot_start(names, called, LANGUAGE_SLOT_START) || has_slot_start(names, called, SPREAD_SLOT_START)
                 add_number!(slots, called)
             else
                 if method == 0
                     method = called
+                elseif !has_slot_start(names, called, CONSTANT_SLOT_START)
+                    add_number!(codes, called)
                 end
                 index = find_slot_thing(bound, method)
                 if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
-                    add_number!(methods, index)
+                    add_number!(things, index)
                 end
             end
         end
         place = place + 1
     end
-    return methods.numbers
+    return things.numbers
+end
+
+# Add the types of the program below a type, which `subtypes(T)` gives to a run.
+function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int)
+    waiting = [type]
+    place = 1
+    while place <= length(waiting)
+        for subtype in find_subtypes(bound.program, waiting[place])
+            index = find_known_thing!(bound, get_type_name(bound.program.names, subtype))
+            if index != 0
+                add_number!(found, index)
+                add_number!(waiting, subtype)
+            end
+        end
+        place = place + 1
+    end
 end
 
 # The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value
