@@ -7,7 +7,7 @@ The counts of the methods come from `main` 66db71d8d.
 - **What is built:** 331 lines more in `library/library`, with the comments and the empty lines: 359 new lines and 28 removed ones. Each function has a comparison with stock Julia in the tests.
 - **What it costs:** one load of the whole library into a new store needs 11,871 million instructions, and 11,387 million with the library of `main` 444945075: 4.2 % more. The median time of 3 loads is 1.12 s against 1.09 s.
   A first small function on a branch of the library needs 978 million instructions against 969 million. The exact measure has no row that loads the library, so a script counted these numbers one time. No row of the exact measure is worse than its record beyond its step.
-- **What is not built:** `IOBuffer(text)` and `atexit(action)`.
+- **What is not built:** `IOBuffer(text)`. `atexit(action)` is a part of step 11 of [the plan of the language](the-language-takes-more-code-of-julia-as-it-is.md).
 
 The program `projectured` calls functions of Julia that the library of Giulia does not have. This list names them, and says how many methods of the program each one stops.
 

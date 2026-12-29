@@ -42,6 +42,7 @@ enum SystemCall {
     CALL_FFLUSH,                        // writes the text of the prints that the process still holds
     CALL_OUTPUTFILE,                    // the open file that a program gets for the output 1 or 2 of this process
     CALL_LSEEK,                         // where a file stands that another program uses too, or a move to another place
+    CALL_EXIT,                          // the end of the run with an exit code
 };
 const char *get_call_name(int64_t call);
 int64_t find_call(const char *name, size_t size);   // 0 for a name that no function has

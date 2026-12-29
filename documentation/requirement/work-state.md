@@ -143,7 +143,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 219 | Giulia and Julia do not agree about three unusual texts | the random comparison `reader` |
 | 236 | `giulia build` refuses a start function that ends with `return nothing` | |
 | 252 | the result of a call can not be used when each method that fits always throws | |
-| 255 | `deepcopy` of a tuple with names. The repair is on `six-gaps`. | `DeepcopyOfNamedTuple.jl` |
 | 263 | `Box{T}(value)` with a `T` that only the run knows, when a second method with one argument exists | |
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |

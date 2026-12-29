@@ -92,6 +92,8 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return other == NAME_FUNCTION_TYPE
     elseif is_plain_type(type) && !is_language_supertype(other) || is_type_value(names, type)
         return false
+    elseif type == NAME_ANY_TYPE
+        return other == NAME_TYPE_TYPE           # In Julia, each of the two is below the other one.
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))
     return above != 0 && fits_type_parts(program, above, other)
