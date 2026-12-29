@@ -882,7 +882,7 @@ the field another name. About 1,300 types of the loaded editor have such a metho
 
 | What | Count |
 |---|---|
-| structs that `@document` makes, with 2,716 fields | 613, and 2 of them have type parameters |
+| structs that `@document` makes, with 2,716 fields | 613, and 2 of them have type parameters in the source; in the converted text, each one has a type parameter for each cell (632 structs on 2026-12-29) |
 | structs of `@cell_struct`, `@content_view` and `@theme` | 12, 20 and 42, with 28 fields of cells and 689 fields of themes |
 | uses `x.name`, for each kind of struct | 38,712, with 1,493 different names |
 | writes `x.name = value`, and forms such as `x.name += value` | 1,002 and 95 |
@@ -983,7 +983,8 @@ So the ordinary code needs about three times the time of Julia. [Section 3](#3-w
   3. the fields of a plain struct, as now.
 - **The number of codes has a limit.** Each field has at most one code to read it and one to write it, and known and open uses share them. For the editor this is at most 3,433 small codes to read. A list for each name with all
   1,300 own methods would have about 1.9 million entries, so the second list is a list of its own.
-- **A struct with type parameters** has a code for a name only for its exact types that the program makes. Its other values run the ordinary general code. In the editor, 2 of 613 documents have type parameters.
+- **A struct with type parameters** has a code for a name only for its exact types that the program makes. Its other values run the ordinary general code. *(Not built: each such struct takes the general code
+  in an open use. The count of 2 documents, which spoke for this, was one of the source. [Part 5](#the-open-uses-of-documents-in-the-editor) has the count of the converted text and the cost.)*
 - **The type of the result** is the join of the types that all these codes and fields give, as for a call that selects its method. The search stops at the first `Any`. In the editor it is `Any` for most names.
 - **A new struct** changes only the lists. The functions with an open use compile again only when the type of the result changes. The first own method that an open use can meet gives this use its new form, so these functions compile one time.
 - **An open write** has the same three lists, with `setproperty!`.
@@ -1075,7 +1076,8 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     code that each open call has. The block holds the first list: the codes for this name.
   - **The second list is the block `methods getproperty(Item, Symbol)`,** which each call `getproperty(item, name)` with these types has.
   - **One search in the run process looks into all three lists and keeps one row,** also for a plain field. So a plain field needs no second search, which measure 3 does not allow.
-  - **A struct with type parameters comes to the second list,** also for its fields. Only 2 of the 613 documents have type parameters.
+  - **A struct with type parameters comes to the second list,** also for its fields. The reason was that only 2 of the 613 documents have type parameters. This does not hold for the converted
+    text, see [part 5](#the-open-uses-of-documents-in-the-editor).
   - **The first list has a slot start of its own, `properties`.** The block `properties getproperty(Item, Symbol) where {.size}` names the field, the second list and the codes for this name. Both lists have the type of the
     object, so a test and an executable load only the methods that a value of this type can reach.
   - **The result of such a use has the type `Any`,** and not the join of the types of its codes. The second list gives `Any` for nearly each program, Julia gives `Any` too, and a method that uses a property of another object could not have its type else.
@@ -1114,7 +1116,7 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - `uses getproperty(Label, Symbol)` lists no caller that selects the method in the run. This is the rule for each function of the language, such as `length(Label)`, so it has no change.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
-  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures.
+  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures 1 to 3, 5 and 6 on a machine without other jobs.
   **It is on `main` since 2026-12-25,** in the commit 83a85a973, with `dictionaries`, `union-as-a-value`, `closure-text-once`, `fault-126` and `first-check`. All 32 jobs of GitHub were green at the first try. The programs of the measures 2 and 3 are on the
   local branch `open-property-scripts`, until the measures are done.
   **The land came before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
@@ -1124,7 +1126,7 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     fixed source of 2bb1785 then needs 0.04 % more instructions than before own properties. `selects_property` has the same quick way.
   - **The first form of this quick way had a fault:** the list of the layouts also has a struct whose text has no type parameters, such as `Box` of `struct Box{T}`. The compiler stopped at `x.value` with `x::Box` and an own method. The test of
     `is_abstract` repairs it, and `OwnPropertyTest.jl` has the program.
-  - **The random programs have no struct with type parameters,** so they did not find this fault. The proof after the land needs them.
+  - **The random programs have no struct with type parameters,** so they did not find this fault. `test/DocumentComparison.jl` has them since 2026-12-29.
   - **The checks before the land, on 2026-12-25:** 46 near files with 8,368 checks, 300 random programs and 400 random edits without a difference, and a seed that stays equal in the second clone.
   - **An executable needs a rule for the own properties.** The branch `dictionaries` lets `giulia build` leave out each method that no value of the program can reach. After the merge, a file with an open use of an own property ended with
     signal 11, because the block `properties …` was not in it. `read_property_call!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) keeps this block, and the code of an own method when the program can make a value of its struct.
@@ -1156,6 +1158,44 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **After the repair of fault 130,** the session that searches for faults made 184 random edits with merges near it, and found nothing.
   - **A limit that this session reported, not checked yet:** for `struct L{T} v::Vector{T} end`, the use `x.v` holds the field when the argument is `x::L{T} where {T}`, but it is an open use when the argument is `x::L`. After a new name of `v`, the
     method with `x::L` has an error, and the answer has no `open_uses`. Each value of `L` has this field, so the use can hold it.
+  - **The proof with the property methods of the editor, on 2026-12-29.** `test/DocumentComparison.jl` makes random programs with documents (a type parameter for each cell, a rule for the name `selection`, a check of the new value), maps that
+    hand a name on, by an own method or by one with `where {T<:Wrap}`, references that wrap a document that comes from a read, and unions. It is a part of the kind `properties`. A round has 19 programs and 50 edits, and needs 22 s.
+    - 13 programs by hand and 120 random programs give each value as in stock Julia, and after 72 random edits the answers are those of a new program.
+    - Two limits that the language names itself end some of the runs. An array without a written type can not hold two instances of one struct with type parameters, as `[f(x) for x in xs]` gives them. The converter writes the type of
+      almost each such list. And a write into a struct that can not change ends the run ([step 2](#15-the-design-of-step-2)). A search in the editor found no test and no `catch` that depends on the exception of Julia.
+
+### The open uses of documents in the editor
+
+Written on 2026-12-29 by the assistant. These are facts, and one proposal that waits.
+
+**The problem.** The converter gives each document a type parameter for each cell, such as `struct JsonString{C1<:AbstractCell, C2<:AbstractCell, C3<:AbstractCell}`. The converted text of 2026-12-29 has 632 such structs. `list_property_structs` in
+[OpenProperty.gl](../../compiler/OpenProperty.gl) leaves out each struct with type parameters. So an open use `element.value` of a document has no code for its name: the ordinary code of `getproperty` runs, gets the name as a value, and looks for the field.
+
+**One read in a small program,** as rough times on a machine with other jobs, with 4 structs behind an open type:
+
+| The struct | Giulia | Stock Julia |
+|---|---|---|
+| without type parameters, so with a code for the name | 6 to 13 ns | 11 to 14 ns |
+| with a type parameter for each cell | 24 to 38 ns | 14 to 19 ns |
+
+With 20 structs, Giulia needs 31 to 36 ns for the second row, and stock Julia 64 to 76 ns. About a fifth of the 24 ns makes the object of the name (`make_symbol_value` and `find_symbol`). The rest is the search of the field by its name, the selection of
+`getindex` for the cell, and the objects for the values.
+
+**The share in a key press.** The case "keys of the chat" of the converted editor, with Giulia 2a7dae62a, for one of its last 100 keys with 7 frames and 24 ms of processor time:
+
+- `take_property` runs 23,300 times. In 18,800 cases the text has the name, but the ordinary code of the method runs. These two numbers are exact counts, of reads and writes together. Some of the 18,800 can be names that a struct hands on, such as
+  `iomap.grid`; they are not counted apart.
+- **The share of the 18,800 uses is between 1.1 % and about 6 %.** This is an estimate, because the executable has no names for its machine code. 1.1 % of the samples are in functions of the run process that only own properties use, and 3.6 % with the functions
+  that other code uses too. The upper number takes the parts of the time from the small program.
+- With a code for the name, as a struct without type parameters has, a key press would need up to 4 % less time.
+
+**What the exact codes of methods change,** by the session that builds them: a use whose object has a known exact type calls the code for the name, with no `take_property`. An object that comes from a cell has the type `Any`, so its uses stay open.
+
+**What waits.** After the land of the exact codes, count these uses again. When a clear part stays, the proposal comes, together with the object of the name. Two ways are known, and neither is tried:
+
+1. A code for each exact type that the program makes, as [the design](#an-open-use) said. The compiler has no list of these types for an edit; only the builder of an executable has one. And an edit that makes a new type would change the block of each open use of the name.
+2. One code for each struct and name, with the type parameters left open. It needs no list. It must find the place of the field when only the type parameters are open, for example because each `C1<:AbstractCell` is an address. Whether a code for a name can have
+   open type parameters is not checked.
 
 ### What this step needs, and what needs it
 
