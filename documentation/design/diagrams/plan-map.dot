@@ -7,16 +7,16 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  BC [label="A build copies what\ndid not change\n0 of 4 steps\n(step 1 is in work)"];
+  BC [label="A build copies what\ndid not change\n1 of 4 steps\n(step 2 is in work)"];
   NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(step 3 is in work)"];
   TC [label="A test makes only\nthe code that it calls\n1 of 4 steps"];
   MX [label="Matrices\n0 of 6 steps\n(step 1 is in work)"];
-  WT [label="The written text of code\n0 of 4 steps\n(step 4 is in work)"];
+  WT [label="The written text of code\n3 of 4 steps\n(step 4 is in work)"];
   KA [label="The kept answers of\na test request\n0 of 3 steps\n(step 2 is done on a branch)"];
   OP [label="Options for the machine code\n0 of 12 steps\n(step 4 is in work)"];
   PF [label="Profile of a program\n3 of 6 steps\n(step 4 is in work)"];
   MO [label="A task has a memory\nof its own\n1 of 7 steps\n(step 2 is in work)"];
-  SF [label="The simple forms of Julia\n0 of 4 steps\n(step 3 is in work)"];
+  SF [label="The simple forms of Julia\n1 of 4 steps\n(step 3 is in work)"];
   M [label="Macros\n2 of 6 steps"];
   MJ [label="More code of Julia as it is\n3 of 9 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
@@ -50,7 +50,6 @@ digraph plan_map {
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
-  HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   WH [label="Memory without a search\n1 of 6 steps"];
   CO [label="A collect changes no\nprogram that stays\n1 of 4 steps"];
   S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
@@ -104,7 +103,7 @@ digraph plan_map {
   G -> PF [style=invis];
   PF -> CP [style=invis];
   CP -> JT [style=invis];
-  HO -> SF [style=invis];
+  GA -> SF [style=invis];
   SF -> LO [style=invis];
   SX -> C [label="step 2"];
   Y -> TL [style=invis];
@@ -112,7 +111,6 @@ digraph plan_map {
   KA -> TC [style=invis];
   TC -> BC [style=invis];
   N -> GA [style=invis];
-  GA -> HO [style=invis];
   LO -> MJ [style=invis];
   SA -> MO [style=invis];
   MO -> MX [style=invis];

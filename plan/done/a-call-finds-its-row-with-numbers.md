@@ -1,6 +1,6 @@
 # A call finds its row with numbers
 
-**The owner** approved this work on 2026-12-28: "make the search for the row of a call faster", on a branch, without a land.
+> **Status (2026-12-29):** done, and on `main` since 2026-12-28 (f33f847e8). **The owner** approved this work on 2026-12-28: "make the search for the row of a call faster".
 
 ## The problem
 
@@ -42,7 +42,7 @@ description, no name and no block of methods.
 - *One counter for the changes of all types.* No search of an executable checks a type now, so nothing can go away there.
 - *2,048 places.* The three sets need 0.4 % fewer instructions, for two times the memory.
 
-**More than one thread:** the code of a program runs on one thread, and a search for free memory does not read these rows. Step 5 of [the plan for tasks](a-program-has-tasks-files-and-processes.md) must give
+**More than one thread:** the code of a program runs on one thread, and a search for free memory does not read these rows. Step 5 of [the plan for tasks](../pending/a-program-has-tasks-files-and-processes.md) must give
 each thread its own near rows, or write a row in one step.
 
 ## The steps
@@ -56,7 +56,7 @@ each thread its own near rows, or write a row in one step.
   CloneTest and SeedTest pass with the seed that is there.
 - [x] **5. Measure each group exactly.** Against the values of `main`, no row for instructions, memory or size gets more than 1.2 % worse. These are the files of Bodies, GrownArray and Shapes with 4,096 bytes
   more: a file grows only by full pages, and the 704 bytes go over the end of a page there. The dictionary program needs 30 % fewer instructions.
-- [ ] **6. Report to the owner.** The land needs a word of its own.
+- [x] **6. Report to the owner.** It is on `main`.
 
 ## The measures
 
