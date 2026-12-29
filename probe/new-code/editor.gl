@@ -3,7 +3,11 @@
 function run_editor_with_new_code(arguments::Vector{String})
     if arguments[1] == "formulas"
         run_editor_work(["1", "1", "1"])
-        run_formula_measure([arguments[2], arguments[3], arguments[4]])
+        words = String[]
+        for index in 2:length(arguments)
+            push!(words, arguments[index])
+        end
+        run_formula_measure(words)
         run_editor_work(["1", "1", "1"])
     else
         run_editor_work(arguments)

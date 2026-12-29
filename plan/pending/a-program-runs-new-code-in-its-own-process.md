@@ -189,6 +189,7 @@ The control uses the numbers of the store in place of those of the run.
 | 39 fixed checks | 0 wrong | 30 wrong |
 | random types, 60 rounds with one seed | 0 wrong | 25 wrong |
 | random types, 900 more rounds with three seeds | 0 wrong | not run |
+| random types, 2,000 rounds with four seeds, machine code at the first call, and a compiler that forgets after each round | 0 wrong | 154 wrong in 500 rounds |
 
 The types had up to several levels of structs with type parameters, vectors, tuples, named tuples and unions with `Nothing`.
 
@@ -260,7 +261,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 1: the measurement, on a branch without a land.** The compiler goes into two executables: the JSON editor and the whole editor. Both run `rho * 2`, `sum(x -> x * rho, 1:3)` and 100 different formulas,
   with the store of the development. A small program tries the numbers of [section 6](#6-the-main-risk-the-types-that-the-run-makes). *Done when* the plan has these numbers for both, with and without the
   feature: the size of the file, the time of the start, the instructions of one key and one draw, the time from the text to the result for the first formula, the next one and all 100, and the memory after
-  1, 100 and 1,000 formulas.
+  1, 100 and 1,000 formulas. Two more rows for the whole editor came on 2026-12-29: a text as an agent writes it, which opens a tab or changes a document with an operation, and the longest pause at a first call.
+
+  - [x] The small program: the numbers of the types, machine code at the first call, a compile that fails, a stop, and the memory.
+  - [ ] The JSON editor.
+  - [ ] The whole editor.
 
   | Result | What it means |
   |---|---|
