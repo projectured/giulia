@@ -1839,6 +1839,15 @@ const MATRIX_RULE_FORM = "a `,` between two loops of a list makes a matrix, whic
 # The loops of a list from a rule, which start here with a `for`: one `for` or more, each one with an `if` behind it or without one. The result is the outermost loop, and
 # its innermost block adds the element, whose text stands before the loops.
 function parse_rule!(parser::Parser, element::Node)::Node
+    # As in Julia, a `begin` behind the `for` starts a block, and an `end` there is no place, also when the list stands in an index.
+    was_in_index = parser.is_in_index
+    parser.is_in_index = false
+    loop = parse_rule_loop!(parser, element)
+    parser.is_in_index = was_in_index
+    return loop
+end
+
+function parse_rule_loop!(parser::Parser, element::Node)::Node
     start = take_token!(parser)
     if element.kind == NODE_SPLAT
         return finish_other(parser, start, SPLAT_RULE_FORM)
@@ -2030,6 +2039,8 @@ function find_module_function(names::TextTable, node::Node)
         return NAME_TAKE
     elseif owner == "Base" && field == "get"
         return NAME_GET
+    elseif owner == "Base" && field == "_new_struct"
+        return NAME_NEW_STRUCT
     elseif owner == "Random" && field == "seed!"
         return NAME_SEED
     end
@@ -2038,7 +2049,7 @@ end
 
 # Whether a function of the language has the name of its module before its own, as `GC.gc` has.
 function has_module_name(name::Int)
-    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET
+    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT
 end
 
 # Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.

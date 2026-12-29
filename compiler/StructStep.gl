@@ -89,7 +89,9 @@ end
 # Whether a call that makes a struct is a `new` that leaves a field of a `mutable struct` without a value. The code after the call fills the object, so the call counts as
 # a change of the object, and the condition of the struct holds at the end of the method.
 function leaves_field_empty(checker::FunctionChecker, node::Node)
-    if !is_name_of_new(checker.program.names, node.name)
+    if node.name == NAME_NEW_STRUCT
+        return true                          # `deepcopy_internal` fills the fields of the copy after the call
+    elseif !is_name_of_new(checker.program.names, node.name)
         return false
     end
     layout = get_layout!(checker, find_new_name(checker, node))
@@ -350,7 +352,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         use = make_field_use(node)
         use.type = node.type
         add_changed_steps!(checker, node, use)
-    elseif makes_struct(checker.program, node) || makes_run_struct(checker, node)
+    elseif makes_struct(checker.program, node) || makes_run_struct(checker, node) || node.kind == NODE_CALL && node.name == NAME_NEW_STRUCT
         add_make_step!(checker, node)
     elseif node.kind == NODE_C_CALL
         for index in 4:length(node.children)

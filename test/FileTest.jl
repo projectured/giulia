@@ -191,7 +191,7 @@ end
               ("scandir", "path, bytes"), ("readlink", "path, bytes"), ("realpath", "path, bytes"), ("getcwd", "bytes"), ("mkdir", "path, 448"), ("rmdir", "path"),
               ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes"),
               ("poll", "99, 1"), ("write", "99, path, 0"), ("write", "99, bytes, 0"), ("print_error", "path"), ("peekinput", "bytes"), ("skipinput", "0"),
-              ("fflush", ""), ("outputfile", "1"), ("lseek", "99, 0")]
+              ("fflush", ""), ("outputfile", "1"), ("lseek", "99, 0"), ("exit", "0")]
     text = join("""
         function call_$place(path::String)::String
             bytes = Vector{UInt8}(undef, 100)
@@ -228,7 +228,7 @@ end
     has_effect, changes_run = find_refused("no_outside_effect"), find_refused("reads_only")
     names = first.(values)
     @test unique(names[has_effect]) == ["open", "pwrite", "ftruncate", "futimens", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "poll", "write", "print_error", "peekinput",
-                                        "skipinput", "fflush", "outputfile"]
+                                        "skipinput", "fflush", "outputfile", "exit"]
     @test names[changes_run] == filter(!in(names[has_effect]), names)
     # What other tasks change during a wait is not known, as for a `sleep`. So the compiler takes the declaration, and the run ends at the call.
     changes_run[names .== "poll"] .= true
@@ -236,7 +236,9 @@ end
         # No path of the calls exists.
         run_all(kind) = [result.text for result in run_calls(program, ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for place in eachindex(values)]; has_test_clock)]
         @test run_all("quiet") == map(is_refused -> is_refused ? "`run_quietly(Function, String)` declares `no_outside_effect`, and its run called the function `call_system`" : "true", has_effect)
-        @test run_all("still") == map(is_refused -> is_refused ? "`run_still(Function, String)` declares `reads_only`, and its run changed the memory of the run with `call_system`" : "true", changes_run)
+        # `exit` changes no memory. It ends the run where nothing refuses it.
+        @test run_all("still") == map((is_refused, name) -> is_refused ? "`run_still(Function, String)` declares `reads_only`, and its run changed the memory of the run with `call_system`" :
+                                                            name == "exit" ? "`exit(0)` ended the run" : "true", changes_run, names)
         @test unique(run_all("equal")) == ["`run_equally(Function, String)` declares `same_result`, and its run called the function `call_system`"]
     end
 end
