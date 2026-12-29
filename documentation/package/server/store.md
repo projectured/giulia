@@ -108,7 +108,7 @@ or removes one.
 - **Three values are computed and stay for ever:** the hash of a text, the line of a program, and the long number of a group, which comes from its name.
   [StoreFormTest.jl](../../../test/StoreFormTest.jl) has some of them, so their functions can not change.
 
-**The system computed the data of the other 16 tables,** and it can compute them again. So a new version can change their form.
+**The system computed the data of the other 17 tables,** and it can compute them again. So a new version can change their form.
 
 | Table | What a row is |
 | --- | --- |
@@ -127,6 +127,7 @@ or removes one.
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
 | `results` | one such set, the codes, the outcome, whether it [can be old](../runtime/runtime.md#the-run-of-a-test), and the end of a test that an error stopped: the fault, the calls that waited, the tasks and the reason. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
+| `kept_builds` | the names and the texts of the conditions in the last file of a start function on a branch, for one safety level and one compiler: the program, what decides which texts a function has, an entry with the sizes for each function, and the two parts of the file. The store keeps the newest 8 rows, and `collect` deletes all ([executable.md](../runtime/executable.md#the-names-and-the-texts-of-the-last-build)). |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
 **The computed tables have a number,** which the store keeps in `user_version` of SQLite. It is 31 bits of the hash of their text in `Store.gl` and of

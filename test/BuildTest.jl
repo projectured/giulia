@@ -1877,12 +1877,75 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "a build takes the names and the texts of the last build" begin
+        program = """
+            struct Mark
+                number::Int
+            end
+            function make_mark(number::Int)
+                requires(number < 1000)
+                return Mark(number)
+            end
+            function get_half(number::Int)
+                requires(number < 2000)
+                return div(number, 2)
+            end
+            function count_marks(arguments::Vector{String})::Int
+                return get_half(make_mark(length(arguments)).number)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                path = joinpath(folder, "marks")
+                build(branch = "main") = first(send("build", branch, "count_marks(Vector{String})", path)) == 0
+                count_builds() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept_builds")))
+                # The next build shows which texts it takes: the kept ones have other numbers of the same length.
+                mark_texts() = run_store_query(folder, "UPDATE kept_builds SET conditions = CAST(replace(replace(CAST(conditions AS TEXT), '< 1000', '< 1111'), '< 2000', '< 2222') AS BLOB)")
+                find_limits() = [limit for limit in ("1000", "1111", "2000", "2222") if findfirst(codeunits("number < $limit"), read(path)) !== nothing]
+                set(text) = @test first(send("set", "main"; input = text)) == 0
+                set(program)
+                @test build() && find_limits() == ["1000", "2000"] && count_builds() == 1
+                mark_texts()
+                set("function get_half(number::Int)\n    requires(number < 2000)\n    return div(number, 2) + 1\nend")
+                @test build() && find_limits() == ["1111", "2000"] && count_builds() == 1
+                # A build after a new definition in a new group, and one of another branch, take the texts too.
+                mark_texts()
+                set("# group other.gl\nfunction get_third(number::Int)\n    return div(number, 3)\nend")
+                @test build() && find_limits() == ["1111", "2222"]
+                @test first(send("branch", "other", "main")) == 0 && build("other") && find_limits() == ["1111", "2222"] && count_builds() == 2
+                # A new name, another content of a struct and `collect` make all texts again.
+                @test first(send("rename", "main", "get_half", "compute_half")) == 0 && build() && find_limits() == ["1000", "2000"]
+                mark_texts()
+                set("struct Mark\n    number::Int\n    other::Int\nend\nfunction Mark(number::Int)\n    return Mark(number, 1)\nend")
+                @test build() && find_limits() == ["1000", "2000"]
+                mark_texts()
+                @test build() && find_limits() == ["1111", "2222"]
+                @test first(send("collect")) == 0 && count_builds() == 0 && build() && find_limits() == ["1000", "2000"]
+                # Another definition gets the name of `compute_half`, so its texts have a number, and they lose it when the other one goes away.
+                has_name(name) = findfirst(codeunits("of `$name(Int)`"), read(path)) !== nothing
+                @test has_name("compute_half")
+                code, answer = send("rename", "main", "get_third", "compute_half")
+                @test code == 0 && build() && !has_name("compute_half")
+                other = match(r"\"slot\": \"(compute_half[₀-₉]+)", answer)[1]
+                @test first(send("delete", "main", "$other(Int)")) == 0 && build() && has_name("compute_half")
+                # A merge brings a second definition of a name too.
+                quarter(limit) = "function get_quarter(number::Int)\n    requires(number < $limit)\n    return div(number, 4)\nend\n"
+                @test first(send("set", "other"; input = quarter(4000))) == 0
+                set(quarter(3000) * "function count_marks(arguments::Vector{String})::Int\n    return get_quarter(length(arguments))\nend\n")
+                @test build() && has_name("get_quarter")
+                @test first(send("merge", "main", "other")) == 0 && build() && !has_name("get_quarter")
+            end
+        end
+    end
+
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
         # With this seed, one of the four edits breaks the start function.
         builds = compare_kept_builds(MersenneTwister(58), 4)
         @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
+        texts = compare_build_texts(MersenneTwister(58), 6)
+        @test texts.different == 0 && texts.built + texts.refused == 6 && texts.built >= 2
     end
 
     @testset "the comparison of a file takes two other methods only when three fit and none wins" begin

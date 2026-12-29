@@ -1,0 +1,233 @@
+# The names and the texts of the conditions in the last builds of executables. The store keeps them, so a build after a small change makes only those of the functions that changed. A kept build only
+# saves work: the file has the same bytes without it.
+
+const KEPT_BUILD_COUNT = 8                   # how many builds the store keeps
+const KEPT_ENTRY_SIZE = 5                    # the numbers of an entry of `BuildTexts`
+const THING_ALWAYS_NEW = 0 - 1               # in the place of a definition: a text of the function comes also from another definition
+
+# The names and the texts of the functions of a build, in the order of the numbers of their slots.
+struct BuildTexts
+    program::Int                             # the number of the program, or 0 for no build
+    needs::Vector{Int}                       # what decides which texts a function has: `list_text_needs`
+    entries::Vector{Int}                     # for each function: the number of its slot, the number of the answer with its code, the number of its definition or 0, and the sizes of its names and of its texts
+    names::Vector{UInt8}                     # the names as the file has them, without their count
+    conditions::Vector{UInt8}                # the conditions as the file has them
+end
+
+function make_no_texts()
+    return BuildTexts(0, Int[], Int[], UInt8[], UInt8[])
+end
+
+# What the names and the conditions of each function depend on beside its own code: which names the run looks for, and the conditions of structs that the file has.
+function list_text_needs(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, name_needs::NameNeeds)
+    structs = Int[]
+    for index in 1:length(reached)
+        if has_slot_start(program.names, reached[index], MAINTAINS_SLOT_START)
+            push!(structs, slot_numbers[index])
+        end
+    end
+    needs = [Int(name_needs.finds_fields), Int(name_needs.shows_calls)]
+    for number in sort_numbers(structs)
+        push!(needs, number)
+    end
+    return needs
+end
+
+# The names and the texts of the functions of an image, whose slots are `reached`. Those of a kept build of the start function stay when nothing changed them.
+function make_build_texts(bound::BoundProgram, branch::String, number::Int, start::Int, reached::Vector{Int}, image::CodeImage)
+    program = bound.program
+    name_needs = find_name_needs(program, reached, false)
+    needs = list_text_needs(program, reached, image.slot_numbers, name_needs)
+    kept = read_kept_build(bound, branch, start)
+    edited = make_number_map()
+    if kept.program != 0 && (!has_same_numbers(kept.needs, needs) || !keeps_other_texts!(edited, bound, number, kept.program))
+        kept = make_no_texts()
+    end
+    places = make_number_map()
+    numbers = make_number_map()
+    for index in 1:length(reached)
+        set_value!(places, image.slot_numbers[index], index)
+        set_value!(numbers, reached[index], image.slot_numbers[index])
+    end
+    texts = BuildTexts(number, needs, Int[], UInt8[], UInt8[])
+    entry = 0                                # the place before the next entry of the kept build
+    name_offset = 0
+    condition_offset = 0
+    for slot_number in image.numbers
+        index = find_value(places, slot_number)
+        while entry < length(kept.entries) && kept.entries[entry + 1] < slot_number
+            name_offset = name_offset + kept.entries[entry + 4]
+            condition_offset = condition_offset + kept.entries[entry + 5]
+            entry = entry + KEPT_ENTRY_SIZE
+        end
+        if entry < length(kept.entries) && kept.entries[entry + 1] == slot_number && kept.entries[entry + 2] == image.keys[index] && kept.entries[entry + 3] != THING_ALWAYS_NEW &&
+           find_value(edited, kept.entries[entry + 3]) == 0
+            for place in entry + 1:entry + KEPT_ENTRY_SIZE
+                push!(texts.entries, kept.entries[place])
+            end
+            append_part!(texts.names, kept.names, name_offset, kept.entries[entry + 4])
+            append_part!(texts.conditions, kept.conditions, condition_offset, kept.entries[entry + 5])
+        else
+            add_slot_texts!(texts, bound, reached[index], slot_number, image.keys[index], name_needs, numbers)
+        end
+    end
+    return texts
+end
+
+# Make the names and the texts of the function in a slot, and add its entry. `numbers` has the number of each slot of the file.
+function add_slot_texts!(texts::BuildTexts, bound::BoundProgram, slot::Int, slot_number::Int, key::Int, needs::NameNeeds, numbers::NumberMap)
+    name_size = length(texts.names)
+    condition_size = length(texts.conditions)
+    names = SlotNames(Int[], String[])
+    add_shown_names!(names, bound, slot, slot_number, needs)
+    append_name_entries!(texts.names, names)
+    has_struct = append_slot_conditions!(texts.conditions, bound, slot, slot_number, numbers)
+    thing = 0
+    index = find_code_thing(bound, slot)
+    if index != 0
+        thing = THING_ALWAYS_NEW
+        if !has_struct && load_thing!(bound, index).kind == NODE_FUNCTION
+            thing = get_stored_thing!(bound, index).number
+        end
+    end
+    push!(texts.entries, slot_number)
+    push!(texts.entries, key)
+    push!(texts.entries, thing)
+    push!(texts.entries, length(texts.names) - name_size)
+    push!(texts.entries, length(texts.conditions) - condition_size)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ what changed
+
+# Whether the names and the texts of each function whose definition and code did not change are the same in two programs. Then `edited` gets the numbers of the methods with another body.
+# A name that two definitions have is shown with a number, so a new definition can change the text of another one.
+function keeps_other_texts!(edited::NumberMap, bound::BoundProgram, number::Int, old_number::Int)
+    if number == old_number
+        return true
+    end
+    old_bound = open_program(bound.program.store.store, old_number)
+    for changed in list_changed_numbers(old_bound, bound)
+        old = load_thing!(old_bound, get_thing!(old_bound, load_name!(old_bound.program, changed)))
+        index = get_thing!(bound, load_name!(bound.program, changed))
+        new = load_thing!(bound, index)
+        if old.kind == KIND_GROUP || new.kind == KIND_GROUP
+            # No text of the file names a group.
+            continue
+        end
+        if is_live(old) && is_live(new)
+            if !has_same_name(old_bound, old, bound, new)
+                return false
+            elseif old.kind == NODE_FUNCTION && new.kind == NODE_FUNCTION && move_name(old_bound, bound, old.slot) == new.slot
+                set_value!(edited, changed, 1)
+            elseif !has_same_content(old, new)
+                return false
+            end
+        elseif is_live(new) && !is_free_definition(bound, index, new, new.name)
+            return false
+        elseif is_live(old) && !is_free_definition(bound, index, old, move_name(old_bound, bound, old.name))
+            return false
+        end
+    end
+    return true
+end
+
+# A method has no name, because its function has it.
+function has_same_name(old_bound::BoundProgram, old::Thing, bound::BoundProgram, new::Thing)
+    return move_name(old_bound, bound, old.name) == new.name && old.short_number == new.short_number
+end
+
+function has_same_content(old::Thing, new::Thing)
+    return old.kind == new.kind && old.content == new.content && old.requires == new.requires && old.provides == new.provides && old.declares == new.declares && old.keeps == new.keeps
+end
+
+# Whether a new or a deleted definition changes no text of another one. `thing` is the definition in the program that has it, and `index` and `name` are its place and its name in the memory of the new program.
+function is_free_definition(bound::BoundProgram, index::Int, thing::Thing, name::Int)
+    if thing.kind == NODE_FUNCTION || is_field(thing)
+        # The name of a method is that of its function. A field changes with the content of its struct.
+        return true
+    elseif !has_global_name(thing) || is_defined_in_call(thing)
+        return false
+    end
+    for other in get_named_things!(bound, name).things
+        if other != index
+            return false
+        end
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the store
+
+# The texts of the last build of a start function on a branch, or of the newest one on another branch, by the same compiler and at the same safety level.
+function read_kept_build(bound::BoundProgram, branch::String, start::Int)
+    program = bound.program
+    store = program.store.store
+    name = find_name_number!(program, start)
+    if name == 0
+        return make_no_texts()
+    end
+    statement = prepare_query!(store, QUERY_KEPT_BUILD, "SELECT program, needs, entries, names, conditions FROM kept_builds WHERE start = ? AND level = ? AND compiler = ?
+                               ORDER BY branch = (SELECT number FROM branches WHERE name = ?) DESC, number DESC LIMIT 1")
+    bind_number!(statement, 1, name)
+    bind_number!(statement, 2, get_safety_level(program))
+    bind_number!(statement, 3, store.compiler)
+    bind_text!(statement, 4, branch)
+    if !next_row!(statement)
+        return make_no_texts()
+    end
+    kept = BuildTexts(read_number_column(statement, 1), read_numbers_column(statement, 2), read_numbers_column(statement, 3), read_bytes_column(statement, 4), read_bytes_column(statement, 5))
+    end_rows!(statement)
+    return kept
+end
+
+# Whether the last build of a start function on a branch had this program too, so the store has its texts.
+function has_kept_build(store::Store, branch::String, name::Int, level::Int, program::Int)
+    statement = prepare_query!(store, QUERY_COUNT_KEPT_BUILD, "SELECT COUNT(*) FROM kept_builds WHERE start = ? AND level = ? AND compiler = ? AND program = ? AND branch IN (SELECT number FROM branches WHERE name = ?)")
+    bind_number!(statement, 1, name)
+    bind_number!(statement, 2, level)
+    bind_number!(statement, 3, store.compiler)
+    bind_number!(statement, 4, program)
+    bind_text!(statement, 5, branch)
+    next_row!(statement)
+    count = read_number_column(statement, 1)
+    end_rows!(statement)
+    return count > 0
+end
+
+# Let the store keep the texts of a build in the place of those of the last one on the branch. A program that `collect` changed meanwhile keeps nothing.
+function keep_build_texts!(bound::BoundProgram, branch::String, start::Int, texts::BuildTexts)
+    program = bound.program
+    store = program.store.store
+    start_writing!(store)
+    if !is_program_current(bound)
+        cancel_writing!(store)
+        return
+    end
+    level = get_safety_level(program)
+    name = store_name!(program, start)
+    if has_kept_build(store, branch, name, level, texts.program)
+        cancel_writing!(store)
+        return
+    end
+    statement = prepare_query!(store, QUERY_DELETE_KEPT_BUILD, "DELETE FROM kept_builds WHERE start = ? AND level = ? AND branch IN (SELECT number FROM branches WHERE name = ?)")
+    bind_number!(statement, 1, name)
+    bind_number!(statement, 2, level)
+    bind_text!(statement, 3, branch)
+    run_statement!(statement)
+    statement = prepare_query!(store, QUERY_ADD_KEPT_BUILD, "INSERT INTO kept_builds (branch, start, level, compiler, program, needs, entries, names, conditions)
+                               SELECT number, ?, ?, ?, ?, ?, ?, ?, ? FROM branches WHERE name = ?")
+    bind_number!(statement, 1, name)
+    bind_number!(statement, 2, level)
+    bind_number!(statement, 3, store.compiler)
+    bind_number!(statement, 4, texts.program)
+    bind_numbers!(statement, 5, texts.needs)
+    bind_numbers!(statement, 6, texts.entries)
+    bind_bytes!(statement, 7, texts.names)
+    bind_bytes!(statement, 8, texts.conditions)
+    bind_text!(statement, 9, branch)
+    run_statement!(statement)
+    statement = prepare_query!(store, QUERY_DROP_KEPT_BUILDS, "DELETE FROM kept_builds WHERE number NOT IN (SELECT number FROM kept_builds ORDER BY number DESC LIMIT ?)")
+    bind_number!(statement, 1, KEPT_BUILD_COUNT)
+    run_statement!(statement)
+    end_writing!(store)
+end

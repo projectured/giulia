@@ -87,6 +87,7 @@
 #   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
 #              start function the program from before the edit gives its file again; and most edits lead to a file
+#   build-texts 30 edits that change names, conditions, structs and the used functions, on two branches: a build that takes texts from an earlier one gives the bytes of a build without them
 #   conditions 7 edits of a program with conditions, declarations and sets in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
@@ -156,6 +157,7 @@ const COMPARISONS = Dict(
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
     "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
     "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
+    "build-texts" => (; helper = "ExecutableComparison", short = 8, night = 600, least = "built" => 10, compare = random -> compare_build_texts(random, 30)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
 

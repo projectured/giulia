@@ -397,7 +397,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
-| [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; which slots an executable has |
+| [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [KeptBuild.gl](../../../server/KeptBuild.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; the names and the texts that a build takes from an earlier one; which slots an executable has |
 | [FaultPlace.gl](../../../server/FaultPlace.gl) | the names of the calls that waited at its fault, for `explain-fault` |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |

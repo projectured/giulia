@@ -568,7 +568,7 @@ end
 
 """
 Build a program without a change, so that the build compiles nothing. The time is that of the search for the methods that an executable needs: the builder must not compare each method with
-each type of a value.
+each type of a value. Then build it after another body of one method: the builder must take the names and the texts of the other functions from the build before.
 """
 function measure_open_builds()
     with_counted_server(; program = make_many_methods_program()) do server
@@ -580,7 +580,13 @@ function measure_open_builds()
         for index in 1:warm_count+counted_count
             measure_run!(build, samples, server, index, warm_count)
         end
-        return make_request_results("a build without an edit, $BUILD_METHOD_COUNT methods behind open calls", samples)
+        edited = RequestSamples()
+        for index in 1:warm_count+counted_count
+            send_edit(server.folder, "set"; input = "function measure_1(value::Shape1)::Int\n    return value.size + $(1000 + index)\nend\n")
+            measure_run!(build, edited, server, index, warm_count)
+        end
+        return [make_request_results("a build without an edit, $BUILD_METHOD_COUNT methods behind open calls", samples);
+                make_request_results("a build after another body, $BUILD_METHOD_COUNT methods behind open calls", edited)]
     end
 end
 

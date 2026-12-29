@@ -70,6 +70,27 @@ build compiled, the size, the C libraries, the safety level and the processor:
 {"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
 
+### The names and the texts of the last build
+
+The whole editor has about 130,000 functions, and the texts of their names and of their conditions need more than 2 s. So the store keeps both parts of the file, and the next build makes only the texts of the functions that changed
+([KeptBuild.gl](../../../server/KeptBuild.gl), [decision 315](../../design/architecture-decisions.md#315-a-build-keeps-the-names-and-the-texts-of-its-functions-for-the-next-build)). The file has the same bytes as without them. Both parts have the functions in the
+order of the numbers of their slots, so a build walks one time through the kept functions and through its own.
+
+A kept build has the same start function, the same safety level and the same compiler. A build takes that of its own branch, or else the newest one of another branch. It compares the two programs, which can be any two programs of the store:
+
+| What the comparison finds | What the build does |
+| --- | --- |
+| a method with another body, and the same name and the same slot | it makes the texts of this method again |
+| a new or a deleted method, another new or deleted definition whose name no other definition has, or any change of a group | the other texts stay |
+| a new name of a definition, another content of a struct or of a constant, another slot of a method, or a name that two definitions have | it makes all texts again |
+| other needs: the code looks for a field by its name, or it writes the names of calls, and the other program did not | it makes all texts again |
+| another list of the structs with a condition | it makes all texts again |
+
+- **The texts of a function stay only with its code.** The entry of a function has the number of the answer with its code, so a function whose code changed gets new texts.
+- **Three kinds of functions get new texts in each build:** a function that can break the condition of a struct, because this text comes from another definition too, a function that a macro defines, because its text is in the call of the macro, and the
+  function that computes a constant.
+- **`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all texts again.
+
 ## The methods in the file
 
 An open call such as `print(shape)` can reach each `show` of the program and of the library, but a program makes only values of some types. So the file has a method of an open call only when the program can make a value for each open place of this call. A program without a
