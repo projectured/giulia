@@ -419,6 +419,9 @@ end
 # Whether the next tokens are a mark and a statement that starts with a keyword, as in `@inbounds return items[1]`, or `@simd`. A mark before each other statement
 # is that of a value, whose spaces count.
 function is_marked_statement(parser::Parser)
+    if !is_sign(get_token(parser), NAME_AT)
+        return false
+    end
     word = get_macro_word_at(parser, parser.place)
     if word == "simd"
         return true
@@ -3234,8 +3237,11 @@ end
 # The number of the tokens in the mark of a method: `@noinline`, `@inline` or `Base.@propagate_inbounds`. Without a mark, it is 0, and so it is before a `(` without a space,
 # where the mark ends with the `)`.
 function count_mark_tokens(parser::Parser)
-    word = get_macro_word_at(parser, parser.place)
     first = parser.tokens[parser.place]
+    if first.kind == TOKEN_KEYWORD
+        return 0
+    end
+    word = get_macro_word_at(parser, parser.place)
     count = 0
     if word == "noinline" || word == "inline"
         count = 2
