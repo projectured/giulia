@@ -322,6 +322,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - **A comment behind the head of a block is `:behind`,** as the plan says, and the reader of the editor makes a line of its own from it. Step 4 must do this too.
   - **`parse_written_code` throws no error.** The message of a refused statement is the one of `parse_code`, and its line is that of the error in the whole text.
   - **The random texts found a fault of `parse_code`:** `:(const A = ScopedValue{Int}(; b))` stopped with an internal error. The parser now refuses it with the message for scoped values.
+  - **A second round of 40,000 random texts found a fault of this step:** in `@async f(a, # b` with a second line, the task took the comment as its value and lost the call. The statement behind `@async` is a list only with a `begin`.
+    27 more fixed texts have a comment in a statement without an `end`, behind `@async`, `&&`, `||`, `->`, `=` and a macro.
+  - **The checks of the meaning refuse 419 of the 6,691 refused statements,** and the parser refuses the others. For 406 of the 419, the tree is that of Julia. For the other 13 it is not: `(a = f(x)) !== nothing` is read as a call with a
+    keyword, and `Base.f(x) = 1` as an assignment. So the checks also hold back wrong trees, and they stay. To take the 406 statements as code is a proposal for later, because each check must then say whether the tree is right.
   - **The sizes:** a call of `parse_code` adds 703,488 bytes to an executable, 6,976 more than after step 2, because of the new rule for the end. A call of `parse_written_code` adds 753,792 bytes. A program with the parser gets 1,531 definitions.
 - [ ] **Step 4: the editor uses it.** The replacement for `parse_julia` in the converter calls `parse_written_code`, and the source of the editor does not change. *Done when* the two formulas with another form give the document of Julia, the test sets with Julia
   code are counted again in a run, and this plan has the reason of each set that still fails. It also has the time and the memory for the largest file, against Julia. *Needs* step 3. The session "Giulia projectured" does this step.
