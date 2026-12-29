@@ -214,8 +214,13 @@ function list_selected_methods(program::Program, call::Int)
     return list_best_methods(program, call)
 end
 
-# Whether a call with a list of keywords can select a method without keywords when the list is empty. The default constructor of a struct is one too.
+# Whether a call with a list of keywords can select a method without keywords when the list is empty. The default constructor of a struct is one too. The value in a call
+# such as `draw(; options...)` can also be a function or a closure, which are not in the list of the methods, and only the run knows whether it has keywords.
 function can_select_plain_method(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    if find_function_name(program, call) == NAME_DECLARE && length(types) > 0 && is_open_type(program, types[1]) && can_meet(program, types[1], NAME_FUNCTION)
+        return true
+    end
     methods = list_selected_methods(program, get_positional_slot(program.names, call))
     for method in methods
         if !has_keywords(ask_tree(program, find_keyword_method(program, method)))
@@ -663,13 +668,13 @@ end
 function compute_spread_result_type(program::Program, slot::Int)
     names = program.names
     tree = ask_tree(program, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     elseif tree.kind != NODE_FUNCTION
         return make_call_error([get_text(names, make_spread_tree(program, slot).name)])
     end
     text = ask(program, ASK_BODY, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
