@@ -103,6 +103,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
+| 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
 | 105 | after an `update`, `evaluate` can read a type that the instance keeps with the layout of another one | |
 | 109 | a closure is not `===` to itself when two codes of its method made it | `ClosureOfTwoCodes.jl` |
 | 210 | a saved program that is loaded again can have an open name where the number of a field was | the random comparisons of a night |
@@ -157,7 +158,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 167 | two messages do not say what to write | |
 | 168 | `giulia profile --all` reports `unknown` for a function that only prints | |
 | 292 | `uses` leaves out a line `precompile`. The search does not set a mark back, so an answer can depend on the question before it. It was seen only in programs with an error. | `queries` with the seeds 290924, 291464, 291471 and 291487 |
-| 293 | `uses Box.size` lists nothing for a use `x.size` in a method with a type parameter, when another call gives this method an exact code for a struct of another type. The program has no error. It is not known yet whether `rename`, `set` and `merge` miss the use too. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
 | 294 | `explain` says that no changed function made the difference, when a changed function took another count of random numbers or gave `Random.seed!` another number | a program of 10 lines from "Giulia CI"; `tasks` with the seeds 290062 and 290448 |
 | 174, 175 | the count of the blocked functions, and a warning that does not come | `CountOfBlockedFunctions.jl`, `WarningForMethodsWithTypeParameter.jl` |
 | 180, 196 | the lists of the open uses and of the callers are not exact after an edit | the random comparison `servers` |
