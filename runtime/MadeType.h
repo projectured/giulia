@@ -584,7 +584,7 @@ static int64_t add_value_places(char **table, int64_t type, int64_t offset, Type
         }
     } else if (description->size > 0) {
         add_word(parts, offset);
-        add_word(parts, description->size);
+        add_word(parts, kind == VALUE_DATA_TYPE ? TYPE_PART_SIZE : description->size);
     }
     return description->size;
 }

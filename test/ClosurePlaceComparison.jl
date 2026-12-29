@@ -62,7 +62,9 @@ end
 function change_closure_call(random, call)
     changed = rand(random) < 0.5 ? replace(call, r"hide\((\d|\"a\"|1\.5|nothing|:a|Int|true)\)" => s"\1") : replace(call, r"(?<=[(\s])(\d|1\.5|nothing|:a|Int|true)(?=[,)])" => s"hide(\1)")
     rand(random) < 0.5 && (changed = startswith(changed, "through_") ? chopprefix(changed, "through_") : "through_$changed")
-    return rand(random) < 0.3 ? replace(changed, rand(random, CLOSURE_VALUES) => rand(random, CLOSURE_VALUES); count = 1) : String(changed)
+    # A value stands behind a parenthesis or a space, and the number in the name of a method is no value.
+    old = replace(rand(random, CLOSURE_VALUES), r"[().]" => s"\\\0")
+    return rand(random) < 0.3 ? replace(changed, Regex("(?<=[( ])$old(?=[,)])") => rand(random, CLOSURE_VALUES); count = 1) : String(changed)
 end
 
 "The pairs of closures of `count` random methods whose comparison is not that of stock Julia. The language refuses two types of closures that only their values tell apart."

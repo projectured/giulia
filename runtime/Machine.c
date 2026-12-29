@@ -1692,7 +1692,7 @@ static void add_part(char **table, TuplePart *part, int64_t type) {
     int64_t alignment = part->is_address || part->description->place_count ? (int64_t)sizeof(char *) : 1;
     const int64_t *identity = find_identity(part->description);
     for (int64_t index = 0; alignment < 8 && index < identity[1]; index++)
-        if (identity[3 + 2 * index] > alignment) alignment = identity[3 + 2 * index];
+        if (llabs(identity[3 + 2 * index]) > alignment) alignment = llabs(identity[3 + 2 * index]);
     int64_t place = (part->end + alignment - 1) & -alignment;
     part->value = (const char *)part->tuple + place;
     part->end = place + size;
@@ -3019,13 +3019,24 @@ static const int64_t *get_kept_types(const int64_t *selected);
 static bool names_value_types(char **table, int64_t type);
 static bool lies_in_place(int64_t kind);
 static int64_t get_value_kind(char **table, int64_t type);
+static bool is_same_type(char **table, int64_t type, int64_t other_type);
+
+// `===` of two types as values, which are the addresses of their descriptions.
+static bool is_same_description(char **table, const TypeDescription *type, const TypeDescription *other) {
+    if (!has_placed_closure(type) || !has_placed_closure(other)) return type == other;
+    return is_same_type(table, find_julia_part(type)->type, find_julia_part(other)->type);
+}
 
 // Whether two values of a type whose values are the same when their contents are.
 static bool is_same_content(char **table, const TypeDescription *description, const char *value, const char *other) {
     const int64_t *identity = find_identity(description);
     for (int64_t part = 0; part < identity[1]; part++) {
         int64_t place = identity[2 + 2 * part], size = identity[3 + 2 * part];
-        if (memcmp(value + place, other + place, size) != 0) return false;
+        if (size == TYPE_PART_SIZE) {
+            if (!is_same_description(table, *(const TypeDescription *const *)(value + place), *(const TypeDescription *const *)(other + place))) return false;
+        } else if (memcmp(value + place, other + place, size) != 0) {
+            return false;
+        }
     }
     check_stack();
     for (int64_t index = 0; index < description->place_count; index++) {
@@ -3155,8 +3166,6 @@ static bool is_same_part(char **table, int64_t type, const char *value, int64_t 
     if (type == other_type) {
         if (only_types && !has_placed_closure(description)) return true;
         if (!only_types && find_identity(description)[0] != IDENTITY_FIELDS) return is_same_content(table, description, value, other);
-        if (part->kind == VALUE_DATA_TYPE)
-            return is_same_type(table, find_julia_part(*(const TypeDescription *const *)value)->type, find_julia_part(*(const TypeDescription *const *)other)->type);
     }
     if (!has_inline_parts(part->kind) || part->kind != other_part->kind || part->count != other_part->count) return false;
     if (part->kind == VALUE_NAMED_TUPLE) {
@@ -3193,8 +3202,8 @@ static bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPa
     return true;
 }
 
-// The same for two tuples in the place of an open type.
-static bool is_same_tuple(char **table, const Tuple *tuple, const Tuple *other, bool only_types) {
+// The same for two tuples in the place of an open type whose parts have other types, or closures, or with `only_types`.
+static RARE bool have_same_parts(char **table, const Tuple *tuple, const Tuple *other, bool only_types) {
     if (tuple->count != other->count) return false;
     for (int64_t index = 0; index < tuple->count; index++)
         if (tuple->types[index] != other->types[index] && !have_same_place(table, tuple->types[index], other->types[index])) return false;
@@ -3207,13 +3216,29 @@ static bool is_same_tuple(char **table, const Tuple *tuple, const Tuple *other, 
         if (compares_names) {
             is_same = is_same_value(table, *(char *const *)part.value, *(char *const *)other_part.value);
             compares_names = false;
-        } else if (only_types || part.type != other_part.type || (!part.is_address && find_identity(part.description)[0] == IDENTITY_FIELDS)) {
-            is_same = is_same_part(table, part.type, part.value, other_part.type, other_part.value, only_types);
         } else {
-            is_same = part.is_address ? is_same_value(table, *(char *const *)part.value, *(char *const *)other_part.value) :
-                                        is_same_content(table, part.description, part.value, other_part.value);
+            is_same = is_same_part(table, part.type, part.value, other_part.type, other_part.value, only_types);
         }
         if (!is_same) return false;
+    }
+    return true;
+}
+
+// Whether two tuples in the place of an open type are the same. In `is_same_value`, its walk would cost each comparison a frame.
+static __attribute__((noinline)) bool is_same_tuple(char **table, const Tuple *tuple, const Tuple *other) {
+    if (tuple->count != other->count) return false;
+    if (memcmp(tuple->types, other->types, tuple->count * sizeof *tuple->types) != 0) return have_same_parts(table, tuple, other, false);
+    check_stack();
+    TuplePart part = {.tuple = tuple};
+    while (find_next_part(table, &part)) {
+        const char *other_value = (const char *)other + (part.value - (const char *)tuple);
+        if (part.is_address) {
+            if (!is_same_value(table, *(char *const *)part.value, *(char *const *)other_value)) return false;
+        } else if (find_identity(part.description)[0] == IDENTITY_FIELDS) {
+            if (!is_same_part(table, part.type, part.value, part.type, other_value, false)) return false;
+        } else if (!is_same_content(table, part.description, part.value, other_value)) {
+            return false;
+        }
     }
     return true;
 }
@@ -3239,7 +3264,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
         const Text *text = (const Text *)value, *other_text = (const Text *)other;
         return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
     }
-    if (description->kind == DESCRIPTION_TUPLE) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other, false);
+    if (description->kind == DESCRIPTION_TUPLE) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other);
     if (description->kind != DESCRIPTION_STRUCT) return false;
     int64_t identity = find_identity(description)[0];
     return identity == IDENTITY_CONTENTS ? is_same_content(table, description, value, other) : identity == IDENTITY_FIELDS && is_same_part(table, type, value, type, other, false);
@@ -3249,7 +3274,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
 static bool have_same_type(char **table, const char *value, const char *other) {
     if (value == other) return true;
     int64_t type = get_type(value), other_type = get_type(other);
-    if (type == other_type && is_tuple(table, value)) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other, true);
+    if (type == other_type && is_tuple(table, value)) return have_same_parts(table, (const Tuple *)value, (const Tuple *)other, true);
     bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
     return has_closure ? is_same_placed(table, value, other, true) : type == other_type;
 }
@@ -3305,11 +3330,16 @@ static uint64_t mix_object_id(uint64_t bits, uint64_t seed) {
 static int64_t compute_open_object_id(char **table, char *value);
 
 // A number for a type parameter that a closure uses. Two types of one closure of the text can be one type in Julia, so they have the same number.
-static uint64_t compute_used_type_id(char **table, int64_t type) {
+static RARE uint64_t compute_used_type_id(char **table, int64_t type) {
     type = llabs(type);
     if (!type || is_part_value(type) || !has_placed_closure((const TypeDescription *)table[type])) return type;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     return part->kind == VALUE_FUNCTION || part->kind == VALUE_STRUCT ? part->seed : part->kind;
+}
+
+static RARE uint64_t mix_used_types(char **table, const ClosurePlace *place, const char *closure, uint64_t id) {
+    for (int64_t index = 0; place && index < place->used_count; index++) id = mix_object_id(compute_used_type_id(table, get_used_type(place, closure, index)), id);
+    return id;
 }
 
 // A number for the value in the braces of a `Val`, which does not depend on the address of a symbol.
@@ -3348,9 +3378,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
         }
         for (int64_t field = 0; field < part->count; field++)
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
-        const ClosurePlace *place = find_closure_place(part);
-        for (int64_t index = 0; place && index < place->used_count; index++) id = mix_object_id(compute_used_type_id(table, get_used_type(place, value, index)), id);
-        return id;
+        return part->kind == VALUE_FUNCTION ? mix_used_types(table, find_closure_place(part), value, id) : id;
     }
     case VALUE_SYMBOL: {
         const Text *symbol;
@@ -3362,7 +3390,12 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_UINT64:
     case VALUE_FLOAT64:
     case VALUE_POINTER: memcpy(&bits, value, sizeof bits); break;
-    case VALUE_DATA_TYPE: bits = compute_used_type_id(table, find_julia_part(*(const TypeDescription *const *)value)->type); break;
+    case VALUE_DATA_TYPE: {
+        const TypeDescription *description = *(const TypeDescription *const *)value;
+        bits = find_julia_part(description)->type;
+        if (has_placed_closure(description)) bits = compute_used_type_id(table, (int64_t)bits);
+        break;
+    }
     case VALUE_INT32:
     case VALUE_UINT32:
     case VALUE_FLOAT32:

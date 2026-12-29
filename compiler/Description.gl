@@ -43,7 +43,8 @@ const FAMILY_ABSTRACT_ARRAY = 1
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
-const IDENTITY_FIELDS = 2                    # by each field: a type, and a value that holds one or the list of the types that a selection found (`compares_fields`)
+const IDENTITY_FIELDS = 2                    # by each field: a value that holds the list of the types that a selection found, of which only some count (`holds_selected_types`)
+const TYPE_PART_SIZE = "i64 -8"              # the size of a part that is a type, the address of its description: two types at two addresses can be one type (`PLACED_CLOSURE_MARK`)
 
 # Added to the place of the types in the braces for a type that names a closure with a place in the text (`names_placed_closure`). Two such types can be one type in Julia.
 const PLACED_CLOSURE_MARK = 1
@@ -177,11 +178,11 @@ function compute_description(program::Program, slot::Int)
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
         identity = IDENTITY_CONTENTS
-        if is_type_of_types(type)
-            identity = IDENTITY_FIELDS
-        end
         llvm_type = get_plain_llvm_type(type)
-        if llvm_type != "{}"
+        if is_type_of_types(type)
+            push!(parts, "i64 0")
+            push!(parts, TYPE_PART_SIZE)
+        elseif llvm_type != "{}"
             push!(parts, "i64 0")
             push!(parts, write_size(llvm_type))
         end
@@ -196,7 +197,7 @@ function compute_description(program::Program, slot::Int)
         add_places!(program, places, type, DESCRIBED_TYPE, "i32 0")
         if !layout.is_mutable
             identity = IDENTITY_CONTENTS
-            if compares_fields(program, type)
+            if holds_selected_types(program, type)
                 identity = IDENTITY_FIELDS
             end
             add_parts!(program, parts, type, DESCRIBED_TYPE, "i32 0")
@@ -959,7 +960,11 @@ function add_parts!(program::Program, parts::Vector{String}, type::Int, llvm_typ
             field_llvm_type = get_plain_llvm_type(field_type)
             if field_llvm_type != "{}"
                 push!(parts, combine_texts(["i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, ", field_path, ") to i64)"]))
-                push!(parts, write_size(field_llvm_type))
+                if is_type_of_types(field_type)
+                    push!(parts, TYPE_PART_SIZE)
+                else
+                    push!(parts, write_size(field_llvm_type))
+                end
             end
         else
             add_parts!(program, parts, field_type, llvm_type, field_path)
