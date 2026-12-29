@@ -36,11 +36,13 @@ jobs:
           needs_tests=true
           is_entry=false
           kinds=
-          # A job works for 75 to 150 s before its tests, ends after 20 minutes, and GitHub runs 20 jobs at a time. So the jobs share the comparisons: each one,
-          # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
+          # A job works for about 150 s before its tests, and on a slow runner for up to 400 s. It ends after 20 minutes, and GitHub runs 20 jobs at a time.
+          # The test files have four parts. Each part has about 2,100 s of work for four processes, so its tests need about 10 minutes.
+          # The jobs share the comparisons: each one, with the longest first, goes to the job with the least time. A job gets about 300 s while eight jobs are
           # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
           # than 450 s alone has parts of at most 300 s, such as `builds:2/2`, and together they make all its rounds. A kind of `comparison/compare.jl` has a job
-          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s. All kinds need 28 jobs.
+          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s.
+          # All kinds need 29 jobs, and with the test files there are 33.
           # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
           times=' builds 735 questions 495 executables 480 orders 480 proof 420 memory 370 instances 355 prints 260 reports 240 harmless 230
             conditions 225 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140
@@ -83,7 +85,7 @@ jobs:
             echo "Changed files after $BEFORE that are no document:"; echo "$others"
             if [ -z "$others" ] && { $is_entry || [ "$(count_green_runs "$BEFORE")" -gt 0 ]; }; then needs_tests=false; fi
           fi
-          work=$({ if $needs_tests; then printf 'runtests.jl --part %s/3\n' 1 2 3; fi
+          work=$({ if $needs_tests; then printf 'runtests.jl --part %s/4\n' 1 2 3 4; fi
                    share_kinds; } | jq -cRn '[inputs]')
           echo "work=$work" | tee -a "$GITHUB_OUTPUT"
       - uses: julia-actions/setup-julia@v3

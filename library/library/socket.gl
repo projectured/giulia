@@ -1,0 +1,684 @@
+# The connections to other programs, by an address and a port or by a path, with the functions, the results and the exceptions of the package `Sockets` of Julia. The calls go
+# to the C library, and each wait is that of an open file. So the other tasks run while one waits for a connection, for bytes, or for the address of a name.
+
+# The numbers of Linux: the families of addresses, the kind of a connection, and the options of a socket with their levels.
+const LOCAL_FAMILY₉₁₁₉ = 1
+const IPV4_FAMILY₉₁₂₀ = 2
+const IPV6_FAMILY₉₁₂₁ = 10
+const CONNECTION_KIND₉₁₂₂ = 1
+const SOCKET_LEVEL₉₁₂₃ = 1
+const REUSE_ADDRESS₉₁₂₄ = 2
+const LAST_ERROR₉₁₂₅ = 4
+const TCP_LEVEL₉₁₂₆ = 6
+const WITHOUT_DELAY₉₁₂₇ = 1
+const QUICK_ANSWER₉₁₂₈ = 12
+
+# The sizes of the addresses of C: the largest one, and the bytes of a path with the 0 behind it.
+const LARGEST_ADDRESS₉₁₂₉ = 110
+const LARGEST_PATH₉₁₃₀ = 108
+
+# The numbers of errors of Linux that a function here looks for.
+const NAME_TOO_LONG₉₁₃₁ = 36
+const ADDRESS_IN_USE₉₁₃₂ = 98
+const NO_SUCH_ADDRESS₉₁₃₃ = 99
+const CONNECTION_ENDED₉₁₃₄ = 103
+const CONNECTION_STARTS₉₁₃₅ = 115
+
+# How many connections can wait for an `accept`.
+const BACKLOG_DEFAULT₉₁₃₆ = 511
+
+# A connection through an address and a port. After the end of the bytes that it reads, it still takes writes.
+struct TCPSocket₉₁₃₇ <: LibuvStream
+    state₉₂₂₆::StreamState
+
+    function TCPSocket₉₁₃₇()
+        return new(StreamState(true))
+    end
+end
+
+function Base.show(io::IO, stream::TCPSocket)
+    print(io, "TCPSocket(", describe_state(stream.state), ")")
+end
+
+# A socket that takes connections. Each struct below it has one field, `state`.
+abstract type LibuvServer₉₁₃₈ end
+
+mutable struct ServerState₉₁₃₉
+    file₉₂₂₇::Int                            # the number of the open file, or -1 after `close`
+    path₉₂₂₈::String                         # of a server at a path, which goes away with it, or an empty text
+end
+
+struct TCPServer₉₁₄₀ <: LibuvServer
+    state₉₂₂₉::ServerState
+end
+
+struct PipeServer₉₁₄₁ <: LibuvServer
+    state₉₂₃₀::ServerState
+end
+
+function describe_state₉₁₀₉(state::ServerState)::String
+    if state.file < 0
+        return "RawFD(-1) closed"
+    end
+    return string(describe_file(state.file), " active")
+end
+
+function Base.show(io::IO, server::TCPServer)
+    print(io, "Sockets.TCPServer(", describe_state(server.state), ")")
+end
+
+function Base.show(io::IO, server::PipeServer)
+    print(io, "Sockets.PipeServer(", describe_state(server.state), ")")
+end
+
+function isopen₈₀(server::S)::Bool where {S<:LibuvServer}
+    return (server.state::ServerState).file >= 0
+end
+
+# Each task that waits in `accept` goes on, and its call throws.
+function close₈₁(server::S)::Nothing where {S<:LibuvServer}
+    state = server.state::ServerState
+    file = state.file
+    state.file = -1
+    if file >= 0
+        call_system(:close, file)
+        if state.path != ""
+            ccall((:unlink, LIBC), Int32, (Ptr{UInt8},), state.path)
+        end
+    end
+    return nothing
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the addresses of C
+#
+# The upper and the lower byte of a part of 16 bits, in the order of the network.
+function push_part!₉₁₄₂(bytes::Vector{UInt8}, part::Int)
+    push!(bytes, UInt8(part >> 8))
+    push!(bytes, UInt8(part & 255))
+    return nothing
+end
+
+# An address with a port as C has it. The family is a number of the machine, so its lower byte comes first.
+function make_c_address₉₁₄₃(address::IPv4, port::UInt16)::Vector{UInt8}
+    bytes = UInt8[UInt8(IPV4_FAMILY), 0]
+    push_part!(bytes, Int(port))
+    push_part!(bytes, Int(address.host >> 16))
+    push_part!(bytes, Int(address.host & UInt32(65535)))
+    append!(bytes, zeros(UInt8, 8))
+    return bytes
+end
+
+function make_c_address₉₁₄₃(address::IPv6, port::UInt16)::Vector{UInt8}
+    bytes = UInt8[UInt8(IPV6_FAMILY), 0]
+    push_part!(bytes, Int(port))
+    append!(bytes, zeros(UInt8, 4))
+    for part in list_ipv6_parts(address)
+        push_part!(bytes, part)
+    end
+    append!(bytes, zeros(UInt8, 4))
+    return bytes
+end
+
+# A path as C has it. An empty one, which C takes as another kind of name, and one that is too long are errors.
+function make_c_address₉₁₄₃(path::String, call::String)::Vector{UInt8}
+    check_c_text(call, path)
+    if path == ""
+        throw_file_error(call, -WRONG_ARGUMENT, path)
+    elseif ncodeunits(path) >= LARGEST_PATH
+        throw_file_error(call, -NAME_TOO_LONG, path)
+    end
+    bytes = UInt8[UInt8(LOCAL_FAMILY), 0]
+    for index in 1:ncodeunits(path)
+        push!(bytes, codeunit(path, index))
+    end
+    push!(bytes, UInt8(0))
+    return bytes
+end
+
+function read_c_part₉₁₄₄(bytes::Vector{UInt8}, place::Int)::Int
+    return (Int(bytes[place]) << 8) | Int(bytes[place + 1])
+end
+
+function read_c_address₉₁₄₅(bytes::Vector{UInt8})::Tuple{IPAddr,UInt16}
+    port = UInt16(read_c_part(bytes, 3))
+    if bytes[1] == UInt8(IPV4_FAMILY)
+        return (IPv4((read_c_part(bytes, 5) << 16) | read_c_part(bytes, 7)), port)
+    elseif bytes[1] == UInt8(IPV6_FAMILY)
+        return (IPv6(read_c_part(bytes, 9), read_c_part(bytes, 11), read_c_part(bytes, 13),
+                     read_c_part(bytes, 15), read_c_part(bytes, 17), read_c_part(bytes, 19),
+                     read_c_part(bytes, 21), read_c_part(bytes, 23)), port)
+    end
+    error(string("unsupported address family: ", bytes[1]))
+end
+
+function get_family₉₁₄₆(address::Vector{UInt8})::Int32
+    return Int32(address[1])
+end
+
+# A new socket for the family of an address. No call for it waits, and no program that starts gets it.
+function make_socket₉₁₄₇(address::Vector{UInt8})::Int
+    place = find_error_place()
+    made = ccall((:socket, LIBC), Int32, (Int32, Int32, Int32), get_family(address),
+                 Int32(CONNECTION_KIND + CLOSE_AT_START + NEVER_WAIT), Int32(0))
+    return get_c_result(made, unsafe_load(place))
+end
+
+function set_option₉₁₄₈(file::Int, level::Int, option::Int, value::Bool)::Int
+    place = find_error_place()
+    result = ccall((:setsockopt, LIBC), Int32, (Int32, Int32, Int32, Ptr{Int32}, UInt32),
+                   Int32(file), Int32(level), Int32(option), Int32[Int32(value)], UInt32(4))
+    return get_c_result(result, unsafe_load(place))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the connections
+#
+# Connect a new stream to an address of C. The address that nobody serves gives an error at once or after the wait.
+function start_connection!₉₁₄₉(state::StreamState, address::Vector{UInt8})::Nothing
+    file = make_socket(address)
+    if file < 0
+        throw_file_error("connect", file, "")
+    end
+    open_stream!(state, file, true, true)
+    place = find_error_place()
+    started = ccall((:connect, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(file), address,
+                    UInt32(length(address)))
+    result = get_c_result(started, unsafe_load(place))
+    if result == -CONNECTION_STARTS || result == -INTERRUPTED
+        state.status = :connecting
+        call_system(:poll, file, WRITE_EVENT)
+        state.status = :open
+        result = -take_last_error(file)
+    end
+    if result < 0
+        close(state)
+        throw_file_error("connect", result, "")
+    end
+    return nothing
+end
+
+# The number of the error of a connection that started, or 0.
+function take_last_error₉₁₅₀(file::Int)::Int
+    value = Int32[0]
+    size = UInt32[4]
+    ccall((:getsockopt, LIBC), Int32, (Int32, Int32, Int32, Ptr{Int32}, Ptr{UInt32}), Int32(file),
+          Int32(SOCKET_LEVEL), Int32(LAST_ERROR), value, size)
+    return Int(value[1])
+end
+
+function connect₉₁₅₁(address::A, port::N)::TCPSocket where {A<:IPAddr, N<:Integer}
+    if port < 0 || port > 65535
+        throw(ArgumentError(string("port out of range, must be 0 ≤ port ≤ 65535, got ", port)))
+    end
+    stream = TCPSocket()
+    start_connection!(stream.state, make_c_address(address, UInt16(port)))
+    return stream
+end
+
+function connect₉₁₅₁(address::InetAddr)::TCPSocket
+    return connect(address.host, address.port)
+end
+
+function connect₉₁₅₁(port::N)::TCPSocket where {N<:Integer}
+    return connect(localhost, port)
+end
+
+function connect₉₁₅₁(host::S, port::N)::TCPSocket where {S<:AbstractString, N<:Integer}
+    return connect(getaddrinfo(host), port)
+end
+
+# Connect to a server at a path.
+function connect₉₁₅₁(path::S)::PipeEndpoint where {S<:AbstractString}
+    stream = PipeEndpoint()
+    start_connection!(stream.state, make_c_address(String(path), "connect"))
+    return stream
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the servers
+#
+# The open file of a server at an address of C, or the number of the error below 0. A port can serve again while old connections of it still end.
+function bind_socket₉₁₅₂(address::Vector{UInt8})::Int
+    file = make_socket(address)
+    if file < 0
+        return file
+    end
+    if get_family(address) != Int32(LOCAL_FAMILY)
+        set_option(file, SOCKET_LEVEL, REUSE_ADDRESS, true)
+    end
+    place = find_error_place()
+    bound = ccall((:bind, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(file), address,
+                  UInt32(length(address)))
+    result = get_c_result(bound, unsafe_load(place))
+    if result < 0
+        call_system(:close, file)
+        return result
+    end
+    return file
+end
+
+function start_server₉₁₅₃(file::Int, backlog::Int)::Int
+    place = find_error_place()
+    result = ccall((:listen, LIBC), Int32, (Int32, Int32), Int32(file), Int32(backlog))
+    error = get_c_result(result, unsafe_load(place))
+    if error < 0
+        call_system(:close, file)
+    end
+    return error
+end
+
+# The server at an address, or the number of the error below 0.
+function make_server₉₁₅₄(address::InetAddr, backlog::Int)::Union{Int,TCPServer}
+    file = bind_socket(make_c_address(address.host, address.port))
+    if file < 0
+        return file
+    end
+    error = start_server(file, backlog)
+    if error < 0
+        return error
+    end
+    return TCPServer(ServerState(file, ""))
+end
+
+function listen₉₁₅₅(address::InetAddr; backlog::Int = BACKLOG_DEFAULT)::TCPServer
+    server = make_server(address, backlog)
+    if server isa TCPServer
+        return server
+    elseif server == -NO_ACCESS || server == -NO_SUCH_ADDRESS
+        error("cannot bind to port; may already be in use or access denied")
+    end
+    throw(make_file_error("listen", server))
+end
+
+function listen₉₁₅₅(address::A, port::N;
+                    backlog::Int = BACKLOG_DEFAULT)::TCPServer where {A<:IPAddr, N<:Integer}
+    return listen(InetAddr(address, UInt16(port)); backlog)
+end
+
+function listen₉₁₅₅(port::N; backlog::Int = BACKLOG_DEFAULT)::TCPServer where {N<:Integer}
+    return listen(localhost, port; backlog)
+end
+
+# A server at a path, which makes a file there.
+function listen₉₁₅₅(path::S)::PipeServer where {S<:AbstractString}
+    name = String(path)
+    file = bind_socket(make_c_address(name, "bind"))
+    if file == -ADDRESS_IN_USE || file == -NO_ACCESS || file == -NO_ENTRY
+        throw(ArgumentError(string("could not listen on path ", name)))
+    elseif file < 0
+        throw_file_error("bind", file, name)
+    end
+    error = start_server(file, BACKLOG_DEFAULT)
+    if error < 0
+        throw_file_error("listen", error, name)
+    end
+    return PipeServer(ServerState(file, name))
+end
+
+# A server at the first free port from `port` on, with its port. The port 0 stands for any free one.
+function listenany₉₁₅₆(address::A, port::N;
+                       backlog::Int = BACKLOG_DEFAULT)::Tuple{UInt16,TCPServer} where {A<:IPAddr,
+        N<:Integer}
+    first = UInt16(port)
+    next = first
+    while true
+        server = make_server(InetAddr(address, next), backlog)
+        if server isa TCPServer
+            if next == UInt16(0)
+                next = getsockname(server)[2]
+            end
+            return (next, server)
+        end
+        next = next + UInt16(1)
+        if next == first
+            error("no ports available")
+        end
+    end
+end
+
+function listenany₉₁₅₆(port::N;
+                       backlog::Int = BACKLOG_DEFAULT)::Tuple{UInt16,TCPServer} where {N<:Integer}
+    return listenany(localhost, port; backlog)
+end
+
+# The open file of the next connection. It waits for one, and a `close` of the server ends the wait.
+function take_connection₉₁₅₇(state::ServerState)::Int
+    while state.file >= 0
+        place = find_error_place()
+        taken = ccall((:accept4, LIBC), Int32, (Int32, Ptr{UInt8}, Ptr{UInt32}, Int32),
+                      Int32(state.file), C_NULL, C_NULL, Int32(CLOSE_AT_START + NEVER_WAIT))
+        file = get_c_result(taken, unsafe_load(place))
+        if file >= 0
+            return file
+        elseif file == NOT_READY
+            call_system(:poll, state.file, READ_EVENT)
+        elseif file != -INTERRUPTED && file != -CONNECTION_ENDED
+            throw_file_error("accept", file, "")
+        end
+    end
+    throw(make_file_error("accept", -CONNECTION_ENDED))
+end
+
+function accept₉₁₅₈(server::TCPServer)::TCPSocket
+    stream = TCPSocket()
+    open_stream!(stream.state, take_connection(server.state), true, true)
+    return stream
+end
+
+function accept₉₁₅₈(server::PipeServer)::PipeEndpoint
+    stream = PipeEndpoint()
+    open_stream!(stream.state, take_connection(server.state), true, true)
+    return stream
+end
+
+# Call a function with each connection, one after the other, in a task of its own. The task ends when the server closes.
+function accept₉₁₅₈(action::Function, server::S)::Task where {S<:LibuvServer}
+    return @async take_connections(action, server)
+end
+
+function take_connections₉₁₅₉(action::Function, server::S) where {S<:LibuvServer}
+    try
+        while true
+            action(accept(server))
+        end
+    catch exception
+        if !(exception isa IOError && exception.code == Int32(-CONNECTION_ENDED)) || isopen(server)
+            rethrow()
+        end
+    end
+    return nothing
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the names and the options
+#
+# The open file of a connection or a server that did not close.
+function get_open_file₉₁₆₀(socket::TCPSocket)::Int32
+    check_open(socket.state)
+    return Int32(socket.state.file)
+end
+
+function get_open_file₉₁₆₀(server::TCPServer)::Int32
+    if !isopen(server)
+        throw(IOError("stream is closed or unusable", Int32(0)))
+    end
+    return Int32(server.state.file)
+end
+
+# The address and the port of this end of a connection, or of a server.
+function getsockname₉₁₆₁(socket::Union{TCPServer,TCPSocket})::Tuple{IPAddr,UInt16}
+    file = get_open_file(socket)
+    bytes = zeros(UInt8, LARGEST_ADDRESS)
+    place = find_error_place()
+    result = ccall((:getsockname, LIBC), Int32, (Int32, Ptr{UInt8}, Ptr{UInt32}), file, bytes,
+                   UInt32[UInt32(LARGEST_ADDRESS)])
+    return take_socket_name(get_c_result(result, unsafe_load(place)), bytes)
+end
+
+# The address and the port of the other end of a connection.
+function getpeername₉₁₆₂(socket::TCPSocket)::Tuple{IPAddr,UInt16}
+    file = get_open_file(socket)
+    bytes = zeros(UInt8, LARGEST_ADDRESS)
+    place = find_error_place()
+    result = ccall((:getpeername, LIBC), Int32, (Int32, Ptr{UInt8}, Ptr{UInt32}), file, bytes,
+                   UInt32[UInt32(LARGEST_ADDRESS)])
+    return take_socket_name(get_c_result(result, unsafe_load(place)), bytes)
+end
+
+function take_socket_name₉₁₆₃(result::Int, bytes::Vector{UInt8})::Tuple{IPAddr,UInt16}
+    if result < 0
+        throw_file_error("cannot obtain socket name", result, "")
+    end
+    return read_c_address(bytes)
+end
+
+# Whether the system collects small writes into larger packets. Without it, each write leaves at once. The result is 0, or the number of the error below 0.
+function nagle₉₁₆₄(socket::Union{TCPServer,TCPSocket}, enable::Bool)::Int32
+    return Int32(set_option(Int(get_open_file(socket)), TCP_LEVEL, WITHOUT_DELAY, !enable))
+end
+
+# Whether the system confirms each packet at once.
+function quickack₉₁₆₅(socket::Union{TCPServer,TCPSocket}, enable::Bool)::Nothing
+    set_option(Int(get_open_file(socket)), TCP_LEVEL, QUICK_ANSWER, enable)
+    return nothing
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the address of a name
+#
+# What a search for the address of a name throws. `code` is the number that Julia has for the error.
+struct DNSError₉₁₆₆ <: Exception
+    host₉₂₃₁::String
+    code₉₂₃₂::Int32
+end
+
+function Base.show(io::IO, exception::DNSError)
+    for line in list_address_errors()
+        words = split(line, ' '; limit = 4)
+        if parse(Int, String(words[2])) == Int(exception.code)
+            print(io, "DNSError: ", exception.host, ", ", words[4], " (", words[3], ")")
+        end
+    end
+end
+
+# The errors of a search: the number of the C library, the number of Julia, the name and the text.
+function list_address_errors₉₁₆₇()::Vector{String}
+    return ["-9 -3000 EAI_ADDRFAMILY address family not supported",
+            "-3 -3001 EAI_AGAIN temporary failure", "-1 -3002 EAI_BADFLAGS bad ai_flags value",
+            "-101 -3003 EAI_CANCELED request canceled", "-4 -3004 EAI_FAIL permanent failure",
+            "-6 -3005 EAI_FAMILY ai_family not supported", "-10 -3006 EAI_MEMORY out of memory",
+            "-5 -3007 EAI_NODATA no address", "-2 -3008 EAI_NONAME unknown node or service",
+            "-12 -3009 EAI_OVERFLOW argument buffer overflow",
+            "-8 -3010 EAI_SERVICE service not available for socket type",
+            "-7 -3011 EAI_SOCKTYPE socket type not supported"]
+end
+
+# The number of Julia for a name without an address, and the numbers of the C library: an error of the system, and the states of a search.
+const NO_ADDRESS₉₁₆₈ = -3008
+const SEARCH_HAS_NO_MEMORY₉₁₆₉ = -10
+const SYSTEM_ERROR₉₁₇₀ = -11
+const SEARCH_RUNS₉₁₇₁ = -100
+const SEARCH_ENDED₉₁₇₂ = -101
+const SEARCH_HAS_THREAD₉₁₇₃ = -102
+
+function throw_address_error₉₁₇₄(host::String, result::Int)
+    for line in list_address_errors()
+        words = split(line, ' '; limit = 4)
+        if parse(Int, String(words[1])) == result
+            throw(DNSError(host, Int32(parse(Int, String(words[2])))))
+        end
+    end
+    error(string("the search for an address of ", repr(host), " gave the number ", result))
+end
+
+# An address in the list that C gives, the `struct addrinfo`. It also says which addresses a search wants.
+struct FoundAddress₉₁₇₅
+    flags₉₂₃₃::Int32
+    family₉₂₃₄::Int32
+    kind₉₂₃₅::Int32
+    protocol₉₂₃₆::Int32
+    size₉₂₃₇::UInt32
+    address₉₂₃₈::Ptr{UInt8}
+    name₉₂₃₉::Ptr{UInt8}
+    next₉₂₄₀::Ptr{FoundAddress}
+end
+
+# A search in a thread of the C library, the `struct gaicb`. The last three fields are its room for numbers of its own.
+struct AddressSearch₉₁₇₆
+    name₉₂₄₁::Ptr{UInt8}
+    service₉₂₄₂::Ptr{UInt8}
+    wanted₉₂₄₃::Ptr{FoundAddress}
+    found₉₂₄₄::Ptr{FoundAddress}
+    state₉₂₄₅::Int
+    room₉₂₄₆::Int
+    more_room₉₂₄₇::Int
+end
+
+# The sizes of these two structs, how many bytes the name of a computer can have, and the flag for a text with the numbers of an address, which needs no search.
+const FOUND_ADDRESS_SIZE₉₁₇₇ = 48
+const ADDRESS_SEARCH_SIZE₉₁₇₈ = 56
+const LARGEST_NAME₉₁₇₉ = 255
+const NUMBERS_ONLY₉₁₈₀ = 4
+
+function make_wanted_address₉₁₈₁(flags::Int)::FoundAddress
+    return FoundAddress(Int32(flags), Int32(0), Int32(CONNECTION_KIND), Int32(0), UInt32(0),
+                        Ptr{UInt8}(C_NULL), Ptr{UInt8}(C_NULL), Ptr{FoundAddress}(C_NULL))
+end
+
+function read_bytes₉₁₈₂(place::Ptr{UInt8}, count::Int)::Vector{UInt8}
+    bytes = UInt8[]
+    for index in 1:count
+        push!(bytes, unsafe_load(place, index))
+    end
+    return bytes
+end
+
+# The addresses in a list of C, which this call frees.
+function take_addresses!₉₁₈₃(list::Ptr{FoundAddress})::Vector{IPAddr}
+    addresses = IPAddr[]
+    place = list
+    while place != C_NULL
+        found = unsafe_load(place)
+        if found.family == Int32(IPV4_FAMILY) || found.family == Int32(IPV6_FAMILY)
+            bytes = read_bytes(found.address, Int(found.size))
+            push!(addresses, read_c_address(bytes)[1])
+        end
+        place = found.next
+    end
+    if list != C_NULL
+        ccall((:freeaddrinfo, LIBC), Cvoid, (Ptr{Nothing},), list)
+    end
+    return addresses
+end
+
+# The addresses of a name, or the number of the error. No other task runs until the answer is there.
+function find_addresses_at_once₉₁₈₄(host::String, flags::Int)::Union{Int,Vector{IPAddr}}
+    list = Ptr{FoundAddress}[Ptr{FoundAddress}(C_NULL)]
+    place = find_error_place()
+    result = Int(ccall((:getaddrinfo, LIBC), Int32,
+                       (Ptr{UInt8}, Ptr{UInt8}, Ptr{FoundAddress}, Ptr{Ptr{FoundAddress}}), host,
+                       C_NULL, [make_wanted_address(flags)], list))
+    if result == SYSTEM_ERROR
+        throw_file_error("getaddrinfo", -Int(unsafe_load(place)), "")
+    elseif result != 0
+        return result
+    end
+    return take_addresses!(list[1])
+end
+
+# Start a search in a thread of the C library, which knows nothing of the program and takes no signal. The thread writes its answer into the memory of the search.
+function start_search₉₁₈₅(host::String)::Ptr{AddressSearch}
+    memory = ccall((:calloc, LIBC), Ptr{UInt8}, (Int, Int), 1,
+                   ADDRESS_SEARCH_SIZE + FOUND_ADDRESS_SIZE + ncodeunits(host) + 1)
+    if memory == C_NULL
+        throw_address_error(host, SEARCH_HAS_NO_MEMORY)
+    end
+    search = Ptr{AddressSearch}(memory)
+    wanted = Ptr{FoundAddress}(memory + ADDRESS_SEARCH_SIZE)
+    name = ccall((:strcpy, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Ptr{UInt8}),
+                 memory + ADDRESS_SEARCH_SIZE + FOUND_ADDRESS_SIZE, host)
+    unsafe_store!(wanted, make_wanted_address(0))
+    unsafe_store!(search,
+                  AddressSearch(name, Ptr{UInt8}(C_NULL), wanted, Ptr{FoundAddress}(C_NULL), 0, 0,
+                                0))
+    ccall((:getaddrinfo_a, LIBC), Int32, (Int32, Ptr{Ptr{AddressSearch}}, Int32, Ptr{Nothing}),
+          Int32(1), [search], Int32(1), C_NULL)
+    return search
+end
+
+function get_search_state₉₁₈₆(search::Ptr{AddressSearch})::Int
+    return Int(ccall((:gai_error, LIBC), Int32, (Ptr{Nothing},), search))
+end
+
+# Free a search whose answer nobody needs, and say whether it is gone. While a thread works on it, its memory stays.
+function drop_search₉₁₈₇(search::Ptr{AddressSearch})::Bool
+    state = Int(ccall((:gai_cancel, LIBC), Int32, (Ptr{Nothing},), search))
+    if state == SEARCH_HAS_THREAD
+        return false
+    end
+    take_search_answer!(search)
+    return true
+end
+
+function take_search_answer!₉₁₈₈(search::Ptr{AddressSearch})::Vector{IPAddr}
+    addresses = take_addresses!(unsafe_load(search).found)
+    ccall((:free, LIBC), Cvoid, (Ptr{Nothing},), search)
+    return addresses
+end
+
+# Wait for the answer of a search while other tasks run. The result is 0, the number of an error, or `SEARCH_ENDED` when no thread works on it. This happens in a copy of the
+# process, because a copy has only the thread that made it, and the C library can still count on the others.
+function wait_for_search₉₁₈₉(search::Ptr{AddressSearch})::Int
+    process = getpid()
+    has_thread = false
+    pause = SHORTEST_PAUSE
+    while get_search_state(search) == SEARCH_RUNS
+        sleep(pause)
+        if getpid() != process
+            return SEARCH_ENDED
+        elseif pause < LONGEST_PAUSE
+            pause = 2.0 * pause
+        elseif !has_thread
+            if drop_search(search)
+                return SEARCH_ENDED
+            end
+            has_thread = true
+        end
+    end
+    return get_search_state(search)
+end
+
+# The seconds between two looks at a search.
+const SHORTEST_PAUSE₉₁₉₀ = 0.001
+const LONGEST_PAUSE₉₁₉₁ = 0.016
+
+function search_addresses₉₁₉₂(host::String)::Union{Int,Vector{IPAddr}}
+    search = start_search(host)
+    result = SEARCH_RUNS
+    try
+        result = wait_for_search(search)
+    finally
+        if result == SEARCH_RUNS
+            drop_search(search)
+        end
+    end
+    if result == SEARCH_ENDED
+        return find_addresses_at_once(host, 0)
+    end
+    addresses = take_search_answer!(search)
+    if result == SYSTEM_ERROR
+        return find_addresses_at_once(host, 0)
+    elseif result != 0
+        return result
+    end
+    return addresses
+end
+
+# All addresses of a name. The numbers of an address and `localhost` need no search. For another name, the other tasks run during the search.
+function getalladdrinfo₉₁₉₃(host::S)::Vector{IPAddr} where {S<:AbstractString}
+    name = String(host)
+    check_c_text("getaddrinfo", name)
+    if name == "" || ncodeunits(name) > LARGEST_NAME
+        throw(ArgumentError("Invalid getaddrinfo argument"))
+    end
+    found = find_addresses_at_once(name, NUMBERS_ONLY)
+    if found isa Int && name == "localhost"
+        found = find_addresses_at_once(name, 0)
+    elseif found isa Int
+        found = search_addresses(name)
+    end
+    if found isa Int
+        throw_address_error(name, found)
+    end
+    return found
+end
+
+function getaddrinfo₉₁₉₄(host::S)::IPAddr where {S<:AbstractString}
+    return getaddrinfo(host, IPAddr)
+end
+
+# The first address of a name that is an `IPv4` or an `IPv6`.
+function getaddrinfo₉₁₉₄(host::S, ::Type{T})::T where {S<:AbstractString, T<:IPAddr}
+    for address in getalladdrinfo(host)
+        if address isa T
+            return address
+        end
+    end
+    throw(DNSError(String(host), Int32(NO_ADDRESS)))
+end

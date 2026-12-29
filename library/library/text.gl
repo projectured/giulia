@@ -586,6 +586,8 @@ function isvalid₈₈₆₀(text::S, place::Int)::Bool where {S<:AbstractString
     return place >= 1 && place <= ncodeunits(text) && thisind(text, place) == place
 end
 
+function sizeof₈₈₆₁ end
+
 # The bytes of a text.
 function sizeof₈₈₆₁(text::S)::Int where {S<:AbstractString}
     return ncodeunits(text)
@@ -606,4 +608,12 @@ end
 
 function Base.:(*)(first::Char, second::Char)::String
     return string(first, second)
+end
+
+function repeat₂₀(text::S, count::N)::String where {S<:AbstractString, N<:Integer}
+    return repeat(text, Int(count))
+end
+
+function repeat₂₀(character::Char, count::N)::String where {N<:Integer}
+    return repeat(character, Int(count))
 end
