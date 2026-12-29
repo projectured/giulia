@@ -120,17 +120,22 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
                  describe_result(() -> read(pipeline(`cat`; stdin = written), String))]
         seekstart(written)
         append!(lines, [describe_result(() -> read(pipeline(`cat`; stdin = written), String)), describe_result(() -> read(pipeline(`cat`; stdin = IOBuffer()), String)),
-                        describe_result(() -> success(pipeline(`true`; stdin = IOBuffer("abc")))), describe_result(() -> length(read(pipeline(`cat`; stdin = IOBuffer(repeat("abc", 1000000)))))),
+                        describe_result(() -> success(pipeline(`cat`; stdin = IOBuffer("abc"), stdout = devnull))), describe_result(() -> length(read(pipeline(`cat`; stdin = IOBuffer(repeat("abc", 1000000)))))),
                         describe_result(() -> read(pipeline(IOBuffer("b\na\n"), `sort`, `tr a-z A-Z`), String)), describe_result(() -> run(`grep -q b`, IOBuffer("a\nb\n")).exitcode)])
         process = open(`cat`, "r", IOBuffer("the input"))
         push!(lines, describe_result(() -> read(process, String)))
         wait(process)
-        try
-            push!(lines, string(success(pipeline(`true`; stdin = IOBuffer(repeat("abc", 1000000))))))
-        catch exception
-            push!(lines, string(exception isa TaskFailedException, " ", sprint(showerror, (exception::TaskFailedException).task.exception)))
-        end
+        broken = write_to_ended_program(repeat("abc", 1000000))
+        append!(lines, [broken, string(write_to_ended_program("abc") in ("true", broken))])
         return join(lines, "\n")
+    end
+    # `true` ends and reads nothing. A write that does not fit into the pipe always fails. A small one fails only when `true` ends before it.
+    function write_to_ended_program(input::String)::String
+        try
+            return string(success(pipeline(`true`; stdin = IOBuffer(input))))
+        catch exception
+            return string(exception isa TaskFailedException, " ", sprint(showerror, (exception::TaskFailedException).task.exception))
+        end
     end
     function check_ends(folder::String)::String
         lines = [describe_result(() -> success(`true`)), describe_result(() -> success(`false`)), describe_result(() -> success(`sh -c 'kill -9 \$\$'`)),
