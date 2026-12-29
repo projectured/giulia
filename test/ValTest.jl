@@ -179,7 +179,7 @@ const SIGN_METHODS = """
         return "minus"
     end
     """
-const SIGN_TEXTS = ["git+file", "end", "in", "==", "a b (c); :d", "", "dark", "http", "git+files"]
+const SIGN_TEXTS = ["git+file", "end", "in", "==", "+", "<:", "||", "true", "a b (c); :d", "", "dark", "http", "git+files"]
 
 @testset "a symbol in the braces of a `Val` can have a text that is no name" begin
     calls = String[]

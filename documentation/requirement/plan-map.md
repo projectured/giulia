@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-29, 16:43. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-29, 20:34. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 44 open plans in the pictures have 242 steps: 100 are done and on `main`, and 142 are open. The port of the editor is a
+The 44 open plans in the pictures have 242 steps: 105 are done and on `main`, and 137 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -77,7 +77,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Name | Plan |
 | --- | --- |
 | Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text |
+| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text. Its steps 1 to 3 are on `main`, and the editor uses them next. |
 | Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), [a fault in an executable names its place](../../plan/pending/a-fault-in-an-executable-names-its-place.md) |
 | New code in a program | [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), as `eval` does in Julia: a formula in a document, the code of a person, and the code of the assistant in the editor. The executable holds the compiler, and the store is a file beside it. The owner approved the plan on 2026-12-28. Its step 6 needs `parse_code` of the macros. It is only in the first two pictures. |
 | Options for the machine code | [the options decide the code, and the facts make it faster](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): ten options, such as direct calls and no check for Ctrl-C, more conditions in the source of the compiler and the server, and proofs that leave out a check which can not fail. The owner approved the plan on 2026-12-28, and each step starts with the word of the owner. Step 4 is in work. Its steps 6 to 8 wait until `exact-codes-for-each-method` and `open-arenas` are on `main`. It is only in the first two pictures. |
@@ -134,8 +134,8 @@ These plans are outside of the roadmap.
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
 | Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 2 s in place of 10 to 16 s |
-| A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. |
-| Faster build | [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md): a build of the whole editor after a small change needs at most 2 s in place of 8 s. The owner approved its step 1, the probe. |
+| A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. Step 2 is done on a branch: this edit needs 41 s of the processors in place of 455 s. |
+| Faster build | [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md): a build of the whole editor after a small change needs at most 2 s in place of 8 s. Step 1, the probe, is done: 75 of 100 real edits need no new search, and the question which answers changed needs 0.67 s. The owner approved the start of step 2 on a branch. |
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
 | Loop over an array | [a loop over an array is as fast as in Julia](../../plan/pending/a-loop-over-an-array-is-as-fast-as-in-julia.md) |
@@ -183,13 +183,14 @@ those of `main`.
 | on `main` | outside of the pictures | Done: a call that means nothing in the language, such as `values[[1, 3, 3]]` or `isless` of two tuples, asks the library for a method, as in Julia. |
 | on `main` | outside of the pictures | Done: a process of the server can use 8 GB in place of 4 GB, because the largest question about the whole editor needs 3.7 GB. Above 4 GB it stops with a reason when the computer has less than 512 MB left. |
 | on `main` | outside of the pictures | Done: a comparison with random programs tells a difference with a known cause from a new one, so a red night means a new fault. A list names each known cause with its fault. |
-| on `main` | E4 | Done: a program starts another process, reads what it prints, and has the commands of Julia such as `` run(`ls`) ``, `ENV`, `homedir()` and `getpid()`. Sockets come next. |
+| on `main` | E4 | Done: a program starts another process, reads what it prints, and has the commands of Julia such as `` run(`ls`) ``, `ENV`, `homedir()` and `getpid()`. It also makes connections through a port or a path, and a `FolderMonitor` tells it that a file in a folder changed. The proof of the step comes next. |
 | on `main` | A5 | Done: `match`, `eachmatch` and `occursin` with a regular expression, by an engine that is written in the language. 108,000 random patterns give the result of Julia. |
 | on `main` | A5 | Done: about 70 functions of the library that the whole editor needs first, such as `eachsplit`, `view`, `deepcopy`, `sin`, `strftime` and `base64encode`. 2,340,000 random calls give the result of Julia. |
 | on `main` | outside of the pictures | Done: before a run stops because its memory is full, a last search makes room, so a run with large arrays needs about 10 % less memory. |
 | on `main` | outside of the pictures | Done: eight repairs of faults with one new seed. One of them lets an abstract type have methods, as in Julia. |
 | on `main` | Shared answers 2 | Done: two preparations for a check with threads. The store has the same rows in each order of the work, and a check has an object of its own for what a thread needs. |
 | on `main` | outside of the pictures | Done: `atexit`, `deepcopy` of a struct of the program, `invoke` with a `Val` type, `intersect` of tuples and `supertype` of an open type, which 12 test sets of ProjecturEd need. Five repairs of faults came with it. Executables are 4 to 8 % smaller. A small edit does not read the lines of all warnings again: five of seven small edits of the whole editor need 21 to 58 % fewer instructions. |
+| on `main` | outside of the pictures | Done: nine functions of the library that the package JSON of Julia needs, and `resize!` to a larger length. The converter takes this package now as far as ProjecturEd uses it. |
 | on `main` | Own memory 2 | Done: the search for free memory works on many threads, and `--search-threads` or the program sets their number. A run that reaches its time limit ends at a check of the program, so it leaves no broken value behind. An executable is 4 to 8 % smaller, because it has no tables for a debugger. The open arenas come next. |
 | on `main` | A5, E4 | Done: `replace`, `split` and `findall` with a regular expression, and `withenv`, `addenv`, `setenv` and `which`. |
 | on `main` | outside of the pictures | Done: a call with values that only the run knows needs less time, so an executable starts faster. The type of a tuple from such values is right too. |

@@ -279,6 +279,41 @@ function compare_field_uses(checked, name, users, exact)
     return count
 end
 
+"""
+Write a method with a type parameter that reads a field of a random struct, and two calls of it: one with a value of an open type, and one that gives the method an exact code for this struct. The run can
+then give the method a value of each struct, so its use counts for each struct that has a field with this name. Without the open call, it counts only for the struct of the exact call. The program itself
+does not change. Return for how many other structs the use counts.
+"""
+function compare_general_uses(random, checked)
+    (; program) = checked
+    structs = [thing => [program.names[field.name] for field in content.definition.fields] for (thing, content) in program.contents if content.definition isa StructDefinition]
+    exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
+    # The text of an argument would need a type in the braces of a struct with type parameters.
+    chosen = [thing => name for (thing, names) in sort!(structs; by = first) for name in names if !contains(exact(thing), '{') && !contains(get_definition_text(program, thing), r"^(mutable )?struct [^\n]*\{"m)]
+    isempty(chosen) && return 0
+    owner, name = rand(random, chosen)
+    # With a second method, the open call asks for the method in the run.
+    other_method = rand(random, Bool) ? "function read_general(value::String)\n    return 0\nend\n" : ""
+    text = "function read_general(value::P) where {P}\n    return value.$name\nend\n$(other_method)function call_open(value)\n    return read_general(value)\nend\n" *
+           "function call_exact(value::$(exact(owner)))\n    return read_general(value)\nend\n"
+    edit(arguments, input, before) = make_checked_program(edit_program(Giulia.make_edit(arguments[1], arguments[2:end], input), before, rand(random, UInt64)).program, before)
+    with_open_call = edit(["set"], text, checked)
+    exact_call = only(thing for (thing, other) in with_open_call.program.names if other == "call_exact")
+    # The struct can have an error, such as a field of a type that does not exist. Then the exact call has no code.
+    is_valid(only(check for (slot, check) in with_open_call.checks if startswith(slot, "$exact_call("))) || return 0
+    without_open_call = edit(["delete", "call_open"], "", with_open_call)
+    count = 0
+    for (thing, names) in structs, (now, is_open) in (with_open_call => true, without_open_call => false)
+        name in names || continue
+        answer = ask_query(find_uses, now, ["$(exact(thing)).$name"])
+        is_found = haskey(answer, :open_uses) && any(entry -> startswith(entry.slot, "read_general("), only(answer.open_uses).definitions)
+        is_found == (is_open || thing == owner) ||
+            error("the open uses of $(exact(thing)).$name $(is_found ? "have" : "do not have") the general method $(is_open ? "with" : "without") the open call:\n$text")
+        count += is_open && thing != owner
+    end
+    return count
+end
+
 "Compare the lists of a program with the texts of its groups. Return how many definitions contain a random text."
 function compare_lists(random, checked)
     (; program) = checked
@@ -384,7 +419,7 @@ end
 
 "Make random edits of one program. After each one, compare the queries, and compare the program with one from some edits before."
 function compare_queries(random, edit_count)
-    counts = Dict(name => 0 for name in (:programs, :uses, :lines_found, :compared))
+    counts = Dict(name => 0 for name in (:programs, :uses, :lines_found, :compared, :general_uses))
     checked = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     programs = [checked]
     while counts[:programs] < edit_count
@@ -398,6 +433,7 @@ function compare_queries(random, edit_count)
         checked = make_checked_program(edited.program, checked)
         counts[:programs] += 1
         counts[:uses] += compare_uses(checked)
+        rand(random) < 0.1 && (counts[:general_uses] += compare_general_uses(random, checked))
         counts[:lines_found] += compare_lists(random, checked)
         counts[:compared] += compare_versions(rand(random, programs), checked)
         push!(programs, checked)

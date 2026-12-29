@@ -12,7 +12,7 @@ set -euo pipefail
 
 fail() { echo "$2" >&2; exit "$1"; }
 usage="say a branch, and with --compare the kinds of the random comparisons: land.sh facts --compare proof,merges"
-branch= kinds= pause=30 patience=1800
+branch= kinds= pause=30 patience=5400
 while [ $# -gt 0 ]; do
   case $1 in
     --compare) kinds=${2-}; shift ;;

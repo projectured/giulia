@@ -106,8 +106,9 @@ END
 
 The language is a subset of Julia, so some Julia code does not work. The error message tells you which form to use instead.
 
-- Write `function` … `end` with an explicit `return`. There is no `f(x) = …`, and without `return`, the last value is not returned. `if` has no value, and there is no `a ? b : c`.
-- Write `x = x + 1` instead of `x += 1`. Compare only two values at a time.
+- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`: in the long form, the last value is not returned without it. `if` has no value, and there is no `a ? b : c`.
+- `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia. An assignment has no value, so there is no `a = b = 1`.
+- You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. Write `UInt8(x & 255)` instead of `x % UInt8`.
 - `!test`, `f ∘ g` and `x |> f` come from the library. Prefer `f(x)` to `x |> f` and `(f ∘ g)(x)`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` for arrays come from the library, and so do `something` and `==(x)`. `for place in eachindex(items)` loops over the indices of an array.
@@ -141,8 +142,9 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   ignore the list.
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`. There is no `*` for texts, so write
   `string(text, part)`. `strip`, `replace` and `findfirst` work as in Julia.
-- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
-  ([the parser for a program](../package/parser/parser.md)).
+- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
+- `parse_written_code(text)` returns the code as a person wrote it, for an editor: `total += 1` has the head `:+=`, and `parse_code` gives `total = total + 1`. The value always has the head `:toplevel`. It has the
+  comments of the text, and a statement that is not in the language is a part `Code(:error, Any[text, line, message])`, so the function throws no error. Add it with `--only parse_written_code` ([the parser for a program](../package/parser/parser.md)).
 - For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)`, `occursin(pattern, text)`, and `replace`, `split`, `findall`, `startswith` and the others with a pattern work as in Julia. In the place of `s"\1"`, write `SubstitutionString("\\1")`. A group such as `found[1]` can be `nothing`, so write `String(found[1])` where a
   function needs a text, as in `parse(Int, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and

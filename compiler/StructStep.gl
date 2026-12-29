@@ -175,6 +175,8 @@ function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, v
         return held[node.target]
     elseif node.kind == NODE_NONE && node.name != 0
         return list_array_reads(checker, held, find_indexed_object(checker.tree, node.name))
+    elseif node.kind == NODE_KEPT
+        return list_array_reads(checker, held, find_kept_value(checker.tree, node.name).children[1])
     elseif node.kind == NODE_TYPED_VALUE
         found = list_array_reads(checker, held, node.children[1])
     elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)

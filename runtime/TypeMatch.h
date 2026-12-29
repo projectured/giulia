@@ -293,7 +293,7 @@ static bool fit_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *typ
 // Whether a type stands for each value of a family: `Val` for `Val{K}`, and `DataType` or `Type` for `Type{T}`. Only a question such as `hasmethod(f, Tuple{Val,Int})` has such a type, because
 // a call has the value itself.
 static bool is_whole_family(TypeMatch *match, int64_t type, int64_t family) {
-    if (family >= 0 || type <= 0 || type & TYPE_VALUE_MARK) return false;
+    if ((family != TYPE_FAMILY && family != VAL_FAMILY) || type <= 0 || type & TYPE_VALUE_MARK) return false;
     if (family == VAL_FAMILY) return type == selected_val_type;
     return find_julia_part(read_member(match, type))->kind == VALUE_DATA_TYPE || is_type_of_types(match->table, type);
 }
