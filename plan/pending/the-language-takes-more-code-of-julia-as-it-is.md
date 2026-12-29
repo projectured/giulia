@@ -857,6 +857,16 @@ away such a constant after an error in it.
 `ask_errors` in [ShowAnswer.gl](../../server/ShowAnswer.gl) now gives no errors for a definition that the program does not have. A function in place of the constant had no fault, because the answer about a function that is gone can be read. The server in Julia deletes the constant correctly.
 `ComputedConstantServerTest` deletes such a constant and gives it again, with different closures and with an error.
 
+### A type with the first number of a slot was an `AbstractArray` for the run process
+
+**A type of a program became an abstract type of the arrays by chance** (fault 300). `fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second)` gave "a value of AbstractArray{Label} has no field second" in place of the answer about `Couple{Label}`.
+
+A type in braces has a number for the name before the braces: the number of the slot of this name, or a number of its own for `Vector` and `AbstractArray`, which have no slot. These two were 0 and 1. But the first slot of a store has the number 1. The server in Julia gives the numbers in the order of a table by names,
+and the names of the things come from the chance, so the first slot can be a type. Then `Couple{Label}` and `AbstractArray{Label}` are the same type for the run process. It also ended with "a struct gets another count of values than it has fields". In the program of `NewServerTest` for the kept answers, 2 of 60 starts
+of the chance had the fault. The server in the language starts with the slot of a function, so nobody saw the fault there.
+
+The number of `AbstractArray` is now -3, which no slot can have ([Runtime.h](../../runtime/Runtime.h), [Description.gl](../../compiler/Description.gl)). `Type` and `Val` have -1 and -2. `TypeQuestionServerTest` gives the first number to each type of a program, one after the other.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
