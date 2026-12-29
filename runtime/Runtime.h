@@ -21,7 +21,8 @@
 #define sigev_notify_thread_id _sigev_un._tid
 #endif
 
-// A function that runs seldom. It has small code, and its callers do not hold it.
+// A function that runs seldom. It has small code, and its callers do not hold it. The C compiler also takes each path to a call of it as rare. So a function that each search calls does
+// not have this mark: with it, the whole search would get small and slow code.
 #define RARE __attribute__((noinline, cold))
 
 // Adds the calls that wait for an instruction to a list (`WaitingCalls.c`).

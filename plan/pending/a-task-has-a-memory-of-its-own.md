@@ -1044,6 +1044,9 @@ No result of a program changes by these points. Each one is a proposal of the bu
 - **`make_beside` and `place_beside` are one test while no block is open.** Before, each one called the run process two times. That cost 4 % in a request that reads 10,000 stored answers.
 - **A search has its small functions in its loops again.** The arenas call the same functions, so the C compiler put them outside, and a search needed 21 % more instructions. One number, the size of the memory that a search covers as a whole, now
   decides about most references.
+- **A function that each search calls has no mark `RARE`.** Two such functions had it. The C compiler takes each path to such a call as rare, so it gave the whole search small and slow code: the walk over the values needed 36 % more
+  instructions. Without the two marks, a build of the compiler without an edit needs 1,195 M instructions in place of 1,227 M (`main`: 1,186 M), and after an edit 1,293 M in place of 1,325 M (`main`: 1,284 M). The compiler as a file compiles its own
+  source with 16.6 G in place of 17.0 G. The check of a write is only 3 M of these numbers.
 
 **The proof of part 6,** on 2026-12-28:
 

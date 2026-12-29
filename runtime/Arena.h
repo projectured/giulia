@@ -176,7 +176,7 @@ static void start_searched_memory(MemoryRecord *record) {
 }
 
 // Closes the room of each memory that a search covers, and starts its count again. A search covers all memories, or those from an arena of the task that runs on.
-static RARE void start_searched_memories(Machine *run, int64_t arena) {
+static __attribute__((noinline)) void start_searched_memories(Machine *run, int64_t arena) {
     if (get_depth(memory.current) >= get_depth(arena)) close_room(run);
     if (arena == COMMON_MEMORY) {
         memory_records[COMMON_MEMORY].next = NULL;
@@ -218,7 +218,7 @@ static void empty_chain(MemoryRecord *record) {
 
 // Makes the chains again from the pages of the last search, and gives the bytes that live in the arenas. A page of an arena that joined gets the number of its memory now. After a
 // walk over all pages, no page has the number of such an arena any more, so its record is free.
-static RARE int64_t link_pages(const Machine *run, int64_t arena) {
+static __attribute__((noinline)) int64_t link_pages(const Machine *run, int64_t arena) {
     if (memory.record_count == 0) return 0;
     int64_t live = 0;
     if (arena == COMMON_MEMORY) {
