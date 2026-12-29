@@ -7019,11 +7019,12 @@ each method. Now it goes over them once for each name, and writes down two lists
 
 - **Where the product came from:** the methods of a name times its readers. A call with known types reads only the result type of its own method, so a name of the program with 400 methods and 400 callers never had this cost. The functions of the language with own methods have it, such as
   `getproperty` and `==`, and each call that selects its method in the run.
-- **What it gives:** for the text of the whole editor, with 30,028 methods, 36,692 callers and 1,170 own methods of `getproperty`, the search needs 0.85 s in place of 110.5 s. Julia ran the source of the compiler in this trial, with one run of each search.
+- **What it gives:** one `set --whole --all` of the whole editor into a new store needs 247 s in place of 478 s, and both answers are the same 9,759,226 bytes, with 38,434 callers. The part with the search needs about 5 s in place of about 240 s. This is one run of each server with 4 processors.
+  The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **Rejected: one table for all names,** as the search for the functions that can not run has it (`CallerSearch`). It gives the callers in another order. For the source of the compiler it needs 75 ms in place of 35 ms, because it asks for each caller again if it read the name.
-- **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is no longer a part of the time that one sees.
-- **Shown by:** the old and the new search beside each other in 450 lists for 150 random programs, each one new and after two edits, and for the whole text of the editor. The row "the whole answer about 400 own methods of `getproperty` with a new result type" of
-  [run-measures.jl](../../test/run-measures.jl) guards the growth.
+- **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is now 2 % of the time of this request, so the option would give almost nothing.
+- **Shown by:** the server before the repair and the one after it beside each other: 192 random edits and 960 queries give the same texts, with 9,160 callers, and so does the text of the whole editor. The row "the whole answer about 400 own methods of `getproperty` with a new result type" of
+  [run-measures.jl](../../test/run-measures.jl) guards the growth: 1,754 million instructions in place of 9,255 million.
