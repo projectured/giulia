@@ -195,10 +195,19 @@ function read_all_messages(program)
         text = get_answer(program, Compiler.ASK_FUNCTION, slot)
         answer = Compiler.read_function_answer(program, text)
         messages[slot] = (collect(answer.error_messages), collect(answer.warning_messages))
-        append!(waiting, filter(contains(") where {"), [program.names.texts[called] for called in answer.called_slots]))
+        called_slots = [program.names.texts[called] for called in answer.called_slots]
+        # A call that selects its method in the run can run the code of each method that fits it, and the body of a method with keywords is a code of its own. Behind an error, a function can
+        # name such a code itself, and its messages are not new.
+        for call in filter(startswith("select "), called_slots)
+            append!(called_slots, split(get_answer(program, Compiler.ASK_POSSIBLE_SLOTS, chopprefix(call, "select ")), '\n'))
+        end
+        append!(waiting, filter(contains(r"^[^ ;]*\(.*; |\) where \{"), called_slots))
     end
     return messages
 end
+
+"The method whose body a code is, such as `draw(Int)` for `draw(Int; width::Int)`. Each other code is itself."
+get_keyword_method(name) = replace(name, r"^([^ ;]*\([^;]*); .*\)$" => s"\1)")
 
 "The errors of a method."
 read_errors(program, slot) = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).error_messages
@@ -241,16 +250,21 @@ function compare_errors_of(random, text; function_count)
         after = read_all_messages(program)
         counts[:errors] += 1
         for (name, (errors, warnings)) in sort!(collect(after); by = first)
+            method = get_keyword_method(name)
             # The function with the error can get more messages, because other values follow from this error. In code that never runs, it gets none.
-            name == slot && (isempty(errors) || any(contains("missing_definition"), errors)) && continue
-            expected = name == slot ? ["missing_definition"] : length(changed) == 2 && name == other ? [OWN_MESSAGE] : String[]
+            method == slot && (isempty(errors) || any(contains("missing_definition"), errors)) && continue
+            # The code for a call with some of the keywords only calls the body, so it has no error of its own.
+            is_keyword_call = method != name && isempty(errors)
+            expected = is_keyword_call ? String[] : method == slot ? ["missing_definition"] : length(changed) == 2 && method == other ? [OWN_MESSAGE] : String[]
             known = haskey(before, name) ? last(before[name]) : String[]
             counts[:own] += expected == [OWN_MESSAGE]
-            is_same = length(errors) == length(expected) && all(contains.(errors, expected)) && issubset(warnings, known)
+            # A general code has each error of its method as a warning.
+            new_warnings = filter(warning -> !contains(warning, "missing_definition") && !contains(warning, OWN_MESSAGE), setdiff(warnings, known))
+            is_same = length(errors) == length(expected) && all(contains.(errors, expected)) && isempty(new_warnings)
             counts[:blocked] += is_same && isempty(errors) && Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, name)).obstacle != 0
             is_same && continue
             counts[:different] += 1
-            println("an error in $slot$(length(changed) == 2 ? ", and an own error in $other" : ""): $name has the errors $errors and the new warnings $(setdiff(warnings, known))\n",
+            println("an error in $slot$(length(changed) == 2 ? ", and an own error in $other" : ""): $name has the errors $errors and the new warnings $new_warnings\n",
                     join([get(Dict(changed), name, get(texts, name, "")); last.(changed)], '\n'), "\n")
         end
         foreach(change -> set_text(first(change), texts[first(change)]), changed)

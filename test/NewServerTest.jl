@@ -384,11 +384,22 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]"
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
-        check_answers(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
-        @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
+        is_expected(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        # A wrong answer can depend on the numbers of the program, which come from the seed. So a red run shows the seed and what each answer says about the tests.
+        function check_answers(answers, seed)
+            is_expected(answers) && return true
+            println("the seed of the server: $seed")
+            for answer in answers
+                println("an answer: ", first(answer, 150))
+                foreach(part -> println("  ", part.match), eachmatch(r""""(ran_count|passed)": \d+|"ran": \[[^\]]*\]|"test": "[^"]*", "outcome": "[^"]*"(, "reason": "[^"]*")?""", answer))
+            end
+            return false
+        end
+        seed = (Giulia.draw_seed() >> 34) + 1
+        @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text); draw_seed = () -> seed), seed)
         mktempdir() do folder
-            with_new_server(folder) do send
-                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
+            with_new_server(folder; seed) do send
+                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))), seed)
             end
         end
     end

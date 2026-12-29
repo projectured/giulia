@@ -175,7 +175,14 @@ function compare_uses(checked)
         others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
         is_only_method = !any(other -> other != method && program.contents[other].definition isa FunctionDefinition &&
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
-        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
+        # The code after a call that never returns does not run either.
+        never_returns(called) = (check = get(checked.checks, called, nothing); check isa FunctionCheck && check.result_type === nothing)
+        function calls_without_return(user)
+            own_slot = Giulia.find_definition_slot(program, user)
+            codes = [get(checked.checks, code, nothing) for code in [own_slot; get(made_codes, own_slot, String[])]]
+            return any(check -> check isa FunctionCheck && any(never_returns, check.called_slots), codes)
+        end
+        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing") || calls_without_return(user)
         selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
         # A `precompile` with an error can mean each method of its function, so it is a use of each one.
         is_precompile(user) = contains(get_definition_text(program, user), r"^precompile\("m)
