@@ -28,6 +28,8 @@ trap 'rm -rf "$work"' EXIT
 version=$({ cat "$folder"/*; printf '%s' "$*"; } | sha256sum | cut -c 1-64)
 options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off -fcf-protection=none -DRUNTIME_VERSION=\"$version\""
 
+# The measure of new code in a program: `GIULIA_NEW_CODE=1` makes a run process of an executable that has all names of the server.
+if [ -n "$GIULIA_NEW_CODE" ]; then options="$options -DNEW_CODE"; fi
 processes=""
 for source in "$folder"/*.c; do
     cc $options "$@" -ffunction-sections -fdata-sections -c "$source" -o "$work/$(basename "$source" .c).o" &
@@ -39,6 +41,11 @@ done
 objects=$(ls "$work"/*.o | grep -v -e '/Main\.o$' -e '/ExecutableMain\.o$')
 
 cc $options "$@" -Wl,--gc-sections '-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib' -o "$work/executable" "$work/ExecutableMain.o" $(echo "$objects" | grep -v -e '/ProfileRun\.o$' -e '/Samples\.o$')
+if [ -n "$GIULIA_NEW_CODE" ]; then
+    cc "$@" -DHELP_PATH="\"$folder/Help.txt\"" -c "$folder/HelpBytes.S" -o "$work/HelpBytes.o"
+    cc $options "$@" -rdynamic '-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib' -Wl,--defsym=executable_run_process=0,--defsym=executable_run_process_end=0 \
+        -o "$work/executable" "$work/ExecutableMain.o" $objects "$work/HelpBytes.o"
+fi
 cc "$@" -DEXECUTABLE_PATH="\"$work/executable\"" -c "$folder/ExecutableBytes.S" -o "$work/ExecutableBytes.o"
 cc "$@" -DHELP_PATH="\"$folder/Help.txt\"" -c "$folder/HelpBytes.S" -o "$work/HelpBytes.o"
 cc $options "$@" -rdynamic -o "$path.new" "$work/Main.o" $objects "$work/ExecutableBytes.o" "$work/HelpBytes.o"

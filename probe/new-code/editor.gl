@@ -1,0 +1,12 @@
+# The JSON editor with the compiler in it. With `formulas` as its first argument it opens the example, presses a key, runs the measure of the formulas, and presses a key again.
+
+function run_editor_with_new_code(arguments::Vector{String})
+    if arguments[1] == "formulas"
+        run_editor_work(["1", "1", "1"])
+        run_formula_measure([arguments[2], arguments[3], arguments[4]])
+        run_editor_work(["1", "1", "1"])
+    else
+        run_editor_work(arguments)
+    end
+    return nothing
+end

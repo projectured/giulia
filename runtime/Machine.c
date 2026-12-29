@@ -5709,6 +5709,7 @@ void hold_words(const char *words, int64_t size) {
 }
 
 #include "OldValue.h"
+#include "NewCode.h"
 
 // The bytes of the pages that hold values, or of the region that the runs use without pages.
 size_t get_used_memory(void) {

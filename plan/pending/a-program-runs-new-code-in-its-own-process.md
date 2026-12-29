@@ -1,7 +1,7 @@
 # A program runs new code in its own process
 
 > **Status (2026-12-28):** approved by the owner. The owner decided the points of [section 2](#2-what-is-decided) one by one on the same day. The other points are proposals of the assistant, which the owner approved with the plan.
-> No step is started, and each step starts only with the word of the owner.
+> Step 1 is in work since 2026-12-29 on the branch `new-code-in-a-program`, with the word of the owner. Each other step starts only with the word of the owner.
 
 ## 1. The problem
 
@@ -181,7 +181,28 @@ Two numbers for one type give wrong results.
 **The proposal:** the numbers of the run win. Before the compiler gives a number to a type, it asks the run for a type with this name. New types of a session get their numbers from the
 run too, and not from the store. So a type has one number in the process, and the finished code does not change. This is possible because new code only adds and never replaces.
 
-The assistant did not test this. Step 1 tries it with a small program.
+**It works (step 1, 2026-12-29).** A small program with the compiler in it (4.2 MB) ran new code that names types which the run made first, and the program then met types which the new code made first.
+The control uses the numbers of the store in place of those of the run.
+
+| | The numbers of the run | The numbers of the store (the control) |
+|---|---|---|
+| 39 fixed checks | 0 wrong | 30 wrong |
+| random types, 60 rounds with one seed | 0 wrong | 25 wrong |
+| random types, 900 more rounds with three seeds | 0 wrong | not run |
+
+The types had up to several levels of structs with type parameters, vectors, tuples, named tuples and unions with `Nothing`.
+
+What the trial and the code show about the way:
+
+- **One place is enough.** The compiler does not use the numbers of the process. A number enters the text for LLVM at one place, `get_slot_number!`, where the server fills it in. Only this place asks the run.
+- **The question is the content of the type and not its name.** Two types can have one shown name. The run already finds a type by its family and its parts (`write_made_key` in `runtime/MadeType.h`), so the
+  compiler asks with the same words. First each part gets its number, and then the type.
+- **A type that the run did not make keeps the number of the store.** A new slot of a session needs a number that no other program of the store gets later, because an agent can add slots to the same store while the
+  program runs. The trial takes the numbers after the largest one of the store. Step 2 must give a session a range of its own.
+- **Finished machine code of the store can hold a wrong number.** A block in the store has the numbers of the store in it. When a function of the store names a type that has another number in the run, its block does not
+  fit, and the program compiles it again from its text for LLVM, which has places in place of numbers. In the fixed cases of the trial, the store had finished code for 2 of the functions that the new code called, and
+  both had to compile again. In 900 random rounds, this happened once.
+- **What the file has needs no look.** When the process has a function already, it has all that this function calls, except the methods that the build left out (step 4).
 
 ## 7. The memory of the compiler
 
@@ -259,8 +280,11 @@ Steps 5 and 6 can go in any order.
 
 - **Read in the code:** the table, the load of the code of an executable and of an instance, the checks and the stop, the reads of the store at the first use, and the parts of the file of an executable.
 - **Measured, by a read of a finished store:** the sizes of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit) and the equal names.
-- **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, the numbers of the types, and that a function of the program can run at a check. Step 1 looks
-  at the first two and at the last two, and step 5 at the size.
+- **Tried with a small program (step 1):** the numbers of the types, in [section 6](#6-the-main-risk-the-types-that-the-run-makes).
+- **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, and that a function of the program can run at a check. Step 1 looks
+  at the first two and at the last one, and step 5 at the size.
+- **Not looked at yet:** the names of the fields of a type are in a file only when the program uses them (`field X`), and code that selects a method of an open call names all methods of this call. Both can
+  matter for steps 3 and 4.
 
 ## 13. Later: the machine code of new code stays in the store
 
