@@ -77,6 +77,12 @@ const STATE_NEW = 1                          # no answer for this program is kno
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
 const STATE_VALID = 3
 
+# The marks of a question in the order of a write (`StateOrder` of the server).
+const MARK_ANSWERED = 1                      # it got another record or another input, and it has no place in the order
+const MARK_PLACED = 2                        # it has a place in the order
+const MARK_CONFIRMED = 3                     # its record from before fits, so only a check by another compiler writes its state again
+const MARK_RECORDED = 4                      # as `MARK_ANSWERED`, and the store has its record already
+
 # What an answer read: a question, its answer, the next question, its answer, … in the order in which it asked.
 struct Record
     reads::Vector{Int}
@@ -91,9 +97,7 @@ mutable struct Question
     reads::Vector{Int}                       # the record of the answer in this program
     readers::Vector{Int}                     # the questions whose answer read this one
     records::Vector{Record}                  # all known answers, also those from other programs
-    is_open::Bool                            # it waits for another question
     is_in_circle::Bool                       # its answer says that functions call each other; it has no record
-    mark::Int                                # the newest mark that a walk over many questions gave to it, or 0
 end
 
 # A question that waits for its answer, and how far the search for the answer came. An answer that was found stays until the next edit, so the
@@ -115,6 +119,29 @@ function make_open_question(number::Int)
     return OpenQuestion(number, Int[], 0, 1)
 end
 
+# The state of the computations that one worker runs now, one inside the other. The rest of `Program` is about the program itself: its questions and their answers. So the answers do not
+# depend on the worker, and a second worker needs only a second object of this type.
+mutable struct Worker
+    open_reads::Vector{Vector{Int}}          # what each question that is computed now read; the last one is the innermost
+    open_marks::Vector{Int}                  # the mark that each of these computations gives to the questions that it reads
+    last_mark::Int                           # the last mark that `start_mark!` gave
+    needed::Int                              # the first question that has no answer yet, and that a computation needs
+    circle::Vector{Int}                      # the slots of the functions that call each other, while their answers are computed
+    is_in_circle::Bool                       # the computation of a question of a circle runs
+    also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
+    searches_inside::Bool                    # the innermost computation finds a missing answer of a chain inside itself
+    inside_count::Int                        # how many searches for an answer run inside a computation now
+    outer_circle::Int                        # an open question where a circle ends, while the loops inside of the loop with this question hand over their open questions, or 0
+    handed::Vector{OpenQuestion}             # these questions: each one waits for the next one, and the last one for `outer_circle`
+    part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
+    open_questions::Vector{Bool}             # for each question, whether it waits for another question
+    question_marks::Vector{Int}              # for each question, the newest mark that a walk over many questions gave to it, or 0
+end
+
+function make_worker()
+    return Worker(Vector{Int}[], Int[], 0, 0, Int[], false, Int[], false, 0, 0, OpenQuestion[], UInt8[], Bool[], Int[])
+end
+
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
 mutable struct Program
     names::TextTable
@@ -123,28 +150,21 @@ mutable struct Program
     older_questions::Vector{Int}             # for each question, the one about the same name before it, or 0, times `KIND_ROOM`, and the kind of the question itself
     questions::Vector{Question}
     states::Vector{UInt8}                    # the state of each question, such as `STATE_VALID`: in one list, so that the marks of an edit write few pages
-    open_reads::Vector{Vector{Int}}          # what each question that is computed now read; the last one is the innermost
-    open_marks::Vector{Int}                  # the mark that each of these computations gives to the questions that it reads
-    last_mark::Int                           # the last mark that `start_mark!` gave
-    needed::Int                              # the first question that has no answer yet, and that a computation needs
-    circle::Vector{Int}                      # the slots of the functions that call each other, while their answers are computed
+    worker::Worker                           # the state of the computation that runs now
     changed_inputs::Vector{Int}
     changed_slots::Vector{Int}
     changed_methods::Vector{Int}             # the slots where a method came or went, one entry for each time, until `update_program!` gives
                                              # their groups new texts
-    also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
-    searches_inside::Bool                    # the innermost computation finds a missing answer of a chain inside itself
-    inside_count::Int                        # how many searches for an answer run inside a computation now
-    outer_circle::Int                        # an open question where a circle ends, while the loops inside of the loop with this question hand over their open questions, or 0
-    handed::Vector{OpenQuestion}             # these questions: each one waits for the next one, and the last one for `outer_circle`
     waiting::Vector{Int}                     # the readers of the answers that changed
     change_count::Int                        # grows when a question gets an answer or another input, and when a marked question keeps its answer
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
     answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
-    part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
     part_names::Vector{Int}                  # the names of these functions; empty when no function writes a mark
     known_marks::Vector{String}              # for each kind of question, the marks of its last computation, or an empty text
     known_parts::Vector{Int}                 # the name of the set of functions that each of these marks says
+    asked::Vector{Int}                       # the questions that no computation asked, but the caller of the compiler, since the caller emptied this list; only those with a mark in `order_marks`
+    order_marks::Vector{UInt8}               # for each question, 0 or its mark in the order of a write, such as `MARK_ANSWERED`
+    order_seed::Int                          # 0, or a number that mixes the order of the work, for a test: no answer depends on this order
     store::ProgramStore                      # where the rest of the program is, which no question asked for yet
 end
 
@@ -155,12 +175,12 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, OpenQuestion[], Int[], 0, Int[], Int[],
-                   UInt8[], Int[], known_marks, known_parts, make_program_store())
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, Int[], UInt8[], 0,
+                   make_program_store())
 end
 
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
-# other: the computation stops, and `find_answer!` continues with the question that it needs.
+# other: the computation stops, and `search_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
            kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS ||
@@ -202,8 +222,11 @@ function get_question!(program::Program, kind::Int, name::Int)
         while length(program.newest_questions) < name
             push!(program.newest_questions, 0)
         end
-        push!(program.questions, Question(kind, name, 0, Int[], Int[], Record[], false, false, 0))
+        push!(program.questions, Question(kind, name, 0, Int[], Int[], Record[], false))
+        push!(program.worker.open_questions, false)
+        push!(program.worker.question_marks, 0)
         push!(program.states, UInt8(STATE_NEW))
+        push!(program.order_marks, UInt8(0))
         number = length(program.questions)
         push!(program.older_questions, program.newest_questions[name] * KIND_ROOM + kind)
         program.newest_questions[name] = number
@@ -213,8 +236,12 @@ function get_question!(program::Program, kind::Int, name::Int)
 end
 
 # Give the answer to a question, and write down that the open question read it. When the answer needs a question of a chain that
-# has no answer yet, the text is empty and `program.needed` is not 0.
+# has no answer yet, the text is empty and `program.worker.needed` is not 0. The computation of a question of a circle goes on after its first missing answer. Whether another question of a chain has an answer
+# then depends on the order of the work, so the text is empty for each of them, and the computation did not read it.
 function ask(program::Program, kind::Int, name::Int)
+    if program.worker.needed != 0 && program.worker.is_in_circle && is_in_chain(kind)
+        return ""
+    end
     number = find_question(program, kind, name)
     is_known = number != 0 && has_known_answer(program, number)
     if !is_known
@@ -226,8 +253,10 @@ function ask(program::Program, kind::Int, name::Int)
         is_known = has_known_answer(program, number)
     end
     question = program.questions[number]
-    if length(program.open_reads) > 0
+    if length(program.worker.open_reads) > 0
         add_read!(program, number)
+    else
+        add_asked!(program, number)
     end
     if !is_known
         return ""
@@ -235,11 +264,27 @@ function ask(program::Program, kind::Int, name::Int)
     return get_answer_text!(program, question.answer)
 end
 
+# Write down that the caller of the compiler asked a question. A question whose answer is not newer than the last write of the store needs no entry: the walk over the functions that the tests of
+# an edit reach asks thousands of them.
+function add_asked!(program::Program, number::Int)
+    if program.order_marks[number] != 0
+        push!(program.asked, number)
+    end
+end
+
+# Write down that a question got another record or another input.
+function add_answered!(program::Program, number::Int)
+    push!(program.answered, number)
+    if program.order_marks[number] != MARK_PLACED
+        program.order_marks[number] = UInt8(MARK_ANSWERED)
+    end
+end
+
 # A mark that no question has yet. A walk that gives it to some questions can then ask each question whether it is one of them, in one step.
 function start_mark!(program::Program)
     provides(result -> result > 0)
-    program.last_mark = program.last_mark + 1
-    return program.last_mark
+    program.worker.last_mark = program.worker.last_mark + 1
+    return program.worker.last_mark
 end
 
 # Write down that the innermost computation read a question, one time for each question. A smaller mark says that the computation did not read
@@ -247,12 +292,12 @@ end
 # computation. Only then the list of the reads says whether the question is in it. The search in the list is a loop of this function, because the
 # functions that run belong to the record of the answer, and whether a larger mark is there depends on the questions before.
 function add_read!(program::Program, number::Int)
-    requires(length(program.open_reads) > 0 && length(program.open_marks) == length(program.open_reads))
-    question = program.questions[number]
-    reads = program.open_reads[length(program.open_reads)]
-    mark = program.open_marks[length(program.open_marks)]
-    is_new = question.mark != mark
-    if question.mark > mark
+    requires(length(program.worker.open_reads) > 0 && length(program.worker.open_marks) == length(program.worker.open_reads))
+    reads = program.worker.open_reads[length(program.worker.open_reads)]
+    mark = program.worker.open_marks[length(program.worker.open_marks)]
+    old_mark = program.worker.question_marks[number]
+    is_new = old_mark != mark
+    if old_mark > mark
         for read in reads
             if read == number
                 is_new = false
@@ -262,32 +307,32 @@ function add_read!(program::Program, number::Int)
     if is_new
         push!(reads, number)
     end
-    question.mark = mark
+    program.worker.question_marks[number] = mark
 end
 
 # Ask some questions of one kind, whose names do not come from the answers. Return the texts. When more than one answer of a chain is missing, the
-# computation needs each of them: `program.needed` has the first one and `program.also_needed` the others. So `find_answer!` finds them all
+# computation needs each of them: `program.worker.needed` has the first one and `program.worker.also_needed` the others. So `search_answer!` finds them all
 # before the computation starts again, and a computation that reads many answers starts a few times, not one time for each answer. No search runs inside the
 # computation here, so the loop chooses the order of these questions in each computation.
 function ask_each(program::Program, kind::Int, names::Vector{Int})
-    searches_inside = program.searches_inside
-    program.searches_inside = false
+    searches_inside = program.worker.searches_inside
+    program.worker.searches_inside = false
     texts = String[]
     for name in names
         push!(texts, ask_also(program, kind, name))
     end
-    program.searches_inside = searches_inside
+    program.worker.searches_inside = searches_inside
     return texts
 end
 
-# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.also_needed` gets this question.
+# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.worker.also_needed` gets this question.
 function ask_also(program::Program, kind::Int, name::Int)
-    needed = program.needed
+    needed = program.worker.needed
     text = ask(program, kind, name)
-    if needed != 0
+    if needed != 0 && !program.worker.is_in_circle
         number = find_question(program, kind, name)
         if !has_known_answer(program, number)
-            push!(program.also_needed, number)
+            push!(program.worker.also_needed, number)
         end
     end
     return text
@@ -304,8 +349,8 @@ function prepare_answer!(program::Program, number::Int)
     if get_question_state(program, number) != STATE_VALID
         if !is_in_chain(question.kind)
             try_answer!(program, number)
-        elseif program.needed == 0 && !find_inside!(program, number)
-            program.needed = number
+        elseif program.worker.needed == 0 && !find_inside!(program, number)
+            program.worker.needed = number
         end
     end
     if get_question_state(program, number) == STATE_VALID
@@ -314,32 +359,44 @@ function prepare_answer!(program::Program, number::Int)
 end
 
 # Find the first missing answer of a computation inside this computation, which then continues and does not start again. Return whether the answer is there. Without it, the
-# computation stops, and the loop of `find_answer!` around it finds the answer. This is so in a circle and at the depth `INSIDE_LIMIT`. The loop then takes the
+# computation stops, and the loop of `search_answer!` around it finds the answer. This is so in a circle and at the depth `INSIDE_LIMIT`. The loop then takes the
 # same way: in both cases, a computation waits for its first missing answer. So the circles do not depend on the depth.
 function find_inside!(program::Program, number::Int)
-    if !program.searches_inside || program.outer_circle != 0 || program.inside_count == INSIDE_LIMIT || program.questions[number].is_open
+    if !program.worker.searches_inside || program.worker.outer_circle != 0 || program.worker.inside_count == INSIDE_LIMIT || program.worker.open_questions[number]
         return false
     end
-    program.inside_count = program.inside_count + 1
-    is_found = find_answer!(program, number)
-    program.inside_count = program.inside_count - 1
-    program.needed = 0
+    program.worker.inside_count = program.worker.inside_count + 1
+    is_found = search_answer!(program, number)
+    program.worker.inside_count = program.worker.inside_count - 1
+    program.worker.needed = 0
     return is_found
 end
 
 # Whether the computation of a kind of question finds a missing answer inside itself. These two kinds have most of the computations that stop. The computations of a circle must see
 # that an answer is missing.
 function can_search_inside(program::Program, kind::Int)
-    return (kind == ASK_BODY || kind == ASK_RESULT_TYPE) && length(program.circle) == 0
+    return (kind == ASK_BODY || kind == ASK_RESULT_TYPE) && length(program.worker.circle) == 0
+end
+
+# Find the answer to a question for the caller of the compiler.
+function find_answer!(program::Program, number::Int)
+    search_answer!(program, number)
+    if length(program.worker.open_reads) == 0
+        add_asked!(program, number)
+    end
 end
 
 # Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
 # questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
 # computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
 # over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
-function find_answer!(program::Program, number::Int)::Bool
+function search_answer!(program::Program, number::Int)::Bool
+    if get_question_state(program, number) == STATE_VALID
+        # The server asks for thousands of answers that are there, such as the codes of all functions that a test reaches.
+        return true
+    end
     open = [make_open_question(number)]
-    program.questions[number].is_open = true
+    program.worker.open_questions[number] = true
     while length(open) > 0
         top = open[length(open)]
         needed = 0
@@ -350,35 +407,35 @@ function find_answer!(program::Program, number::Int)::Bool
                 needed = 0
             end
         elseif get_question_state(program, top.number) != STATE_VALID
-            program.also_needed = Int[]
+            program.worker.also_needed = Int[]
             needed = continue_answer!(program, top)
-            top.named = program.also_needed
-            program.also_needed = Int[]
+            top.named = program.worker.also_needed
+            program.worker.also_needed = Int[]
             is_answered = needed == 0
         else
             is_answered = true
         end
-        if program.outer_circle == 0 && needed != 0 && program.questions[needed].is_open
-            program.outer_circle = needed
+        if program.worker.outer_circle == 0 && needed != 0 && program.worker.open_questions[needed]
+            program.worker.outer_circle = needed
         end
         if is_answered
-            program.questions[top.number].is_open = false
+            program.worker.open_questions[top.number] = false
             pop!(open)
-        elseif program.outer_circle != 0
-            circle = program.outer_circle
+        elseif program.worker.outer_circle != 0
+            circle = program.worker.outer_circle
             ends_here = has_open_question(open, circle)
-            for question in program.handed
+            for question in program.worker.handed
                 push!(open, question)
             end
             if !ends_here
-                program.handed = open
+                program.worker.handed = open
                 return false
             end
-            program.handed = OpenQuestion[]
-            program.outer_circle = 0
+            program.worker.handed = OpenQuestion[]
+            program.worker.outer_circle = 0
             answer_circle!(program, open, circle)
         elseif needed != 0
-            program.questions[needed].is_open = true
+            program.worker.open_questions[needed] = true
             push!(open, make_open_question(needed))
         end
     end
@@ -414,6 +471,9 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
             return outcome
         elseif outcome == READS_FIT
             set_question_state!(program, number, STATE_VALID)
+            if program.order_marks[number] == 0
+                program.order_marks[number] = UInt8(MARK_CONFIRMED)
+            end
             program.change_count = program.change_count + 1
             return 0
         end
@@ -433,6 +493,9 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
             return outcome
         elseif outcome == READS_FIT
             set_answer!(program, number, record.reads, record.answer, false)
+            if record.number != 0 && program.order_marks[number] == MARK_ANSWERED
+                program.order_marks[number] = UInt8(MARK_RECORDED)
+            end
             return 0
         end
         start_record!(open, open.record - 1)
@@ -489,11 +552,11 @@ end
 # Compute the answer to a question, and keep it with its record. Return as `try_answer!`.
 function compute_answer!(program::Program, number::Int)::Int
     question = program.questions[number]
-    needed_before = program.needed
-    program.needed = 0
+    needed_before = program.worker.needed
+    program.worker.needed = 0
     computation = compute_record!(program, number)
-    needed = program.needed
-    program.needed = needed_before
+    needed = program.worker.needed
+    program.worker.needed = needed_before
     if needed == 0
         if length(question.records) == 0
             # Most questions get one record, and this list has room for no other one.
@@ -510,19 +573,19 @@ end
 # Compute an answer with its record. The record also holds the functions of the compiler that ran.
 function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
-    searches_inside = program.searches_inside
-    program.searches_inside = can_search_inside(program, question.kind)
-    push!(program.open_reads, Int[])
-    push!(program.open_marks, start_mark!(program))
+    searches_inside = program.worker.searches_inside
+    program.worker.searches_inside = can_search_inside(program, question.kind)
+    push!(program.worker.open_reads, Int[])
+    push!(program.worker.open_marks, start_mark!(program))
     clear_marks!(program)
     text = compute_text(program, question.kind, question.name)
-    program.searches_inside = searches_inside
+    program.worker.searches_inside = searches_inside
     if length(program.part_names) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program, question.kind))
     end
-    pop!(program.open_marks)
+    pop!(program.worker.open_marks)
     # A record lives as long as its question, so it has no room for other reads.
-    open_reads = pop!(program.open_reads)
+    open_reads = pop!(program.worker.open_reads)
     reads = Vector{Int}(undef, 2 * length(open_reads))
     for index in 1:length(open_reads)
         read = open_reads[index]
@@ -543,23 +606,21 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
     mark = mark_reads!(program, reads)
     index = 1
     while index < length(question.reads)
-        read = program.questions[question.reads[index]]
-        if read.mark != mark
-            remove_number!(read.readers, number)
+        if program.worker.question_marks[question.reads[index]] != mark
+            remove_number!(program.questions[question.reads[index]].readers, number)
         end
         index = index + 2
     end
     mark = mark_reads!(program, question.reads)
     index = 1
     while index < length(reads)
-        read = program.questions[reads[index]]
-        if read.mark != mark
-            push!(read.readers, number)
+        if program.worker.question_marks[reads[index]] != mark
+            push!(program.questions[reads[index]].readers, number)
         end
         index = index + 2
     end
     question.reads = reads
-    push!(program.answered, number)
+    add_answered!(program, number)
     question.is_in_circle = is_in_circle
     set_question_state!(program, number, STATE_VALID)
     # The possible slots of a call come from other answers, which count.
@@ -582,7 +643,7 @@ function mark_reads!(program::Program, reads::Vector{Int})
     mark = start_mark!(program)
     index = 1
     while index < length(reads)
-        program.questions[reads[index]].mark = mark
+        program.worker.question_marks[reads[index]] = mark
         index = index + 2
     end
     return mark
@@ -597,6 +658,14 @@ function has_read(reads::Vector{Int}, number::Int)
         index = index + 2
     end
     return false
+end
+
+# Compute the answer to a question of a circle, with its record. `ask` then gives no answer of a chain after the first missing one.
+function compute_circle_record!(program::Program, number::Int)::Record
+    program.worker.is_in_circle = true
+    record = compute_record!(program, number)
+    program.worker.is_in_circle = false
+    return record
 end
 
 # The open questions from `needed` to the last one wait for each other. Each of them gets an answer that says so. These answers have
@@ -625,24 +694,24 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
     computations = Record[]
     start = 1                                # the place in `slots` of the function of a question
     for index in first:length(open)
-        program.circle = Int[]
+        program.worker.circle = Int[]
         for distance in 0:(length(slots) - 1)
-            push!(program.circle, slots[rem(start + distance - 1, length(slots)) + 1])
+            push!(program.worker.circle, slots[rem(start + distance - 1, length(slots)) + 1])
         end
         if program.questions[open[index].number].kind == ASK_BODY
             start = start + 1
         end
-        program.needed = 0
-        push!(computations, compute_record!(program, open[index].number))
+        program.worker.needed = 0
+        push!(computations, compute_circle_record!(program, open[index].number))
     end
-    program.circle = Int[]
-    program.needed = 0
-    program.also_needed = Int[]
+    program.worker.circle = Int[]
+    program.worker.needed = 0
+    program.worker.also_needed = Int[]
     while length(open) >= first
         number = pop!(open).number
         computation = pop!(computations)
         push!(program.computed, number)
-        program.questions[number].is_open = false
+        program.worker.open_questions[number] = false
         set_answer!(program, number, computation.reads, computation.answer, true)
     end
 end
@@ -660,18 +729,18 @@ function answer_property_circle!(program::Program, open::Vector{OpenQuestion}, f
             if place == 0
                 place = index
             end
-            program.needed = 0
+            program.worker.needed = 0
             push!(numbers, number)
-            push!(computations, compute_record!(program, number))
+            push!(computations, compute_circle_record!(program, number))
         end
     end
     if place == 0
         return false
     end
-    program.needed = 0
-    program.also_needed = Int[]
+    program.worker.needed = 0
+    program.worker.also_needed = Int[]
     while length(open) >= place
-        program.questions[pop!(open).number].is_open = false
+        program.worker.open_questions[pop!(open).number] = false
     end
     for index in 1:length(numbers)
         push!(program.computed, numbers[index])
@@ -691,7 +760,7 @@ function set_input!(program::Program, kind::Int, name::Int, text::String)
         question.answer = answer
         program.change_count = program.change_count + 1
         push!(program.changed_inputs, number)
-        push!(program.answered, number)
+        add_answered!(program, number)
     end
 end
 
@@ -839,12 +908,12 @@ function update_method_groups!(program::Program)
     changed = start_mark!(program)
     count = 0
     for slot in changed_methods
-        source = program.questions[get_method_source!(program, slot)]
-        if source.mark == changed
-            source.mark = 0
+        source = get_method_source!(program, slot)
+        if program.worker.question_marks[source] == changed
+            program.worker.question_marks[source] = 0
             count = count - 1
         else
-            source.mark = changed
+            program.worker.question_marks[source] = changed
             count = count + 1
         end
     end
@@ -857,9 +926,9 @@ function update_method_groups!(program::Program)
         push!(lists, Int[])
     end
     for slot in changed_methods
-        source = program.questions[get_method_source!(program, slot)]
-        if source.mark == changed
-            source.mark = moved
+        source = get_method_source!(program, slot)
+        if program.worker.question_marks[source] == changed
+            program.worker.question_marks[source] = moved
             push!(lists[find_method_group(program, slot)], slot)
         end
     end
@@ -883,7 +952,7 @@ end
 function update_group!(program::Program, name::Int, slots::Vector{Int}, mark::Int)
     texts = String[]
     for slot in read_lines(program, get_input_text!(program, ASK_GROUP_METHODS, name))
-        if program.questions[get_method_source!(program, slot)].mark != mark
+        if program.worker.question_marks[get_method_source!(program, slot)] != mark
             push!(texts, get_text(program.names, slot))
         end
     end
@@ -1057,6 +1126,28 @@ function read_lines(program::Program, text::String)
     return names
 end
 
+# With a seed, exchange the last of the first `count` numbers of a list with a random one of them.
+function move_random_last!(program::Program, numbers::Vector{Int}, count::Int)
+    requires(count > 0 && count <= length(numbers))
+    if program.order_seed != 0
+        # The next number of a linear congruential generator with 31 bits, plus 1, so it is never 0.
+        program.order_seed = ((program.order_seed * 1103515245 + 12345) & 2147483647) + 1
+        place = rem(program.order_seed >>> 8, count) + 1
+        number = numbers[place]
+        numbers[place] = numbers[count]
+        numbers[count] = number
+    end
+end
+
+# With a seed, give the numbers of a list a random order.
+function mix_order!(program::Program, numbers::Vector{Int})
+    if program.order_seed != 0
+        for index in 1:length(numbers)
+            move_random_last!(program, numbers, length(numbers) + 1 - index)
+        end
+    end
+end
+
 # Find the answers after a change, one layer of questions after the other. First each question of the layer that the change can reach gets a mark.
 # Then the readers of each answer that changed look at their record, and an equal answer stops the way. A marked question is compared before its
 # answer is used, because two functions that begin to call each other must not both keep an old answer.
@@ -1075,7 +1166,9 @@ function update_program!(program::Program)
     for layer in 1:LAYER_COUNT
         answer_layer!(program, layer)
     end
+    mix_order!(program, program.changed_slots)
     for slot in program.changed_slots
+        # The search for a question about a name starts at the newest one, and the server asks for the codes of all functions that a test reaches. So a question starts only here, behind those that the answers before it read.
         find_definition_answers!(program, slot)
     end
     program.changed_slots = Int[]
@@ -1128,10 +1221,11 @@ function answer_layer!(program::Program, layer::Int)
     end
     later = Int[]
     answer_waiting!(program, layer, later)
+    mix_order!(program, marked)
     for number in marked
         # An answer from a circle has no record, so it can not be compared.
         if get_question_state(program, number) == STATE_MARKED && program.questions[number].is_in_circle
-            find_answer!(program, number)
+            search_answer!(program, number)
             answer_waiting!(program, layer, later)
         end
     end
@@ -1156,6 +1250,7 @@ end
 function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
     provides(length(program.waiting) == 0)
     while length(program.waiting) > 0
+        move_random_last!(program, program.waiting, length(program.waiting))
         number = pop!(program.waiting)
         kind = program.questions[number].kind
         if kind == ASK_POSSIBLE_SLOTS
@@ -1168,7 +1263,7 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
         elseif get_layer(kind) > layer
             push!(later, number)
         else
-            find_answer!(program, number)
+            search_answer!(program, number)
         end
     end
 end
@@ -1176,7 +1271,7 @@ end
 # The name of the set of the functions of the compiler that have a mark: the numbers of their names. The computations of one kind of question often
 # run the same functions, so the marks of the last one can give the name.
 function find_marked_parts!(program::Program, kind::Int)
-    requires(length(program.part_marks) <= length(program.part_names))
+    requires(length(program.worker.part_marks) <= length(program.part_names))
     requires(kind >= 1 && kind <= KIND_COUNT)
     provides(result -> result >= 1 && result <= length(program.names.texts))
     marks = copy_marks(program)

@@ -2,29 +2,29 @@
 # the next one is that of an open file. So the other tasks run while one waits for a change.
 
 # The numbers of Linux: a change of the bytes or of the properties, and all changes that a monitor waits for. The others are a new name, a deleted name and a name that moves.
-const CHANGED_CONTENT₉₃₉₄ = 6
-const WATCHED_CHANGES₉₃₉₅ = 4038
+const CHANGED_CONTENT₉₀₈₇ = 6
+const WATCHED_CHANGES₉₀₈₈ = 4038
 
 # The bytes of the numbers of a change, which come before its name, and the room for the changes of one read.
-const CHANGE_SIZE₉₃₉₆ = 16
-const CHANGES_ROOM₉₃₉₇ = 4096
+const CHANGE_SIZE₉₀₈₉ = 16
+const CHANGES_ROOM₉₀₉₀ = 4096
 
 # What occurred to a file: a program made, moved or deleted it, or it changed its bytes or its properties. `timedout` says that no change came in a time.
-struct FileEvent₉₃₉₈
-    renamed₉₄₁₂::Bool
-    changed₉₄₁₃::Bool
-    timedout₉₄₁₄::Bool
+struct FileEvent₉₀₉₁
+    renamed₉₂₀₀::Bool
+    changed₉₂₀₁::Bool
+    timedout₉₂₀₂::Bool
 
-    function FileEvent₉₃₉₈(renamed::Bool, changed::Bool, timedout::Bool)
+    function FileEvent₉₀₉₁(renamed::Bool, changed::Bool, timedout::Bool)
         return new(renamed, changed, timedout)
     end
 end
 
-function FileEvent₉₃₉₈()::FileEvent
+function FileEvent₉₀₉₁()::FileEvent
     return FileEvent(false, false, true)
 end
 
-function FileEvent₉₃₉₈(flags::N)::FileEvent where {N<:Integer}
+function FileEvent₉₀₉₁(flags::N)::FileEvent where {N<:Integer}
     return FileEvent((flags & 1) != 0, (flags & 2) != 0, flags == 0)
 end
 
@@ -34,35 +34,35 @@ function Base.:(|)(first::FileEvent, second::FileEvent)::FileEvent
 end
 
 # A folder or a file that a monitor watches. Linux gives two monitors of one folder the same number.
-mutable struct Watch₉₃₉₉
-    number₉₄₁₅::Int                          # or -1 after `close`
-    name₉₄₁₆::String                         # the last name of the path, for a change of the folder or the file itself
-    events₉₄₁₇::Vector{Pair{String,FileEvent}} # that came and that no `wait` took
+mutable struct Watch₉₀₉₂
+    number₉₂₀₃::Int                          # or -1 after `close`
+    name₉₂₀₄::String                         # the last name of the path, for a change of the folder or the file itself
+    events₉₂₀₅::Vector{Pair{String,FileEvent}} # that came and that no `wait` took
 end
 
 # The open file that gets the changes of some monitors. One task at a time reads it for all of them. The others wait for `is_changed`. This task waits for `waiter`, another
 # number of the same file, so that a `close` of one monitor can close the number and wake the task, and the file stays open.
-mutable struct WatchPlace₉₄₀₀
-    file₉₄₁₈::Int                            # or -1 while nothing is watched
-    waiter₉₄₁₉::Int                          # or -1
-    is_read₉₄₂₀::Bool
-    is_changed₉₄₂₁::Base.Condition
-    watches₉₄₂₂::Vector{Watch}
+mutable struct WatchPlace₉₀₉₃
+    file₉₂₀₆::Int                            # or -1 while nothing is watched
+    waiter₉₂₀₇::Int                          # or -1
+    is_read₉₂₀₈::Bool
+    is_changed₉₂₀₉::Base.Condition
+    watches₉₂₁₀::Vector{Watch}
 end
 
 # The place that all monitors of a program share. Its start gives it with `with(WATCH_PLACE => make_watch_place()) do`, because Giulia has no variable of the whole program.
 # Without it, each monitor has a place of its own, and Linux gives a user 128 of them at one time for all programs.
-const WATCH_PLACE₉₄₀₁ = ScopedValue{Union{Nothing,WatchPlace}}(nothing)
+const WATCH_PLACE₉₀₉₄ = ScopedValue{Union{Nothing,WatchPlace}}(nothing)
 
-function make_watch_place₉₄₀₂()::WatchPlace
+function make_watch_place₉₀₉₅()::WatchPlace
     return WatchPlace(-1, -1, false, Base.Condition(), Watch[])
 end
 
-struct FolderMonitor₉₄₀₃
-    place₉₄₂₃::WatchPlace
-    watch₉₄₂₄::Watch
+struct FolderMonitor₉₀₉₆
+    place₉₂₁₁::WatchPlace
+    watch₉₂₁₂::Watch
 
-    function FolderMonitor₉₄₀₃(folder::S) where {S<:AbstractString}
+    function FolderMonitor₉₀₉₆(folder::S) where {S<:AbstractString}
         path = String(folder)
         shared = WATCH_PLACE[]
         place = make_watch_place()
@@ -80,7 +80,7 @@ struct FolderMonitor₉₄₀₃
 end
 
 # The number that Linux gives a path, or the number of the error below 0. No program that starts gets the file.
-function add_watch!₉₄₀₄(place::WatchPlace, path::String)::Int
+function add_watch!₉₀₉₇(place::WatchPlace, path::String)::Int
     check_c_text("FolderMonitor (start)", path)
     error = find_error_place()
     if place.file < 0
@@ -100,7 +100,7 @@ function add_watch!₉₄₀₄(place::WatchPlace, path::String)::Int
     return number
 end
 
-function close_unused_files!₉₄₀₅(place::WatchPlace)::Nothing
+function close_unused_files!₉₀₉₈(place::WatchPlace)::Nothing
     if length(place.watches) == 0 && place.file >= 0
         file = place.file
         place.file = -1
@@ -111,7 +111,7 @@ function close_unused_files!₉₄₀₅(place::WatchPlace)::Nothing
 end
 
 # The task that waits for the file looks again whether its monitor is open.
-function wake_reader!₉₄₀₆(place::WatchPlace)::Nothing
+function wake_reader!₉₀₉₉(place::WatchPlace)::Nothing
     waiter = place.waiter
     place.waiter = -1
     if waiter >= 0
@@ -170,7 +170,7 @@ function take!₁₁₀(monitor::FolderMonitor)::Pair{String,FileEvent}
 end
 
 # Give the changes that came to their monitors, or wait until one comes or a monitor closes. Then the other tasks look again, and one of them reads if this one does not go on.
-function read_changes!₉₄₀₇(place::WatchPlace)::Nothing
+function read_changes!₉₁₀₀(place::WatchPlace)::Nothing
     place.is_read = true
     try
         part = Vector{UInt8}(undef, CHANGES_ROOM)
@@ -189,7 +189,7 @@ function read_changes!₉₄₀₇(place::WatchPlace)::Nothing
     return nothing
 end
 
-function wait_for_changes₉₄₀₈(place::WatchPlace)::Nothing
+function wait_for_changes₉₁₀₁(place::WatchPlace)::Nothing
     if place.waiter < 0
         error = find_error_place()
         copied = ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(place.file),
@@ -207,7 +207,7 @@ end
 # Each change has the number of its watch, its bits, a number that joins the two names of a move, the size of the name, and the name with bytes 0 behind it. A change
 # of what a monitor watches itself has no name, so it gets that of the path. The number of a monitor that closed, and that of the change which says that Linux lost
 # some, belong to nobody.
-function add_changes!₉₄₀₉(place::WatchPlace, part::Vector{UInt8})::Nothing
+function add_changes!₉₁₀₂(place::WatchPlace, part::Vector{UInt8})::Nothing
     start = 1
     while start + CHANGE_SIZE <= length(part) + 1
         number = read_c_number(part, start)
@@ -229,12 +229,12 @@ function add_changes!₉₄₀₉(place::WatchPlace, part::Vector{UInt8})::Nothi
 end
 
 # A number of 32 bits of the machine, whose lowest byte comes first.
-function read_c_number₉₄₁₀(bytes::Vector{UInt8}, place::Int)::Int
+function read_c_number₉₁₀₃(bytes::Vector{UInt8}, place::Int)::Int
     return Int(bytes[place]) | (Int(bytes[place + 1]) << 8) | (Int(bytes[place + 2]) << 16) |
            (Int(bytes[place + 3]) << 24)
 end
 
-function read_c_name₉₄₁₁(bytes::Vector{UInt8}, place::Int)::String
+function read_c_name₉₁₀₄(bytes::Vector{UInt8}, place::Int)::String
     name = UInt8[]
     index = place
     while bytes[index] != UInt8(0)

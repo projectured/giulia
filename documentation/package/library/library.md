@@ -95,6 +95,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| | `intersect` | two of [a set, a list and a tuple](#the-sets) |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
 | | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
@@ -165,6 +166,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
+| | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
 | [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
@@ -356,23 +358,28 @@ into the list is an error. Two such lists are `===` when their texts are. Julia 
 
 ## A copy with all that a value holds
 
-`deepcopy(value)` copies arrays, dictionaries, sets, pairs and tuples with all values in them. A value that stands at two places of the old value is also one value in the copy, and a value that holds itself has a copy that holds itself.
-
-**A struct of the program needs a method.** The language can not read the fields of a type that the library does not know and make a new value of it. So `deepcopy` of such a struct throws a `MethodError` for `deepcopy_internal`, also when
-the struct can not change. It never gives the same value back. The method that the program writes is the one of Julia:
+`deepcopy(value)` copies arrays, dictionaries, sets, tuples and structs with all values in them. A value that stands at two places of the old value is also one value in the copy, and a value that holds itself has a copy that holds itself.
 
 ```julia
-function deepcopy_internal(value::Thing, copies::IdDict)
-    if haskey(copies, value)
-        return copies[value]::Thing
-    end
-    result = Thing(deepcopy_internal(value.items, copies), value.size)
-    copies[value] = result
-    return result
+mutable struct Ring
+    name::String
+    next::Union{Nothing,Ring}
 end
+
+ring = Ring("a", nothing)
+ring.next = ring
+deepcopy(ring).next === ring                 # false: the copy holds itself
 ```
 
-The part with `copies` is only for a `mutable struct`. In Julia, the program writes `Base.deepcopy_internal`.
+- **A struct needs no method.** The copy has the type of the value and a copy of each field, and no constructor runs, as in Julia. So a value that a constructor would refuse now also has a copy. A field without a value has none in the copy.
+- **A program can write a method for its own struct,** as in Julia: `deepcopy_internal(value::Thing, copies::IdDict)`, for example to share a field between the old value and the copy. The method asks `copies` first and puts the new value into it when the struct can change.
+  A result of another type than the value is a `TypeError` where the value stands in a field or in an array.
+- **What can not change stays the same value:** a text, a symbol, a type, a function without variables, and also a `Task` and a `Regex`. A closure gets a copy of each variable that it uses.
+- **The copy of a `ReentrantLock` is free,** and no task waits for the copy of a `Base.Condition`.
+- **An own method can meet a copy that has not all its fields yet,** when the values hold each other in a circle. In Julia, a read of such a field throws an `UndefRefError`. Here it can end the run.
+- **What the language does not show as fields ends the run,** such as an `IOBuffer`.
+
+[Decision 303](../../design/architecture-decisions.md#303-deepcopy-copies-the-fields-of-a-struct-without-its-constructor) says how the library makes such a value.
 
 ## The time as a text
 
@@ -644,6 +651,9 @@ end
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
 - **A key can be a struct with a field of an open type,** such as `struct Opt a::Union{Nothing,Int} end`. The search compares it with `===`, and the run process compares these fields
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)).
+- **`intersect(items, others)`** takes two of a set, a list and a tuple. The items of a tuple must have one type, and it must have at least one item. With a set first, the result is a set. Else it is a `Vector` with the items of the first one that stand in the other one too, each one time and in the order of the first one.
+  The type of the items of the one must contain that of the other, as for [`vcat`](#one-list-from-many-values). Two values `1:9` and `3:12` give the range `3:9`. Two ranges with steps have no method yet, and the run stops. An empty tuple and a
+  tuple with items of different types have no method either.
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
 - **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
@@ -855,6 +865,28 @@ end
 - **`devnull`** takes each text and gives none.
 - **What is different:** `isopen(stdin)` is always `true` and `iswritable(stdin)` always `false`, where Julia gives `true` for a file as the input. The types have other names than in Julia, where they depend on the terminal. `readavailable` and `bytesavailable` work for `stdin` only.
 - **What is missing:** `redirect_stdout`, `redirect_stderr`, `close` of a standard stream, `displaysize`, and `read(stdin, Char)`.
+
+### The end of a program
+
+`atexit(action)` keeps a function without arguments for the end of the program, and `exit(code)` ends the program:
+
+```julia
+function start(arguments::Vector{String})
+    folder = mktempdir()
+    atexit(() -> rm(folder; recursive = true))
+    if isempty(arguments)
+        println(stderr, "the name of a file is missing")
+        exit(2)
+    end
+    return 0
+end
+```
+
+- **The function of the last `atexit` runs first.** They also run after an error, whose text comes before them, and after `exit`. [The document of the tasks](../runtime/tasks.md#the-functions-of-atexit) lists each end of a program.
+- **The exception of one of them** goes to `stderr`, and the others still run. Julia also writes the calls of the exception there.
+- **`exit(code)` runs no `catch` and no `finally`.** The code is 0 without a value, and the system takes its last 8 bits. An `exit` in a function of `atexit` changes the code.
+- **What differs from Julia:** a function of `atexit` takes no exit code as its argument, and it does not see the `ScopedValue` of the place of the `atexit`. After the signal `SIGTERM`, as the commands `kill` and `timeout` send it, Julia runs these functions, and here none runs.
+- **A test runs them at its end,** and its result is that of its own function. A test can call `exit` only when it declares `outside_effect`. It then stops with the reason `` `exit(1)` ended the run ``.
 
 ### Commands and programs
 

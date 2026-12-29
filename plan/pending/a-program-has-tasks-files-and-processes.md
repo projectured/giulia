@@ -1496,7 +1496,7 @@ The first three change the approved plan, and the last one is a new form of the 
 
 1. **`@cfunction` leaves step 4 and waits until a program needs it** (a change of the plan). No run of the editor on Linux uses it. Section 8 stays its design.
 2. **`FolderMonitor` comes in place of `watch_folder` and `watch_file`** (a change of section 4), because the editor uses only this one.
-3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. Giulia runs no code at the end of a run, so a program that must end its programs does it in a `finally`.
+3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. `atexit` came later, with step 11 of [the plan of the language](the-language-takes-more-code-of-julia-as-it-is.md).
 4. **A constant can hold a struct that can not change** (a new form of the language).
 
 ### The parts of step 4

@@ -232,14 +232,31 @@ function show_call_number!(bound::BoundProgram, index::Int, tree::Node, is_for_f
     end
 end
 
-# The line of each of some nodes in this text.
+# The line of each of some nodes in this text, or 0 for a node that is not there. Each edit lists the warnings of the whole program again, and the text of most of their
+# definitions is the same as before. So the lines stay with the text, and only a new text is read.
 function find_shown_lines(bound::BoundProgram, index::Int, nodes::Vector{Int})
-    tree = read_shown_tree(bound, show_definition(bound, index))
+    shown = keep_thing_text!(bound, bound.shown_texts, index, false)
+    if length(shown.lines) == 0
+        add_node_lines!(shown.lines, read_shown_tree(bound, shown.text))
+    end
     lines = Int[]
     for node in nodes
-        push!(lines, find_line(tree, node))
+        line = 0
+        if node > 0 && node <= length(shown.lines)
+            line = shown.lines[node]
+        end
+        push!(lines, line)
     end
     return lines
+end
+
+# Add the line of a node and of all that is in it, in the order of their numbers.
+function add_node_lines!(lines::Vector{Int}, node::Node)::Nothing
+    push!(lines, node.line)
+    for child in node.children
+        add_node_lines!(lines, child)
+    end
+    return nothing
 end
 
 # The text of the expression at a node of the code in a slot, or "". The code of a closure is a part of the text of its method. An expression with a closure of
