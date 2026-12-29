@@ -23,6 +23,7 @@ mutable struct RequestLayout
     argument_offsets::Vector{Int}            # for each argument of the request
     argument_sizes::Vector{Int}
     argument_size::Int
+    has_boxed_arguments::Bool               # the block of the arguments holds the address of each one, with the number of its type before it
     value_size::Int
     results::Vector{Int}                     # the variables that the request gives back
     flag_offsets::Vector{Int}
@@ -32,7 +33,7 @@ mutable struct RequestLayout
 end
 
 function make_request_layout()
-    return RequestLayout(Int[], Int[], 0, 0, Int[], Int[], Int[], Int[], 0)
+    return RequestLayout(Int[], Int[], 0, false, 0, Int[], Int[], Int[], Int[], 0)
 end
 
 # The check of what a method declares to change, in the code of the method at the safety level 2.
@@ -304,7 +305,11 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         value = "zeroinitializer"
         if has_data(checker, type)
             address = add_value!(writer, ["getelementptr i8, ptr %arguments, i64 ", make_number_text(layout.argument_offsets[index])])
-            value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address])
+            if layout.has_boxed_arguments
+                value = write_unbox!(writer, add_value!(writer, ["load ptr, ptr ", address]), type)
+            else
+                value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address])
+            end
         end
         write_store_argument!(writer, index, value)
     end

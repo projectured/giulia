@@ -50,12 +50,13 @@ int64_t read_process_type(int64_t type, int64_t *words, int64_t room) {
 
 int64_t count_made_types(void) { return made_count; }
 
-// The type of a value in the list that the innermost `with` gives. The program can not give a value of an open type to C.
-int64_t get_given_type(int64_t place) {
+// The values in the list that the innermost `with` gives. The program can not give a value of an open type to C.
+static char *const *get_given_values(void) {
     const ScopedValues *scoped = machine.scoped_values;
-    const Array *values = (const Array *)scoped->changes[scoped->change_count - 1].value;
-    return find_exact_type(get_called_program()->table, ((char *const *)values->elements)[place - 1]);
+    return (char *const *)((const Array *)scoped->changes[scoped->change_count - 1].value)->elements;
 }
+
+int64_t get_given_type(int64_t place) { return find_exact_type(get_called_program()->table, get_given_values()[place - 1]); }
 
 // Lets the scoped value of the innermost `with` keep its value after the `with`, in each task and until the process ends. The program fixes the address of the value before.
 void keep_scoped_value(void) {
@@ -66,6 +67,7 @@ void keep_scoped_value(void) {
 // Puts the machine code of a function behind the other new code, and gives its address.
 int64_t add_new_code(const char *bytes, int64_t size) {
     if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
+    has_new_code = true;
     int64_t place = (new_code.size + 63) / 64 * 64;
     if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
     memcpy(new_code.code + place, bytes, size);
@@ -133,10 +135,10 @@ void set_new_name(int64_t place, const char *bytes, int64_t size) {
     machine.field_names = get_called_program()->field_names;
 }
 
-// Runs the code of a request on the stack of its caller. The search for free memory reads the words of this frame too.
+// Runs the code of a request on the stack of its caller, with the given values as its arguments. The search for free memory reads the words of this frame too.
 void run_new_code(int64_t address, int64_t result_size) {
     int64_t result[result_size / 8 + 1];
     memset(result, 0, sizeof result);
     char **table = get_called_program()->table;
-    ((SignatureCode *)address)(table, table[0], result, NULL);
+    ((SignatureCode *)address)(table, table[0], result, (char *)get_given_values());
 }

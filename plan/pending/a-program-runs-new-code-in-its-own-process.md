@@ -452,8 +452,6 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *The limit of 50 MB is 30 MB of texts.* After 1,000 formulas in the small program, the compiler holds 13 MB, and 7.9 MB of these are texts, so it does not forget there. The program itself has 227 MB then, and 85 MB when it searches for free memory
       after each 100 formulas. So the most of it is memory that the run process keeps until its next search, which comes after 64 to 256 MB, as in each program.
     - *What it refuses:* a definition (step 4), and a type at a variable, as in `x::Int = 3`.
-    - **Open, for the piece with functions as values:** a value of a type that no text can name, such as a closure, has the type `Any`. When the run calls it and it gives no value where a value must be, the process ends. This is a limit of
-      the language and no exception (decision 131). In Julia the value is `nothing`. New code must not end the program, so this piece needs an answer.
   - [x] The branch with the prefix on each name, and the documents. [ParserBranch.gl](../../server/ParserBranch.gl) makes the branches, and [run-code.md](../../documentation/package/parser/run-code.md) says how a program uses `run_code`.
     What the work showed (2026-12-29, choices of the assistant):
     - *There are two branches.* `giulia-parser` has the files that read a text, as before, and the new `giulia-compiler` has the whole compiler too. With one branch for both, the merge of `parse_code` alone needed 22 s in place of 5 s.
@@ -462,6 +460,16 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *The server compares the compilers at the build,* with the constant `COMPILER_HASH` of the branch. The program compares them again at its first new code.
     - *`--only` must name `showerror` too,* because `--with-used` takes only what a definition uses, and nothing uses the method for an `UndefVarError`. The message for a missing `run_code` has the whole command.
     - *The merge of the compiler needs 11 s,* and the build of a small program 14 s. The program has 4,316 functions and 5.2 MB. A quarter of the merge is the search for free memory, and the rest is the check of about 5,400 definitions.
+- **The second piece: functions as values (2026-12-29, choices of the assistant).** With the library in the program, it runs the forms of the rows 2, 3 and 4, and a tuple of row 5.
+
+  - [x] *A given value is a variable of the request,* as a variable of an instance is, so it has its exact type, also when this is the type of a closure. `make_boxed_request_text` is the second form of a request: each argument comes as the
+    address of a value with the number of its type before it, and the code of the request takes it out of its box. So the text needs no line for a variable any more, and the open point about a closure that gives no value is solved
+    for each function that the code gets by its name.
+  - [x] *A limit of the language is an exception after the first new code* (`is_limit` in [Machine.c](../../runtime/Machine.c)), and the run process also writes it to the error output. Else a call through a list, such as
+    `list[1](3)` with a function without a value, ends the program with the unsaved work of the person. Decision 131 says why it is no exception in other programs: a `catch` could hide a wrong result without a message.
+  - [x] *A value that nothing uses* gets a variable, because the language refuses it and Julia does not.
+  - **What it can not do:** the last value in a closure with more than one statement needs `return`, and a given value with the name of a function of the language, such as `show`, can not be called.
+    `(sleep(1.0); 2)` and `Base.current_task()` are not in the language, and the library has no `map` for a `Vector`. Finished code has the same limits.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.
 - [ ] **Step 5: the small store for another computer.** `build --with-store` writes it. *Done when* the editor runs all code of step 4 in a system that has only the folder of the program, and the plan has the size of the folder and the time of the

@@ -34,7 +34,6 @@ mutable struct NewCode
     known_codes::TextTable                   # the new codes with the types of their values that the process has already
     known_addresses::Vector{Int}
     known_sizes::Vector{Int}                 # the size of the result of each one
-    given::Vector{Any}                       # the values for the code that starts; the first place is for its result
     is_reading::Bool                         # whether a read of the store is open
     counted_names::Int                       # how many names and how many answers of the program `text_size` has
     counted_answers::Int
@@ -62,7 +61,7 @@ function open_new_code()
     end
     open_llvm()
     new_code = NewCode(own, make_bound_program(make_program()), make_code_machine(find_processor()), make_number_map(), make_text_table(), make_number_map(), make_text_table(),
-                       make_text_table(), Int[], Int[], Any[], false, 0, 0, 0)
+                       make_text_table(), Int[], Int[], false, 0, 0, 0)
     return new_code
 end
 
@@ -500,17 +499,18 @@ struct NewCodeFaults
     messages::Vector{String}
 end
 
-# Check and compile a text, and put its machine code into the process under `key`. The process then has all that the code uses, or an entry that waits for the first call.
-function add_new_code!(new_code::NewCode, key::String, text::String)
+# Check and compile a text with some variables, and put its machine code into the process under `key`. The process then has all that the code uses, or an entry that waits for the first call.
+# The types are texts of the compiler.
+function add_new_code!(new_code::NewCode, key::String, variables::Vector{String}, types::Vector{String}, text::String)
     bound = new_code.bound
     program = bound.program
-    state = InstanceState(0, 0, new_code.own.program, 0, 0, false, 0, "", "", "", String[], String[], KeptType[])
+    state = InstanceState(0, 0, new_code.own.program, 0, 0, false, 0, "", "", "", variables, types, KeptType[])
     bound.fault = ""
     code = bind_request_code!(bound, state, text)
     if bound.fault != ""
         return NewCodeFaults([1], [show_names(bound, bound.fault)])
     end
-    request = read_request_answer(program, find_question_text!(program, ASK_REQUEST, get_number!(program.names, make_request_text(String[], String[], code))))
+    request = read_request_answer(program, find_question_text!(program, ASK_REQUEST, get_number!(program.names, make_boxed_request_text(variables, types, code))))
     if length(request.error_lines) > 0
         messages = String[]
         for message in request.error_messages
@@ -541,8 +541,11 @@ function keep_known_code!(new_code::NewCode, key::String, address::Int, size::In
     return
 end
 
-# Run the code with a number. It takes its values with `take_given_values`.
-function run_known_code(new_code::NewCode, number::Int)
-    ccall((:run_new_code, RUNTIME), Cvoid, (Int, Int), new_code.known_addresses[number], new_code.known_sizes[number])
+# Run the code with a number. Its variables get the values of a list.
+function run_known_code(new_code::NewCode, number::Int, given::Vector{Any})
+    with(GIVEN_VALUES => given) do
+        ccall((:run_new_code, RUNTIME), Cvoid, (Int, Int), new_code.known_addresses[number], new_code.known_sizes[number])
+        return nothing
+    end
     return
 end

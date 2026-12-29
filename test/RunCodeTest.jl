@@ -23,6 +23,14 @@ const RUN_CODE_THINGS = """
         return x * 2
     end
 
+    function ignore(x)
+        return
+    end
+
+    function make_scale(factor)
+        return x -> x * factor
+    end
+
     function greet(name::String)
         println("hello ", name)
     end
@@ -33,6 +41,14 @@ const RUN_CODE_THINGS = """
             total = total + f(index)
         end
         return total
+    end
+
+    function apply_all(f, items)
+        found = Any[]
+        for item in items
+            push!(found, f(item))
+        end
+        return found
     end
 
     const LIMIT = 40
@@ -49,7 +65,7 @@ const RUN_CODE_THINGS = """
 
 const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200), name = "pipe", letter = 'é', flag = true, kind = :round, nil = nothing, T = Int, point = Point{Int}(1, 2),
     deep = hide(hide(Point{Float64}(1.5, 2.0))), list = [1.5, 2.5], mixed = Any[1, "b", 'c'], pair = (1, "b"), named = (; size = 2, tag = "x"), triple = double, closure = x -> x + 1, value = Val(3), pi = 3,
-    LIMIT2 = 1, given_values = 7)"""
+    LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"))"""
 
 "A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text."
 const RUN_CODE_PROGRAM = """
@@ -124,12 +140,23 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "begin\n    x = 5\n    x * count\nend", "if count > 5\n    \"large\"\nelse\n    \"small\"\nend", "if count > 5\n    \"large\"\nend", "if count > 1\n    \"large\"\nend", "if count > 1\n    println(count)\nelse\n    count + 1\nend",
     "for i in 1:3\n    println(i)\nend", "while true\n    x = 1\n    break\nend", "try\n    error(\"no\")\ncatch e\n    e.msg\nend", "try\n    count\nfinally\n    println(name)\nend", "(count, name)", "(; count, b = 2)", "[1, 2, count]",
     "nil === nothing", "list[2]", "list[end]", "mixed[2]", "mixed[1] = 7", "point === Point{Int}(1, 2)", ":size", "count > 1 && count < 4", "flag || error(\"no\")", "flag && println(name)", "flag && name", "count > 5 && name", "\"count is \$count\"", "pair[2]", "named.size", "value", "given_values + 1",
-    "(a, b) = (1, 2)", "begin\n    greet(name)\n    greet(\"b\")\nend", "typeof(rho)", "get_text(Node(name), count)", "Node(\"a\")", "point isa Point{Int}", "'a'", "-count", "x -> x"]
+    "(a, b) = (1, 2)", "begin\n    greet(name)\n    greet(\"b\")\nend", "typeof(rho)", "get_text(Node(name), count)", "Node(\"a\")", "point isa Point{Int}", "'a'", "-count",
+    # Functions as values. `shout` gives no value in Giulia.
+    "scale(count)", "scale(count) + 1", "shout(count)", "if count > 1\n    shout(name)\nend", "try\n    shout(name)\nfinally\n    shout(count)\nend", "sum_with(scale, 3)", "sum_with(x -> scale(x) * rho, 3)", "apply_all(closure, list)",
+    "[scale(1), closure(2)]", "functions[1](4)", "begin\n    add = x -> x + count\n    add(add(3))\nend", "apply_all(x -> begin\n    y = x + 1\n    return y * y\nend, [1, 2])", "count = \"a\"",
+    "try\n    throw_text()\ncatch e\n    e.msg\nend", "((x, y) -> x + y)(count, 4)",
+    # A value that nothing uses.
+    "begin\n    count\n    count + 1\n    name\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend", "x -> x"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
     "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")",
-    "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ",
+    "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
+    # The language itself has a `show`, and the last value in a closure needs a `return`.
+    "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
+    "1 + shout(count)" => "! CodeException CodeException(1, \"`shout(count)`: this call gives no value\")", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    # Only the run finds the function here.
+    "1 + functions[2](count)" => "! ErrorException the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
     "function f(x)\n    return x\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `function`\")",
     "begin\n    const A = 1\n    A\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `const`\")"]

@@ -113,6 +113,14 @@ static bool is_exception(int64_t kind) {
     }
 }
 
+// Whether the process got machine code while it runs (`NewCode.h`). New code must not end the program, so a limit of the language is an exception then, with the
+// type `ErrorException`. Julia has no exception there, and a `catch` can take it. So the run process also writes the reason to the error output.
+static bool has_new_code;
+
+static bool is_limit(int64_t kind) {
+    return kind == FAULT_NO_VALUE || kind == FAULT_LANGUAGE_LIMIT || kind == FAULT_NOT_YET || kind == FAULT_FLOAT_EXPONENT || kind == FAULT_NOT_FIXED;
+}
+
 static int32_t get_type(const void *object) { return *(const int32_t *)((const char *)object - HEADER_SIZE); }
 
 // The call of the last `MethodError`: the values that `make_exception` puts into its `args`, after the type `type` when it is not 0. The text of the reason is
@@ -911,6 +919,12 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     if (kind == FAULT_LANGUAGE_LIMIT && first) {
         snprintf(fault_text, sizeof fault_text, "the call of a value of the type %s would select its method by the types in a tuple, which is not in the language yet", get_type_name(table, first));
         first = 0;
+    }
+    if (has_new_code && machine->handler && is_limit(kind)) {
+        write_fault(table, kind, first, second);
+        fprintf(stderr, "giulia: a limit of the language, where Julia has no exception: %s\n", fault_text);
+        kind = FAULT_C_FUNCTION;
+        first = second = 0;
     }
     if (is_exception(kind)) {
         leave_throws(table, kind, NULL);

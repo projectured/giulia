@@ -24,6 +24,13 @@ This document says what `run_code` does, how a program gets it, and how it works
 - **A given value wins over a name of the program.** With `pi = 3`, the code `pi * 2` gives 6. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
 - **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.
 - **A variable of the code belongs to this one call.** The next `run_code` does not see it.
+- **A function is a value too.** The code can get a closure, call it, and give one back. The program and later code can call it at any time:
+
+  ```julia
+  damp = run_code(parse_code("x -> x * sqrt(2 * x)"))
+  damp(0.5)                                                  # 0.5
+  run_code(parse_code("sum(damp, 1:3)"), (; damp))           # damp(1) + damp(2) + damp(3)
+  ```
 
 **The exceptions** leave the program in work:
 
@@ -71,26 +78,28 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
 - A name of the language keeps its form, also when a file adds a method to it, as in `function Base.show(…)`. A symbol such as `:memcpy` keeps its form too.
-- A name in a text of the source, as in `"take_given_values()"`, gets no prefix. So the code writes `string(nameof(take_given_values))` in this place.
+- A name in a text of the source, as in `"add_waiting_code!()"`, gets no prefix. So the code writes `string(nameof(add_waiting_code!))` in this place.
 
 ## How it works
 
-1. `run_code` writes the `Code` as a text ([CodeWriter.gl](../../../parser/CodeWriter.gl)). Before it stands one variable for each given value that the code names, with the type of the value:
+1. `run_code` writes the `Code` as a text ([CodeWriter.gl](../../../parser/CodeWriter.gl)), which puts its value into the first place of a list:
 
    ```julia
-   given_values = take_given_values()
-   principal = given_values[2]::Float64
-   rate = given_values[3]::Float64
+   given_values[1] = nothing
    given_values[1] = (((principal) * (rate)) / (12))
    ```
 
 2. The compiler reads this text as the code of a request, as `giulia evaluate` does. So there is one way into the compiler, and new code means what finished code means.
+   Each given value that the code names is a variable of the request, with the type that the value has now. A closure has its own type too, so the compiler knows what a call of it gives.
+   The list `given_values` holds itself in its first place and then these values, so the machine code gets all its variables from this one list.
 3. The program keeps the machine code under the text, the names and the types. The same code with other numbers compiles nothing.
 4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
 
 - **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
 - **The numbers of functions and types** are those of the store that built the program. What the store did not have at the first new code gets a number of the process ([executable.md](../runtime/executable.md#the-own-store-of-a-program)).
-- **A type that no text can name,** such as that of a closure, gives its variable the type `Any`.
+- **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.
+- **A limit of the language is an exception** after the first new code, because new code must not end the program. An example is a call that gives no value, when only the run finds the function. The exception is an
+  `ErrorException`. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the limit to the error output.
 
 | File | What it does |
 | --- | --- |
@@ -104,8 +113,11 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition.
 - A variable of the code can have no type, as in `x::Int = 3`.
 - `y = println(x)` is an error, because the call gives no value. In Julia, `y` is `nothing`.
-- A given closure that gives no value ends the program when the code needs its value. This is a limit of the language and no exception
+- When only the run finds the called function, as in `list[1](3)`, and it gives no value, the code throws an `ErrorException`. In Julia, the value is `nothing`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
+- The last value in a closure with more than one statement needs `return`, as in the program itself.
+- A given value does not win over a function of the language in a call: with a value `show`, the code `show(1)` still calls the `show` of the language.
+- The code can call a function of [the library](../library/library.md) only when the store of the program has it.
 - Nothing stops new code that does not end.
 
 [RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia. It also checks the exceptions, an edit and a `collect` of the store beside the program, and the refusal of another compiler.

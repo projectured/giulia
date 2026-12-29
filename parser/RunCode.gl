@@ -1,9 +1,9 @@
 # `run_code` runs a `Code` in the process of the program, with some values that the program gives it. `NewCode.gl` makes its machine code.
 #
-# The compiler reads the text of the `Code` as the code of a request (`compiler/Request.gl`). Before it, the text gets a variable for each given value that the code names:
+# The compiler reads the text of the `Code` as the code of a request (`compiler/Request.gl`). Each given value that the code names is a variable of the request, as a variable of an instance is.
+# One more variable, `given_values`, has the list of all these values. Its first place is for the result:
 #
-#     given_values = take_given_values()
-#     rate = given_values[2]::Float64
+#     given_values[1] = nothing
 #     given_values[1] = (1000.0 * rate)
 #
 # When the code has the name `given_values` too, the variable gets a longer one.
@@ -11,7 +11,8 @@
 # A variable of a request wins over a name of the program. The type of a variable is that of its value now, so the machine code of a text holds for the values with the same types.
 
 const NEW_CODE = ScopedValue{Any}(nothing)      # the `NewCode` of this process, from its first new code to its end
-const GIVEN_VALUES = ScopedValue{Any}(nothing)  # the values whose types the run process gives
+const GIVEN_VALUES = ScopedValue{Any}(nothing)  # the list whose values and types the run process reads
+const GIVEN_TYPE_LIMIT = 2000                   # the most bytes of the name of the type of a variable
 
 # A name in new code that has no given value and no definition in the program.
 struct UndefVarError <: Exception
@@ -44,7 +45,8 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
         error(combine_texts(["new code has ", make_number_text(length(names)), " names and ", make_number_text(length(values)), " values"]))
     end
     used_names = Symbol[]
-    given = Any[nothing]
+    given = Any[]
+    push!(given, given)
     for index in 1:length(names)
         if has_code_name(code, names[index])
             push!(used_names, names[index])
@@ -63,14 +65,8 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
         add_given_code!(new_code, key, variable, used_names, types, text)
         number = find_number(new_code.known_codes, key)
     end
-    new_code.given = given
-    run_known_code(new_code, number)
+    run_known_code(new_code, number, given)
     return given[1]
-end
-
-# The values for the code that starts now. The code of each `run_code` calls this first.
-function take_given_values()::Vector{Any}
-    return get_new_code().given
 end
 
 # The compiler of this process. The first call opens the store of the program.
@@ -85,10 +81,9 @@ function get_new_code()::NewCode
         ccall((:keep_scoped_value, RUNTIME), Cvoid, ())
         return nothing
     end
-    # The code of these two must be in the file of the program, because no other code can wait for its first call before.
+    # The code of this function must be in the file of the program, because no other code can wait for its first call before.
     add_waiting_code!()
-    take_given_values()
-    faults = compile_given_code!(new_code, "", combine_texts([string(nameof(add_waiting_code!)), "()"]))
+    faults = compile_given_code!(new_code, "", String[], String[], combine_texts([string(nameof(add_waiting_code!)), "()"]))
     if length(faults.lines) > 0
         error(combine_texts(["new code can not run: ", faults.messages[1]]))
     end
@@ -110,7 +105,7 @@ function has_code_name(code::Any, name::Symbol)::Bool
     return false
 end
 
-# The number of the type of each value but the first one, which is the place of the result.
+# The number of the type of each value but the first one, which is the list itself.
 function list_given_types(given::Vector{Any})
     types = Int[]
     with(GIVEN_VALUES => given) do
@@ -132,24 +127,19 @@ function make_known_key(names::Vector{Symbol}, types::Vector{Int}, text::String)
     return combine_texts(parts)
 end
 
-# Compile a text with a variable for each given value. The process then has its machine code under `key`.
+# Compile a text with a variable for each given value, and one for their list. The process then has its machine code under `key`.
 function add_given_code!(new_code::NewCode, key::String, variable::String, names::Vector{Symbol}, types::Vector{Int}, text::String)
     if count_kept_texts!(new_code) > KEPT_TEXT_LIMIT
         forget_program!(new_code)
     end
-    writer = CodeWriter(UInt8[], make_names())
-    add_code_text!(writer, combine_texts([variable, " = ", string(nameof(take_given_values)), "()\n"]))
+    variables = [variable]
+    type_names = ["Vector{Any}"]
     start_reading_program!(new_code)
     is_done = false
     try
         for index in 1:length(names)
-            write_code_name!(writer, names[index])
-            add_code_text!(writer, combine_texts([" = ", variable, "[", make_number_text(index + 1), "]"]))
-            type = find_written_type!(new_code, types[index])
-            if type != ""
-                add_code_text!(writer, combine_texts(["::", type]))
-            end
-            add_code_text!(writer, "\n")
+            push!(variables, string(names[index]))
+            push!(type_names, find_type_name!(new_code, types[index]))
         end
         is_done = true
     finally
@@ -158,14 +148,13 @@ function add_given_code!(new_code::NewCode, key::String, variable::String, names
         end
         end_reading_program!(new_code)
     end
-    add_code_text!(writer, text)
-    text = make_text(writer.bytes)
-    faults = compile_given_code!(new_code, key, text)
-    # The value of a call that gives no value, such as `println(1)`, is `nothing`, and the first given place has this value already.
+    text = combine_texts([variable, "[1] = nothing\n", text])
+    faults = compile_given_code!(new_code, key, variables, type_names, text)
+    # The value of a call that gives no value, such as `println(1)`, is `nothing`, which the first place has already.
     kept_text = drop_empty_values(text, variable, faults)
     while kept_text != text
         text = kept_text
-        faults = compile_given_code!(new_code, key, text)
+        faults = compile_given_code!(new_code, key, variables, type_names, text)
         kept_text = drop_empty_values(text, variable, faults)
     end
     if length(faults.lines) > 0
@@ -174,11 +163,11 @@ function add_given_code!(new_code::NewCode, key::String, variable::String, names
     return
 end
 
-function compile_given_code!(new_code::NewCode, key::String, text::String)::NewCodeFaults
+function compile_given_code!(new_code::NewCode, key::String, variables::Vector{String}, types::Vector{String}, text::String)::NewCodeFaults
     start_reading_program!(new_code)
     is_done = false
     try
-        faults = add_new_code!(new_code, key, text)
+        faults = add_new_code!(new_code, key, variables, types, text)
         is_done = true
         return faults
     finally
@@ -226,14 +215,18 @@ function has_text_in(text::String, part::String)
     return false
 end
 
-# The text of the type with a number in the process, or "" when no text can name it. Then the variable has the type `Any`.
-function find_written_type!(new_code::NewCode, number::Int)::String
+# The name that the compiler has for the type with a number in the process. The type of a closure that new code made has the text of this code in its name, also of each closure that it uses. So
+# a long name is not used, and the variable then has the type `Any`.
+function find_type_name!(new_code::NewCode, number::Int)::String
     type = find_process_type!(new_code, number)
-    names = new_code.bound.program.names
-    if type == 0 || has_text_in(get_text(names, type), CLOSURE_TYPE_START)
-        return ""
+    if type == 0
+        return "Any"
     end
-    return get_printed_name(names, type)
+    name = get_text(new_code.bound.program.names, type)
+    if ncodeunits(name) > GIVEN_TYPE_LIMIT
+        return "Any"
+    end
+    return name
 end
 
 const UNKNOWN_VALUE_START = "there is no variable or constant "
@@ -282,7 +275,13 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
     if head == "toplevel" || head == "block"
         for index in 1:(count - 1)
             refuse_new_definition(code.args[index])
-            write_code_form!(writer, code.args[index])
+            if is_only_value(code.args[index])
+                # The language allows no value that nothing uses.
+                add_code_text!(writer, combine_texts([variable, "_", make_number_text(length(writer.bytes)), " = "]))
+                write_code_value!(writer, code.args[index])
+            else
+                write_code_form!(writer, code.args[index])
+            end
             add_code_text!(writer, "\n")
         end
         if count > 0
@@ -354,6 +353,28 @@ function choose_part(is_first::Bool, first::Any, second::Any)::Any
         return first
     end
     return second
+end
+
+# Whether a statement can only give a value, such as a name or `x + 1`. A call of a function with a name can be a statement.
+function is_only_value(code::Any)
+    if !(code isa Code)
+        return true
+    end
+    head = string(code.head)
+    if head == "call"
+        name = code.args[1]
+        if name isa Symbol
+            byte = get_byte(string(name), 1)
+            return !(byte == 95 || byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122 || byte >= 128)
+        end
+        return false
+    end
+    for name in ["block", "toplevel", "if", "for", "while", "try", "&&", "||", "=", "macrocall", "return", "break", "continue"]
+        if head == name
+            return false
+        end
+    end
+    return true
 end
 
 # Whether the code behind a statement does not run.
