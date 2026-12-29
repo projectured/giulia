@@ -5590,7 +5590,8 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
             # The code makes the value in place, as `new` does, and converts each value that is not of the type of its field.
             made = find_function_name(program, get_inner_slot(program.names, method))
             lost = find_lost_name(program, method, made)
-            if lost != 0
+            # A field with a type that is not in the language takes each value and gives no type, so the definition of the struct is then the obstacle.
+            if lost != 0 && is_layout_valid(get_layout!(checker, get_type_name(program.names, made)))
                 add_check_error!(checker, node, describe_lost_name(program.names, made, lost))
                 return 0
             end
