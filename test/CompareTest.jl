@@ -291,10 +291,9 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             """) do ask
             list_slots(command...) = [found[1] for found in eachmatch(r"\"slot\": \"([^\"]*)\"", ask(command...))]
             list_reached(name) = list_slots("list", "main", "--reached-by", name)
-            all_slots = list_slots("list", "main", "--in", "main.gl")
-            # The call has one text, so each of its definitions comes with the others, with the macro and with what the text names.
-            crate = filter(slot -> contains(slot, "keep") || slot in ("FULL", "Crate", "HALF"), all_slots)
-            @test length(crate) == 5 && list_reached("Crate") == list_reached("HALF") == crate && list_reached("start_crate") == [crate; "start_crate(Crate)"]
+            # The call has one text and one line in the list, so each of its definitions brings the call, with the macro and with what the text names.
+            crate = filter(slot -> contains(slot, "keep") || slot == "FULL", list_slots("list", "main", "--in", "main.gl"))
+            @test length(crate) == 3 && list_reached("Crate") == list_reached("HALF") == crate && list_reached("start_crate") == [crate; "start_crate(Crate)"]
             # The code of the constant gives a function to `apply`, which can call each of its methods.
             @test list_reached("SIZE") == ["measure(Int)", "measure(Bool)", "apply(Any, Any)", "SIZE"] && list_reached("start_constant") == [list_reached("SIZE"); "start_constant()"]
             ask("branch", "agent-a", "main"), ask("set", "agent-a"; input = "function measure(x::Bool)\n    return 2\nend\nconst FULL = 200")
