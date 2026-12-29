@@ -803,6 +803,21 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
   `%placed` around the value. A later one knew only `Any`, chose the call whose method the run selects, and left `%placed` in the tree. Now each owner of a place asks for the type of its value with `find_child_type!` in [PlacedValue.gl](../../compiler/PlacedValue.gl), which first takes the
   call of an earlier check away. `ConvertPlaceTest` compares ten forms with stock Julia, with a number and with a tuple, and with and without own methods of `push!`, `setindex!` and `setproperty!`.
 
+### Two faults that the comparisons of a night found
+
+**A struct with a field of a wrong type stopped the edit or its tests** (faults 286 and 287, one cause). A correct struct can have a field of a type with an error, because the field needs only the name of the type. The description of this type
+named the limit of its type parameter and the types above it, and the error can be one of these names:
+
+| The wrong type, with a field `a::T` in a correct struct | What the server in the language said |
+|---|---|
+| `abstract type T{P<:B} end` without a type `B` (287) | "the machine code of type B: the machine code has no function", for each test that needs the struct |
+| `abstract type T{P<:Val{:f}} end` (286) | "the index 1 is outside, the number of elements is 0", and no edit went into the store: `Val{:f}` has no layout, so its text is empty |
+| `abstract type T <: Parent{B} end`, and the same with `Val{:f}` | the same two messages, for the type above |
+
+Now the description of a type with an error names only what has a description (`has_description` in [Description.gl](../../compiler/Description.gl)): another limit is `Any` there, and another type above is not in the list. Only a description that stopped the server before is different now. The description
+of a type without an error stays the same, byte by byte, for 30 types of all forms. A store that had the description of a struct once answers this question again after each edit, also when no definition names the struct any more. So one store kept fault 286 after its definitions were
+deleted, and a new store with the same text did not have it. `TypeParameterServerTest` has 15 wrong types in one program and an edit that makes a used limit wrong, in both servers.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.

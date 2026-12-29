@@ -757,7 +757,8 @@ end
 # Whether the answer about a function has a warning: a call that can stop the run.
 function has_warning(program::Program, question::Question)
     text = get_answer_text!(program, question.answer)
-    return text != "" && length(read_function_answer(program, text).warning_nodes) > 0
+    warnings = read_function_warnings(text)
+    return length(warnings.nodes) > 0
 end
 
 # ---------------------------------------------------------------------------------------------------------------------------- programs

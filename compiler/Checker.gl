@@ -537,6 +537,44 @@ function read_name_fields!(reader::TextReader, program::Program, names::Vector{I
     end
 end
 
+# The warnings in an answer about a function: the numbers of the nodes, and a message for each one.
+struct FunctionWarnings
+    is_valid::Bool                           # the answer has a result type, as `is_function_valid` says
+    nodes::Vector{Int}
+    messages::Vector{String}
+end
+
+# Read the warnings and no other field. The code of a function can be long, and each edit reads the warnings of the whole program again, so the other fields make no
+# text of their own.
+function read_function_warnings(text::String)
+    if text == ""
+        return FunctionWarnings(false, Int[], String[])
+    end
+    reader = TextReader(text, 1)
+    first = skip_field!(reader)              # the result type
+    warnings = FunctionWarnings(first < reader.place, Int[], String[])
+    skip_fields!(reader, 2)                  # the errors
+    skip_field!(reader)                      # the obstacle
+    skip_fields!(reader, 1)                  # the called slots
+    skip_fields!(reader, 1)                  # the slots of values
+    skip_field!(reader)                      # the three parts of the code
+    skip_field!(reader)
+    skip_field!(reader)
+    skip_fields!(reader, 1)                  # the callers
+    skip_fields!(reader, 1)                  # the helpers
+    skip_fields!(reader, 2)                  # the uses of fields
+    read_errors!(reader, warnings.nodes, warnings.messages)
+    return warnings
+end
+
+# Move the reader after a list: a field with the count of its entries, and `size` fields for each entry.
+function skip_fields!(reader::TextReader, size::Int)
+    count = size * read_number_field!(reader)
+    for index in 1:count
+        skip_field!(reader)
+    end
+end
+
 # The answer in a text. The text is empty for a slot without a tree, such as the exact code of a method for a type with too many types inside each other. A function with an error
 # in another call names such a slot all the same, so each walk from a function to those that it calls can come to one. Its answer has no result type and no calls.
 function read_function_answer(program::Program, text::String)

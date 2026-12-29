@@ -812,6 +812,44 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "the list of warnings has the line in the newest text of each function" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b::Shape)
+                return 1
+            end
+            function combine(a::Shape, b::Box)
+                return 2
+            end
+            function combine_all(a::Shape, b::Shape)
+                return combine(a, b)
+            end
+            """
+        find_warnings(answer) = [(found[1], parse(Int, found[2]), found[3]) for found in
+                                 eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": (\d+), \"message\": \"the call (\w+)", answer)]
+        mktempdir() do folder
+            # One process keeps the program from edit to edit, so it can keep the lines of a text too.
+            with_new_server(folder) do send
+                _, answer = send("set", "main"; input = program)
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 2, "combine")]
+                _, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 2, "combine")]
+                _, answer = send("set", "main"; input = "function combine_all(a::Shape, b::Shape)\n    count = 1\n    return count + combine(a, b)\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "combine")]
+                number = match(r"^\{\"program\": (\d+)", answer)[1]
+                code, _ = send("rename", "main", "--from", number, "combine", "join_shapes")
+                @test code == 0
+                _, answer = send("set", "main"; input = "function other()\n    return 2\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "join_shapes")]
+                _, answer = send("set", "main"; input = "# Join two shapes.\nfunction combine_all(a::Shape, b::Shape)\n    return join_shapes(a, b)\nend\n")
+                @test find_warnings(answer) == [("combine_all(Shape, Shape)", 3, "join_shapes")]
+            end
+        end
+    end
+
     @testset "an edit of an abstract type changes the order of two methods" begin
         # No value fits both methods of `combine` until each `Shape` is a `Solid`. The names of the types say so before the edit, and the edit changes no method.
         program = """
