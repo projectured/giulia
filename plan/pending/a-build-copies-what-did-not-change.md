@@ -128,7 +128,24 @@ Each step lands alone, after its own word of the owner, and step 1 does not land
     | removes the last call of a function that stays | 0 % | 0.3 % |
 
     106 of the 184 edits with a renamed or deleted function are in one commit of ProjecturEd. The script sees only names. It does not see a new open call, a new type of a result, or which function is the reason of another one.
-  - **Open: the 100 edits in the whole editor, and the time of the question.**
+  - **Done: 100 edits in the whole editor**, 20 of each kind, each in one function that a script chose with a fixed seed, and a longer function more often. After each edit the server searched the 124,480 entries of the list again, and a script
+    compared the result with the rule of [section 3.2](#32-when-the-list-of-the-functions-stays).
+
+    | The edit | The list stays | The list only grows | A new search |
+    | --- | --- | --- | --- |
+    | another text or number | 20 | 0 | 0 |
+    | a new function and a call of it | 0 | 20 | 0 |
+    | one more call, with the arguments of the function | 16 | 1 | 3 |
+    | a call less | 13 | 0 | 7 |
+    | a call replaced by one of a random function | 5 | 0 | 15 |
+    | **all** | **54** | **21** | **25** |
+
+    **The rule was right each time:** in all 75 edits without a new search, the list of the rule and that of the complete search had the same entries. 45 more edits of a random call had an error, and the server refused them.
+  - **The causes of the 25 new searches:** the edit removed the only reason of an entry (10), it added a new open call (9), or both (6). In 24 of them the new list differs by one to eight entries, and no type is new or gone. In the last one, 997 entries differ.
+    In only 1 of the 16 edits that removed a reason, the entry stayed in the list, because another function names it too. So a second reason for each entry would save almost no search.
+  - **With the shares of the real edits:** about 55 % of the edits of ProjecturEd and about 80 % of those of the compiler and the server keep or only extend the list. This is calculated: each edit with a new constructor or a renamed function counts as a new search. A replaced call
+    of a real edit is less harsh than one of a random function, so these shares are more likely too low.
+  - **Open: the time of the question.**
 - [ ] **Step 2: the table of the kept builds, the new order, and the texts and names that stay.** *Done when* a build after another body needs at most 5.7 s in the measure of section 2.
 - [ ] **Step 3: the list that stays or grows.** *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
