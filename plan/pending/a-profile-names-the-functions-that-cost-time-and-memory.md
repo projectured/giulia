@@ -420,7 +420,12 @@ The server writes the new codes into the store only when all of them are ready. 
 | methods that the file leaves out | 6,465 |
 | others | 425 |
 
-**Not known:** which part of the server takes the 8 GB. The texts for LLVM of these codes have 446 MB, so they are not all of it. A memory profile of the server for this request can say it (section 14).
+**The memory, from the code and from the peaks of the jobs.** Nobody measured the parts:
+
+- **About 4 GB are there without a compile.** A job that added three functions to this program and built it, with one function to compile, had a peak of 4.4 GB.
+- **Each text for LLVM is in memory three times,** 446 MB for all codes each time. `get_answer_text!` keeps the answer until the end of the request. `make_code_text!` makes a copy without the list of the slots, and then the text with the
+  numbers of the slots. The list of the works keeps the last one until all codes are ready.
+- **The rest is open.** Each copy of the server that runs LLVM starts with the pages of the request, and a page that it writes becomes its own. A memory profile of the server (section 14) shows the values, and not these pages.
 
 **Proposal 1, first: the program file gives the list itself.** `giulia build … --profile` puts the whole run process into the file, as section 5.4 says. A signal then lets the running program write its living values into a
 folder, from a copy of its process, and `giulia profile <folder>` gives the names. The code of the file stays as it is, so the question compiles nothing. It also works in the window of a person. The same file gives the profiles of the time and
@@ -428,7 +433,7 @@ of the memory. **Cost:** the file is larger, and the list needs a build with the
 
 **Proposal 2, after it: an instance takes the code that is there.** Three parts, each one is useful alone:
 
-- **The codes go into the store in parts,** so a request that is stopped keeps its work, and the texts of a part can go away before the next one.
+- **The codes go into the store in parts,** so a request that is stopped keeps its work. The texts of a part can go away before the next one, which saves about 1 GB here. The 4 GB of the program stay.
 - **An instance takes the code for each x86-64 processor** when the store has no code for this processor. For this program that is two thirds of the codes. **Cost:** such code can be slower. So a profile of the time keeps the code for this processor.
 - **An instance takes the direct calls of a file,** because no test reads its selections. Then about 6,900 codes are left, and those that they reach. This changes decision 161, which gives an instance the code of the tests
   because it takes a new program while it runs. So it first needs a proof with updates of an instance.
