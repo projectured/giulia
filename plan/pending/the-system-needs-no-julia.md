@@ -1073,6 +1073,13 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - **With ten tests, on the same two cores:** all tests again need 0.56 s. A fault in `get_outcome_name`, which all ten reach, needs 0.51 s with ten runs, and the same meaning with other code needs 0.43 s. One edit back to a program
     from before needed 2.5 s without a run, and the three next ones 45 to 51 ms. Its cause is open.
   - `giulia explain` shows the last calls of a test that does not pass with their values, so a test needs no print of its own to show the wrong answer.
+  - **The easy form works:** `find_wrong_test` is in [ProgramRun.gl](../../test/ProgramRun.gl), and the kind `programs` of `comparison/` ([ProgramsComparison.jl](../../comparison/ProgramsComparison.jl)) reads the same texts and runs their
+    tests in stock Julia. It finds a planted wrong ending.
+  - **[ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two branches, and it is over the limit of a test file.** Instructions of the server, one run each: the check of the whole server alone 110 G, with the 14 tests of
+    `server-tests` and their machine code 531 G, with both branches 1,044 G. Two branches that start empty share no code, because equal functions have other numbers. So both start with a branch that has the server: 550 G. The whole
+    file is at 131 % of the limit of 429 G. Without copies of functions (`copy limit=0`), one branch needs 469 G, but one test counts the compiled functions and fails.
+  - A test runs about 2,000 of the 5,783 functions that its edit compiles. [A test makes only the machine code that it calls](a-test-makes-only-the-machine-code-that-it-calls.md) would save this, and the owner stopped that plan on 2026-12-26.
+    So the limit of this file is a question to the owner before the land.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
   D do not need them. The tasks for agents get the server in Giulia. The random comparison `servers` goes away. The nine others that use this server (`proof`, `programs`, `agents`, `collect`, `tasks`, `store`, `forms`, `field-renames` and `exchange`) use the server in Giulia.
