@@ -167,6 +167,7 @@ test/KeeperTest.gl
 test/ProgramRunTest.gl
 test/LanguageServerTest.gl
 test/CollectTest.gl
+test/CollectBesideRunTest.gl
 test/InstanceCollectTest.gl
 test/TestInputTest.gl
 test/TestFolderTest.gl
