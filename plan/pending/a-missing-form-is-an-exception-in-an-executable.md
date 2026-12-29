@@ -116,7 +116,11 @@ the language gets a function for the converter: `stop_at_missing_form(text)`.
 7. [ ] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
    and all test files come with the land.
    - **The size:** the run process of an executable has 333,032 bytes, and 332,696 before.
-   - **The near files:** 20 files passed at a9d952d6e (6,377 checks). `GeneralCodeTest` used 93 % of its limit with the testset of fault 321, so this testset is now in `ComputedTypeTest`.
+   - **The near files:** 20 files passed at a9d952d6e (6,377 checks). `ComputedTypeTest`, `GeneralCodeTest` and `NamesTest` passed at 611bff3f4.
+   - **The testset of fault 321** is in `ComputedTypeTest`, where it costs less than 1 % of the limit. It moved there because one run of `GeneralCodeTest` used 93 % of its limit. The testset was not the cause: this file uses 73 to 93 % in different runs, on
+     each branch.
+   - **The comparisons** at 611bff3f4 show no difference: 8 rounds of `executables`, 8 rounds of `executable-tasks` and 3 rounds of `language`.
+   - **One find in the tests:** `TypeParameterFormTest` took the constant `NAME_VALUES_PLACE` as the number of a name. With the two new names, this number has no call in the test, and the test failed. It now leaves out each constant that ends in `_PLACE`.
 8. [ ] **The bodies of the converter.**
    - [x] The function `stop_at_missing_form(text)` of the language, with its test and its documents. It takes one `String`, gives no value, and writes the same call of the run process as a missing form (`FAULT_NOT_YET`). So it needs no change of the run process.
    - [ ] The converter calls it in place of `error(text)` in `StoppingMethod.jl` and in the support function `stop_call` of projectured-julia. The sessions of the converter do this when the branch is on `main`.

@@ -1166,7 +1166,9 @@ end
 
     kinds, called = Set{Int}(), Set{Int}()
     foreach(definition -> collect_forms!(kinds, called, definition.tree), CompilerInJulia.read_definitions(uses, CompilerInJulia.make_names()).definitions)
-    list_missing(start, found) = [name for name in names(CompilerInJulia; all = true) if startswith(string(name), start) && getfield(CompilerInJulia, name) ∉ found]
+    # A constant such as `NAME_VALUES_PLACE` is a place in the table of the run process, and no name.
+    is_place(name) = endswith(string(name), "_PLACE")
+    list_missing(start, found) = [name for name in names(CompilerInJulia; all = true) if startswith(string(name), start) && !is_place(name) && getfield(CompilerInJulia, name) ∉ found]
     @test list_missing("NODE_", kinds) == KINDS_WITHOUT_BODY
     functions = CompilerInJulia.FIRST_FUNCTION:CompilerInJulia.LAST_FUNCTION
     # A call of C and an `invoke` are kinds of nodes.
