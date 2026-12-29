@@ -41,7 +41,7 @@ function parse_text_statement!(maker::WrittenMaker, parser::Parser)::Node
     end
     is_described = parser.place != place
     is_macro = is_keyword(get_token(parser), NAME_MACRO)
-    is_definition = is_macro || is_definition_start(parser) || is_short_method_start(parser, parser.place + count_mark_tokens(parser))
+    is_definition = is_macro || is_definition_start(parser) || is_definition_call_start(parser) || is_short_method_start(parser, parser.place + count_mark_tokens(parser))
     parser.is_in_code = !is_macro && !is_struct_start(parser)
     parser.place = place
     if is_described && !is_definition
@@ -71,6 +71,13 @@ end
 function is_struct_start(parser::Parser)
     token = get_token(parser)
     return is_keyword(token, NAME_STRUCT) || token.kind == TOKEN_NAME && token.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT)
+end
+
+# Whether a definition with the form of a call starts here: `maintains(List, list -> condition)`, `precompile(peek, (Int,))` or `keeps(area, Algorithm)`.
+function is_definition_call_start(parser::Parser)
+    token = get_token(parser)
+    return token.kind == TOKEN_NAME && (token.name == NAME_MAINTAINS || token.name == NAME_PRECOMPILE || token.name == NAME_KEEPS) &&
+           is_sign(parser.tokens[parser.place + 1], NAME_LEFT_PARENTHESIS)
 end
 
 # The codes of the lines of a text. A line with a `;` is a `:toplevel` with its statements, also when it has none.
@@ -120,12 +127,21 @@ end
 # The first place at a place or after it with a byte that is no space, no `)` and not in a comment. Behind the last byte of a value, it is the place of the sign that follows the value, also
 # when the value stands in parentheses.
 function find_sign_place(text::String, first::Int)
+    place = find_code_after(text, first)
+    while peek_byte(text, place) == 41
+        place = find_code_after(text, place + 1)
+    end
+    return place
+end
+
+# The first place at a place or after it with a byte that is no space and not in a comment.
+function find_code_after(text::String, first::Int)
     place = first
     while true
         byte = peek_byte(text, place)
         if byte == 35
             place = find_comment_end(text, place) + 1
-        elseif is_space(byte) || byte == 41
+        elseif is_space(byte)
             place = place + 1
         else
             return place
@@ -249,7 +265,7 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return make_chain_code(maker, node)
     elseif is_plain_literal(maker, node)
         code = make_literal_code(maker, node)
-        if find_quote_sign(get_code_text(maker), node) != 0
+        if find_quote_sign(maker.reader, node) != 0
             return make_code("quote", Any[code])
         end
         return code
@@ -261,8 +277,29 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return make_update_code(maker, node)
     elseif kind == NODE_BREAK
         return make_code("break", Any[])
+    elseif is_maintained_condition(node)
+        return make_maintained_code(maker, node)
+    elseif is_precompile_line(node)
+        types = Node[]
+        for argument in node.children[1].children
+            push!(types, argument.children[1])
+        end
+        return make_code("call", Any[Symbol("precompile"), make_code(maker, types[1]), make_code("tuple", make_codes(maker, get_last_nodes(types, 2)))])
+    elseif kind == NODE_FUNCTION_NAME && has_function_set(node)
+        return make_code("call", add_codes!(Any[Symbol("keeps"), make_name_code(maker, node.name)], maker, node.children[1].children))
     end
     return make_node_code(maker, node)
+end
+
+# `maintains(List, list -> condition)`. The tree of the compiler is that of a method with the argument `list::List`, so the closure gets its own tree again.
+function make_maintained_code(maker::WrittenMaker, node::Node)
+    argument = node.children[1].children[1]
+    type = argument.children[1]
+    block = node.children[3]
+    name = Node(NODE_NAME, argument.name, Node[], argument.last + 1 - ncodeunits(get_text(maker.names, argument.name)), argument.last, argument.line, 0, 0, 0)
+    arguments = Node(NODE_LIST, 0, [name], name.first, name.last, name.line, 0, 0, 0)
+    closure = Node(NODE_CLOSURE, 0, [arguments, node.children[2], block], name.first, block.last, name.line, 0, 0, 0)
+    return make_code("call", Any[Symbol("maintains"), make_code(maker, type), make_code(maker, closure)])
 end
 
 # Only one use of a value in a short form has the value, and the code has this one.
@@ -307,14 +344,13 @@ function make_literal_code(maker::WrittenMaker, node::Node)::Any
 end
 
 # The place of the `:` of a literal in a quote, such as `:(1)`, or 0. The parser gives the literal without the quote.
-function find_quote_sign(text::String, node::Node)
-    place = node.first - 1
+function find_quote_sign(reader::NoteReader, node::Node)
+    text = reader.text
+    place = find_code_before(reader, node.first)
     count = 0
-    while place > 0 && (get_byte(text, place) == 40 || is_space(get_byte(text, place)))
-        if get_byte(text, place) == 40
-            count = count + 1
-        end
-        place = place - 1
+    while place > 0 && get_byte(text, place) == 40
+        count = count + 1
+        place = find_code_before(reader, place)
     end
     if place == 0 || count == 0 || get_byte(text, place) != 58 || get_byte(text, place + 1) != 40
         return 0
@@ -322,14 +358,34 @@ function find_quote_sign(text::String, node::Node)
     # In `:((1), 2)`, the parentheses have more than the literal.
     last = node.last
     while count > 0
-        last = last + 1
-        while is_space(peek_byte(text, last))
-            last = last + 1
-        end
+        last = find_code_after(text, last + 1)
         if peek_byte(text, last) != 41
             return 0
         end
         count = count - 1
+    end
+    return place
+end
+
+# The last place before a place with a byte that is no space and not in a comment, or 0.
+function find_code_before(reader::NoteReader, first::Int)
+    place = find_letter_before(reader.text, first)
+    for index in length(reader.comments):-1:1
+        comment = reader.comments[index]
+        if comment.last < place
+            return place
+        elseif comment.first <= place
+            place = find_letter_before(reader.text, comment.first)
+        end
+    end
+    return place
+end
+
+# The last place before a place with a byte that is no space, or 0.
+function find_letter_before(text::String, first::Int)
+    place = first - 1
+    while place > 0 && is_space(get_byte(text, place))
+        place = place - 1
     end
     return place
 end
@@ -340,7 +396,7 @@ function make_range_code(maker::WrittenMaker, node::Node)
     values = Any[Symbol(":"), make_code(maker, node.children[1])]
     for index in 2:length(node.children)
         value = node.children[index]
-        if is_plain_literal(maker, value) && find_quote_sign(text, value) == find_sign_place(text, node.children[index - 1].last + 1)
+        if is_plain_literal(maker, value) && find_quote_sign(maker.reader, value) == find_sign_place(text, node.children[index - 1].last + 1)
             push!(values, make_literal_code(maker, value))
         else
             push!(values, make_code(maker, value))
@@ -387,10 +443,10 @@ function is_long_operation(maker::WrittenMaker, node::Node)
     return has_sign_behind(maker, node.children[1].last, sign)
 end
 
-# The values of `a + b + c`. The operation `a + b` starts at the same place as the whole one, but not in `(a + b) + c`.
+# The values of `a + b + c`. The operation `a + b` starts at the same place as the whole one, but not in `(a + b) + c`. In `@inbounds(a + b) + c`, it has a mark of its own.
 function add_operand_codes!(values::Vector{Any}, maker::WrittenMaker, node::Node)
     first = node.children[1]
-    if first.first == node.first && first.name == node.name && is_long_operation(maker, first)
+    if first.first == node.first && first.name == node.name && is_long_operation(maker, first) && !is_marked(maker, first)
         add_operand_codes!(values, maker, first)
     else
         push!(values, make_code(maker, first))
@@ -557,10 +613,10 @@ function get_keywords(arguments::Node)
     return keywords
 end
 
-# The arguments before an `->`. As in Julia, one argument without a `,` behind it is no tuple, and `(x; size = 2)` has the form of a block with two statements.
+# The arguments before an `->`. As in Julia, one argument without a `,` behind it is no tuple, and `(x; size = 2)` has the form of a block with two statements, also with a `,` before the `;`.
 function make_arrow_arguments(maker::WrittenMaker, arguments::Node)::Any
     keywords = get_keywords(arguments)
-    if length(arguments.children) != length(keywords) + 1 || length(keywords) > 1 || has_sign_behind(maker, arguments.children[1].last, 44)
+    if length(arguments.children) != length(keywords) + 1 || length(keywords) > 1 || length(keywords) == 0 && has_sign_behind(maker, arguments.children[1].last, 44)
         return make_argument_tuple(maker, arguments)
     end
     argument = make_code(maker, arguments.children[1])
