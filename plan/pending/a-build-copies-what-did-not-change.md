@@ -165,8 +165,16 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **The code is written** ([KeptBuild.gl](../../server/KeptBuild.gl), decision 315). A row of the whole editor has 16.3 MB: 13.4 MB of names, 0.2 MB of conditions and 2.7 MB for the entries.
   - **The proof of the comparison itself:** five rules of the code were broken on purpose, one at a time, and the comparison `build-texts` must show a difference for each one. The first form of the comparison found three of them. It had no merge that brings a second definition of a name, and the
     condition of its struct was so short that the compiler copied it into its callers, which changes their code.
+    The second form had the branches of the merge in the wrong order, so it merged into the branch that no build took next.
+  - **Rough numbers, on a computer with much other work (load 19):** a build after another body needs 8.9 s in the median of 4 builds, before the step 13.2 s. The names and the texts need 0.7 s in place of 4.1 s.
   - **Found in the whole editor:** a `set` without the name of a group puts a new function into a new group. The first rule took this group for a definition that can change other texts, so the build made all texts again. A group does not count now.
 - [ ] **Step 3: the list that stays or grows.** Started on 2026-12-29 with the word of the owner, on the branch `build-copies-parts`. *Done when* a build after another body, and one after a new function, need at most 2 s, and a build with a new search is at most 2 % slower than after step 2.
+  - **The code is written** ([KeptSlots.gl](../../server/KeptSlots.gl), decision 315, which covers steps 2 and 3 now). The search notes the reason of each entry in the maps that it had already, so it has no new list.
+  - **The rule of step 1 had a small hole:** it took a type as known when the list had only an open form of it, such as `Vector{<:Item}` in the braces of another type. The code asks the functions of the search itself what a changed code needs, and compares this with the lists.
+  - **More careful than step 1:** a new method of an old function, a deleted definition, a new name and each change of a struct or a constant lead to a new search. Step 1 changed only bodies and added functions, so its numbers stay.
+  - **Two lists never stay,** because their size depends on more than the reasons: a build that left out the function for the text of a value, and one in which `ended Any` came after other slots `ended …`.
+  - **A fault of step 2, found while step 3 was written:** a row of a kept build named only the compiler. The rules for the texts and for the list are code of the server, so a new server with the same compiler would have taken the parts of an old row. A row names the program of the server now.
+  - **The functions for the texts of values** lie in the order of the numbers of their types in the file. Before, they had the order of the search.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
 **What each of the steps 2 to 4 must show:**
