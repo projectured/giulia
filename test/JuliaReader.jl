@@ -139,11 +139,11 @@ function write_long_loop(heads, block)
     return foldr((head, inner) -> Expr(:for, head, Meta.isexpr(inner, :for) ? Expr(:block, inner) : inner), heads; init = inner_block)
 end
 
-"Whether a statement of a loop comes from a macro, which can make a `break`."
+"Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none."
 function has_made_statement(node)
     node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote)) && !is_short_method(node) || return false
-    is_made(part) = Meta.isexpr(part, VALUE_HEAD) || is_macro_call(part)
-    return node.head === :block && any(is_made, node.args) || node.head in (:&&, :||) && is_macro_call(node.args[2]) || any(has_made_statement, node.args)
+    ends_with_macro(part) = is_macro_call(part) || Meta.isexpr(part, (:&&, :||)) && ends_with_macro(part.args[2])
+    return node.head === :block && any(part -> Meta.isexpr(part, VALUE_HEAD) || ends_with_macro(part), node.args) || any(has_made_statement, node.args)
 end
 
 function count_breaks(node, count)
@@ -842,8 +842,9 @@ function describe_code_part(part)
     return describe_code_statement(part)
 end
 
-"Whether the last part of a guard such as `a && b || c` does something, so that the guard is a statement."
+"Whether the last part of a guard such as `a && b || c` does something, so that the guard is a statement. A number such as `0x1f` is the call `UInt8(31)` in the language."
 function ends_with_action(value)
+    value isa Unsigned && return true
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
     return Meta.isexpr(value, (:(=), :return, :break, :continue, :do)) || is_async(value) || is_macro_call(value)
@@ -998,9 +999,11 @@ function describe_value(value)
             return join_parts(describe_type(args[1]), describe_value(args[3]))
         end
         family === :NamedTuple && return describe_computed_names(args)
-        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
+        # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
+        value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
+        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-        return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
+        return describe_call(describe_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]))
         return describe_call("call", args; has_keywords = true)

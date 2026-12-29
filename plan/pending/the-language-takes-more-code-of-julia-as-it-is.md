@@ -200,7 +200,8 @@ end
 **This is fault 202** (the coordinator gave the number on 2026-12-27). It has a small effect, and `main` has it too. It is not repaired.
 
 **Fault 207: an instance without a backup can end by itself at the next request,** after a request that ended by its time limit. The test "a run that ends in the middle of a copy leaves no constant that the next run can change" of
-`test/ComputedConstantServerTest.jl` found it in 1 of 8 rounds, in a program without constants. The cause is not proved, and no small example repeats it each time. I did not run these rounds on `main`. It is not repaired.
+`test/ComputedConstantServerTest.jl` found it in 1 of 8 rounds, in a program without constants. The cause is not proved, and no small example repeats it each time. I did not run these rounds on `main`. The mark of the time limit repairs it
+([decision 291](../../documentation/design/architecture-decisions.md#291-the-time-limit-of-a-run-ends-it-at-a-check)): on 2026-12-29, 48 of 48 such requests went over their limit, and no instance ended. The test now also reads the values of the instance after the limit.
 
 **The check of rule 4 holds in each program:** each edit compiled only functions with another machine code and ran only tests whose record had a change. For 2,663 tests, the comparison can not decide if the record had one.
 
@@ -867,6 +868,77 @@ of the chance had the fault. The server in the language starts with the slot of 
 
 The number of `AbstractArray` is now -3, which no slot can have ([Runtime.h](../../runtime/Runtime.h), [Description.gl](../../compiler/Description.gl)). `Type` and `Val` have -1 and -2. `TypeQuestionServerTest` gives the first number to each type of a program, one after the other.
 
+### A call behind code that never comes back had a place in an old list
+
+**An edit stopped with "a fault in the server: the index 2 is outside, the number of elements is 1"** (fault 296), in both servers. It needs a closure with a call that never comes back, and behind it another call or closure:
+
+```julia
+function start(plan::Plan)
+    return run() do
+        before = copy_it(plan)
+        return build(plan, 1)
+    end
+end
+```
+
+`copy_it(plan)` has an exact code that stops, because no `copy_inner` takes a `Plan`. The first check of `start` does not know this, and gives `build(plan, 1)` the place 2 in the list of the calls of the closure. Then the compiler puts the stop into the tree and checks again. Now `build(plan, 1)` never runs, so the new list
+has only one call, but the node kept the place 2. The code that never runs leaves the tree of a method after the check, but it stays in a closure, whose code comes from another tree. The search for the line of the warning goes through all nodes of the closure and read the place 2. A closure in the code that never runs kept its
+type in the same way.
+
+`skip_code!` in [Checker.gl](../../compiler/Checker.gl) now takes the place from each call and the type from each closure that never runs, so each reader of the tree sees no call there. The library hid the fault for `deepcopy` of a struct, because this call has a method now. `TypeParameterServerTest` has 13 forms, in both servers.
+
+### A call beside an own method put its values into the fields without a change
+
+**A field `Vector{Any}` kept a `Vector{Int}`** (fault 298), so the machine code read numbers as addresses. It needs a struct with an own method, and a call that goes to the default constructor with a value of another type:
+
+```julia
+struct Two
+    places::Vector{Any}
+end
+function Two()
+    return Two([1, 2])
+end
+```
+
+A struct without an own method has a check that places each value into its field, with a call of `convert` around it. For a struct with an own method, the selection gives the default constructor, and the check then only gave the call its type. The code changes numbers itself, so only a value that needs a method of `convert` was wrong. When
+the value has an open type, the run changes it, and the result was right.
+
+`find_called_type!` in [Checker.gl](../../compiler/Checker.gl) now calls the same check of the fields, `find_struct_type!`. `ConstructorConvertTest` compares 20 calls of five structs with stock Julia.
+
+### The default constructor that changes its values wins against a method with a rest
+
+**`Compound(Move[Move(1), Move(2)])` made another value than in stock Julia** (fault 297), without a message:
+
+```julia
+struct Compound
+    operations::Vector{Any}
+end
+function Compound(operations...)
+    return Compound(Any[operations...])
+end
+```
+
+Julia has two default constructors here: `Compound(operations::Vector{Any})`, and `Compound(operations)`, which changes the value. The second one is a method as each other one, so it wins against `Compound(operations...)`, and the value has two operations. The language took the second one only when no own method fits, so the value had one
+operation, the array.
+
+**The owner approved the rule of Julia on 2026-12-29.** The second default constructor `new Compound(Any)` now takes part in the selection:
+
+- **For known types,** `list_best_methods` in [Selection.gl](../../compiler/Selection.gl) adds it when only methods with a rest fit the call. Each other method accepts fewer types than it. The check then places each value into its field, as for the first default constructor.
+- **For a value of an open type,** `find_general_constructor` adds it to the methods that the run selects from. It did this before only when no method takes each value.
+- **It also wins when it can not change the value.** `Compound(Move(1))` is an error now, "field operations needs Vector{Any}, Move(1) gives Move". Stock Julia throws the `MethodError` of `convert`. A program that needs this call has a method `Compound(operation::Move)`.
+- **An own method that takes the same values** takes its place, as `Compound(operations)`, `Compound(operations::T) where {T}` and `Compound(operations, count = 1)`.
+
+**The order of two methods knows one more rule of Julia.** `Parts(items::Vector{T}...) where {T}` wins against the second default constructor in stock Julia, but `wins_against` in [TypeMatch.gl](../../compiler/TypeMatch.gl) found no order, because a type parameter stands in the types. Against a method with `Any` at each place, the
+method with a rest wins when a type there does not take each value, or when a type parameter stands in two arguments. Else it loses, as `Pairs(values::T...) where {T}` beside a struct with two fields. This order holds for each function, so `f(items::Vector{T}...) where {T}` beside `f(item)` is no error now.
+
+**A method with a rest does not take the place of the default constructor.** For the struct `Open` with one field of the type `Any` and the method `Open(items...)`, the call `Open(value)` with an open value was blocked, and the answer named an error that did not exist. The check of the made method `rest Open(Vararg{Any,1})` found the types of the
+fields in it.
+
+**The programs that get another result** have a struct without an inner method, a method with a rest, and a call with as many values as the struct has fields, of which one does not have the type of its field. The library, the compiler and the server have no such struct. ProjecturEd has one,
+`CompoundOperation(operations...)`: a call with an array of another type than `Vector{Any}` gave one operation, and gives the operations of the array now. Its method `CompoundOperation(operation::Operation)` wins as before.
+
+`ConstructorConvertTest` compares 25 structs with stock Julia, with seven values at each field, for known and for open types.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
@@ -1032,7 +1104,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [ ] The message about the results of a method names the form `::Any` behind the arguments.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
-- [ ] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
+- [x] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
   - *Why:* 25 methods of the editor have such a call, and 18 of them stop only for it. An example is `apply(; text = …, regex = …)` in the widget of the filter bar. No limit of the machine forbids it: [decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)
     left it out. The other way was a form of the converter for each such function, which changes the text of the program.
   - [x] *Part 1, the call.* When the compiler knows the function, `f(x; size = 1)` is the call by the name, with the same code and the same time. When only the run knows it, the call makes one tuple with names of its keywords. The description of the type has one more entry for a function with a keyword,
@@ -1086,7 +1158,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
-- [ ] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
+  - *The land:* on `main` since 2026-12-28 as f2cd57246.
+- [x] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
   - *Why:* the converter of ProjecturEd translates the test sets of the editor. 12 sets stop only for one of these gaps. Each part compares its runs with stock Julia, and the converter does not change.
   - [x] *Part 1, `atexit(action)` and `exit(code)`* (6 sets). The editor ends the programs of its terminals and removes its folder with `atexit`. Its rules are those of Julia:
     - The action of the last call runs first. The exception of an action goes to the standard error, and the others still run.
@@ -1098,7 +1171,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | the function returns | yes |
     | an exception, a full stack, no more memory, or a limit of the language | yes, after the text of the error |
     | Ctrl-C, when no `catch` takes the `InterruptException` | yes. A second Ctrl-C ends the action that runs, and the next one starts. |
-    | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions |
+    | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions, which have only the time that the run left. An instance that stops gives them the time of a new request. |
     | the limit of the memory of a test | yes, because this is the end by an error |
     | `SIGHUP`, `SIGKILL`, a crash of C, or `exit` of C | no |
     | `SIGTERM` | no, and this differs from Julia, which runs them. The repair is small, but it is no part of this step. |
@@ -1118,7 +1191,30 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     without keywords got a `MethodError`. Now each value that can be a function has the test (`can_select_plain_method`). The new testset of `KeywordValueTest` fails without the repair, and the random programs with the seeds 202612281244 and 202612290055 of `keyword-lists` have no difference with it.
   - *Also on the branch, fault 283:* a line `precompile` had the warning "the code for these types has a step that stops the run" when its method has an error of its own. This error has its own message, so the line has no warning now (`is_line_code_blocked`). The user approved the repair on the branch
     on 2026-12-29. When the program has no error, and only the types of the line stop its code, the warning stays. 9 random programs of the night of 2026-12-29 that had the wrong warning have no difference now.
-  - *What is still open before the question about a land:* the merge of the lands before it, one seed, the random comparisons, and the measures of the builds and the runs.
+  - *The land is one land of three branches.* `six-gaps` also holds `faults-286-287` (the repair of the faults 286 and 287) and `keep-lines-of-warnings` (a small edit reads the lines of a warning only in a text that is new). The user approved the land and the push on 2026-12-29 ("I approve
+    them"), when all tests pass and no measure is more than 2 % worse.
+  - *The exact measures of 2026-12-29,* with one seed for the three branches and with the branch `tables-out` merged. Four of 120 rows with a record are more than 2 % worse than the record on `main`:
+
+    | Row | `main` | `tables-out` alone | This branch | Cause |
+    |---|---|---|---|---|
+    | `CompilerRounds`: memory of the work | 583,700 kB | 581,420 kB | 614,444 kB, 5.3 % more | The program compiles the source of the compiler, which is 0.4 % longer. The compiler of `tables-out` needs the same memory for this longer source (628,176 kB against 628,356 kB), and both need 594,900 kB for the shorter one. The count of the searches for free memory is the same, 35, but they start at other moments. |
+    | from the start to the end of a small file, instructions | 198,967 | 202,537 | 203,143, 2.1 % more | 1.8 % is in `tables-out` alone, and 0.3 % comes from this branch, which gave 203,143 in each of four runs. The cause of the 1.8 % is not measured here. |
+    | memory that one of 16 programs has alone | 164 kB | 172 kB | 168 kB, 2.4 % more | The spread between runs: one commit gave 160 to 188 kB. |
+    | `load` of one more commit, 10,000 functions, instructions | 6,678,145,097 | 6,705,922,229 | 6,847,616,850, 2.5 % more | It came with the repair of the two lists below. In a series of 12 loads, `main` needs 6.706 G and this branch 6.845 G. When the searches for free memory wait (`GIULIA_SEARCH_RESERVE=0`), they need 6.634 G and 6.637 G. So the searches cost more, and not the new code. Probably a load now starts one more search, but the searches are not counted. |
+
+  - *A choice in the tests:* a list in an action of `EndTest` had 2,000,000 numbers. The tests search for free memory after each 100 values, so this list alone needed 321 of the 420 G instructions of the file. It has 20,000 numbers now, which give 200 searches, and the file needs 96 G.
+    The user approved the land and the push with the first two rows on 2026-12-29 ("I approve the 6 points"). The third row is inside the step of its row in the table. The user accepted the fourth row on 2026-12-29 ("Yes, I accept"). The other conditions stay: all tests pass, and no other measure is more than 2 % worse.
+  - *The repair of the two lists of a write* (`walk-keeps-one-path`) is also in the land. A write keeps a list of the questions that the request asked, and a list of the reads that wait. Both had a question many times, so the first check of a large program needed more memory than on `main`. Now each question is there one time:
+
+    | Largest memory of the first check | `main` | Before the repair | With the repair |
+    |---|---|---|---|
+    | a program with 123,000 functions | 3,909 MB | 4,905 MB | 3,799 MB |
+    | the whole ProjecturEd | 1,302 MB | 3,022 MB | 1,287 MB |
+
+    One program with 5,500 functions needs more memory in its first `set`: 808 to 817 MB, and 690 to 696 MB on `main`. The user approved the repair ("Land: yes") and this loss ("I accept the loss in that one program, land it") on 2026-12-29.
+  - *The land also holds two corrections of the reader comparison* (`reader-texts`): two texts that Giulia and Julia each read by their rules are no difference. The user approved them on 2026-12-29 ("I approve the 8 points above").
+  - *The first land stopped before `main` moved.* All 55 random comparisons were green. Two test files had old expectations: `UnionValueTest` for `supertype(Union)`, and the program `CheckerTest.gl` for an `invoke` with a written `Val`. Both now expect what the parts 3 and 6 give.
+  - *The land:* on `main` since 2026-12-29 as 944808ff0. All tests and the 55 random comparisons at GitHub passed.
   - *What can go away in the converter.* It does not change with this step.
 
     | Part | What the converter has for it today |

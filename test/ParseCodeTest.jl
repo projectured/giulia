@@ -1,23 +1,8 @@
-# `parse_code`, the parser of Giulia as a function for a program: its trees are those of the parser of Julia, and a program gets it from the branch `giulia-parser`.
+# `parse_code`, the parser of Giulia as a function for a program: the trees are those of the parser of Julia, and a program gets it from the branch `giulia-parser`.
 
-load_helpers("LanguageText", "JuliaCode", "RandomMacro", "NewServerUse", "NewStoreUse")
+load_helpers("LanguageText", "JuliaCode", "CodeTexts", "WrittenCode", "NewServerUse", "NewStoreUse")
 
-# The file is no part of the compiler, but it uses its functions.
-Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", "Code.gl"))
 parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
-
-"Texts with the forms of the language."
-const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\"\n  a\n  b\"\"\"", "nothing", ":size", "point.x", "a.b.c", "list[1]", "list[end]", "Int[1, 2]", "[1, 2]", "a:b", "-a", "!a",
-    "a + b + c", "a * b * c", "a + b - c", "a && b || c", "a < b", "a === nothing", "x isa Int", "f()", "f(a, b...)", "(+)(a..., 1, 2)", "f(a; b = 1, c)", "(; a.b)", "f(; a...)", "(a, b)", "(a,)", "(; a, b = 1)", "(a = 1, b = 2)",
-    "x -> x + 1", "(x,) -> x", "(x, y::Int) -> x", "() -> 1", "function (x)\n return x\nend", "map(list) do x\n g(x)\nend", "f(a; b = 1) do\n 1\nend", "a = 1", "a::Int = 1", "a.b = 1", "a[1] = 2", "(a, b) = c", "f(x) = x + 1",
-    "if a\n b\nend", "if a\n b\nelse\n c\nend", "if a\n b\nelseif c\n d\nelse\n e\nend", "if a\n b\nelse\nend", "while a\n break\nend", "for a in b\n continue\nend", "for (a, b) in c\n d()\nend",
-    "try\n a()\ncatch b\n rethrow()\nfinally\n c()\nend", "return", "return a", "begin\n a\n\n b\nend", "@async f(x)", "@m a b", "@m(a, b)", "@m begin\n struct A end\nend", ":(a + \$b)", "quote\n \$a\n \$(f(b)...)\nend",
-    "const LIMIT = 100", "const DEPTH = ScopedValue{Int}(0)", "const DEPTH = ScopedValue(f(x))", "const NAMES = list_names(1)", "const LIMIT::Int = 100", "const LIMIT::Union{Nothing,Int} = f(x)", "struct Point end", "struct Point{T} <: Shape\n x::T\n y\nend", "mutable struct Point{T<:Any}\n x::Int\nend", "abstract type Shape{T} <: Any end", "function wrap end",
-    "function wrap(x::T, y = 1; z::Int = 2)::Int where {T<:Shape,S}\n return x\nend", "function Base.length(x::A)\n return 1\nend", "function (x::A)(y)\n return y\nend", "@noinline function f(x)\n return x\nend",
-    "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)",
-    "(x; size) -> x", "(x; size::Int = 2) -> x", "(x, y = 1; size = 2, options...) -> x", "(; size = 2) -> size", "function (x; size = 2)\n return x\nend", "f(1)(2; b = 3, c...)", "point.draw(x; size = 2)", "x::typeof(f)", "function g(x::Vector{typeof(+)})\n return x\nend",
-    "[f(x) for x in items]", "Int[x for x in items if x > 1]", "[a + b for (a, b) in items]", "[x + y + z for x in a for y in b if y > 1 for z in c]", "@m [f(x) for x in items if x > 1] b",
-    ":([\$f(x) for x in \$items])", "[begin\n y = x\n y\nend for x in items if f(begin\n z = x\n z\nend)]", "@m(for x in items\n [y for y in x]\nend, 1)"]
 
 "The text of each definition of a program, with the comment above it."
 function split_expressions(program)
@@ -29,14 +14,6 @@ function split_expressions(program)
         place = next
     end
 end
-
-make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
-
-"A text with up to five statements, with comments between some of them."
-make_random_statements(random) = join(string(make_random_code_text(random), rand(random, ("\n", "\n\n", "; ", " ;\n", " # c1\n", "\n# c2\n", "\n#= c3\n c4 =#\n"))) for _ in 1:rand(random, 1:5))
-
-const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# c3\nb\n# c4", "f(x) = x\nf(1)", "const LIMIT = 1\nmacro m(a)\n return a\nend\nf(x) = @m x\nmacro n end", "a = 1\nb = () -> a\na = 2",
-    "a < f(x) < b\nmacro m(a)\n return 1 < g(a) < 2\nend\nc < h(x) < d", "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
 
 @testset "parse_code gives the tree of the parser of Julia" begin
     @test compare_codes(parse_code_in_julia, CODE_TEXTS) == (; same = length(CODE_TEXTS), rejected = 0, wrong = 0, different = 0)
@@ -58,6 +35,9 @@ end
 
 const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")
 const PRINT_CODE = "function print_code(arguments::Vector{String})::Int\n    println(parse_code(arguments[1]))\n    return 0\nend"
+
+"The text that a program prints for a `Code`, from an `Expr` with the same parts."
+repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", join(map(repr_code, code.args), ", "), "])") : repr(code)
 
 "Call a function with a new store, whose branch `main` has a program. The function also gets the answer to the edit that sets the program."
 with_program(action, program; seed = 1) = mktempdir() do folder
@@ -87,6 +67,20 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
             code, answer = send(MERGE_OF_PARSER...)
             @test code == 0 && !contains(answer, "\"change\"") && contains(answer, "\"errors\": []")
             @test read_parser_things(send, folder) == things
+        end
+    end
+
+    @testset "a program gets parse_written_code in the same way" begin
+        with_program(replace(PRINT_CODE, "parse_code" => "parse_written_code")) do send, folder, answer
+            @test contains(answer, "there is no function or struct parse_written_code; `giulia merge giulia-parser <branch> --only parse_written_code --with-used` brings it into a branch")
+            code, answer = send("merge", "giulia-parser", "main", "--only", "parse_written_code", "--with-used")
+            @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
+            path = joinpath(folder, "print-code")
+            @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
+            texts = ["f(x) = x", "x += 1; a < b < c", "\"a\"\nf(x) where {T<:Any} = map(x) do y\n y\nend", "@inbounds a[1] + 0x1f + `ls \$b`"]
+            for text in texts
+                @test read(`$path $text`, String) == string(repr_code(something(read_written_code_in_julia(text))), "\n")
+            end
         end
     end
 

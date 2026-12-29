@@ -293,15 +293,16 @@ end
 function list_exact_warnings(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
-    answer = find_function_answer!(program, slot)
-    if !is_function_valid(answer) || length(answer.warning_nodes) == 0
+    find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+    warnings = read_function_warnings(ask(program, ASK_FUNCTION, slot))
+    if !warnings.is_valid || length(warnings.nodes) == 0
         return messages
     end
-    lines = find_message_lines(bound, slot, answer.warning_nodes)
+    lines = find_message_lines(bound, slot, warnings.nodes)
     shown = describe_exact_slot(program, slot)
     for way in list_exact_ways(bound, slot)
         for index in 1:length(lines)
-            push!(messages, ExactMessage(way.slot, way.line, combine_texts([way.steps, shown, ", line ", make_number_text(lines[index]), ": ", answer.warning_messages[index]])))
+            push!(messages, ExactMessage(way.slot, way.line, combine_texts([way.steps, shown, ", line ", make_number_text(lines[index]), ": ", warnings.messages[index]])))
         end
     end
     return messages

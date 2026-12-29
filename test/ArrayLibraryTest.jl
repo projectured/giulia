@@ -18,12 +18,14 @@ const ARRAY_BODIES = [
     "x = in", "x = f(in, a)", "x = [in, +]", "x = (in) === f", "x = f(; b = in)", "x = (a in b) in a", "x = a in (b in a)", "x = (a in b) == a", "x = a == (b in a)",
     "x = a in b |> a", "x = (a in b) |> a", "x = !(a in b)", "x = !in(a, b)" => "x = !(a in b)", "x = !a in b", "x = -a in b", "x = a + b in a", "x = a in b + a", "x = a && b in a",
     "x = (a && b) in a", "x = a in b || a", "x = a in [1, 2]", "x = a in b && a in a", "x = [a in b]", "x = a in y -> y" => "x = a in (y -> y)", "x = y -> y in a", "x = (a in b).c",
+    # A chain of comparisons, as `a < b < c`.
+    "x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int",
     "x = (a in b)::Bool", "x = a in b::Int", "x = f(a in b, a)", "x = \"\$(a in b)\"", "a in b && return a", "a in b || return a", "x = (a isa Int) in b", "x = (a in b) isa Bool",
     "for i in (a in b)\n end" => "for i in (a in b)\n    end", "while a in b\n end" => "while a in b\n    end", "for i in eachindex(a)\n end" => "for i in eachindex(a)\n    end",
     "for i in (eachindex(a))\n end" => "for i in eachindex(a)\n    end", "for i in eachindex(b.c[1])\n end" => "for i in eachindex(b.c[1])\n    end", "x = eachindex", "x = f(eachindex)", "eachindex = 1", "f(; eachindex)"]
 
 "The bodies that both readers refuse."
-const WRONG_ARRAY_BODIES = ["x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int", "x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
+const WRONG_ARRAY_BODIES = ["x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
     "x = a .in b", "x = a not in b", "x = in(a; b = 1)", "x = a\n in b", "x = in a", "(a in b) = 1"]
 
 @testset "both readers have `in` as an operator, and `eachindex(items)` as a call" begin
@@ -525,6 +527,44 @@ const CHANGE_PROGRAM = """
         end
         return string(reads, " ", total)
     end
+    # Julia gives a new place any bits, so the program writes the place before it reads it.
+    function make_longer(items::Vector{T}, item::T)::String where {T}
+        before = copy(items)
+        changed = resize!(items, 2 * length(before) + 5)
+        for place in length(before)+1:length(items)
+            items[place] = item
+        end
+        push!(items, item)
+        place = findfirst(other -> other === item, items)
+        return string(changed === items, " ", length(items), " ", has_same_items(before, items), " ", place, " ", items[length(items)] === item)
+    end
+    function run_longer(text::String)
+        numbers = read_numbers(text)
+        bytes, floats, characters, answers = UInt8[], Float64[], Char[], Bool[]
+        for number in numbers
+            push!(bytes, UInt8(mod(number, 256)))
+            push!(floats, number / 2)
+            push!(characters, Char(UInt8(mod(number, 256))))
+            push!(answers, number > 3)
+        end
+        parts = [make_longer(numbers, 5000), make_longer(bytes, UInt8(255)), make_longer(floats, 0.25), make_longer(characters, 'é'), make_longer(answers, true)]
+        return join_texts(parts, ", ")
+    end
+    function run_places_without_item(text::String)
+        count = length(read_numbers(text))
+        values, words = Vector{Any}(undef, count + 4), Vector{String}(undef, count + 4)
+        values[1] = count
+        words[1] = "first"
+        words[3] = "third"
+        parts = String[]
+        while length(words) > 1
+            resize!(values, length(values) - 1)
+            resize!(words, length(words) - 1)
+            push!(parts, string(length(values), " ", isassigned(values, 1), " ", isassigned(values, 2), " ", length(words), " ", isassigned(words, 1), " ", isassigned(words, 2), " ", isassigned(words, 3)))
+        end
+        values = Vector{Any}(undef, count)
+        return string(join_texts(parts, ", "), " ", words[1], " ", length(empty!(values)))
+    end
     function run_negative_size(text::String)
         numbers = read_numbers(text)
         return string(length(resize!(numbers, -1)))
@@ -558,7 +598,7 @@ end
         ARRAY_PROGRAM => ["run_numbers", "run_texts", "run_structs", "run_open", "run_unknown", "run_order"],
         ARRAY_PROGRAM * ORDER_PROGRAM => ["run_order_of_numbers", "run_order_of_texts", "run_order_of_structs", "run_wrong_order", "run_no_order"],
         ARRAY_PROGRAM * ORDER_PROGRAM * CELL_PROGRAM => ["run_cells", "run_readers", "run_tasks"],
-        ARRAY_PROGRAM * CHANGE_PROGRAM => ["run_growth", "run_shrink", "run_lost_place", "run_one_read", "run_negative_size", "run_no_test", "run_no_test_in_search", "run_thrown"])
+        ARRAY_PROGRAM * CHANGE_PROGRAM => ["run_growth", "run_shrink", "run_lost_place", "run_one_read", "run_longer", "run_places_without_item", "run_negative_size", "run_no_test", "run_no_test_in_search", "run_thrown"])
     calls = [name => numbers for name in names for numbers in NUMBER_TEXTS]
     for is_direct in (false, true)
         @test find_differences(compile_program(KNOWN_TEXT * text; is_direct), TEXT_FUNCTIONS * text, calls) == []
@@ -584,16 +624,37 @@ end
 
 "What Julia has and the language does not have yet. Each one stops with a reason, and gives no wrong result."
 const LIMIT_PROGRAM = """
-    function run_longer(text::String)
-        return string(length(resize!([1, 2, 3], ncodeunits(text))))
+    function run_longer_texts(text::String)
+        return string(length(resize!(["a", "b", "c"], ncodeunits(text))))
+    end
+    function run_texts_without_item(text::String)
+        return string(length(resize!(Vector{String}(undef, 3), ncodeunits(text))))
     end
     """
 
 @testset "the limits have a reason" begin
     program = compile_program(KNOWN_TEXT * LIMIT_PROGRAM)
-    results = run_calls(program, ["run_longer" => "abc", "run_longer" => "abcd"])
+    results = run_calls(program, ["run_longer_texts" => "abc", "run_longer_texts" => "abcd", "run_texts_without_item" => "a"])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "3")
-    @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet; write `push!` for each new item")
+    @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet when its items are more than bits; write `push!` for each new item")
+    @test (results[3].outcome, results[3].exception) == (Giulia.stopped, "UndefRefError")
+end
+
+@testset "a new place of a longer array has the value 0" begin
+    program = compile_program(KNOWN_TEXT * """
+        function run_new_places(text::String)
+            count = ncodeunits(text)
+            numbers = [7]
+            for step in 1:100   # the array also uses places again that had other values
+                foreach(number -> push!(numbers, number), [8, 9, 10])
+                resize!(resize!(numbers, 1), count)
+            end
+            floats, bytes, answers = resize!([1.5], count), resize!([UInt8(7)], count), resize!([true], count)
+            return string(numbers[1], numbers[2], numbers[count], " ", floats[2], floats[count], " ", bytes[2], bytes[count], " ", answers[2], answers[count])
+        end
+        """)
+    result = only(run_calls(program, ["run_new_places" => "abcd"]))
+    @test (result.outcome, result.text) == (Giulia.passed, "700 0.00.0 00 falsefalse")
 end
 
 @testset "the compiler knows what the functions do" begin

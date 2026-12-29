@@ -96,7 +96,7 @@ random numbers. It does this until the list is empty, so a function that calls `
 | the start function returns, or an error ends it | They run, after the text of the error. |
 | `exit(code)` | They run. The code stays, unless one of them calls `exit` too. |
 | Ctrl-C, when no `catch` takes the `InterruptException` | They run. A second Ctrl-C ends the one that runs, and the next one starts. |
-| the limit of the time, which a test and a function of the server have | None of them runs, or no more of them. |
+| the limit of the time, which a test and a function of the server have | None of them runs, or no more of them. All of them together have the time that the run left. |
 | `SIGHUP`, `SIGKILL`, a crash, and `exit` of C | None of them runs. |
 | `SIGTERM`, as the commands `kill` and `timeout` send it | None of them runs. **Julia runs them** and then ends with the same signal. |
 

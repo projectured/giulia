@@ -37,7 +37,7 @@ const END_PROGRAM = """
         for index in 1:20
             atexit(() -> push!(values, index))
         end
-        atexit(() -> println(length(collect(1:2000000))))
+        atexit(() -> println(length(collect(1:20000))))
         return nothing
     end
     function wait_in_action()
@@ -115,6 +115,21 @@ const END_PROGRAM = """
         exit(1)
         return true
     end
+    # All functions of the end of a test have the rest of its time, so this test ends too.
+    function start_again()
+        atexit(start_again)
+        return nothing
+    end
+    function test_again()
+        start_again()
+        return true
+    end
+    function count_forever()
+        count = 0
+        while true
+            count = xor(3 * count, 1)
+        end
+    end
     function keep_end(path::String)
         atexit(() -> begin
             write(path, "the end")
@@ -156,7 +171,7 @@ end
             @testset "a test and an instance" begin
                 answer = ask_json(send, "test", "main")
                 reasons = [(problem["test"], problem["outcome"], get(problem, "reason", "")) for problem in answer["problems"]]
-                @test (answer["passed"], reasons) == (1, [("test_exit()", "stopped", "`exit(1)` ended the run")])
+                @test (answer["passed"], reasons) == (2, [("test_exit()", "stopped", "`exit(1)` ended the run")])
 
                 send("start", "main", "instance")
                 evaluate(code) = ask_json(send, "evaluate", "instance", code)
@@ -165,6 +180,8 @@ end
                 answer = evaluate("exit(2)")
                 @test (answer["outcome"], answer["reason"]) == ("stopped", "`exit(2)` ended the run")
                 @test evaluate("1 + 1")["value"] == "2" && !ispath(path)
+                # The functions also run when the last request went over its time.
+                @test ask_json(send, "evaluate", "instance", "count_forever()", "--time", "1")["outcome"] == "time_over"
                 send("stop", "instance")
                 @test timedwait(() -> ispath(path) && read(path, String) == "the end", 10) == :ok
             end

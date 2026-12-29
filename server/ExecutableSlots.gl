@@ -288,7 +288,7 @@ end
 function add_direct_methods!(program::Program, needs::SlotNeeds, call::Int, result::Int)
     names = program.names
     direct = find_direct_calls(program, call)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     types = get_selecting_types(names, call)
@@ -356,7 +356,7 @@ function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, dire
     for method in list_block_methods(program, block)
         code = find_call_code(program, method, call)
         widest = find_widest_types(program, get_positional_slot(names, method))
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
         taken = copy_first_types(widest, count)
@@ -367,7 +367,7 @@ function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, dire
         end
         for exact in list_line_codes(program, code, call)
             exact_types = copy_first_types(get_method_types(program, exact), count)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return
             end
             place = find_value(entries.first, exact)
@@ -748,7 +748,7 @@ function read_code!(program::Program, needs::SlotNeeds, slot::Int, direct::Vecto
     return
 end
 
-# What the program needs because of a kept slot, whose code names the slots `direct`. The answer has no meaning while `program.needed` is not 0.
+# What the program needs because of a kept slot, whose code names the slots `direct`. The answer has no meaning while `program.worker.needed` is not 0.
 function find_slot_needs(program::Program, slot::Int, direct::Vector{Int})
     names = program.names
     needs = SlotNeeds(Int[], Int[], Int[], Int[], SelectableMethod[])

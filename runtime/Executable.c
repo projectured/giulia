@@ -34,6 +34,7 @@ typedef struct {
     int64_t end_text_count;             // the functions for the texts of values
     int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
     int64_t frame_size;                 // the bytes of the other sizes of the frames, behind the conditions
+    int64_t search_threads;             // the option `--search-threads` of the build, or 0
 } ExecutableHeader;
 
 // The block of a function: its slot, its place in the code, and the number of its first frame (`FrameSizes.h`).
@@ -401,6 +402,7 @@ void run_executable(int argument_count, char **arguments) {
     check_processor(header.instruction_sets);
     allow_made_types();                 // the program of an executable never changes
     prepare_calls(find_region_size());
+    if (!get_search_threads()) set_search_threads(header.search_threads);     // the variable of the person who runs the file is stronger
     prepare_output();
     set_value_print(write_end_text);
     take_interrupts();
@@ -423,7 +425,7 @@ void run_executable(int argument_count, char **arguments) {
         write_stop(reason, size, NULL);
         code = 1;
     } else if (code < 0) code = header.form & GIVES_NUMBER ? result : 0;
-    int64_t last_code = call_end_functions();
+    int64_t last_code = call_end_functions(true);
     finish_program_output(false);
     exit((int)(last_code < 0 ? code : last_code));
 }

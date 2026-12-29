@@ -437,5 +437,9 @@ end
     @testset "random programs" begin
         counts = compare_queries(MersenneTwister(7), 60)
         @test counts[:uses] > 100 && counts[:lines_found] > 50 && counts[:compared] > 20
+        # The check of a method with a type parameter counts the other struct with the field, and it has none here for `b`.
+        structs = "struct A\n    a::Int\nend\nstruct B\n    a::Int\nend\nstruct C\n    b::Int\nend\n"
+        program = make_checked_program(edit_program(Giulia.make_edit("set", String[], structs), make_checked_program(Giulia.EMPTY_PROGRAM.program), UInt64(7)).program)
+        @test Set(compare_general_uses(MersenneTwister(seed), program) for seed in 1:12) == Set([0, 1])
     end
 end
