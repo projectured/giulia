@@ -142,6 +142,8 @@ proposal is to leave it out until a program needs it.
     - A place of the type `Union{Missing,Radius}` calls the method of `convert` for `Radius`, as one with `Nothing` does. [MissingTest.jl](../../test/MissingTest.jl) compares 77 calls with stock Julia.
     - The code of `main` that finds an exact code in the block of the methods had the old length of the block. The merge had no conflict there.
     - The library keeps the numbers of `main`. The things of this branch have the numbers from 9001 on.
+    - `[Union{}, Int]` is a `Vector{Type}` now, as in Julia.
+    - 33 near files pass, with 6,927 checks. The kinds of random comparisons, the seed and the exact measures wait for the fifth land.
 
 ## 7. What the question for the land names
 
@@ -255,7 +257,7 @@ error in Julia too: "Tuple field type cannot be Union{}".
 | `label == missing` with only the own method `==(a::Label, b)` | a `MethodError`, because the call is ambiguous | calls the method |
 | `hasmethod(f, Tuple{Type{Union{}}})` | `true` or `false` | an error of the edit |
 | `first = missing` and then `first = 1` | works | an error of the edit, which names the form `first::Any = missing`; only `nothing` joins with another type |
-| `[Union{}, Int]` | an array of types | an error of the edit; `Type[Union{}, Int]` is correct |
+| `return 3` and `return missing` in a function without a written result type | works | an error of the edit; `::Union{Missing,Int}` is correct |
 | `min(missing, 1)`, and other functions of the library with `missing` | `missing` | no method |
 | `skipmissing` of a tuple, a set or a dictionary, and `sum` of a `skipmissing` | works | no method |
 

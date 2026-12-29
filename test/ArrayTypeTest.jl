@@ -56,7 +56,7 @@ const ARRAY_TYPE_PROGRAM = TEXT_FUNCTIONS * """
     end
     """
 
-const ARRAY_VALUES = ["1", "2.5", "UInt8(3)", "Int32(4)", "1.5f0", "true", "text", "nothing", "missing", ":name", "'c'", "Circle(1)", "Oval(2)", "Square(3)", "Angle(1)", "Int", "[1]", "[2.5]", "[text]",
+const ARRAY_VALUES = ["1", "2.5", "UInt8(3)", "Int32(4)", "1.5f0", "true", "text", "nothing", "missing", ":name", "'c'", "Circle(1)", "Oval(2)", "Square(3)", "Angle(1)", "Int", "Union{}", "[1]", "[2.5]", "[text]",
                       "Any[1]", "Union{Nothing,Int}[1, nothing]", "Union{Nothing,Float64}[1]", "Union{Missing,Int}[1, missing]", "Union{Missing,Nothing}[nothing]", "Union{Int,Float64}[1]", "Shape[Circle(1)]", "[Circle(1)]", "[nothing]", "[[1]]", "[[2.5]]", "Int[]",
                       "(1,)", "(2.5,)", "(1, 2)", "(text, 1)", "(1, 2.5, 3)", "()", "(nothing, 1)", "(missing, 1)", "((1,), 2)", "((2.5,), 2)", "(a = 1,)", "(b = text, c = 1)", "Box(1)", "Box(text)", "Crate(1)", "Crate(2.5)",
                       "Shelf(1, 2.5)", "Shelf(2.5, 1)", "get_width", "get_height", "1 => 2", "1 => 2.5", "text => 1", ":name => nothing", ":name => [1]", ":name => [2.5]", ":name => Circle(1)", ":name => Square(1)"]
