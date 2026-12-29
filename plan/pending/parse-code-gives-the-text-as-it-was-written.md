@@ -1,6 +1,6 @@
 # `parse_code` gives the text as it was written
 
-> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 starts now. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
+> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 is done on the branch `statements-in-a-text` and waits for its land. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
 
 ## 1. The problem
 
@@ -155,7 +155,8 @@ Code(:toplevel, Any[
 
 - **`parse_code`** gives `Code(:toplevel, …)` for two statements or more. For one statement, it gives this one, as today. A text without code stays an error.
 - **`parse_written_code`** always gives `Code(:toplevel, …)`, also for one statement and for an empty text. So an editor has one case.
-- **`a; b` in one line** is a `:toplevel` of its own inside the outer one, as in Julia.
+- **`a; b` in one line** is a `:toplevel` of its own inside the outer one for `parse_written_code`, as in Julia. `parse_code` gives one list for `a; b` and for two lines, because both texts have one meaning.
+- **A `macro` can stand at each place of the text.** The checks see all statements as one block, so `a = 1` and `b = () -> a` below it have one variable `a`.
 
 What `run_code` does with a `:toplevel` belongs to [its plan](a-program-runs-new-code-in-its-own-process.md).
 
@@ -219,7 +220,7 @@ An assignment and a constant with a type use `print_assigned_value!`, which can 
 | `:(const Entry::Int = f1($c, 12345, 'x'))` | 102, with the new line behind the `=` |
 | `:(Entry = f1($c, 12345, 'x'))` | 91 |
 
-So the step also gives the printer a place for a new line behind the `->` of a closure, when the value does not fit behind it.
+So the step also gives the printer a place for a new line behind the `->` of a closure, when the value does not fit behind it. This place is the last choice. When a value around the closure can start a new line, it does so, as before.
 
 ## 5. The five formulas, and the forms that are missing
 
@@ -265,9 +266,14 @@ A statement counts one time, with its first reason. So these numbers do not say 
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, this plan with its facts, and one commit. Each land needs its own word of the owner.
 
-- [ ] **Step 1: more than one statement, and fault 288.** `parse_code` gives a `:toplevel` for two statements or more ([4.4](#44-a-text-with-more-than-one-statement)). The printer gives a constant in a `quote` a new line behind its `=`, and
+- [x] **Step 1: more than one statement, and fault 288.** `parse_code` gives a `:toplevel` for two statements or more ([4.4](#44-a-text-with-more-than-one-statement)). The printer gives a constant in a `quote` a new line behind its `=`, and
   a closure one behind its `->` ([4.6](#46-fault-288)). *Done when* 10,000 random texts with up to five statements give the same statements as the parser of Julia, the text of the fault is a test, 40 rounds of the comparison `printer` with new seeds find no line that is too long,
   and the text of each program without such a constant stays the same. *Needs* nothing. The printer is a part of the compiler, so this step needs a new seed. It can go with another land that makes one.
+  **Done on 2026-12-29** on the branch `statements-in-a-text`, without the seed and the land:
+  - 10,000 random texts with one to five statements: 9,684 give the tree of Julia. Both refuse 49, and Giulia alone refuses 267, because they have a form that is not in the language. No tree is another one.
+  - 40 rounds of `printer` with new seeds printed 47,254 texts, and none has a fault. The text of fault 288 is a test, and so are quotes with a name of each length from 2 to 41 letters.
+  - The printer before the step and the one after it gave the same text for all 12,550 texts that the reader accepted, with the files of the compiler among them.
+  - A call of `parse_code` adds 635,712 bytes to an executable, and a program with the parser gets 1,323 definitions.
 - [ ] **Step 2: the written tree** ([4.2](#42-the-written-tree)). *Done when* `parse_written_code` gives the tree of Julia, without a table of exceptions, for 10,000 random texts with each form of the language and for each statement of the 935 files that
   Giulia accepts; `parse_code` gives the same trees as before; and an executable that calls only `parse_code` is not larger. *Needs* `simple-spellings` on `main`, because `+=`, `a < b < c` and the text above a definition come from it.
 - [ ] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the

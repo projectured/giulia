@@ -78,8 +78,27 @@ function test_parts_of_a_code()
     return false
 end
 
-function test_text_without_one_code_is_an_error()
-    return is_wrong_code("", 1, "the text has no code") && is_wrong_code("a\nb", 2, "the text has more than one expression, statement or definition")
+function test_code_of_a_text_with_more_than_one_statement()
+    return is_code("# The limit.\nlimit = 1\n\nwrap(limit)  # the first use\n", "Code(:toplevel, Any[Code(:(=), Any[:limit, 1]), Code(:call, Any[:wrap, :limit])])") &&
+           is_code("a; b\nc", "Code(:toplevel, Any[:a, :b, :c])") && is_code("a;", ":a")
+end
+
+function test_code_of_a_macro_between_other_definitions()
+    code = parse_code("const LIMIT = 1\nmacro twice(value)\n    return :(\$value + \$value)\nend\nf(x) = @twice x")
+    if code isa Code
+        return code.head === :toplevel && repr(code.args[1]) == repr(parse_code("const LIMIT = 1")) && length(code.args) == 3 &&
+               repr(code.args[2]) == repr(parse_code("macro twice(value)\n    return :(\$value + \$value)\nend"))
+    end
+    return false
+end
+
+function test_text_without_code_is_an_error()
+    return is_wrong_code("", 1, "the text has no code") && is_wrong_code("# A comment.\n", 1, "the text has no code")
+end
+
+function test_error_in_a_later_statement_has_its_line()
+    return is_wrong_code("a = 1\nb = 2 3", 2, "a new line or `;` is missing between two statements") && is_wrong_code("a\n\nend", 3, "`end` has no start") &&
+           is_wrong_code("a\nbegin\n    b = 1 2\nend", 3, "a new line or `;` is missing between two statements")
 end
 
 function test_wrong_text_has_the_message_of_the_compiler()

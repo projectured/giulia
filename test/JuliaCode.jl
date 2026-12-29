@@ -4,22 +4,20 @@ load_helpers("JuliaReader")
 
 """
 The code of a text as `parse_code` gives it, or `nothing` for a text that Julia can not read or that has a short form outside of the language. A short form such as `x += 1` has the code of
-its long form.
+its long form. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
 """
 function read_code_in_julia(text)
-    tree = try
-        Meta.parse(text)
-    catch exception
-        exception isa Meta.ParseError ? (return nothing) : rethrow()
-    end
-    Meta.isexpr(tree, :incomplete) && return nothing
+    statements = list_statements(Meta.parseall(text))
+    any(statement -> Meta.isexpr(statement, (:error, :incomplete)), statements) && return nothing
     long_form = try
-        JuliaReader.write_long_forms(tree)
+        JuliaReader.write_long_forms(length(statements) == 1 ? only(statements) : Expr(:toplevel, statements...))
     catch exception
         exception isa JuliaReader.NotInLanguageException ? (return nothing) : rethrow()
     end
     return Some(change_code(long_form))
 end
+
+list_statements(tree) = Meta.isexpr(tree, :toplevel) ? reduce(vcat, map(list_statements, filter(!is_line, tree.args)); init = Any[]) : Any[tree]
 
 """
 A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, the keywords of a closure, a function with

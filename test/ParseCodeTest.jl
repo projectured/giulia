@@ -32,6 +32,12 @@ end
 
 make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
 
+"A text with up to five statements, with comments between some of them."
+make_random_statements(random) = join(string(make_random_code_text(random), rand(random, ("\n", "\n\n", "; ", " ;\n", " # c1\n", "\n# c2\n", "\n#= c3\n c4 =#\n"))) for _ in 1:rand(random, 1:5))
+
+const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# c3\nb\n# c4", "f(x) = x\nf(1)", "const LIMIT = 1\nmacro m(a)\n return a\nend\nf(x) = @m x\nmacro n end", "a = 1\nb = () -> a\na = 2",
+    "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
+
 @testset "parse_code gives the tree of the parser of Julia" begin
     @test compare_codes(parse_code_in_julia, CODE_TEXTS) == (; same = length(CODE_TEXTS), rejected = 0, wrong = 0, different = 0)
     # A text that is not in the language is an error, also when Julia can read it.
@@ -44,6 +50,10 @@ make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3
     random = MersenneTwister(16)
     result = compare_codes(parse_code_in_julia, [make_random_code_text(random) for _ in 1:600])
     @test result.different == 0 && result.same > 300
+    @test compare_codes(parse_code_in_julia, STATEMENT_TEXTS) == (; same = length(STATEMENT_TEXTS), rejected = 0, wrong = 0, different = 0)
+    @test compare_codes(parse_code_in_julia, ["a\nb c", "a\nend", "end\na", "a; f(", "\"text\"\na = 1"]) == (; same = 0, rejected = 1, wrong = 4, different = 0)
+    result = compare_codes(parse_code_in_julia, [make_random_statements(random) for _ in 1:200])
+    @test result.different == 0 && result.same > 50
 end
 
 const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")

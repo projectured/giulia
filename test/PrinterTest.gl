@@ -1154,6 +1154,38 @@ function test_printer_starts_a_new_line_before_a_long_value_beside_two_names()
            combine_texts(["function f()\n    first_name, second_name =\n            (length(", type, "[]), 1)\n    return first_name\nend\n"])
 end
 
+# What is wrong with a closure in a call that gives a `quote`, whose code has a name of each length from 1 to 40, or "". A new line can stand behind the `->`, and behind an `=` in the code.
+function find_quote_fault(head::String, rest::String)::String
+    name = "n"
+    for size in 1:40
+        name = combine_texts([name, "a"])
+        text = combine_texts(["function f()\n return find_the_first_place_of_a_value((x, y; size = 2, options...) -> :(", head, name, rest, "))\nend"])
+        fault = find_printer_fault(text)
+        if fault != ""
+            return combine_texts([fault, ": ", text])
+        end
+    end
+    return ""
+end
+
+function test_printer_breaks_a_quote_with_a_constant_behind_an_arrow()
+    return find_quote_fault("const ", " = ScopedValue(\$x)") == ""
+end
+
+function test_printer_breaks_a_quote_with_an_assignment_behind_an_arrow()
+    return find_quote_fault("", " = wrap(\$x, 12345)") == ""
+end
+
+function test_printer_breaks_a_quote_with_a_constant_in_a_part_of_a_macro_call()
+    return find_printer_fault("@n quote\nfunction Entry end\nstruct Item{T}\n\$b # note\nend\nend @wrap_at(a - 1, abstract type Item end, 1) x = ((x, y; size = 2, options...) -> :(const Entry = ScopedValue(\$c)))\n") == ""
+end
+
+function test_printer_starts_a_new_line_behind_an_arrow()
+    name = "find_the_place_of_each_value_in_the_list"
+    return print_text(combine_texts(["function f()\n return g(value -> ", name, ".", name, ")\nend"])) ==
+           combine_texts(["function f()\n    return g(value ->\n            ", name, ".", name, ")\nend\n"])
+end
+
 # What is wrong with a signature of the function `name` whose arguments have long default values, or "". The last value of the first one has
 # each length from 1 to 5.
 function find_long_default_fault(name::String)::String

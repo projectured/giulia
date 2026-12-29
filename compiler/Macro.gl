@@ -788,6 +788,7 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
     count = length(printer.bytes)
     line_start = printer.line_start
     was_flat = printer.is_flat
+    tried_line = printer.tried_line
     print!(printer, "@")
     print!(printer, get_macro_word(printer.names, node.name))
     printer.is_flat = was_flat || !has_long_part(printer, node)
@@ -797,6 +798,7 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, " ")
         part_count = length(printer.bytes)
         part_line = printer.line_start
+        printer.tried_line = part_line
         if index == length(node.children)
             print_only_part!(printer, part, 0)
         else
@@ -810,6 +812,7 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
         # Behind the last line of a long part, the next parts can fill this line.
         is_too_long = is_too_long || is_line_too_long(printer, part_line)
     end
+    printer.tried_line = tried_line
     printer.is_flat = was_flat
     if !was_flat && (get_width(printer) + rest > LINE_LIMIT || is_too_long)
         remove_bytes!(printer, count)
