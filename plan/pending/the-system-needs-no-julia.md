@@ -1081,7 +1081,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - A test runs about 2,000 of the 5,783 functions that its edit compiles. [A test makes only the machine code that it calls](a-test-makes-only-the-machine-code-that-it-calls.md) would save this, and the owner stopped that plan on 2026-12-26.
     So the owner gave this file a limit of 650 G on 2026-12-29.
   - **The same edits in both forms,** on two cores of a busy machine, one run each: a `+ 1` that becomes `+ 2` in a random function of the compiler or the server, from the edit to the results, with the store open. In Giulia, 12 edits need
-    0.04 to 1.06 s, the median is 0.11 s, and 6 of them reach no test. In Julia, with the same subjects without the test set that this branch does not have yet, an edit of the server needs 12.5 and 13.9 s, and an edit of the compiler 112 s,
+    0.04 to 1.06 s, and the median is 0.11 s. 7 of them reach no test, and the 5 others need 0.36 to 1.06 s. In Julia, with the same subjects without the test set that this branch does not have yet, an edit of the server needs 12.5 and 13.9 s, and an edit of the compiler 112 s,
     because Julia compiles the package again.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
