@@ -83,6 +83,7 @@ static char *allocate_without_search(char **table, int64_t size) {
             claim_pages(page, count, PAGE_LARGE_FIRST);
             memory.pages[page].used = size;
             memory.taken += size;
+            run->end = get_end_for_code(run);
             return get_page_start(page);
         }
         close_room(run);

@@ -333,7 +333,7 @@ static bool is_arena_due(const Machine *run) {
 // The settings of the tests. The first block of a process reads them, so a program without a block does not pay for it.
 static RARE void prepare_arenas(void) {
     const char *setting = getenv("GIULIA_ARENAS");
-    memory.has_no_arenas = setting && strcmp(setting, "0") == 0;
+    if (setting && strcmp(setting, "0") == 0) memory.has_no_arenas = true;
     memory.writes_between_joins = read_count(getenv("GIULIA_JOIN_EACH"));
     memory.page_list = map_memory(memory.page_room * sizeof *memory.page_list, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.blocks = map_memory(BLOCK_ROOM * sizeof *memory.blocks, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
