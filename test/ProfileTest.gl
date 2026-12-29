@@ -1,0 +1,439 @@
+# The command `profile`: which functions need the time of a run, which ones take its memory, and through which calls.
+#
+# The memory of a run is the same in each run, so its shares have exact values. The times differ, so a test of them checks the function that does almost all work.
+
+# Almost all time goes into `find_word`, and in `run_fault` into a function of C.
+const REPORT_PROGRAM = """
+    const REPORT_LIBC = \"libc.so.6\"
+    function find_word(text::String, word::String)
+        for place in 1:(ncodeunits(text) - ncodeunits(word) + 1)
+            index = 1
+            while index <= ncodeunits(word) && codeunit(text, place + index - 1) == codeunit(word, index)
+                index = index + 1
+            end
+            if index > ncodeunits(word)
+                return place
+            end
+        end
+        return 0
+    end
+    function count_words(text::String)
+        count = 0
+        for word in [\"dog\", \"fox\", \"bird\"]
+            for round in 1:100
+                if find_word(text, word) > 0
+                    count = count + 1
+                end
+            end
+        end
+        return count
+    end
+    function make_line()
+        bytes = UInt8[]
+        for index in 1:2000
+            push!(bytes, UInt8(97 + rem(index, 7)))
+        end
+        return String(copy(bytes))
+    end
+    function test_report()
+        return count_words(make_line()) == 0
+    end
+    function test_sleep()
+        sleep(3600)
+        return count_words(make_line()) == 0
+    end
+    function run_many_reports()
+        count = 0
+        for round in 1:100
+            count = count + count_words(make_line())
+        end
+        return count
+    end
+    struct Report
+        count::Int
+        name::String
+        line::String
+    end
+    function make_report(depth::Int)::Report
+        if depth == 0
+            return Report(count_words(make_line()), \"words\", make_line())
+        end
+        report = make_report(depth - 1)
+        return Report(report.count + 1, report.name, report.line)
+    end
+    function run_reports()
+        report = make_report(1200)
+        return Report(report.count, \"all\", report.line)
+    end
+    function fill_bytes(bytes::Vector{UInt8})
+        for round in 1:5000
+            ccall((:memset, REPORT_LIBC), Ptr{UInt8}, (Ptr{UInt8}, Int32, Int), bytes, Int32(rem(round, 100)), length(bytes))
+        end
+        return Int(bytes[1])
+    end
+    function run_fault()
+        bytes = UInt8[]
+        for index in 1:100000
+            push!(bytes, UInt8(1))
+        end
+        numbers = [1, 2, 3]
+        return numbers[4 + fill_bytes(bytes)]
+    end
+    function run_long()
+        sum = 0
+        while sum >= 0
+            sum = sum + count_words(make_line())
+        end
+        return sum
+    end
+    function add_counts(counts::Vector{Int})
+        for round in 1:5
+            push!(counts, run_reports().count)
+            yield()
+        end
+    end
+    function run_tasks()
+        counts = Int[]
+        first = @async add_counts(counts)
+        second = @async add_counts(counts)
+        wait(first)
+        wait(second)
+        return length(counts)
+    end
+    """
+
+# A round of `run_rounds` takes most of its bytes in `make_line`, and some in the small values of `make_tree`.
+const MEMORY_PROGRAM = """
+    abstract type Tree end
+    struct Leaf <: Tree
+        value::Int
+    end
+    struct Fork <: Tree
+        left::Tree
+        right::Tree
+    end
+    function make_tree(depth::Int)::Tree
+        if depth == 0
+            return Leaf(1)
+        end
+        return Fork(make_tree(depth - 1), make_tree(depth - 1))
+    end
+    function make_line(size::Int)
+        bytes = UInt8[]
+        for index in 1:size
+            push!(bytes, UInt8(97 + rem(index, 7)))
+        end
+        return String(copy(bytes))
+    end
+    function run_rounds(count::Int)
+        sum = 0
+        for round in 1:count
+            sum = sum + ncodeunits(make_line(1000))
+            if make_tree(4) isa Fork
+                sum = sum + 1
+            end
+        end
+        return sum
+    end
+    function test_few_values()
+        return run_rounds(3) == 3003
+    end
+    function test_many_values()
+        return run_rounds(20000) == 20020000
+    end
+    function test_no_value()
+        return 1 + 1 == 2
+    end
+    function run_fault()
+        numbers = [run_rounds(100)]
+        return numbers[2]
+    end
+    function run_long()
+        sum = 0
+        while sum >= 0
+            sum = sum + run_rounds(10)
+        end
+        return sum
+    end
+    function run_tasks()
+        first = @async return run_rounds(200)
+        second = @async return run_rounds(400)
+        return fetch(first)::Int + fetch(second)::Int
+    end
+    """
+
+# A server whose branch `main` has a program.
+function make_profile_server(program::String)::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], program)
+    return server
+end
+
+# The answer of the profile of a function of `main` with some options, which must have no error.
+function profile_function(server::TestServer, words::Vector{String})::String
+    all_words = ["profile", "main"]
+    for word in words
+        push!(all_words, word)
+    end
+    return ask_good(server, all_words, "")
+end
+
+# The profile of a function in a server of its own.
+function profile_program(program::String, words::Vector{String})::String
+    server = make_profile_server(program)
+    answer = profile_function(server, words)
+    end_test_server(server)
+    return answer
+end
+
+# An answer with `n` for each number behind the name of a field.
+function hide_amounts(answer::String)::String
+    bytes = UInt8[]
+    is_amount = false
+    for index in 1:ncodeunits(answer)
+        byte = get_byte(answer, index)
+        is_digit = byte >= 48 && byte <= 57
+        if is_digit && index > 3 && has_text_at(answer, index - 3, "\": ")
+            is_amount = true
+            append_byte!(bytes, 110)
+        elseif !is_digit || !is_amount
+            is_amount = false
+            append_byte!(bytes, byte)
+        end
+    end
+    return make_text(bytes)
+end
+
+# The first number of a field, which must be in a range.
+function check_amount(answer::String, name::String, least::Int, most::Int)::Int
+    amount = read_number_field(answer, name)
+    if amount < least || amount > most
+        error(combine_texts([name, " is ", make_number_text(amount), " in ", answer]))
+    end
+    return amount
+end
+
+# The share of a method: "own" or "with_calls".
+function read_method_share(answer::String, method::String, name::String)::Int
+    place = find_text_place(answer, combine_texts(["{\"method\": \"", method, "\", \"own\": "]), 1)
+    if place == 0
+        error(combine_texts(["no amounts of ", method, " in ", answer]))
+    end
+    return read_number_field(get_text_part(answer, place, ncodeunits(answer)), name)
+end
+
+# ------------------------------------------------------------------------------------------------ the time
+
+function test_profile_names_function_with_most_time()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["test_report"])
+    check_amount(answer, "runs", 11, 1000000)
+    check_amount(answer, "samples", 1000, 1000000)
+    check_amount(answer, "unknown", 0, 1)
+    check_amount(answer, "code", 81, 100)
+    check_amount(answer, "own", 81, 100)
+    check_parts(hide_amounts(answer),
+                ["{\"program\": n, \"function\": \"test_report()\", \"runs\": n, \"samples\": n, \"processor_ms\": n, \"waiting_ms\": n, \"where\": {\"code\": n, \"machine\": n, \"search\": n, \"c_functions\": n, \"unknown\": n}, \"methods\": [{\"method\": \"find_word(String, String)\", \"own\": n, \"with_calls\": n}",
+                 "\"calls\": [{\"share\": n, \"calls\": [{\"method\": \"find_word(String, String)\"}, {\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, {\"method\": \"test_report()\", \"expression\": \"count_words(make_line())\"}]}"])
+    return !has_text_part(answer, "\"end\"") && ncodeunits(answer) < 4096
+end
+
+# The time in a function of C counts for its caller, and the answer names the end of a run that stopped.
+function test_profile_of_c_function_and_fault()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["run_fault", "--time", "1"])
+    check_parts(answer, ["\"end\": {\"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index ", "\"methods\": [{\"method\": \"fill_bytes(Vector{UInt8})\", "])
+    check_amount(answer, "c_functions", 51, 100)
+    return true
+end
+
+function test_profile_ends_at_its_time()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["run_long", "--time", "1"])
+    return check_parts(answer, ["\"runs\": 1, \"end\": {\"outcome\": \"time_over\"}, ", "{\"method\": \"find_word(String, String)\", "])
+end
+
+# A method that calls itself is in a list one time, and the list of a task ends at the function of the task.
+function test_profile_of_recursion_in_tasks()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["run_tasks()", "--all", "--time", "1"])
+    check_amount(answer, "unknown", 0, 1)
+    for method in ["make_report(Int)", "add_counts(Vector{Int})"]
+        if read_method_share(answer, method, "with_calls") < 90
+            error(answer)
+        end
+    end
+    for number in ["1", "2"]
+        check_parts(answer, [combine_texts(["{\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, ",
+                                            "{\"method\": \"make_report(Int)\", \"expression\": \"count_words(make_line())\"}, ",
+                                            "{\"method\": \"run_reports()\", \"expression\": \"make_report(1200)\"}, ",
+                                            "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"run_reports()\"}, ",
+                                            "{\"method\": \"closure ", number, " of run_tasks()()\", \"expression\": \"add_counts(counts)\"}]}"])])
+    end
+    return true
+end
+
+# A test has the clock of a test, so it does not wait for its `sleep`.
+function test_profile_does_not_wait_for_sleep()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["test_sleep", "--time", "1"])
+    check_amount(answer, "runs", 2, 1000000)
+    return !has_text_part(answer, "\"end\"")
+end
+
+# The time of the profile ends in the last run, and the answer gives the function no end for this. A run needs about 50 ms.
+function test_profile_that_ends_in_last_run()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["run_many_reports", "--time", "1"])
+    check_amount(answer, "runs", 2, 1000)
+    return !has_text_part(answer, "\"end\"")
+end
+
+# ------------------------------------------------------------------------------------------------ the memory
+
+# The calls of the values that take the most bytes in a run of `run_rounds`, which a function calls.
+function make_line_calls(caller::String)::String
+    return combine_texts(["[{\"method\": \"make_line(Int)\", \"expression\": \"push!(bytes, UInt8(97 + index % 7))\"}, {\"method\": \"run_rounds(Int)\", \"expression\": \"make_line(1000)\"}, ",
+                          "{\"method\": \"", caller, "\", "])
+end
+
+# In a short run, each value is a sample, so its shares are exact. A long run has the same shares with about 1,000 samples. Each answer is the same again.
+function test_profile_of_memory_has_same_shares()
+    declares(outside_effect)
+    server = make_profile_server(MEMORY_PROGRAM)
+    few = profile_function(server, ["test_few_values", "--memory"])
+    many = profile_function(server, ["test_many_values", "--memory"])
+    check_text(profile_function(server, ["test_few_values", "--memory"]), few)
+    check_text(profile_function(server, ["test_many_values", "--memory"]), many)
+    end_test_server(server)
+    check_parts(few, ["{\"program\": 2, \"function\": \"test_few_values()\", \"samples\": ", "\"methods\": [{\"method\": \"make_line(Int)\", \"own\": ", make_line_calls("test_few_values()")])
+    check_parts(many, ["\"methods\": [{\"method\": \"make_line(Int)\", \"own\": ", make_line_calls("test_many_values()")])
+    check_text(make_number_text(read_number_field(few, "unknown") + read_number_field(many, "unknown")), "0")
+    # The long run does the round 20,000 times, and the short one 3 times.
+    bytes = check_amount(few, "taken_bytes", 3001, 100000)
+    check_text(make_number_text(3 * read_number_field(many, "taken_bytes")), make_number_text(20000 * bytes))
+    check_amount(many, "samples", 1000, 2999)
+    for method in ["make_line(Int)", "run_rounds(Int)", "make_tree(Int)"]
+        difference = read_method_share(few, method, "own") - read_method_share(many, method, "own")
+        if difference > 3 || difference < 0 - 3
+            error(combine_texts([few, many]))
+        end
+    end
+    return true
+end
+
+function test_profile_of_memory_without_value()
+    declares(outside_effect)
+    answer = profile_program(MEMORY_PROGRAM, ["test_no_value", "--memory"])
+    return check_text(answer, "{\"program\": 2, \"function\": \"test_no_value()\", \"samples\": 0, \"taken_bytes\": 0, \"unknown\": 0, \"methods\": [], \"calls\": []}\n")
+end
+
+# The values of a run that stops, and of one that has no end, are in the answer too.
+function test_profile_of_memory_with_other_end()
+    declares(outside_effect)
+    server = make_profile_server(MEMORY_PROGRAM)
+    stopped = profile_function(server, ["run_fault", "--memory"])
+    long = profile_function(server, ["run_long", "--memory", "--time", "1"])
+    end_test_server(server)
+    check_parts(stopped, ["\"end\": {\"outcome\": \"stopped\", \"exception\": \"BoundsError\", ", "\"methods\": [{\"method\": \"make_line(Int)\", "])
+    return check_parts(long, ["\"end\": {\"outcome\": \"time_over\"}, \"samples\": ", "\"methods\": [{\"method\": \"make_line(Int)\", "])
+end
+
+# One task makes 200 rounds and the other one 400.
+function test_profile_of_memory_of_tasks()
+    declares(outside_effect)
+    answer = profile_program(MEMORY_PROGRAM, ["run_tasks", "--memory", "--all"])
+    check_text(make_number_text(read_number_field(answer, "unknown")), "0")
+    check_text(make_number_text(read_method_share(answer, "closure 1 of run_tasks()()", "with_calls")), "33")
+    return check_text(make_number_text(read_method_share(answer, "closure 2 of run_tasks()()", "with_calls")), "67")
+end
+
+# ------------------------------------------------------------------------------------------------ what an answer shows
+
+# A chain of 12 methods. Each one makes a list of numbers that has more bytes than all lists of the methods behind it.
+function make_chain_program()::String
+    lines = String[]
+    count = 1
+    for index in 1:12
+        push!(lines, combine_texts(["function call_", make_number_text(index), "(numbers::Vector{Int})::Int\n"]))
+        if index < 12
+            push!(lines, combine_texts(["    count = call_", make_number_text(index + 1), "(numbers)\n"]))
+        else
+            push!(lines, "    count = 0\n")
+        end
+        count = count + index
+        push!(lines, combine_texts(["    for index in 1:", make_number_text(10 * (13 - index)), "\n        count = count + length([index, count, 3, 4])\n    end\n    return count\nend\n"]))
+    end
+    push!(lines, "function run_chain()\n    return call_1([1]) + 1\nend\n")
+    return combine_texts(lines)
+end
+
+# The names of the methods of the chain from one to another one, forwards or backwards.
+function list_chain(first::Int, last::Int)::String
+    lines = String[]
+    index = first
+    while index != last
+        push!(lines, combine_texts(["call_", make_number_text(index), "(Vector{Int})\n"]))
+        if first < last
+            index = index + 1
+        else
+            index = index - 1
+        end
+    end
+    push!(lines, combine_texts(["call_", make_number_text(last), "(Vector{Int})\n"]))
+    return combine_texts(lines)
+end
+
+# An answer has the 10 methods with the most bytes, the 5 most frequent lists, and the first 5 calls of each. With `--all`, it has everything, also the few
+# bytes of `run_chain`, whose share is 0.
+function test_profile_limits_of_answer()
+    declares(outside_effect)
+    server = make_profile_server(make_chain_program())
+    short = profile_function(server, ["run_chain", "--memory"])
+    long = profile_function(server, ["run_chain", "--memory", "--all"])
+    end_test_server(server)
+    expected = [list_chain(1, 10), "call_1(Vector{Int})\nrun_chain()\n"]
+    for index in 2:4
+        push!(expected, combine_texts([list_chain(index, 1), "run_chain()\n"]))
+    end
+    push!(expected, list_chain(5, 1))
+    check_text(combine_texts([list_field_values(short, "method"), "\n"]), combine_texts(expected))
+    expected = [list_chain(1, 12), "run_chain()\ncall_1(Vector{Int})\nrun_chain()\n"]
+    for index in 2:12
+        push!(expected, combine_texts([list_chain(index, 1), "run_chain()\n"]))
+    end
+    push!(expected, "run_chain()\n")
+    return check_text(combine_texts([list_field_values(long, "method"), "\n"]), combine_texts(expected))
+end
+
+# ------------------------------------------------------------------------------------------------ a wrong request
+
+function test_profile_refuses_request()
+    declares(outside_effect)
+    server = make_test_server()
+    change_main(server, "set", String[], "function find_word(text::String, word::String)\n    return 1\nend\nfunction run_broken()\n    return missing_function(1)\nend\nfunction test_small()\n    return length([1, 2]) == 2\nend\n")
+    check_text(ask_server(server, ["profile", "main", "find_word"]), "{\"error\": \"the branch main has no function find_word() without arguments\"}\n")
+    check_text(ask_server(server, ["profile", "main", "find_word(String, String)"]), "{\"error\": \"the branch main has no function find_word(String, String) without arguments\"}\n")
+    check_text(ask_server(server, ["profile", "main", "run_broken"]), "{\"error\": \"run_broken() has an error\"}\n")
+    check_parts(ask_server(server, ["profile", "main", "test_small", "--memory"]), ["\"methods\": [{\"method\": \"test_small()\", \"own\": 100, \"with_calls\": 100}]"])
+    # The help begins with the command.
+    for option in ["", "--time", "--time 0", "--time 1x", "--many", "--memory --many"]
+        words = ["profile", "main"]
+        if option != ""
+            push!(words, "test_small")
+            start = 1
+            for index in 1:(ncodeunits(option) + 1)
+                if index > ncodeunits(option) || get_byte(option, index) == 32
+                    push!(words, get_text_part(option, start, index - 1))
+                    start = index + 1
+                end
+            end
+        end
+        answer = ask_server(server, words)
+        if !starts_with(answer, "usage: giulia profile")
+            error(combine_texts([option, ": ", answer]))
+        end
+    end
+    end_test_server(server)
+    return true
+end

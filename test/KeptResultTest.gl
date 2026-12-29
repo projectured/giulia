@@ -1,0 +1,605 @@
+# When a result of a test stays: a test runs again only when something changes that its run used.
+#
+# Each request opens the store again, so each check of a second request also checks what the store keeps.
+
+# The names of the tests with a problem in an answer, behind the counts of the functions that compiled and of the tests that ran.
+function summarize_run(answer::String)::String
+    if !has_text_part(answer, "\"compiled_count\": ")
+        error(answer)
+    end
+    return combine_texts([make_number_text(read_number_field(answer, "compiled_count")), " ", make_number_text(read_number_field(answer, "ran_count")), " ",
+                          join_texts(split_lines(combine_texts([list_field_values(answer, "test"), "\n"])), " ")])
+end
+
+# An edit of `main` with what `summarize_run` says about it. The answer of `rename` says nothing about the tests, so `test` runs them.
+struct TestedEdit
+    command::Vector{String}
+    input::String
+    expected::String
+end
+
+function check_tested_edits(server::TestServer, edits::Vector{TestedEdit})::Bool
+    for edit in edits
+        answer = change_good(server, "main", edit.command[1], get_texts_behind(edit.command, 1), edit.input)
+        if edit.command[1] == "rename"
+            answer = ask_server(server, ["test", "main"])
+            counts = combine_texts([make_number_text(length(split_list(answer, "compiled"))), " ", make_number_text(length(split_list(answer, "ran"))), " ",
+                                    join_texts(split_lines(combine_texts([list_field_values(answer, "test"), "\n"])), " ")])
+            check_text(combine_texts([edit.command[2], ": ", counts]), combine_texts([edit.command[2], ": ", edit.expected]))
+        else
+            check_text(combine_texts([edit.input, summarize_run(answer)]), combine_texts([edit.input, edit.expected]))
+        end
+    end
+    return true
+end
+
+# The texts in a list of an answer, such as the tests that ran.
+function split_list(answer::String, name::String)::Vector{String}
+    start = combine_texts(["\"", name, "\": ["])
+    place = find_text_place(answer, start, 1) + ncodeunits(start)
+    texts = String[]
+    while get_byte(answer, place) != 93
+        text = read_value_text(answer, place + 1)
+        push!(texts, text)
+        place = place + ncodeunits(text) + 2
+        if has_text_at(answer, place, ", ")
+            place = place + 2
+        end
+    end
+    return texts
+end
+
+# Check that the store has the results of all tests of `main`, which pass.
+function check_kept(server::TestServer, count::Int)::Bool
+    return check_text(ask_server(server, ["test", "main"]),
+                      combine_texts(["{\"passed\": ", make_number_text(count), ", \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n"]))
+end
+
+# Give `main` its first program, and return the answer.
+function start_kept(server::TestServer, program::String)::String
+    return change_good(server, "main", "set", String[], program)
+end
+
+# What an answer says about the tests of an edit.
+function read_tests(answer::String)::String
+    place = find_text_place(answer, "\"tests\": ", 1)
+    return get_text_part(answer, place + 9, ncodeunits(answer) - 2)
+end
+
+# ------------------------------------------------------------------------------------------------ the code of a test
+
+function test_result_stays_until_code_changes()
+    declares(outside_effect)
+    server = make_test_server()
+    program = """
+        function wrap(value::Int)
+            return value + 1
+        end
+        function test_wrap()
+            return wrap(1) == 2
+        end
+        function test_wrong()
+            return wrap(1) == 3
+        end
+        function other(value::Int)
+            return value * 2
+        end
+        """
+    check_text(read_tests(start_kept(server, program)),
+               "{\"passed\": 1, \"problems\": [{\"test\": \"test_wrong()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_wrong()\", \"wrap(Int)\"]}], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 2}")
+    # The same text again, and an edit of a function that no test calls, compile nothing and run nothing.
+    check_tested_edits(server, [TestedEdit(["set"], program, "0 0 test_wrong()"),
+                                TestedEdit(["set"], "function other(value::Int)\n    return value * 3\nend\n", "0 0 test_wrong()"),
+                                TestedEdit(["set"], "function wrap(value::Int)\n    return value + 2\nend\n", "3 2 test_wrap()")])
+    check_text(ask_server(server, ["test", "main"]),
+               "{\"passed\": 1, \"problems\": [{\"test\": \"test_wrap()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_wrap()\", \"wrap(Int)\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ results that do not stay, or that can be old
+
+const FULL_STACK_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_regcomp_is_pure = true
+    function dig(depth::Int)::Int
+        return depth - dig(depth + 1)
+    end
+    function test_caught()
+        try
+            dig(1)
+        catch exception
+            return exception isa StackOverflowError
+        end
+        return false
+    end
+    function test_parser()
+        pattern = UInt8[]
+        memory = UInt8[]
+        for index in 1:100000
+            push!(pattern, UInt8(40))
+            push!(memory, UInt8(0))
+        end
+        try
+            return ccall((:regcomp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), memory, String(copy(pattern)), Int32(1)) == Int32(0)
+        catch exception
+            return true
+        end
+    end
+    """
+
+# A test whose stack was full runs each time, also when it caught the exception. When the stack is full in a function of C, no exception comes.
+function test_full_stack_keeps_no_result()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, FULL_STACK_PROGRAM), ["\"passed\": 1, ", "\"ran_count\": 2}"])
+    for round in 1:2
+        answer = ask_server(server, ["test", "main"])
+        check_parts(answer, ["{\"passed\": 1, \"problems\": [{\"test\": \"test_parser()\", \"outcome\": \"stack_full\", \"signal\": 0, ", "\"compiled\": [], \"ran\": [\"test_caught()\", \"test_parser()\"]}\n"])
+    end
+    end_test_server(server)
+    return true
+end
+
+# A search makes the reference of the first test empty. In the second test, an array holds its value.
+function test_result_with_empty_reference_can_be_old()
+    declares(outside_effect)
+    server = make_test_server()
+    start_kept(server, """
+        mutable struct Knot
+            number::Int
+        end
+        @noinline function make_reference(kept::Vector{Knot}, is_kept::Bool)
+            knot = Knot(7)
+            is_kept && push!(kept, knot)
+            return WeakRef(knot)
+        end
+        function test_empty()
+            reference = make_reference(Knot[], false)
+            GC.gc()
+            return reference.value === nothing
+        end
+        function test_held()
+            kept = Knot[]
+            reference = make_reference(kept, true)
+            GC.gc()
+            return reference.value === kept[1]
+        end
+        """)
+    check_text(ask_server(server, ["test", "main"]), "{\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_server(server, ["test", "main", "--again-outside"]), "{\"passed\": 1, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_empty()\"]}\n")
+    end_test_server(server)
+    return true
+end
+
+# `test_nothing_outside` and `test_nothing_outside_again` declare the effect, and their runs have none. Each other test uses one thing outside of the program,
+# but `test_plain` has the clock of a test.
+const OUTSIDE_PROGRAM = """
+    const LIBC = "libc.so.6"
+    function test_time()
+        declares(outside_effect)
+        return time() > 1.78e9
+    end
+    function test_clock()
+        declares(outside_effect)
+        return time_ns() > 0
+    end
+    function test_sleep()
+        declares(outside_effect)
+        sleep(0.001)
+        return true
+    end
+    function test_random()
+        declares(outside_effect)
+        return rand(1:3) < 4
+    end
+    function test_c_function()
+        declares(outside_effect)
+        return ccall((:getppid, LIBC), Int32, ()) == Int32(0)
+    end
+    function test_nothing_outside()
+        declares(outside_effect)
+        return length([1, 2]) == 2
+    end
+    function test_nothing_outside_again()
+        declares(outside_effect)
+        return fetch(@async 3) == 3
+    end
+    function test_plain()
+        return time() == 1.7672256e9
+    end
+    """
+
+# The answer counts the results that something outside of the program can change.
+function test_results_with_outside_effect_can_be_old()
+    declares(outside_effect)
+    server = make_test_server()
+    problem = "\"problems\": [{\"test\": \"test_c_function()\", \"outcome\": \"failed\", \"signal\": 0, "
+    check_parts(start_kept(server, OUTSIDE_PROGRAM), [combine_texts(["\"passed\": 7, ", problem]), "\"ran_count\": 8}"])
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, [combine_texts(["{\"passed\": 7, \"can_be_old_count\": 5, ", problem, "\"can_be_old\": true, "]), "\"ran\": []}\n"])
+    check_parts(start_kept(server, "function test_more()\n    return true\nend"), ["\"passed\": 8, \"can_be_old_count\": 5, ", "\"ran_count\": 1}"])
+    # The result of a test that ran now is not old.
+    check_parts(start_kept(server, "function test_time()\n    declares(outside_effect)\n    return time() > 1.79e9\nend"), ["\"can_be_old_count\": 4, ", "\"ran_count\": 1}"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"can_be_old_count\": 5, ", "\"ran\": []}\n"])
+    answer = ask_server(server, ["test", "main", "--again-outside"])
+    check_parts(answer, ["\"changed\": [], \"problems\": [{\"test\": \"test_c_function()\"", "\"ran\": [\"test_c_function()\", \"test_clock()\", \"test_random()\", \"test_sleep()\", \"test_time()\"]}\n"])
+    texts = String[]
+    for test in split_list(answer, "ran")
+        push!(texts, combine_texts(["function ", test, "\n    return true\nend\n"]))
+    end
+    start_kept(server, combine_texts(texts))
+    check_text(ask_server(server, ["test", "main", "--again-outside"]), "{\"passed\": 0, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# An address comes from a pure function of C, or from a number, so only the use of the memory says that a test can give something else each time.
+# `test_address` uses no memory, so its result is not old.
+function test_results_with_memory_of_c_can_be_old()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, """
+        const LIBC = "libc.so.6"
+        const LIBC_strchr_is_pure = true
+        struct Mark
+        end
+        function find_letter(text::String, letter::Char)
+            return ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), text, Cint(letter))
+        end
+        function test_address()
+            return find_letter("abc", 'x') == C_NULL
+        end
+        function test_read()
+            return unsafe_load(find_letter("abc", 'b')) == UInt8(98)
+        end
+        function test_text()
+            return unsafe_string(find_letter("abc", 'b')) == "bc"
+        end
+        function test_number()
+            return unsafe_load(Ptr{Mark}(C_NULL + 8)) === Mark()
+        end
+        function test_write()
+            declares(outside_effect)
+            unsafe_store!(Ptr{Mark}(C_NULL + 8), Mark())
+            return true
+        end
+        """), ["\"tests\": {\"passed\": 5, "])
+    check_text(ask_server(server, ["test", "main"]), "{\"passed\": 5, \"can_be_old_count\": 4, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The part of an answer with the tests that do not pass.
+function read_problems(answer::String)::String
+    place = find_text_place(answer, "\"problems\": ", 1)
+    return get_text_part(answer, place, find_text_place(answer, "\"blocked\": ", place) - 1)
+end
+
+# The store keeps the end of a test that an error of the program stopped, with its reason, its calls and its tasks.
+function test_errors_of_program_stay()
+    declares(outside_effect)
+    server = make_test_server()
+    first = start_kept(server, """
+        struct Limited
+            size::Int
+        end
+        maintains(Limited, limited -> limited.size < 10)
+        struct OwnError <: Exception
+            size::Int
+        end
+        function make_limited(size::Int)
+            return Limited(size)
+        end
+        function test_condition()
+            return make_limited(12).size == 12
+        end
+        function test_error()::Bool
+            error("a \\"text\\"\\nin two lines")
+        end
+        function test_index()
+            return Int[][1] == 1
+        end
+        function test_own_error()::Bool
+            throw(OwnError(3))
+        end
+        function test_tuple()::Bool
+            throw((1, "a"))
+        end
+        function test_wait()
+            condition = Base.Condition()
+            wait(@async wait(condition))
+            return true
+        end
+        """)
+    check_parts(first, ["\"passed\": 0, ", "\"ran_count\": 6}"])
+    kept = ask_server(server, ["test", "main"])
+    check_parts(kept, ["{\"passed\": 0, \"problems\": [", "\"ran\": []}\n"])
+    check_text(read_problems(kept), read_problems(first))
+    check_text(list_field_values(kept, "outcome"), "stopped\nstopped\nstopped\nstopped\nstopped\nstopped")
+    check_text(list_field_values(kept, "exception"), "ConditionError\nErrorException\nBoundsError\nOwnError\nTuple{Int64, String}")
+    start_kept(server, "function test_error()\n    return true\nend")
+    kept = ask_server(server, ["test", "main"])
+    check_parts(kept, ["\"passed\": 1, ", "\"ran\": []}\n"])
+    # A new run gives the same answer as the kept one.
+    again = ask_server(server, ["test", "main", "--again"])
+    check_parts(again, ["\"changed\": [], "])
+    check_text(read_problems(again), read_problems(kept))
+    check_parts(ask_server(server, ["explain", "main", "test_index()"]), ["\"outcome\": \"stopped\"", "BoundsError"])
+    end_test_server(server)
+    return true
+end
+
+# Each of these tests ends at a limit, in a crash or at a missing function of C, or its record can not name a symbol or a missing type. So its result does not
+# stay. The record of `test_named_symbol` can name its symbol.
+function test_other_ends_do_not_stay()
+    declares(outside_effect)
+    server = make_test_server()
+    first = start_kept(server, """
+        const LIBC = "libc.so.6"
+        const LIBC_no_such_function_is_pure = true
+        function test_time_over()
+            values = [1]
+            while length(values) == 1
+                values[1] = rem(values[1] + 1, 1000)
+            end
+            return true
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function count_parts(value::T) where {T}
+            return length(value)
+        end
+        function test_crash()
+            declares(outside_effect)
+            count_parts(hide((hide(1), hide("one"), hide(1.5))))
+            return ccall((:abort, LIBC), Int32, ()) == Int32(0)
+        end
+        function test_end()
+            declares(outside_effect)
+            count_parts(hide((hide(1), hide("one"), hide(1.5))))
+            return ccall((:exit, LIBC), Int32, (Int32,), Int32(1)) == Int32(0)
+        end
+        function test_missing()
+            return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
+        end
+        function read_kind(value::Val)
+            return 1
+        end
+        function read_kind(value::Val{:dark})
+            return 2
+        end
+        function test_named_symbol()
+            return read_kind(hide(Val(Symbol(string("a", "-b"))))) == 2
+        end
+        function test_symbol()
+            count_parts(hide((hide(1), hide("one"), hide(1.5))))
+            return read_kind(hide(Val(Symbol(string("a", ",b"))))) == 2
+        end
+        struct Label
+            size::Int
+        end
+        struct Couple{S,T}
+            first::S
+            second::T
+        end
+        function make_open_couples(::T) where {T}
+            return Couple{T}[]
+        end
+        function get_part(::Vector{T}) where {T}
+            return T
+        end
+        function test_open_field()
+            return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+        end
+        function test_memory()
+            return length(Vector{Int}(undef, 1000000000000)) == 1
+        end
+        """)
+    check_parts(first, ["\"passed\": 0, ", "\"ran_count\": 8}"])
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, ["{\"passed\": 0, \"problems\"", "\"ran\": [\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]}\n"])
+    check_text(read_problems(answer), read_problems(first))
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the option `--again`
+
+# The declaration of `access` is wrong: whether a file exists is no argument. So the test has four outcomes with one code, and other functions run.
+function make_file_program(folder::String)::String
+    return combine_texts(["const LIBC = \"libc.so.6\"\nconst LIBC_access_is_pure = true\nconst LIBC_abort_is_pure = true\n",
+                          "function has_file(path::String)\n    return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)\nend\n",
+                          "function check_file()\n    return true\nend\n",
+                          "function end_process()\n    return ccall((:abort, LIBC), Int32, ()) == Int32(0)\nend\n",
+                          "function test_file()::Bool\n    if has_file(\"", folder, "/first\")\n        return check_file()\n    elseif has_file(\"", folder, "/second\")\n        return false\n",
+                          "    elseif has_file(\"", folder, "/third\")\n        return end_process()\n    end\n    error(\"there is no file\")\nend\n",
+                          "function test_wrong()\n    return 1 == 2\nend\n"])
+end
+
+function check_changed(answer::String, test::String, before::String, now::String)::Bool
+    return check_parts(answer, [combine_texts(["\"changed\": [{\"test\": \"", test, "()\", \"before\": \"", before, "\", \"now\": \"", now, "\"}], "])])
+end
+
+function count_kept_results(server::TestServer)::String
+    return make_number_text(count_in_store(server, "SELECT COUNT(*) FROM results"))
+end
+
+const WRONG_PROBLEM = "{\"test\": \"test_wrong()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_wrong()\"]}"
+
+function make_file_server()::TestServer
+    server = make_test_server()
+    write_file("first", "")
+    start_kept(server, make_file_program(server.folder))
+    return server
+end
+
+# Each test runs again, no code compiles again, and nothing changed. The command can also name a test, also two times.
+function test_tests_run_again()
+    declares(outside_effect)
+    server = make_file_server()
+    check_text(ask_server(server, ["test", "main", "--again"]),
+               combine_texts(["{\"passed\": 1, \"changed\": [], \"problems\": [", WRONG_PROBLEM, "], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_file()\", \"test_wrong()\"]}\n"]))
+    check_text(ask_server(server, ["test", "main", "--again", "test_file", "test_file()"]),
+               "{\"passed\": 1, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_file()\"]}\n")
+    check_refusal(send_request(server, ["test", "main", "--again", "check_file"], ""), "the branch main has no test check_file")
+    help = send_request(server, ["test", "--again", "main"], "")
+    check_parts(help.text, ["usage: giulia test "])
+    end_test_server(server)
+    return !help.is_good
+end
+
+# After a wrong row in the store, the answer names each kept outcome that is not the new one. It is not good, although each test of it passes now.
+function test_again_names_wrong_row()
+    declares(outside_effect)
+    server = make_file_server()
+    run_in_store("UPDATE results SET outcome = 1 - outcome")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 1, \"problems\": [{\"test\": \"test_file()\", \"outcome\": \"failed\", "])
+    answer = send_request(server, ["test", "main", "--again", "test_file"], "")
+    check_text(answer.text, "{\"passed\": 1, \"changed\": [{\"test\": \"test_file()\", \"before\": \"failed\", \"now\": \"passed\"}], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_file()\"]}\n")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2, \"problems\": [], "])
+    again = ask_server(server, ["test", "main", "--again"])
+    check_changed(again, "test_wrong", "passed", "failed")
+    check_parts(again, [combine_texts(["\"problems\": [", WRONG_PROBLEM, "]"])])
+    end_test_server(server)
+    return !answer.is_good
+end
+
+# A new run that uses other functions takes the old result away. So does an outcome that the store does not keep.
+function test_again_takes_old_result_away()
+    declares(outside_effect)
+    server = make_file_server()
+    delete_file("first")
+    write_file("second", "")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 1, "])
+    check_changed(ask_server(server, ["test", "main", "--again"]), "test_file", "passed", "failed")
+    check_parts(ask_server(server, ["test", "main"]),
+                [combine_texts(["\"used\": [\"ccall((:access, LIBC))\", \"has_file(String)\", \"test_file()\"]}, ", WRONG_PROBLEM, "], \"blocked\": [], \"compiled\": [], \"ran\": []}\n"])])
+    check_text(count_kept_results(server), "2")
+    delete_file("second")
+    check_changed(ask_server(server, ["test", "main", "--again"]), "test_file", "failed", "stopped")
+    check_text(count_kept_results(server), "2")
+    write_file("third", "")
+    check_changed(ask_server(server, ["test", "main", "--again"]), "test_file", "stopped", "crashed")
+    check_text(count_kept_results(server), "1")
+    check_parts(ask_server(server, ["test", "main", "--again"]), ["\"changed\": [], "])
+    check_parts(ask_server(server, ["test", "main"]), ["\"ran\": [\"test_file()\"]}\n"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the processor and the libraries
+
+# A change of the text of the machine gives the store of a computer with another processor. There, only the tests that give C a float or take one run again.
+function test_results_on_other_processor()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, """
+        const LIBC = "libc.so.6"
+        const LIBM = "libm.so.6"
+        const LIBC_strlen_is_pure = true
+        const LIBC_memcmp_is_pure = true
+        const LIBM_fabs_is_pure = true
+        struct Point
+            x::Float64
+            y::Float64
+        end
+        struct Shape
+            number::Int
+            corner::Point
+        end
+        function find_distance(x::Float64)
+            return ccall((:fabs, LIBM), Float64, (Float64,), x)
+        end
+        function test_distance()
+            return find_distance(-2.5) == 2.5
+        end
+        function test_length()
+            return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), "four") == 4
+        end
+        function test_shapes()
+            shapes = [Shape(1, Point(2.0, 3.0))]
+            return ccall((:memcmp, LIBC), Int32, (Ptr{Shape}, Ptr{Shape}, Int), shapes, shapes, 24) == Int32(0)
+        end
+        function test_sum()
+            return 0.5 + 0.25 == 0.75
+        end
+        """), ["\"tests\": {\"passed\": 4, "])
+    check_kept(server, 4)
+    run_in_store("UPDATE texts SET text = text || ',+other' WHERE number IN (SELECT machine FROM code)")
+    other = start_on_store(server.folder)
+    answer = ask_server(other, ["test", "main"])
+    check_parts(answer, ["{\"passed\": 4, ", "\"ran\": [\"test_distance()\", \"test_shapes()\"]}\n"])
+    compiled = join_texts(split_list(answer, "compiled"), " ")
+    check_parts(compiled, ["find_distance(Float64)", "test_distance()", "test_shapes()", "type "])
+    check_parts(ask_server(other, ["test", "main"]), ["\"compiled\": [], \"ran\": []}\n"])
+    end_test_server(server)
+    return !has_text_part(compiled, "test_length()") && !has_text_part(compiled, "test_sum()")
+end
+
+# Make a library whose function `giulia_value` returns a value.
+function build_value_library(server::TestServer, value::Int)::String
+    path = combine_texts([server.folder, "/libvalues.so"])
+    write_file("values.c", combine_texts(["int giulia_value(void) { return ", make_number_text(value), "; }\n"]))
+    ended = run_program(["/usr/bin/cc", "-shared", "-fPIC", "-o", combine_texts([path, ".new"]), "values.c"], UInt8[])
+    if ended.code != 0
+        error(ended.message)
+    end
+    rename_file(combine_texts([path, ".new"]), path)
+    return path
+end
+
+# A new version of a library of C runs the tests again that call it, and the next request finds the kept result.
+function test_results_with_new_library()
+    declares(outside_effect)
+    server = make_test_server()
+    path = build_value_library(server, 1)
+    check_parts(start_kept(server, combine_texts(["const VALUES = \"", path, "\"\nconst VALUES_giulia_value_is_pure = true\nfunction test_value()\n    return ccall((:giulia_value, VALUES), Int32, ()) == Int32(1)\nend\n"])),
+                ["\"tests\": {\"passed\": 1, "])
+    check_kept(server, 1)
+    build_value_library(server, 2)
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 0, \"problems\": [{\"test\": \"test_value()\", \"outcome\": \"failed\", ", "\"ran\": [\"test_value()\"]}\n"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"compiled\": [], \"ran\": []}\n"])
+    end_test_server(server)
+    return true
+end
+
+# Give a file the times of another one.
+function copy_file_time(from::String, to::String)
+    ended = run_program(["/usr/bin/touch", "-r", from, to], UInt8[])
+    if ended.code != 0
+        error(ended.message)
+    end
+end
+
+function count_built_functions(server::TestServer)::String
+    return make_number_text(read_number_field(ask_server(server, ["build", "main", "give_kept()", combine_texts([server.folder, "/give-kept"])]), "compiled"))
+end
+
+# The store keeps the version of a library until the size or the time of its file changes. The function is not pure, so no check stores the question about its
+# library: only the code of its function of C asks for the version.
+function test_version_of_library_stays()
+    declares(outside_effect)
+    server = make_test_server()
+    path = build_value_library(server, 1)
+    write_file("time-of-library", "")
+    copy_file_time(path, "time-of-library")
+    size = ncodeunits(read_file(path))
+    query = combine_texts(["SELECT COUNT(*) FROM libraries WHERE path = '", path, "' AND size = ", make_number_text(size)])
+    start_kept(server, combine_texts(["const KEPT = \"", path, "\"\nfunction give_kept()::Int\n    return Int(ccall((:giulia_value, KEPT), Int32, ()))\nend\n"]))
+    check_text(count_built_functions(server), "2")
+    check_text(make_number_text(count_in_store(server, query)), "1")
+    # Other bytes with the same size and the same time: the version comes from the table, so the code of the function of C stays.
+    build_value_library(server, 2)
+    copy_file_time("time-of-library", path)
+    check_text(make_number_text(ncodeunits(read_file(path))), make_number_text(size))
+    check_text(count_built_functions(server), "0")
+    # Another time: the version is the hash of the new bytes, so the code of the function of C is new.
+    build_value_library(server, 2)
+    check_text(count_built_functions(server), "1")
+    check_text(make_number_text(count_in_store(server, query)), "1")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM libraries")), "1")
+    end_test_server(server)
+    return true
+end

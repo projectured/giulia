@@ -156,6 +156,7 @@ test/WholeTextTest.gl
 test/MergeTest.gl
 test/SmallMergeTest.gl
 test/TestRunTest.gl
+test/KeptResultTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
 test/ComputedConstantServerTest.gl
@@ -179,6 +180,8 @@ test/TestFolderTest.gl
 test/OutputServerTest.gl
 test/FaultPlaceTest.gl
 test/NearRowTest.gl
+test/ProfileTest.gl
+test/QueryTest.gl
 test/StoreTest.gl
 test/CodeTest.gl
 test/StoreFormTest.gl
