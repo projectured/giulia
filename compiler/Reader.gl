@@ -2782,6 +2782,8 @@ function get_joined_form(name::Int)
     return ZIP_FORM
 end
 
+const TUPLE_CALL_FORM = "`Tuple` needs one value whose elements it takes, as in `Tuple(items)`; write a tuple of some values as `(a, b)`"
+
 function check_called_name!(reader::PathReader, node::Node, name::String)
     check_used_name!(reader.reading, node.name, node.line)
     check_condition_name!(reader.reading, node.name, node.line)
@@ -2809,6 +2811,13 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         node.kind = NODE_NAMED_TUPLE
     elseif node.name == NAME_NAMED_TUPLE
         add_code_error!(reader.reading, node, NAMED_TUPLES_ARE)
+    elseif node.name == NAME_TUPLE && length(node.children) == 1 && node.children[1].kind != NODE_KEYWORD
+        # `Tuple(items)` is `(items...,)`, and the name keeps how the text has it.
+        value = node.children[1]
+        node.kind = NODE_SPLAT_TUPLE
+        node.children = [Node(NODE_SPLAT, 0, [value], value.first, value.last, value.line, 0, 0, 0)]
+    elseif node.name == NAME_TUPLE
+        add_code_error!(reader.reading, node, TUPLE_CALL_FORM)
     elseif node.name == NAME_IO_BUFFER
         if length(node.children) > 1 || length(node.children) == 1 && node.children[1].kind == NODE_KEYWORD
             add_code_error!(reader.reading, node, "`IOBuffer` takes a text or an array of bytes and no keyword")

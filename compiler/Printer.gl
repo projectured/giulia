@@ -1053,6 +1053,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "[]")
     elseif node.kind == NODE_SPLAT_TUPLE && node.name == NAME_NAMED_TUPLE
         print_computed_names!(printer, node, rest)
+    elseif node.kind == NODE_SPLAT_TUPLE && node.name == NAME_TUPLE
+        print_name!(printer, node.name)
+        print_call_values!(printer, node.children[1].children, 1, rest)
     elseif node.kind == NODE_LIST_RULE
         print_list_rule!(printer, node, rest)
     elseif is_list_loop(node) && node.kind == NODE_FOR

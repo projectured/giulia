@@ -194,8 +194,8 @@ compiler of stock Julia 1.14: it stops for a few lists with a loop behind a test
 """
 compare_list_rules(random, count) = compare_lists(unique(make_list_from_rule(random) for _ in 1:count); is_direct = rand(random, Bool))
 
-function compare_lists(lists; is_direct = false)
-    program = LIST_RULE_DEFINITIONS * join("function run_$index(text::String)\n lists = make_lists(text)\n return read_result(() -> $list)\nend\n" for (index, list) in enumerate(lists))
+function compare_lists(lists; is_direct = false, definitions = LIST_RULE_DEFINITIONS)
+    program = definitions * join("function run_$index(text::String)\n lists = make_lists(text)\n return read_result(() -> $list)\nend\n" for (index, list) in enumerate(lists))
     whole = GENERATOR_LIBRARY * "\n" * program
     compiled = try
         compile_program(whole; is_direct)

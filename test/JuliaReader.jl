@@ -780,6 +780,7 @@ function describe_value(value)
         is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
         return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
     end
+    args[1] === :Tuple && return describe_tuple_call(args)
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
@@ -793,6 +794,12 @@ end
 function describe_computed_names(args)
     check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...)) && length(args[1].args) == 2 && !Meta.isexpr(args[1].args[2], :(<:)))
     return join_parts("NamedTuple", describe_value(args[1].args[2]), join_parts("...", describe_value(args[2])))
+end
+
+"`Tuple(items)`: the elements of one list."
+function describe_tuple_call(args)
+    check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...)))
+    return join_parts("Tuple", join_parts("...", describe_value(args[2])))
 end
 
 "`rand()` has at most two values, and the first one can be a range without a step."

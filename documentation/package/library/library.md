@@ -568,7 +568,8 @@ The language makes a call from [a rule without brackets](../compiler/language.md
   also takes a rule over a `take` or a `drop`, for which Julia has no method.
 - **What differs from Julia:** a generator with a function has the type `Generator{I,F}` without the name `Base` in front of it.
 - **What takes a rule too, because it takes each value with a loop:** `join`, `foreach`, `append!`, `union!`, `merge!`, `Set{T}(rule)`, `Dict{K,V}(rule)`, `IdSet{T}(rule)` and `IdDict{K,V}(rule)`.
-- **What is missing:** `Tuple(rule)`, `f(rule...)`, `prod`, `extrema`, `allequal`, `IdDict(rule)`, and `length` of a rule with two `for`.
+- **`Tuple(rule)` and `f(rule...)`** are forms of the [language](../compiler/language.md#a-rule-without-brackets). `max(rule...)` and `min(rule...)` take two or three numbers, because the library has no `max` for more of them. Use `maximum(rule)`.
+- **What is missing:** `prod`, `extrema`, `allequal`, `IdDict(rule)`, and `length` of a rule with two `for`.
 
 ## The functions for collections, and `something`
 

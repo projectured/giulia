@@ -482,7 +482,8 @@ end
 #
 # `a, b = value`, `for (a, b) in values` and `f(value...)` take the elements of a value, and the run process gives them. A value whose type only the run knows can also be one of the program with an own `iterate`.
 # The node of the assignment, of the loop or of the `value...` then has one child more, the call `%list_elements(value, count)`. The code makes this call only when the run process can not walk
-# through the value, and the run process walks through the array that the call gives.
+# through the value, and the run process walks through the array that the call gives. `f(value...)` has this call also for a value whose type the compiler knows, such as a `Set`, a struct with
+# an own `iterate`, or a list from a rule without brackets.
 const LIST_ELEMENTS = "%list_elements"
 
 # Whether a slot is that of the call. Nobody writes it, so no message names it.
@@ -505,6 +506,13 @@ function can_have_own_elements(program::Program, type::Int)
     return false
 end
 
+# Whether `value...` can call an `iterate` of the program: a value of an open type as above, or one whose type the compiler knows, such as `Set{Int}`.
+function has_own_elements(program::Program, type::Int)
+    names = program.names
+    return can_have_own_elements(program, type) || type != 0 && !names_unknown_type(names, type) && !is_open_type(program, type) && is_own_type(names, type) && !is_pair_type(program, type) &&
+           length(find_possible_methods(program, get_slot!(names, NAME_ITERATE, [type]))) > 0
+end
+
 # The place of the call among the children of a node.
 function get_elements_place(node::Node)
     if node.kind == NODE_FOR
@@ -524,7 +532,11 @@ function put_elements_call!(checker::FunctionChecker, node::Node, type::Int, cou
     if has_elements_call(node)
         node.children = copy_nodes(node.children, 1, get_elements_place(node) - 1)
     end
-    if !can_have_own_elements(checker.program, type)
+    can_call = can_have_own_elements(checker.program, type)
+    if node.kind == NODE_SPLAT
+        can_call = has_own_elements(checker.program, type)
+    end
+    if !can_call
         return
     end
     limit = make_inner_node(node, NODE_INTEGER, count, Node[])

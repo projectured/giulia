@@ -79,7 +79,7 @@ const NODE_BRACES = 56                       # the types in braces behind the na
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`. After the reader,
-                                             # `NamedTuple{names}(values)` is `(names, values...)` with the name `NamedTuple`
+                                             # `NamedTuple{names}(values)` is `(names, values...)` with the name `NamedTuple`, and `Tuple(items)` is `(items...,)` with the name `Tuple`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out.
                                              # After the check, it can have the call that takes the elements of the list as its second child (`Iteration.gl`)
 const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.

@@ -583,7 +583,7 @@ join((string(x) for x in items if x > 1), ", ")
 - **A `for` over a rule of the same method is refused:** `for y in (x + 1 for x in items)` needs the brackets `[x + 1 for x in items]`. A method that gives [a closure of its own](#closures-and-functions-as-values) to another one can call only
   a method with a written result type, and no `iterate` of the library has one, because its result has the type of the items. A `for` over a rule that is an argument of the method is in the language.
 - **The run finds the types that the compiler does not know,** as for a list with brackets. An empty list, set or dictionary of such a rule has `Any` in its type, where Julia has the type that its own compiler finds.
-- **`...` takes no rule,** and neither does `Tuple`. Write a list: `[f(x) for x in items]...`.
+- **`f(rule...)`, `[0, rule...]` and `Tuple(rule)`** take the elements of a rule, as [`...` takes each value that a loop takes](#tuples-of-each-length). `Tuple(f(x) for x in items)` is `((f(x) for x in items)...,)`.
 
 ## Two kinds of numbers
 
@@ -1160,7 +1160,7 @@ end
   `AbstractChar` needs a test with `isa` first, because Julia has methods of its own for it. So does `Union{Nothing,Stack}`, for which the language has no `iterate(nothing, state)`.
 - **`a, b = items`, `for (a, b) in values` and `f(items...)` call `iterate` too** when only the run knows the type of the value. `a, b = items` asks for two elements and for no more, and `f(items...)` for all of them. Too few elements throw the `BoundsError` of Julia. The run looks one
   time at the value, as a loop does, so an array and a tuple go the way that they have without an own `iterate`. The elements of an own `iterate` first go into an array. So `makes_nothing` does not hold for such a statement, and `ends` does not hold because of the rule below.
-  For a value whose type the compiler knows as one of the program, such as `a, b = countdown`, these forms are an error of the edit.
+  For a value whose type the compiler knows as one of the program, `f(countdown...)` calls `iterate` too, but `a, b = countdown` and `for (a, b) in countdown` are an error of the edit.
 - **An `iterate` with the result type `Any`** works too. A loop throws a `TypeError` when it gives another value than `nothing` or a tuple. Julia takes the fields of such a value.
 - **The compiler does not know whether such a loop ends,** because no rule says that `iterate` gives `nothing` at some time. So its method can not keep `ends`, as with a `while` without a measure.
 - **An `iterate` that can give `nothing` makes a tuple in memory of its own for each element,** because `Union{Nothing,Tuple{Int,Int}}` is an open type. So a method with such a loop can not keep `makes_nothing` or `exact_types`.
@@ -1478,13 +1478,15 @@ end
 | the type of each tuple without names | `Tuple` |
 | the type of a tuple whose parts all have one type | `Tuple{Vararg{Int}}`, and `NTuple{N,Int}` with `where {N}` when nothing else uses `N` |
 | the type of a tuple with some first parts | `Tuple{Int,Vararg{String}}`, and `Tuple{Int,Vararg}` when each type can follow |
-| a tuple with the elements of a list | `(steps..., step)`, `(1, steps..., names...)`, and `(steps...,)`, which needs its `,` |
+| a tuple with the elements of a list | `(steps..., step)`, `(1, steps..., names...)`, and `(steps...,)`, which needs its `,`. `Tuple(steps)` is `(steps...,)`, and `Tuple(f(x) for x in steps)` takes a [rule](#a-rule-without-brackets) |
 | a read | `steps[2]`, `steps[place]`, `steps[end]`, `length(steps)`, `for step in steps`, `first, second = steps` |
 | a comparison | `==`, `!=`, `===`, `!==`, `value isa Tuple`, `value isa Tuple{Vararg{Int}}`, `objectid(steps)` |
 
 - **These types are open types.** `Tuple{Int,Int}` is below `Tuple{Vararg{Int}}`, and each tuple type is below `Tuple`. A tuple with names is not below `Tuple`, as in Julia.
 - **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, and `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`.
-- **A list in a tuple is a tuple, a tuple with names, a pair, an array, a text, a character or a number.** A pair gives its two values, a text gives its characters, and a character or a number is one element, as in Julia. The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
+- **A list in a tuple is each value that a `for` loop takes** ([decision 311](../../design/architecture-decisions.md#311--takes-each-value-that-a-for-loop-takes)): a tuple, a tuple with names, a pair, an array, a text, a character or a number, and each value with an [`iterate`](#a-loop-over-a-value-of-the-program-iterate), such as a rule, a `Set`,
+  a `Dict`, `take(items, 2)` and an own struct. A pair gives its two values, a text gives its characters, and a character or a number is one element, as in Julia. The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
+- **The elements that an `iterate` gives have the type `Any` for the compiler,** and each element has its exact type in the run. They come in the order of the loop, also those of a `Set` and of a `Dict`. A value without an end, such as `countfrom()`, takes memory until a limit of the run stops it.
 - **When the text gives the count of each list,** the result is a tuple with a known number of parts. So `(pair..., 'c')` with `pair::Tuple{Int,String}` or `pair::Pair{Int,String}` has the type `Tuple{Int,String,Char}`.
 - **Else the parts from the first such list on have one type together:** the type that is above all others, or `Any`. `(steps..., walk)` with `steps::Tuple{Vararg{Step}}` and a struct `Walk <: Step` has the
   type `Tuple{Vararg{Step}}`. With a `String` in the place of `walk`, the type is `Tuple`.
@@ -1496,7 +1498,7 @@ end
 - **A method can have the type `Tuple`,** as `pick(steps::Tuple)`, beside `pick(options::NamedTuple)` and `pick(value)`.
 - **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
 - **`typeof(steps)`** gives the exact type, as `Tuple{Int64, Int64}` for `(1, 2)`, and so does a type parameter whose value is the type of such a tuple.
-- **Not in the language yet:** a call that selects its method by the types in such a tuple. `(name..., 1)` with a value `name` that the compiler knows as a struct is refused, also when the struct has an own `iterate`.
+- **Not in the language yet:** a call that selects its method by the types in such a tuple. `(name..., 1)` with a struct `name` that has no `iterate` is an error of the edit, where Julia throws a `MethodError`.
 - **A type parameter can be the written type `Tuple` or `NamedTuple`,** as in `Cell{NamedTuple}(options)`. In a method of `Cell{T}`, `new{T}(value)`, `value isa T` and `value::T` then hold for each such tuple, also when only the run knows
   the names of its parts. `convert` of Julia makes a tuple with names from `()`, `((:left, 1),)` or `(:left => 1,)`. Such a value in a place of the type `NamedTuple` ends the run
   here. Another tuple, such as `(1, 2)`, throws a `MethodError`, and Julia throws a `BoundsError` or a `TypeError`.
@@ -1590,7 +1592,7 @@ end
   first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. When Julia needs a type
   parameter or another rule for a union to find its winner, the call is an error that names both methods.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
-- **A list is what `(items...,)` takes:** a tuple, a tuple with names, an array, a text, a character or a number, and a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate) whose type only the run knows. All values come from left to right, and then the code reads the lists.
+- **A list is what `(items...,)` takes:** each value that a `for` loop takes, such as a tuple, an array, a text, a [rule](#a-rule-without-brackets) or a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate). All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
   A function that the program does not have is an error of the edit in both cases.
 - **A function with `...` can be a value,** and each call of the value can have another number of values.
@@ -2776,7 +2778,7 @@ end
 | ``` `enumerate(items)` with one value stands only behind the `in` of a `for`, …``` | another use of `enumerate`, and the same for `zip(items, others)` |
 | ``` `zip` takes an array or a tuple behind its first list, …``` | `zip(items, "text")`, where a later list is a text, a number or a struct |
 | ``` write a list in a tuple with a `,`, …``` | `(items...)`, which has no `,` |
-| ``` `...` needs a tuple, a pair, an array, a text, a character or a number, …``` | `(name..., 1)` and `f(name...)`, where `name` is a symbol, `nothing` or a struct |
+| ``` `...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, …``` | `(name..., 1)` and `f(name...)`, where `name` is a symbol, `nothing` or a struct |
 | ``` `...` before the `=` is not in the language yet; …``` | `a, rest... = items` |
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
 | ``` `=>` in a tuple with names is not in the language yet; …``` | `(; name => value)` |
@@ -2956,7 +2958,8 @@ Each of them has a plan:
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - A `for` over [a rule without brackets](#a-rule-without-brackets) of the same method needs the brackets, and so does `f(x for x in items)` with an `f` of the program that has no written result type.
 - A rule without brackets that has three `for` and an `if` behind the last one passes the limit of 5 types inside each other.
-- `...` takes no rule without brackets, so `f((x + 1 for x in items)...)` needs the brackets. `Tuple(x + 1 for x in items)` is `([x + 1 for x in items]...,)`.
+- `Tuple()` and `Tuple(a, b)` are refused. Julia gives `()` for the first one and throws a `MethodError` for the second one.
+- `Tuple(items)` is always `(items...,)`. For a value with an own `iterate`, Julia calls `length(items)` first, and throws a `MethodError` when it has none.
 - `end` in an index in a closure in the same index is not in the language.
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator and a number

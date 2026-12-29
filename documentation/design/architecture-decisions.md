@@ -4967,7 +4967,7 @@ end
 - **The code computes the four values,** and gives them to `collect_tuple` of the machine, with a mark at each list. The function counts the parts, takes the memory one time, and copies each part.
 - **The lists are read after the last value,** as in Julia. So `(items..., push!(items, 2))` has the new element.
 - **When the checker knows each count, there is no call.** `(pair..., 3)` is then a tuple with a known number of parts, whose code reads the parts of `pair`.
-- **A list is a tuple, a tuple with names, an array, a text, a character or a number.** The walk over the lists reads the characters of a text itself, so no list needs a copy. For another type that the checker knows, the edit is refused. For another value of the type `Any`, the run ends with the reason, until `iterate` is in the language.
+- **A list is a tuple, a tuple with names, an array, a text, a character or a number.** The walk over the lists reads the characters of a text itself, so no list needs a copy. [Decision 311](#311--takes-each-value-that-a-for-loop-takes) adds each value with an `iterate`.
 - **Rejected: the function that gives the next element of each value,** which a loop over a value of an open type needs. It gives each element as a value of its own, and it finds a part of a tuple from the start. A tuple
   with 1,000 parts would then need about 500,000 steps for each new part.
 - **Shown by:** the calls `fail_steps`, `fail_known_steps`, `fail_order` and `run_memory` of [OpenTupleTest.jl](../../test/OpenTupleTest.jl).
@@ -6836,3 +6836,18 @@ So the compiler refuses a call such as `measure(value)` with `value::Any` when a
 - **Rejected: a list in the place of the rule,** as the converter of ProjecturEd writes it. It computes the items behind the one at which `any` or `first` stops, and it takes memory for all of them.
 - **Rejected: a loop that the compiler writes for `sum`, `any` and each other known function.** A function of a program that takes a rule would need the value all the same.
 - **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl) and [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
+
+## 311. `...` takes each value that a `for` loop takes
+
+**Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `put_elements_call!` in [Iteration.gl](../../compiler/Iteration.gl)). **The owner** agreed on 2026-12-29 that `...` takes each value that a `for` loop takes. The points below are decisions of the assistant.
+
+- **The rule:** a value before `...` that the run process can not walk through goes to the hidden function `%list_elements`, which calls `iterate` until the end and gives an array. A value of an open type went this way before. Now a value
+  with a known type goes this way too, when the program or the library has an `iterate` for it. A list from a rule, `take(items, 2)`, a `Set`, a `Dict` and an own struct are such values.
+- **`Tuple(items)` is `(items...,)`.** The reader makes the same node for both, with the name `Tuple`, and the printer writes `Tuple(items)` again. `NamedTuple{names}(values)` already worked so.
+- **The elements come at the moment of Julia:** the code computes each value of the call, and then it asks the first list for its elements. A test notes the order in which a rule and a call compute.
+- **The compiler gives the elements the type `Any`.** So a call with such a list selects its method in the run, and [a list whose count only the run knows](../package/compiler/language.md#a-method-with-any-number-of-values-and-the-elements-of-a-list) can not go to each function. The exact type
+  is in the value, so `typeof(Tuple(x for x in items))` is the one of Julia.
+- **The order is the one of the loop.** `f(set...)` and `for item in set` call the same `iterate`, so both give one order, in each store and in each run. It is the order of insertion, where Julia has the order of its hash table.
+- **Rejected: a method of `Tuple` in the library,** such as `Tuple(items) = (items...,)`. `Tuple` is a type of the language, and each program that uses it would take the function and its result `Any`, also for `Tuple(pair)`, whose type the compiler knows.
+- **Rejected: a rule as the parts of a list with brackets.** `f((g(x) for x in items)...)` could make the list `[g(x) for x in items]` without a call of `iterate`. This is the faster code for the form with the rule as the last value. It gives the same result, so it can come later.
+- **Shown by:** [IterateListTest.jl](../../test/IterateListTest.jl), the calls of each form beside stock Julia.
