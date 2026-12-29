@@ -393,6 +393,50 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 - [x] `CloneTest` uses 96 % of its limit of instructions with a trial seed of this branch. With the older seed in git it uses 116 %.
 - [ ] The merge of `main`, a new seed and the comparisons. The land of `--live` needs the word of the owner.
 
+### 13.7 The whole editor in an instance: the cause and a proposal
+
+**State:** a cause and a proposal of 2026-12-29. Nothing of it is built, and nothing is approved but the option `--profile` of `build` as a part of step 4 ([section 5.4](#54-an-executable-and-the-server)).
+
+**What happened.** Another session wanted the living values of the whole editor in an instance. Its program file had 138,318 functions, from `build --processor x86-64`. The request `evaluate` that opens a file in the new
+instance had no answer after 277 s, and its job had 8.2 GB. So `profile work --live` never ran. A child of the server had the memory, and the process of the instance had 2 MB.
+
+**The cause.** An instance never reads a program file. It takes its code from the store, and the store had no code that this instance can take:
+
+1. **Another processor.** The file has the code for each x86-64 processor. An instance, a test and a profile take only the code for the processor of this computer.
+2. **Another run process.** The key of a code holds the hash of the run process. The store was a copy from another version of Giulia, so its 144,526 codes did not count.
+3. **Another form of the calls.** A call with a value of an open type records its selection in a test and in an instance, and not in a file ([decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
+4. **More methods.** A file leaves out the methods for which the program can make no value.
+
+The server writes the new codes into the store only when all of them are ready. So the request that was stopped left none of its codes there.
+
+**The numbers.** Later, the two tests of the same program needed the same kind of code as an instance. They give the counts:
+
+| Codes that the tests need | Count |
+| --- | ---: |
+| all | 155,619 |
+| with the same text as a code of the file: only the processor is different | 104,108 |
+| calls that record their selection | 30,549 |
+| lists of methods for these calls | 14,072 |
+| methods that the file leaves out | 6,465 |
+| others | 425 |
+
+**Not known:** which part of the server takes the 8 GB. The texts for LLVM of these codes have 446 MB, so they are not all of it. A memory profile of the server for this request can say it (section 14).
+
+**Proposal 1, first: the program file gives the list itself.** `giulia build … --profile` puts the whole run process into the file, as section 5.4 says. A signal then lets the running program write its living values into a
+folder, from a copy of its process, and `giulia profile <folder>` gives the names. The code of the file stays as it is, so the question compiles nothing. It also works in the window of a person. The same file gives the profiles of the time and
+of the memory. **Cost:** the file is larger, and the list needs a build with the option.
+
+**Proposal 2, after it: an instance takes the code that is there.** Three parts, each one is useful alone:
+
+- **The codes go into the store in parts,** so a request that is stopped keeps its work, and the texts of a part can go away before the next one.
+- **An instance takes the code for each x86-64 processor** when the store has no code for this processor. For this program that is two thirds of the codes. **Cost:** such code can be slower. So a profile of the time keeps the code for this processor.
+- **An instance takes the direct calls of a file,** because no test reads its selections. Then about 6,900 codes are left, and those that they reach. This changes decision 161, which gives an instance the code of the tests
+  because it takes a new program while it runs. So it first needs a proof with updates of an instance.
+
+**Rejected: a key without the hash of the run process.** The code depends on the layout of the values and on the functions of the run process. A key with too little gives wrong code without an error. The gain comes only at a new version of Giulia.
+
+**Until then:** the tests of the branch, run with the same Giulia, bring most of the code that an instance needs. In the trial they ran after the `evaluate`. Nobody tried the `evaluate` again.
+
 ## 14. The results of step 4, the part for the server
 
 [profile.md](../../documentation/package/runtime/profile.md#the-profile-of-the-server) has the commands. `write-seed --profile` writes a server with the tables of its calls. `GIULIA_PROFILE` and `GIULIA_MEMORY_PROFILE` name a folder in which each process of this server has a file with its
