@@ -160,3 +160,5 @@ test/RequestEndTest.gl
 test/GitBranchTest.gl
 test/ManyAgentsTest.gl
 test/KeeperTest.gl
+test/StoreTest.gl
+test/CodeTest.gl
