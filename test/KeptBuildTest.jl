@@ -93,6 +93,24 @@ load_helpers("NewServerUse")
                 return Circle(size)
             end
             """ * areas * write_function("get_double(number::Int)", "number") * write_function("get_later(number::Int)", "get_double(number)") * write_function("get_other(number::Int)", "number")
+        circle_mark(value) = write_function("get_mark(shape::Circle)", value)
+        square_mark = replace(write_function("get_mark(shape::Square)", "shape.side"), "return total + shape.side" => "return \"square\"")
+        stop = """
+            struct Stop <: Exception
+                size::Int
+            end
+            function check_size(size::Int)
+                count = 0
+                while count < size
+                    count = count + 1
+                    if count > 5
+                        throw(Stop(count))
+                    end
+                end
+                return count
+            end
+            """
+        write_stop_text(value) = "function Base.showerror(io::IO, exception::Stop)\n    print(io, \"stopped at \", $value)\nend\n"
         size = "length(arguments)"
         all_calls = "area(make_shape($size)) + get_double($size) + get_later($size)"
         # An edit, whether the build after it keeps the list, and how many functions more the file has.
@@ -107,7 +125,16 @@ load_helpers("NewServerUse")
             "a new open call" => (replace(areas, "area(" => "count_sides(") * write_start("$all_calls + get_other($size) + count_sides(make_shape($size))"), false, nothing),
             "a new method of an old function" => (write_function("get_other(text::String)", "1"), false, 0),
             "a new struct" => ("struct Line <: Shape\n    count::Int\nend\n", false, 0),
-            "another field" => ("struct Line <: Shape\n    count::Int\n    other::Int\nend\n", false, 0)]
+            "another field" => ("struct Line <: Shape\n    count::Int\n    other::Int\nend\n", false, 0),
+            "an open call whose methods give values of two types" => (circle_mark("shape.size") * square_mark * write_function("count_marks(size::Int)::Int", "(get_mark(make_shape(size)) === nothing ? 1 : 0)") *
+                                                                       write_start("$all_calls + count_marks($size)"), false, nothing),
+            # Only the code of the open call names the type `Float64`: it makes the open value from the result of the method.
+            "another type of a result behind an open call" => (circle_mark("shape.size + 0.5"), false, nothing),
+            "a body after it" => (circle_mark("shape.size + 1.5"), true, 0),
+            "a value that ends the run, and no valid text for it" => (stop * write_stop_text("get_missing(exception.size)") * write_start("$all_calls + count_marks($size) + check_size($size)"), false, nothing),
+            # The list has no function of the text before this edit.
+            "a valid text for the value that ends the run" => (write_stop_text("exception.size"), false, nothing),
+            "a body after the valid text" => (write_stop_text("exception.size + 1"), true, 0)]
         mktempdir() do folder
             with_new_server(folder) do send
                 path = joinpath(folder, "areas")
