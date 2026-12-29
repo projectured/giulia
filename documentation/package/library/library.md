@@ -171,8 +171,12 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
 | | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
-| | `Pipe()`, `closewrite`, `RawFD` | a stream between two programs, and the number of an open file |
+| | `RawFD` | the number of an open file |
 | | `which`, `isexecutable` | the name of a program, and a path |
+| [library/pipe.gl](../../../library/library/pipe.gl) | `Pipe()`, `closewrite`, `readavailable`, `bytesavailable`, and each read and write of a stream | a stream between two programs, and one end of it or of a connection |
+| [library/address.gl](../../../library/library/address.gl) | `IPv4`, `IPv6`, `InetAddr`, `localhost`, `string`, `isless` | an address of a computer |
+| [library/socket.gl](../../../library/library/socket.gl) | `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getpeername`, `getaddrinfo`, `getalladdrinfo`, `nagle`, `quickack` | a server and a connection, at an address with a port or at a path |
+| [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|`; `make_watch_place` | the changes of a folder or of a file |
 | [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
@@ -908,6 +912,8 @@ end
   In stock Julia, a command with an environment of its own runs no such script, and the error is that of the last folder of the `PATH`, also when a folder before it had a program without the right to start.
 - **A program gets three files and nothing else** of the process that starts it. `run(command)` gives it the standard streams of this process. `run(command; wait = false)` gives it none, as in Julia, so its text goes nowhere.
 - **A stream without an open file,** such as an `IOBuffer`, gets its bytes from a task that reads a pipe. `run` waits for this task too, so the buffer is complete after it.
+- **An `IOBuffer` as the input** gives the program its bytes from the position on, and then it stands at its end. A program that ends before it reads a large input gives a `TaskFailedException` with an `IOError`, as in Julia.
+  Another `IO` as the input, such as an `IOContext`, throws an `ArgumentError`, where Julia reads it.
 - **An `IOStream` writes the bytes that it holds before a program gets its file.** So the text of the program stands behind them. A program that reads from it starts at its position.
   In stock Julia, both hold only after a `flush` or before the first read.
 - **An error at the start** is the `IOError` of Julia, such as `could not spawn` with the command for a program that does not exist. A program that ends with another code than 0 gives a `ProcessFailedException`.
@@ -923,6 +929,77 @@ end
 - **`which(name)`** gives the whole path of a program, or `nothing`. It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
 - **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
 - **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `run` with a number of a file above 2, and the signal of a group of programs.
+
+### Connections
+
+The groups `library/address.gl` and `library/socket.gl` have the functions of the package `Sockets` of Julia, without the name of the package:
+
+```julia
+function answer_requests(server::TCPServer)
+    while isopen(server)
+        connection = accept(server)                         # the other tasks run while this one waits
+        @async try
+            println(connection, uppercase(readline(connection)))
+        finally
+            close(connection)
+        end
+    end
+end
+
+function ask(port::Int, text::String)::String
+    connection = connect(port)
+    timer = Timer(timer -> close(connection), 5.0)          # the time limit: `close` ends the read
+    println(connection, text)
+    answer = read(connection, String)
+    close(timer)
+    return answer
+end
+
+port, server = listenany(8000)                              # the first free port from 8000 on, at 127.0.0.1
+```
+
+- **A connection and the end of a pipe are one kind of stream,** `LibuvStream`, as in Julia. Both share each read, each write, `close` and `closewrite`.
+- **An address with a port, or a path.** `listen(port)` and `connect(port)` use the address `127.0.0.1`. `listen(path)` makes a file of the kind socket, and `close` of the server takes it away.
+- **`close` first lets the writes end that other tasks started,** as in Julia. So it waits for the other end to read. A read or an `accept` of another task ends at once: the read gives the end of the bytes, and the `accept` throws an `IOError`.
+- **`closewrite`** ends the writes, and the other end can still answer. A `TCPSocket` that read the last byte still takes writes. A connection through a path closes then.
+- **`accept(action, server)`** calls `action` with each connection in one task, one after the other, until the server closes.
+- **`getaddrinfo(name)` lets the other tasks run** while a thread of the C library asks for the address. A text with the numbers of an address, and `localhost`, need no thread. A copy of the process that the system makes during a search has no such thread, and it asks again without one.
+- **A test** that uses a connection needs `declares(outside_effect)`.
+- **In an instance,** the [backup](../runtime/instance.md) holds the connections of the requests before too. So the other end sees a `close` of such a connection at the end of the request, and not at once.
+- **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because the language has no `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
+  A connection that nobody closes stays open until the process ends, because no code runs when the memory of a value goes back.
+- **What is missing:** the literals `ip"127.0.0.1"`, `parse(IPv4, text)` (`IPv4(text)` does the same), `UDPSocket`, `getnameinfo`, `getipaddr`, and names of computers that are not ASCII.
+
+### Watched folders
+
+The group `library/monitor.gl` has `FolderMonitor` and `FileEvent` of the package `FileWatching` of Julia, without the name of the package:
+
+```julia
+function show_changes(folder::String)
+    monitor = FolderMonitor(folder)
+    timer = Timer(timer -> close(monitor), 60.0)            # the end: `close` ends the wait
+    try
+        while true
+            name, event = wait(monitor)                     # the other tasks run while this one waits
+            println(name, event.renamed ? " came or went" : " has another content")
+        end
+    catch exception
+        exception isa EOFError || rethrow()
+    end
+    close(timer)
+end
+```
+
+- **`wait(monitor)`,** or `take!(monitor)`, gives one change as `name => event`. `renamed` says that the name came, went or moved, and `changed` that the bytes or the properties of the file changed. A new file with bytes gives both events, one after the other.
+- **A monitor of a folder sees its files and its folders,** and not what is inside of these folders. A change of the watched folder or file itself has the last name of its path.
+- **The changes wait in Linux** until a `wait` reads them. Equal changes that follow each other then count as one, and after 16,384 of them the others are lost. Both are so in Julia while no task waits.
+- **After `close`,** each `wait` throws an `EOFError`, also that of a task that waits already.
+- **A program that watches many folders gives its monitors one place at its start:** `with(WATCH_PLACE => make_watch_place()) do … end`, beside [that of the log](#the-log) as `with(LOG_PLACE => make_log_place(), WATCH_PLACE => make_watch_place()) do`.
+  All its monitors then share one open file of `inotify`, as in Julia. Without the place, each monitor has a file of its own. Linux gives a user 128 of these files at one time, the sum over all programs, so the next `FolderMonitor` of any program then
+  throws an `IOError` with `EMFILE`.
+- **The end of a monitor** ends only the waits for this monitor. The others of the same place go on, also those of the same folder.
+- **A test** that uses a monitor needs `declares(outside_effect)`.
+- **What is missing:** `FileMonitor`, `PollingFileWatcher`, `FDWatcher`, `watch_folder`, `watch_file`, `poll_file` and `poll_fd`.
 
 ### The environment
 
