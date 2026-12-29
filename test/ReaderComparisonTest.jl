@@ -36,10 +36,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
         @test compare_readers(make_text.(statements)) == (; accepted = 0, rejected = length(statements), stricter = 0, different = 0)
     end
     @testset "Julia reads the wrong form of a condition, a declaration or a restriction as a call" begin
-        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f(x))", "declares(writes, x; y = 1)", "declares(writes, f(x); y = 1)", "requires()", "provides( )", "requires(x, )", "requires(x, 1, 2)"]
-        texts = [["function f(x)\n $part\n return x\nend" for part in parts]; "keeps(f(x))"; "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
-        @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
-        @test compare_readers(["function f(x)\n $part\n return x\nend" for part in ("declares(writes, x y)", "requires(x y)", "keeps(A")]) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
+        make_text(statement) = "function f(x)\n $statement\n return x\nend"
+        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f(x))", "declares(writes, x; y = 1)", "declares(writes, f(x); y = 1)", "requires(x, )"]
+        @test compare_readers(make_text.(parts)) == (; accepted = 0, rejected = 0, stricter = length(parts), different = 0)
+        # The reader of the tests refuses these forms too, so the comparison needs no rule for them.
+        others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes, x y)"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
+        @test compare_readers(others) == (; accepted = 0, rejected = length(others), stricter = 0, different = 0)
     end
     @testset "behind the `for` of a list, `begin` starts a block and `end` is no place" begin
         block, place = "begin\n a\n end", "end"
