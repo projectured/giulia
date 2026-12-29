@@ -9,7 +9,7 @@ load_helpers("LanguageRun", "LanguageText")
     make(name) = Base.invokelatest(Base.invokelatest(getglobal, texts, name))
     programs = [:make_closure_program => CLOSURE_PROGRAM, :make_type_parameter_program => TYPE_PARAMETER_PROGRAM, :make_joined_text_program => JOINED_TEXT_PROGRAM,
                 :make_tuple_program => TUPLE_PROGRAM, :make_task_program => TASK_PROGRAM, :make_named_tuple_program => NAMED_TUPLE_PROGRAM, :make_list_call_program => LIST_CALL_PROGRAM,
-                :make_maintained_program => MAINTAINED_PROGRAM, :make_command_program => COMMAND_PROGRAM]
+                :make_maintained_program => MAINTAINED_PROGRAM, :make_macro_program => MACRO_PROGRAM, :make_command_program => COMMAND_PROGRAM]
     for (name, program) in programs
         @test make(name) == program
     end

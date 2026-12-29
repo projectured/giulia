@@ -680,7 +680,7 @@ function list_types_below!(bound::BoundProgram, type::Int)
     below = Int[]
     for index in 1:load_things!(bound)
         thing = bound.things[index]
-        if is_struct_thing(thing) && (type == NAME_NAMED_TUPLE || is_subtype(program, thing.number, type))
+        if is_struct_thing(thing) && thing.slot != 0 && (type == NAME_NAMED_TUPLE || is_subtype(program, thing.number, type))
             push!(below, thing.number)
         end
     end

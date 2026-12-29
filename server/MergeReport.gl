@@ -99,8 +99,8 @@ function list_used_things(bound::BoundProgram, index::Int)
     end
     used_things = Int[]
     for used in found.numbers
-        # A definition is no use of itself, of its function or of its own fields.
-        if used != index && used != thing.owner && (!is_field(load_thing!(bound, used)) || load_thing!(bound, used).owner != index)
+        # A definition is no use of itself, of its function, of its own fields or of what it defines as the call of a macro.
+        if used != index && used != thing.owner && load_thing!(bound, used).owner != index
             push!(used_things, used)
         end
     end
@@ -277,7 +277,7 @@ function add_needed_thing!(found::DistinctNumbers, source_bound::BoundProgram, i
     if is_field(thing)
         return
     end
-    add_number!(found, index)
+    add_number!(found, get_defining_thing(source_bound, index))
     if thing.kind == NODE_FUNCTION_NAME
         for method in load_members!(source_bound, index)
             add_number!(found, method)
@@ -400,7 +400,7 @@ function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, mer
 end
 
 # Add the definitions that use a definition. The text of a user has the name of the thing or of its function, and what the user calls says if it uses this
-# method. The user of a field also names the struct, or it uses a definition that does.
+# method. The user of a field also names the struct, or it uses a definition that does. The users of the call of a macro are those of what it defines.
 function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     users = copy(load_users!(bound, index))
@@ -415,6 +415,9 @@ function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
         if find_value(reached.is_listed, user) == 0 && has_number(list_used_things(bound, user), index)
             add_number!(reached, user)
         end
+    end
+    for defined in list_defined_things(bound, index)
+        add_users!(reached, bound, defined)
     end
 end
 
@@ -603,16 +606,16 @@ function describe_named_result(merge::SmallMerge, bound::BoundProgram, source::I
     return "from both"
 end
 
-# The things whose names belong to a definition: the thing itself, the function of a method, and the fields of a struct. They have their numbers in the store.
+# The things whose names belong to a definition: the thing itself, the function of a method, the fields of a struct, and what the call of a macro defines. They have their
+# numbers in the store.
 function list_name_things(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     numbers = [get_stored_number!(bound, index)]
     if thing.kind == NODE_FUNCTION
         push!(numbers, get_stored_number!(bound, thing.owner))
-    elseif is_struct_thing(thing)
-        for field in list_struct_fields(bound, index)
-            push!(numbers, get_stored_number!(bound, field))
-        end
+    end
+    for inner in list_inner_things(bound, index)
+        push!(numbers, get_stored_number!(bound, inner))
     end
     return numbers
 end

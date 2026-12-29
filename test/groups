@@ -12,6 +12,7 @@ compiler/JuliaNames.gl
 compiler/Reader.gl
 compiler/TypeParameter.gl
 compiler/Printer.gl
+compiler/Macro.gl
 compiler/Field.gl
 compiler/EmptyStore.gl
 compiler/Question.gl
@@ -87,11 +88,14 @@ compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
 compiler/Merge.gl
+parser/Code.gl
 test/Reading.gl
 test/ReaderTest.gl
 test/LanguageText.gl
 test/Printing.gl
 test/PrinterTest.gl
+test/MacroTest.gl
+test/ParseCodeTest.gl
 test/NamesTest.gl
 test/RequestTest.gl
 test/Checking.gl
@@ -101,4 +105,5 @@ test/QuestionTest.gl
 test/MadeValueTest.gl
 test/KeptObjectTest.gl
 test/BinderTest.gl
+test/MacroCallTest.gl
 test/CodeTextTest.gl
