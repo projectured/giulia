@@ -106,6 +106,8 @@ a new own `getproperty` beside 1000 open uses that it can not take	ms	time		10 %
 a new own `getproperty` beside 1000 open uses that it can not take, instructions	instructions	exact		1 %	70_770_012	
 the report of a failed test with 100 names of fields in 100 types	ms	time		10 %		
 the report of a failed test with 100 names of fields in 100 types, instructions	instructions	exact		1 %	215_150_044	4.6 % fewer on 2026-12-28 with the own `convert` methods, the constants with a computed value and the errors behind a call that the run selects
+the whole answer about 400 own methods of `getproperty` with a new result type	ms	time		10 %		
+the whole answer about 400 own methods of `getproperty` with a new result type, instructions	instructions	exact		1 %		
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		
