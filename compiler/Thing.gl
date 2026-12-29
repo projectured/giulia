@@ -58,6 +58,7 @@ mutable struct SavedText
     text::String
     sha256::String                           # the SHA-256 of the text, or "" before somebody asked for it
     git_id::String                           # the same for the number that git gives to a file with this text
+    lines::Vector{Int}                       # the line of each node of the text, by its number, or no line before somebody asked for one
 end
 
 # The use of a field that keeps its number while a whole text has only the name of the field there.
@@ -101,7 +102,7 @@ function make_bound_program(program::Program)
 end
 
 function make_saved_text()
-    return SavedText("", "", "", "", "", 0, Int[], 0, "", "", "")
+    return SavedText("", "", "", "", "", 0, Int[], 0, "", "", "", Int[])
 end
 
 # The entry of a list that grows, or 0.
@@ -657,6 +658,10 @@ function remove_links!(bound::BoundProgram, index::Int)
         remove_fields!(bound, index)
     elseif thing.kind == NODE_MACRO_CALL
         members = thing.members
+        # A thing that comes from the store finds the call that defines it by this list.
+        for member in members
+            load_thing!(bound, member)
+        end
         thing.members = Int[]
         for member in members
             remove_defined_thing!(bound, member, index)

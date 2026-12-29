@@ -17,6 +17,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
+
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
 
@@ -90,8 +94,9 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// The names of the language in the place of a type number before the types in braces. No type has the number 0 or 1.
-enum { FAMILY_VECTOR, FAMILY_ABSTRACT_ARRAY };
+// The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
+// `TypeMatch.h` has -1 and -2.
+enum { FAMILY_VECTOR = 0, FAMILY_ABSTRACT_ARRAY = -3 };
 
 // The types in the braces of a type of the program, such as `Box{Int}`, of a type that leaves the elements of an array open, such as `Vector{<:Item}`, and of an abstract type of the
 // arrays, such as `AbstractVector{Item}`, which is `AbstractArray{Item,1}`.
@@ -485,7 +490,7 @@ typedef struct {
 
 // Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
 // another task, or for a time.
-enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME, WAIT_FILE };
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME, WAIT_FILE, WAIT_END };
 
 // A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
 typedef struct Task {
@@ -542,6 +547,7 @@ typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
     TaskList polling;                   // the tasks that wait for an open file, in the order of their calls
+    TaskList ending;                    // the tasks whose functions the process calls at the end of the run, the last one first
     int64_t look_time;                  // when the run looked at the files of these tasks for the last time, on the clock of `read_steady_time`
     int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
     struct TestFolder *folder;          // the files of a test, from its first use of one on
@@ -866,7 +872,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
-//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, and the machine has the text
+//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, or an `exit`, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
@@ -964,13 +970,13 @@ bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
+int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
 // Each run after this one calls the function before its code starts, and at each way out of the run.
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
-bool hold_time_limit(void);
-void release_time_limit(bool was_held);
+_Noreturn void end_at_time_limit(void);
 struct pollfd;
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count);
 
@@ -991,6 +997,9 @@ void hold_touched_values(char **table, const TouchedList *list);
 const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
+void set_search_threads(int64_t count);
+void note_copy(void);
+int64_t get_search_threads(void);
 void set_value_print(PrintValue *print_value);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
@@ -1028,6 +1037,7 @@ extern TaskLine main_tasks;
 extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
+extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
 void use_test_clock(bool is_test);
 void note_outside_use(void);
 bool was_outside_used(void);
@@ -1038,6 +1048,9 @@ void save_task_words(const Machine *machine, TaskWords *words);
 void load_task_words(Machine *machine, const TaskWords *words);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
+void return_to_first_task(char **table);
+bool has_end_function(char **table);
+char *take_end_function(char **table);
 void find_task_values(char **table);
 void list_task_values(char **table);
 void free_lost_tasks(char **table);
@@ -1092,6 +1105,8 @@ _Noreturn void throw_task_failure(char **table, Task *task);
 void check_task_use(char **table, const char *function_name, bool is_wait);
 void check_outside_effect(char **table, const char *function_name);
 _Noreturn void stop_at_file(char **table, const char *text);
+_Noreturn void stop_at_exit(char **table, int64_t code);
+int64_t take_exit_code(void);
 void write_task_failure(char **table, const Task *task);
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value);
 _Noreturn void throw_argument_error(char **table, const char *message);
@@ -1104,6 +1119,7 @@ int64_t get_task_type(const TaskLine *tasks);
 void note_task_failure(char **table, Task *task);
 void stop_at_check(char **table);
 char *make_interrupt(char **table);
+void ask_for_check(void);
 void ask_for_stop(void);
 bool has_stop_ended_run(void);
 char *call_function_value(char **table, char *function);
@@ -1184,6 +1200,7 @@ typedef struct {
 } OldReport;
 
 void start_run(Program *program, const CallStack *stack);
+void restart_after_end(char **table);
 void prepare_walk(const Program *program, const char *start_code);
 void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes));
 void start_value_samples(char **table);

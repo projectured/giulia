@@ -378,24 +378,6 @@ function find_wrong_warnings(text::String, slot::String, warnings::Vector{LineMe
     return combine_texts(["warnings: ", found])
 end
 
-# The text with `new` in the place of each `old`, as `replace` of Julia gives it.
-function replace_text(text::String, old::String, new::String)::String
-    bytes = UInt8[]
-    index = 1
-    while index <= ncodeunits(text)
-        if has_text_at(text, index, old)
-            for place in 1:ncodeunits(new)
-                push!(bytes, codeunit(new, place))
-            end
-            index = index + ncodeunits(old)
-        else
-            push!(bytes, codeunit(text, index))
-            index = index + 1
-        end
-    end
-    return make_text(bytes)
-end
-
 # The errors of a slot in a list as `line: message`, or the slot that blocks it, or "" for a slot without one.
 function describe_errors_of_slot(errors::Vector{SlotError}, slot::String)::String
     texts = String[]

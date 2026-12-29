@@ -306,9 +306,8 @@ $(join("const SMALL_$index = [$index, 2, 3]\nconst PARTS_$index = make_parts(100
             count = round(Int, count * 700 / max(milliseconds, 1))
             pairs = join(("SMALL_$index[1] + length(PARTS_$index)" for index in 1:PAIR_COUNT), " + ")
             evaluate("pass_time($count) + $pairs", "--time", "1")
-            # An instance without a backup can end when the limit stops a search for free memory. Then each request gives an error.
             for index in 1:PAIR_COUNT
-                @test !contains(evaluate("change!(SMALL_$index)"), "\"outcome\": \"passed\"") && !contains(evaluate("SMALL_$index[1]"), "\"value\": \"0\"")
+                @test !contains(evaluate("change!(SMALL_$index)"), "\"outcome\": \"passed\"") && contains(evaluate("SMALL_$index[1]"), "\"value\": \"$index\"")
             end
         end
     end
@@ -342,6 +341,35 @@ end
             # A condition of a struct can break in the value of a constant.
             ask("set", "target"; input = "struct Even\n    value::Int\nend\n\nmaintains(Even, even -> even.value % 2 == 0)\n\nconst EVEN = Even(make_size(4))")
             @test contains(ask("explain", "target", "Even", "--facts"), """{"condition": "maintains(Even)", "can_break": [{"method": "EVEN", "line": 1, "step": "makes a value of the type Even"}]}""")
+        end
+    end
+end
+
+# The method with a type parameter has an exact code for the type of the closure. The answer about this code stays in the store when the constant leaves the program.
+@testset "a constant whose value comes from a closure leaves the program and comes back" begin
+    call = "function call_it(compute::F)::Int where {F}\n    return compute()\nend\n"
+    test = "function test_table()\n    return TABLE >= 1\nend\n"
+    is_lost(answer) = contains(answer, r"\"errors\": \[{\"slot\": \"test_table\(\)\", \"line\": 2, \"message\": \"TABLE[₀-₉]+ was deleted\"}\], \"blocked_count\": 0, ")
+    has_passed(answer) = contains(answer, "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], ")
+    with_both_servers() do ask
+        ask("set"; input = call)
+        for value in ("call_it(() -> 1)", "call_it(() -> 2)", "3", "call_it() do\n    add = value -> value + 1\n    return add(3)\nend", "call_it(() -> 1)")
+            @test has_passed(ask("set"; input = test * "const TABLE::Int = $value"))
+            @test is_lost(ask("delete", "TABLE"))
+        end
+        # The constant gets an error before it leaves.
+        @test has_passed(ask("set"; input = test * "const TABLE::Int = call_it(() -> 1)"))
+        @test contains(ask("set"; input = "const TABLE::Int = missing_size"), "\"error_in\": \"TABLE\"")
+        @test is_lost(ask("delete", "TABLE"))
+        @test has_passed(ask("set"; input = test * "const TABLE::Int = call_it(() -> 1)"))
+    end
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(arguments...; input = "") = last(send(arguments...; input))
+            # The error is in the closure.
+            @test contains(ask("set", "main"; input = call * test * "const TABLE::Int = call_it(() -> missing_size)"), "\"error_in\": \"TABLE\"")
+            @test is_lost(ask("delete", "main", "TABLE"))
+            @test has_passed(ask("set", "main"; input = test * "const TABLE::Int = call_it(() -> 1)"))
         end
     end
 end

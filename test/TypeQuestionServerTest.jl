@@ -339,3 +339,70 @@ end
         end
     end
 end
+
+# The first slot of a store has the number 1, and the server in Julia gives it to a type by chance. A type in braces has a number for the name before the braces too, and `AbstractArray` has
+# no slot there.
+@testset "each type of a program can have the first number of a slot" begin
+    program = """
+        abstract type Shape{S} end
+        struct Label
+            size::Int
+        end
+        struct Couple{S,T} <: Shape{S}
+            first::S
+            second::T
+        end
+        mutable struct Row{T}
+            item::T
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function make_open_couples(::T) where {T}
+            return Couple{T}[]
+        end
+        function make_couple(first::S, second::T) where {S,T}
+            return Couple{S,T}(first, second)
+        end
+        function make_row(item::T) where {T}
+            return Row{T}(item)
+        end
+        function get_part(::Vector{T}) where {T}
+            return T
+        end
+        function name_kind(::AbstractArray{T,1}) where {T}
+            return "array"
+        end
+        function name_kind(::Shape{S}) where {S}
+            return "shape"
+        end
+        function name_kind(::Row{T}) where {T}
+            return "row"
+        end
+        """
+    tests = """
+        function test_open_field()
+            return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+        end
+        function test_kinds()
+            return [name_kind(hide(value)) for value in (make_couple(hide(Label(1)), hide(2)), make_row(hide(Label(1))), [Label(1)], [1])] == ["shape", "row", "array", "array"]
+        end
+        function test_types()
+            return !(make_couple(hide(Label(1)), hide(2)) isa AbstractArray) && !(make_row(hide(Label(1))) isa AbstractVector) && hide([Label(1)]) isa AbstractArray{Label}
+        end
+        function test_names()
+            return string(typeof(make_couple(hide(Label(1)), hide(2)))) == "Couple{Label, Int64}" && string(typeof(make_open_couples(hide(Label(1))))) == "Vector{Couple{Label}}"
+        end
+        """
+    for type in ("Shape", "Label", "Couple", "Row", "AbstractArray")
+        answer = with_server() do server
+            set(input) = ask_server(server, "set", "main"; input).text
+            @test contains(set(program), "\"errors\": []")
+            names = Giulia.get_branch_state!(server, "main").checked.program.names
+            number = type == "AbstractArray" ? type : findfirst(==(type), names)
+            @test Giulia.get_slot_number!(server.store, "type $number") == 1
+            set(tests)
+        end
+        @test contains(answer, "\"passed\": 3, ") && contains(answer, "the language does not find the type of the field second of Couple{Label}, which leaves a type parameter open")
+    end
+end

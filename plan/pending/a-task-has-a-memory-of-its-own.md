@@ -492,7 +492,7 @@ The order that the owner gave on 2026-12-26 has A directly after this measuremen
 1. [x] **F, the fetch ahead,** done on 2026-12-27 ([decision 282](../../documentation/design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them)). The first check of the whole editor needs 13 to 17 % less time in three comparisons beside other work,
    and all searches 40 % less. Its form is not that of the trial: a value waits after its mark and not before it, 32 values wait and not 16, and the processor fetches 128 bytes of each one. The trial gave 1.72 times for the marks at the largest search, and this form 2.6 times. A run on a quiet computer is still open:
    88 s before, and about 75 s after are calculated.
-2. [ ] **B, the search on many threads.** Its design comes first, in this plan, and the owner sees it before the build.
+2. [ ] **B, the search on many threads.** [Section 11](#11-the-search-on-many-threads) is its design. The owner approved it on 2026-12-28.
 3. [ ] **A, the open arenas.** It is step 2 of this plan.
 4. [ ] **C, the search of only the new values.** The owner sees a benefit in it. The assistant proposes to decide after a new measurement, because F, B and A each take a part of its gain.
 
@@ -532,3 +532,233 @@ Measured on 2026-12-27. Each program ran three times without and three times wit
 0.01 % (calculated). These tests reached the time limit of a test, so the numbers are for the start of the window and not for a complete gesture with keys.
 
 So the first three stay below the limit of 2 %, and a loop that only moves references goes over it. The table counts instructions and not seconds. Only a write that can put a reference into a value needs a check: in the compiler, these are 2.7 of 421 million writes.
+
+## 11. The search on many threads
+
+> **The four steps are built and measured on the branch `search-on-many-threads`.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)). [Section 11.13](#1113-the-checks) has the checks and what is open, and [section 11.14](#1114-what-the-build-found) the facts that the build found.
+
+A search stops the program. Today one thread does all its work. With this change, helper threads share the two long steps, and the program waits a shorter time. The program itself keeps its one thread and sees no difference.
+
+### 11.1 Which steps the helpers share
+
+The times are those of the first check of the whole editor ([section 10.4](#the-times)): 124 searches with 33.3 s together.
+
+| Step | Time today | With helpers |
+| --- | --- | --- |
+| It reads the words of the stack | 0.2 s | one thread |
+| It asks the system which pages a copy shares | 2.4 s | one thread. [Section 11.7](#117-a-smaller-change-beside-it) makes it shorter |
+| It marks the values that live | 22.1 s | **shared** |
+| It frees pages and moves values | 0.5 s | one thread |
+| It corrects the references to the moved values | 8.1 s | **shared** |
+
+**The moves stay on one thread, and this makes the design simple.** The new address of a value depends only on the order of the moves. [Section 10.2](#102-what-b-and-c-must-change) also divided the moves, and then the addresses depended on the
+order of the helpers. The moves need 1.3 % of the search. For this price, a search gives exactly the same memory with 1 helper and with 8. A test can compare the bytes.
+
+### 11.2 The life of a helper
+
+A helper lives only during one shared step. The search starts the helpers, works as one of them, and waits until all of them ended. This removes four problems:
+
+- **A copy of the process** has only the thread that made it. No helper exists when the program runs, so a copy misses none.
+- **A signal** comes to any thread that does not block it. Each helper blocks all signals, so the time limit and the samples come to the thread of the program, as today. A new thread takes the blocked signals of the thread that starts it. So the search blocks all of them before it starts the helpers and
+  sets them back after it, and no signal can reach a helper between its start and its first instruction. This uses `sigprocmask`, which on Linux changes only the thread that calls it, as `pthread_sigmask` does. An executable already has it, so its start looks for one function less.
+- **A program that waits** has no other thread, so nothing changes in its memory and in the lists of the system.
+- **An error in the helpers** can not come between two searches.
+
+The price is the start of the threads at each long search. Step 1 measures it. When it is more than 1 % of the search, the helpers live from the marks to the corrections.
+
+### 11.3 The marks
+
+- **Each helper has a list of its own** for the values that it must still follow. It works at the end of this list. When the list is long, the helper puts its oldest 128 entries into a shared place, and a helper without work takes them.
+- **The mark of a value** is one atomic operation. Two helpers can reach the same value, and exactly one of them sees that the mark is new. So each value is followed one time.
+- **A long array** is divided: a helper follows 1,024 elements and puts the rest back into its list.
+- **The live bytes of a page** go into a table of each helper, and the search adds the tables at the end. The signs of a page, such as "does not move", only change from false to true, so a plain atomic write is enough.
+- **The end:** a helper without work looks at the shared places of the others. When all helpers look at the same time, no work is left. A helper takes its own shared entries back before it looks, so no entry stays behind.
+- **A chain of values** has only one value to follow at each time, so helpers do not help there. The time is then that of one thread.
+
+The trial of the measurement used this form, with an older form of the fetch ahead: 8 threads marked 5.98 million values 9.96 times as fast as one thread without a fetch. Each helper fetches its next 32 values, as [decision 282](../../documentation/design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them) says.
+
+### 11.4 The corrections
+
+The helpers take groups of 16 pages from one counter. A reference lies in exactly one value, and a value belongs to exactly one page, so no two helpers write the same place. A large array has many pages, and each page corrects the elements that start in it.
+The new address of a moved value lies in its old place. The moves are complete before the helpers start, so nobody writes there any more.
+
+### 11.5 When a search uses helpers, and how many
+
+- **Only a long search.** One thread marks the first 4 MB alone. Only when more values live, the helpers start and share the rest. So a short search never starts a thread, and no search must guess its length from the last one. The first search of a run, which can give up, gives up below this limit in most cases.
+- **A stopped thread of the program can be a helper.** A shared step is one function that a thread enters with its number and the count of all threads. Today the search starts the threads for it. When programs have threads, those that stopped for the search enter it, so 8 workers never need 16 threads. Threads that run code are not part of this design. They are step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
+- **At most 8 threads** when no person sets another number, and at most the processors that the process can use.
+- **As many threads as processors worked for the last shared step.** A thread of a step always has work or looks for some, so it waits only for a processor. So the processor time of all threads, divided by the time of the step and rounded, is the number of the processors that the process got.
+  The next step has so many threads, and one more when no thread waited. A search on one thread measures nothing, so after 8 of them, one search tries a helper. The first long search starts with the most threads.
+  **Rejected, because step 3 measured it:** the count of the threads that run from `/proc/loadavg`. It is for the whole computer, and other processes can have the same processors as this one. **Rejected, because the whole editor measured it:** a number that grows only after 8 searches without a
+  disturbance. On 8 processors that other programs used at some moments, it stayed far below 8, and all searches needed 12.7 s in place of 6.4 s.
+- **A person can set the largest number** ([section 11.12](#1112-how-a-person-sets-the-number)). With 1, the search is that of today.
+- **A helper that finds no thread** (the system refuses it) is no error. The search goes on with fewer.
+
+### 11.6 What else changes
+
+| Part | Today | Change |
+| --- | --- | --- |
+| the time limit of a run | counts the processor time of the process (`ITIMER_PROF`) | counts the time of the thread of the program. Else 8 helpers use the limit 8 times as fast. When a program has threads, step 5 of the plan of the tasks decides whose time counts |
+| a stop at the time limit | leaves the search at once, also in the middle (fault 251) | done: the signal only sets a mark, and the run ends at its next check, so never in a search (section 11.15). Else helpers would write into the memory while the program goes on |
+| the clock of the print | the processor time of the process | that of the thread |
+| the samples of a profile | the clock of the thread | no change. The time of a search is then shorter in a profile |
+| the exact measures, and the limit of a test file | count the instructions of all threads | run with `GIULIA_SEARCH_THREADS=1` |
+| memory | one list, at most half of the region, without memory behind it | a list for each helper, also without memory behind it, and it goes back after the search |
+
+### 11.7 A smaller change beside it
+
+At each search, the process reads for all its pages if a copy still shares them. This needs 2.4 s of the 33.3 s, and with helpers it is the longest step on one thread. A page can become shared only when the process makes a copy.
+So a page that was alone at one search stays alone until the next copy. The search then reads only the pages that were shared at the last one. This also helps a program with one thread. It needs a call at each place that makes a copy, and one of these places is code of the server that asks the system directly.
+
+**Built on the branch `search-reads-only-shared-pages`.** The C library calls a function of the machine before each copy that it makes (`pthread_atfork`), so only the direct call of the server needs a line of its own (`note_copy`). A missed copy costs memory and never changes a value, because the kernel makes a second copy of a
+page at a write. `MemorySearchTest` compares the pages that the search reads with a read of all pages: before a copy, beside it, in it and after it.
+
+**Measured** with one check of the whole editor for each number of threads, on 4 processors of a computer with other work: this step needs 0.10 s and 0.12 s in place of 2.7 to 2.9 s. All searches need 16.8 s with one thread and 5.9 s with up to 4, and the 448,786 states of the store are the same. In the editor itself, which makes no copy, the
+middle of the keys that wait for a search is 133 ms in place of 141 ms, with 192 keys for each side in turns, on 4 processors with other work.
+
+### 11.8 The proof
+
+1. **Equal memory.** Each search of a test runs in a copy of the process with 1 helper and in another one with 8. The pages, the marks and the new addresses must be equal, byte for byte. The random programs of the comparisons run with this check.
+2. **The check for data races** of the C compiler (`-fsanitize=thread`) runs over the two shared steps with random values.
+3. **The check of the memory** (`GIULIA_CHECK_MEMORY`) after each search, with 8 helpers, for the test files of the search.
+4. **The whole editor:** all 448,786 states of the store are equal with 1 and with 8 helpers.
+
+### 11.9 The steps
+
+1. [x] **The marks with helpers,** the variable `GIULIA_SEARCH_THREADS`, the limit and the time limit of a run. *Done when* proofs 1 to 3 hold, and the marks of the whole editor are at least 5 times as fast with 8 free processors as with one thread. *Result:* 5.2 and 4.8 times, on 8 processors that other programs used at some moments.
+2. [x] **The corrections with helpers.** *Done when* proofs 1 to 4 hold, and the longest search of the check is at most 0.12 s, against 0.40 s before the fetch ahead. *Result:* 0.08 to 0.10 s.
+3. [x] **A computer without free processors.** Four checks run at the same time on 4 processors. *Done when* none of them is more than 2 % slower than with one thread. Else the rule of section 11.5 changes. *Result:* the rule changed. With the new one, the average of the four is not slower ([section 11.13](#1113-the-checks)).
+4. [x] **The option `--search-threads`** of `giulia run`, `giulia start` and `giulia build`, with its text in the command reference. *Done when* a test shows for each of the three that the number arrives, and that a wrong one is an error.
+
+For the first check of the whole editor, on a quiet computer with 8 free processors. The moves stay on one thread, so the last row is 0.5 s longer than in [section 10.4](#the-comparison-of-the-ways):
+
+| | All searches | The longest search | The check |
+| --- | --- | --- | --- |
+| before the fetch ahead, measured | 33 s | 0.40 s | 88 s |
+| with the fetch ahead, calculated from its gain beside other work | 20 s | 0.24 s | 75 s |
+| and with 8 threads, calculated | 7 s | 0.08 s | 62 s |
+
+### 11.10 With the check on many processors
+
+[The check on all processors](the-processors-share-the-answers-of-a-check.md) uses the processors for the check itself. The two fit together in this way:
+
+- **With threads,** all threads of the program stop for a search, so their processors are free, and the helpers use them. The search is then the part that limits the gain, so the helpers matter most there: with 8 threads the check needs about 29 s with only the fetch ahead, and about 15 s with the helpers. Both are calculated from 75 s for one thread, of which 20 s are searches.
+- **With processes,** each process has its own memory and its own search. When all processors work, no processor is free, and each search uses one thread. The rule of section 11.5 must see this, and step 3 tests it.
+
+### 11.11 The answer of the owner
+
+**Each program uses helpers by default.** The question was: *"Can I build way 2, the search on many threads, as the design says, with many threads for every program by default?"* The owner answered on 2026-12-28: *"Yes to all"*, and *"Yes, number of GC threads could be an option"*.
+A program with one thread then uses up to 8 processors for some milliseconds at each long search, with the limits of section 11.5. **Rejected:** only the compiler uses helpers, and a program asks for them. Julia 1.14 uses one thread for the search of a program with one thread, and 8 for a program with 8 threads.
+
+### 11.12 How a person sets the number
+
+The names and the places are a proposal of the assistant. The number is the largest count of threads of one search, with the thread of the program: 1 means no helper. It never changes a result, only the time, so it is not a part of a stored result.
+
+| For | The way |
+| --- | --- |
+| each process of Giulia, and each executable | the variable `GIULIA_SEARCH_THREADS` of the environment |
+| the server, with its requests, its tests and its instances | the variable at the start of the server. The processes that it starts get the same environment |
+| one run of a program, one instance | `giulia run <branch> --search-threads <number>` and `giulia start <branch> <name> --search-threads <number>` |
+| an executable | `giulia build <branch> <function> <file> --search-threads <number>` writes the number into the file. The variable is stronger, so a user of the executable can change it. The executable has no option of its own, because its function gets each argument of the command line |
+
+Without any of them, the rules of section 11.5 choose. A value that is no number from 1 to 64 is an error at the start, and not a silent 1.
+
+### 11.13 The checks
+
+1. **The near test files** are green: 19 files, among them `SearchThreadsTest`, `MemorySearchTest`, `BuildTest`, `LanguageTest`, `InstanceTest`, `TaskTest`, `ProgramRunTest` and `ExecutableSlotsTest`. The comparison `memory` ran 16 rounds with 2,692 calls without a difference, with three threads as one of its settings.
+2. **The whole editor,** first check into a new store with one process, in turns, on 8 processors of a computer with a load of 7 to 11, at a clock of about 5 GHz. "8 fixed" is the first form, which always used 8 threads:
+
+   | | 1 thread | 8 fixed | 1 thread | the rule of section 11.5 |
+   | --- | --- | --- | --- | --- |
+   | the marks | 8.22 s and 8.27 s | 1.68 s and 1.72 s | 8.70 s and 8.36 s | 1.68 s and 1.73 s |
+   | the corrections | 7.88 s and 7.86 s | 1.17 s and 1.21 s | 8.15 s and 8.02 s | 1.20 s and 1.24 s |
+   | the shared pages, on one thread | 2.76 s and 2.78 s | 2.68 s and 2.67 s | 2.89 s and 2.80 s | 2.90 s and 2.73 s |
+   | all 124 searches | 19.70 s and 19.76 s | 6.40 s and 6.47 s | 20.59 s and 20.03 s | 6.67 s and 6.58 s |
+   | the longest search | 0.234 s | 0.077 s and 0.080 s | 0.251 s and 0.236 s | 0.095 s and 0.077 s |
+   | the check | 77.1 s and 77.7 s | 65.2 s and 64.8 s | 83.1 s and 78.4 s | 64.3 s and 67.1 s |
+
+   The 448,786 states of the store were equal in all runs. With helpers, the shared pages are the longest step (about 42 %), so the change of section 11.7 comes next. It waits until this work is on `main`.
+3. **The four checks at the same time** of step 3, on 4 processors, the average of the four in two turns:
+
+   | | 1 thread | with helpers |
+   | --- | --- | --- |
+   | the rule of `/proc/loadavg` | 81.5 s and 80.7 s | 91.4 s and 86.5 s |
+   | the rule of section 11.5 | 102.4 s and 96.3 s | 99.7 s and 97.8 s |
+
+   In the second row, other programs used the same processors, and the single runs differ from 78 to 116 s. So it shows that the loss of 7 to 12 % is gone, but not the limit of 2 % for each single check. One check beside three programs that always work, on 4 processors, needed 84.5 s and 83.9 s, against
+   84.8 s and 86.2 s with one thread, and its searches 21.3 s and 21.0 s against 20.9 s and 21.0 s.
+4. **The exact measures** with one thread: the requests need the same instructions, from 0.1 % less to 0.2 % more than before this work. Two rows go over their step with it, each 0.6 % above its record: the report of `advance` and `set --whole`. Worse by 2 % or more, so for the word of the owner: the
+   smallest executable has 344,155 bytes (3.7 % more, three pages of 4 kB), with `--small` 303,195 (4.2 %), `giulia` 891,928 (2.5 %), and the small run process in it 341,248 (4.3 %). A file with `--small` can not leave the helpers out alone: both kinds of file copy the same run process out of `giulia`,
+   so `giulia` would carry a second one with about 330 kB.
+5. **The keys in the whole editor,** in a JSON file with 1,004 lines: letters, back and arrows, from the key to the changed picture, in a virtual screen. The executable is one from 2026-12-27, and only its run process changes. A key makes about 40 MB of values, so about each seventh key waits for a search:
+
+   | The middle of the keys that wait | 8 processors, 48 keys each | 4 processors with other work, 141 to 144 keys each |
+   | --- | --- | --- |
+   | before the fetch ahead | 256 ms | 290 ms |
+   | with the fetch ahead | 187 ms | 205 ms |
+   | with helpers | 88 ms | 161 ms |
+   | with helpers, and the variable set to 1 | 190 ms | 214 ms |
+
+   A key without a search needs 32 to 34 ms on 8 processors and 46 to 48 ms on 4 with each run process. On 4 processors, each long search used 3 or 4 threads.
+6. **Open:** the merge with `main`, a new seed, because the option changes the server, the records, and the word of the owner about the land.
+
+### 11.14 What the build found
+
+- **The start of the helpers** costs about as much as the marks of 4 MB on one thread. So one thread marks 4 MB first (`ALONE_SIZE`). This replaces the limit of live bytes at the last search.
+- **The mark of a value needs its own fetch.** The word of a mark is often in the cache of another processor. So a thread with helpers keeps 32 values that wait for their mark, and the processor fetches the word of each one for a write meanwhile.
+- **A long array is divided into halves,** and not into pieces of 1,024 elements that one thread gives away one after the other. Each half goes to another thread, so all threads get work after a few steps.
+- **A later page of a large array has the number of its first page** in the field `used`. So a thread that corrects one of these pages finds the array without a walk back.
+- **The check for data races found one fault:** a thread read the count of its shared place without an order to the reads of the thread that emptied it. An acquire read repairs it.
+- **The time limit is a timer of the thread of the program** (`timer_create` with `SIGEV_THREAD_ID`). A copy of the process has no timer, so each process makes its own.
+- **A search on one thread has no atomic operation.** The functions of the marks have two forms in the machine code.
+- **The instructions of all threads count** for the limit of a test file. With 8 threads in each search and a search after each 100 values, `TaskTest` needed 216 % of its limit. So a run process with a search setting of the tests uses helpers only when `GIULIA_SEARCH_THREADS` is set, and then
+  from the first value on. `SearchThreadsTest.jl` and one setting of the comparison `memory` set it.
+- **Proof 1 has another form.** The process does not make two copies of itself. `SearchThreads.c` makes the same random values with 1, 2, 3 and 8 threads and prints a sum over the place of each value after each search. The sums are equal. With `GIULIA_CHECK_MEMORY`, each search with
+  helpers also marks again on one thread and compares the marks and the pages.
+- **The marks alone, on a computer with other work** (the median of 9 turns, 8 threads against 1): a random graph 3.9 to 4.6 times as fast, a tree 4.1 times, one array in a random order 1.1 times, and one long chain needs about two times the time. The last two are the worst cases. The whole editor decides.
+- **Each function of the C library costs the start of an executable about 900 instructions,** because the start looks for all of them. The first form needed 12 more functions, so the smallest executable started with 208,448 instructions in place of 197,300. The search now asks the system
+  directly for the processors, and it uses functions that the executable already has. Three more functions remain, and the start needs 202,315 instructions.
+- **The processors of a step can be measured.** On 8 processors, the threads of a step got 7.9 processors in most steps, 6.9 or 5.9 when other programs used some, and beside busy programs two threads got 1.0 to 1.5.
+
+### 11.15 The time limit ends a run at a check
+
+Fault 262 is the reason: a request that came to its time limit in the middle of `malloc` broke an instance without a backup. The owner chose on 2026-12-28 that the signal of the limit only sets a mark, and that the run ends at its next check. The reasons are in
+[decision 291](../../documentation/design/architecture-decisions.md#291-the-time-limit-of-a-run-ends-it-at-a-check).
+
+- [x] The signal sets `is_time_over` and asks for a check. `arrive_at_check` ends the run. A sleep ends it too.
+- [x] The three places that held the signal do not hold it any more, and `hold_time_limit` is gone.
+- [x] A C function without an end: the signal ends its run after one more second of processor time.
+- [x] A test in `InstanceTest.jl` that failed before the change.
+- [x] The near test files: 24 of them passed. The new test ended the instance before the change.
+- [x] The measures: the exact ones do not change. One row, "from the edit to its results, 10000 functions, all others reach `wrap`", was 10 % larger in one run. The same jump came on both sides in three more runs, so it is its variation.
+- [x] The word of the owner about the land: *"yes"*, on 2026-12-28, for one land with the search on many threads and the search that reads only the shared pages.
+
+What the build found: `CompilerMachine.c` contains `Machine.c` without `Call.c`, and a library cannot load with a variable that nothing defines. So the mark stands in `Machine.c`. An endless loop with an almost empty body loses the mark often, because the check is most of its work.
+
+**Fault 282,** the table of selections whose room is written before its place, comes from the same signal. This change covers it, except for a run that the signal ends after one more second in a C function. The table now also stays in order when a run ends at any instruction, so this case is repaired too ([NearRowTest.jl](../../test/NearRowTest.jl)).
+
+### 11.16 The joined land
+
+The owner approved on 2026-12-28 that the search on many threads, the search that reads only the shared pages and the mark of the time limit land together with
+[the store without an order of the work](../../documentation/design/architecture-decisions.md#290-the-store-does-not-depend-on-the-order-of-the-work): *"I approve joined land"*.
+
+- [x] **The merge** with the macros, the kept results of the tests, the lists and the log, and one seed that stays equal in two rounds.
+- [x] **No tables for a walk of the stack.** The threads need more of the C library, so each executable had 3 to 5 % more bytes. The tables of the C compiler for a debugger had about 10 % of the bytes, and no part of Giulia reads them. The owner chose on 2026-12-29 to leave them out: *"yes, leave the tables out in this
+  joined land"*. [The debugging guide](../../documentation/guide/debugging-guide.md) has the option that gives them back.
+- [x] **The rows of a build.** With the merge, a build without an edit needed 1.8 to 2.4 % more instructions, because it gave a place to all its answers. Now it looks for its new records and sorts only these.
+- [x] **The exact measures,** one run against the records of `main`: no loss over 2 %.
+
+  | | `main` | this land |
+  | --- | --- | --- |
+  | the smallest executable | 352,347 bytes | 331,867 bytes |
+  | the same with `--small` | 311,387 bytes | 286,811 bytes |
+  | `giulia` | 918,944 bytes | 851,528 bytes |
+  | a build after an edit of one function | 1,275.5 M instructions | 1,284.3 M instructions |
+  | a build without an edit | 1,178.3 M instructions | 1,186.3 M instructions |
+
+  The row of an edit of an older program beside 20 edits gave 155.9 M instructions in this run, against the record of 163.0 M. Six more runs gave 161.6 to 162.0 M, so the low value is rare and the record of `main` stays.
+
+- [x] **The near test files:** 14 files are green. The first run of `NewServerTest` in a new folder goes over the limit of a file also on `main` (105 %), because Julia compiles the code of the test then. The second run needs 76 % of the limit, and 70 % on `main`: the test of the option for the threads is new.
+- [x] **The comparison `proof` with and without helpers.** Some rounds needed 132 to 152 s with helpers and 110 to 120 s with one thread, so the helpers looked slow. But `giulia` uses 2 % of the processor time of a round, and the slow rounds had other cores. With the cores exchanged, the mean of two rounds is
+  116.6 s with helpers and 116.1 s with one thread.
+- [ ] **The word of the owner** about the change of the build rows, and the flag of the coordinator.

@@ -31,9 +31,9 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
 | `giulia profile <branch> <function> [--memory \| --live] [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments; with `--memory`, which ones allocate the memory; with `--live`, which values stay alive and what holds them ([details](#the-profile-of-a-function)). |
 | `giulia profile <instance> --live [--all]` | Show which values an instance holds, and through which variable. |
-| `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
+| `giulia run <branch> [<milliseconds>] [--safety <level>] [--search-threads <number>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
-| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
+| `giulia start <branch> <name> [--no-backup] [--safety <level>] [--search-threads <number>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
 | `giulia evaluate <name> <code> [--time <seconds>]` | Run code in an instance, or read the code from standard input if it is `-`. The answer has the value of the last expression under `value`, and what the code printed under `output`. The code is stopped after 10 seconds of processor time, or after the seconds given with `--time`, from 1 to 3600. |
 | `giulia update <name> [--branch <branch>]` | Give an instance the newest program of its branch, or of another branch, to which it then belongs. |
 | `giulia forget <name> <variable>...` | Delete variables from an instance. |
@@ -53,7 +53,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia save <branch> <folder>` | Write the program as files into a folder of a git repository. For definitions that came from a small merge, also record the commit they came from. |
 | `giulia load <folder> <branch> [<commit>]` | Give a branch the program of a commit (default `HEAD`). |
 | **Build and maintain** | |
-| `giulia build <branch> <function> <file> [--processor native\|x86-64] [--small] [--safety <level>]` | Write an executable that runs a function with the arguments of its command line. It is built for the processor of this machine, or with `--processor x86-64` for every x86-64 processor. With `--small`, it is smaller but has no names for a debugger. |
+| `giulia build <branch> <function> <file> [--processor native\|x86-64] [--small] [--safety <level>] [--search-threads <number>]` | Write an executable that runs a function with the arguments of its command line. It is built for the processor of this machine, or with `--processor x86-64` for every x86-64 processor. With `--small`, it is smaller but has no names for a debugger. |
 | `giulia explain-fault <file> < <output>` | Name the calls that were active when an executable stopped with an error ([details](#where-an-executable-stopped)). |
 | `giulia collect` | Delete everything that no branch, no commit in git and no process needs. |
 | `giulia write-seed <branch> <folder>` | Write the seed of a branch into a folder. |
@@ -61,7 +61,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 The commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and `evaluate` also take [`--message <text>`](#a-git-branch-that-follows).
 
 A merge from the branch `giulia-parser` works in every store. It brings [the parser of Giulia](../package/parser/parser.md) as a function that a program can call:
-`giulia merge giulia-parser main --only parse_code --with-used`.
+`giulia merge giulia-parser main --only parse_code --with-used`. The function `parse_written_code` comes in the same way.
 
 The server in Julia, which only the tests and comparisons use, gives the same answers but does not support a call of a macro, the branch `giulia-parser`, `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
 `branch-settings`, `test --again`, `test --again-outside`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
@@ -386,6 +386,22 @@ share: made from program 2 of main
 
 The server in Julia uses the setting `safety level` in `GIULIA_SETTINGS` instead of the option.
 
+## The threads of a search
+
+A program stops while Giulia searches for memory that it can reuse. In a program with many live values, a search uses several threads, so that the stop is short: up to 8, and fewer when other programs keep the processors busy. A search in a small program uses one thread.
+
+`--search-threads <number>` sets another limit, from 1 to 64. `run`, `start` and `build` accept it anywhere after the command. Use 1 to keep the other processors free, for example when you run many programs at the same time. The number changes only the speed, never a result.
+
+The environment variable `GIULIA_SEARCH_THREADS` sets the limit for every process that sees it. Set it when you start the server, and it applies to the server, its tests and its instances. For `run` and `start`, the option overrides the variable. An
+executable uses the number that it was built with, unless the variable is set when it runs:
+
+```
+$ giulia build main 'main(Vector{String})' shop --search-threads 2
+$ GIULIA_SEARCH_THREADS=1 ./shop
+```
+
+`instances` shows the limit of an instance that has one.
+
 ## A git branch that follows
 
 With `giulia branch-settings main git=/srv/shop.git:main:program`, the server commits every change of the branch `main` to git ([git.md](../package/server/git.md#a-git-branch-that-follows)). A change is an edit, a merge, a
@@ -437,8 +453,9 @@ If the processor lacks an instruction set that the code needs, the executable ex
 
 ### A small executable
 
-An executable contains the names of the C functions of its run process. Debuggers and profilers show them, for example after a crash in a C library. `--small` leaves them out, which makes the file smaller. Use it for files
-that you release:
+An executable contains the names of the C functions of its run process. Debuggers and profilers show them, for example after a crash in a C library. An executable has no
+unwind tables (`.eh_frame`), so a debugger or a profiler may not show the callers of such a function ([how to add them](debugging-guide.md#a-debugger-shows-no-callers-of-a-c-function)). `--small` also leaves
+out the names, which makes the file smaller. Use it for files that you release:
 
 ```
 $ giulia build main 'count_words(Vector{String})' count-words

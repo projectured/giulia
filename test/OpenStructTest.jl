@@ -208,10 +208,9 @@ const HELD_TYPES = """
 
 @testset "a type parameter that stands for `Type` or for `Val`" begin
     calls = ["$call(hide(Fixed{$type}(1)))" for type in ("Type", "Val", "Any", "Int", "Label") for call in ("ask_held", "compare_held")]
-    append!(calls, ["$call(hide(Fixed{$type}(1)))" for type in ("Any", "Label") for call in ("get_above", "strip_held")])
+    append!(calls, ["$call(hide(Fixed{$type}(1)))" for type in ("Any", "Label") for call in ("get_above", "strip_held")], ["get_above(hide(Fixed{Type}(1)))"])
     @test find_call_differences(OPEN_STRUCTS * HELD_TYPES, ["string($call)" for call in calls]) == []
-    ends = ["get_above(hide(Fixed{Type}(1)))" => "`supertype` takes no Type, because the type above it in Julia is `Core.AnyType`, which is no value in the language",
-            "strip_held(hide(Fixed{Type}(1)))" => "`get_type_without_braces` takes no Type yet", "strip_held(hide(Fixed{Val}(1)))" => "`get_type_without_braces` takes no Val yet"]
+    ends = ["strip_held(hide(Fixed{Type}(1)))" => "`get_type_without_braces` takes no Type yet", "strip_held(hide(Fixed{Val}(1)))" => "`get_type_without_braces` takes no Val yet"]
     text, runs = make_call_program(OPEN_STRUCTS * HELD_TYPES, ["string($call)" for (call, _) in ends])
     @test [result.text for result in run_calls(compile_program(text), runs)] == [message for (_, message) in ends]
 end
