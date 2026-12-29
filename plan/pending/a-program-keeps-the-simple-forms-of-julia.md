@@ -156,11 +156,16 @@ The reader puts the `return` in front of the last value, and a note says that no
 | | A: a `return` before each last value, as above | B: A, and a circle without a written type gives no value | C: a second code only for a use of the value |
 |---|---|---|---|
 | a circle of calls for the effect | refused | as today; only a use of the value is an error | as today; only a use of the value is an error |
+| what a person writes when the value of a circle is needed | a result type at one of its functions, and also when nobody needs the value | a result type at one of its functions, only when the value is needed | as B |
 | the codes of a function that ends with a call | one, and it gives the value | one, and it gives the value | the one of today, and one more when a caller uses the value |
 | a program that Giulia takes today | gets other machine code, or is refused | gets other machine code | keeps its machine code |
 | more codes in the compiler | none | none | none, because no function uses a value that does not exist |
 | more codes in ProjecturEd | none | none | at most 440 for 16,519 methods, counted by the names in its text |
 | what an agent sees | one result type | one result type; "no value" for a circle | "no value" until a caller uses it, then a second line |
+
+**The value of a circle.** One written result type is enough for the whole circle, and it can stand at any of its functions: with `function add_left!(tree::Tree)::Int`, the check finds `Int` for `add_right!` too. This works today for functions with a written `return`.
+Today, a use of a value that does not exist says "add_left!(Tree) gives no value". For B, the proposal of the assistant is a message that names the reason and the repair: "add_left!(Tree) gives no value, because it calls itself through add_right!(Tree); write the
+result type of one of them, as in `function add_left!(tree::Tree)::Int`".
 
 Nobody measured how much larger the machine code of the compiler gets with A or B. This needs a build of the compiler with a trial of B.
 
