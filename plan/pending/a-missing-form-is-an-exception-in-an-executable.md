@@ -113,10 +113,10 @@ the language gets a function for the converter: `stop_at_missing_form(text)`.
 5. [x] **The comparisons** that run executables set the variable.
 6. [x] **The documents:** decision 317, a note at decision 174 and decision 50, [language.md](../../documentation/package/compiler/language.md),
    [runtime.md](../../documentation/package/runtime/runtime.md), [executable.md](../../documentation/package/runtime/executable.md).
-7. [ ] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
-   and all test files come with the land.
+7. [x] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
+   and all test files come with the land, which has no word of the owner yet.
    - **The size:** the run process of an executable has 333,032 bytes, and 332,696 before.
-   - **The near files:** 20 files passed at a9d952d6e (6,377 checks). `ComputedTypeTest`, `GeneralCodeTest` and `NamesTest` passed at 611bff3f4.
+   - **The near files:** 20 files passed at a9d952d6e (6,377 checks). `ComputedTypeTest`, `GeneralCodeTest` and `NamesTest` passed at 611bff3f4, and `TypeParameterFormTest` and `TypeQuestionTest` at 21653b1ec.
    - **The testset of fault 321** is in `ComputedTypeTest`, where it costs less than 1 % of the limit. It moved there because one run of `GeneralCodeTest` used 93 % of its limit. The testset was not the cause: this file uses 73 to 93 % in different runs, on
      each branch.
    - **The comparisons** at 611bff3f4 show no difference: 8 rounds of `executables`, 8 rounds of `executable-tasks` and 3 rounds of `language`.
