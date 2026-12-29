@@ -1,6 +1,7 @@
 # A call is checked for a tuple one time
 
-State: built on the branch `method-types-once`, not landed. **The owner** approved the repair of `check_tuple_selection!` on a branch on 2026-12-28, without a land.
+State: built on the branch `method-types-once`, not landed. **The owner** approved the repair of `check_tuple_selection!` on a branch on 2026-12-28. On 2026-12-29 **the owner** approved the land and the push, together with the
+lists in brackets, the log and the memory profile, when all tests pass and no measure is more than 2 % worse because of it.
 
 ## 1. The problem
 
@@ -27,8 +28,11 @@ Not taken: a table in the memory of the process with the types of each method. N
 - [x] The near tests: 15 files. `QuestionTest` has new lists for two edits, because an edit of a method now checks fewer callers again: a body with a call of `measure(Any)` reads no list of methods, but only that the run can select one.
 - [x] The comparisons: 16 rounds each of `questions`, `type-parameters` and `properties`, no difference.
 - [x] The first check of the whole editor, three runs of each side in turns. The gain is 19 % of the instructions and 18 % of the time. Section 4.
-- [ ] The merge of `main`, and the near tests again.
-- [ ] The land. It needs the word of the owner.
+- [x] The merge of `lists-and-log` 687ad5962, which the joined land starts from, and the near tests again: 16 files pass. `OperationServerTest` has new counts, because the result of a test that stopped now stays, so an edit runs only the
+  test whose call takes the method. The new counts also hold for 687ad5962 without this change.
+- [x] The comparisons again: 16 rounds each of `questions`, `type-parameters` and `properties`, no difference. A process of `questions` needs 6 GB, so a job for it needs 9 GB.
+- [ ] The exact measures against 687ad5962.
+- [ ] The land, with the seed of the joined land.
 
 ## 4. The numbers
 
