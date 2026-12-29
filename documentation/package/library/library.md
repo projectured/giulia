@@ -176,6 +176,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
 | [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
+| | `shell_escape(words...; special)` | [no word, one or more](#commands-and-programs), each a text or a part of a text |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
 | | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
 | | `RawFD` | the number of an open file |
@@ -938,6 +939,8 @@ end
 - **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
 - **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
 - **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table. A pair with the value `nothing` takes its variable away. In `setenv` it gives the variable the text `nothing`, as in Julia.
+- **`shell_escape("cat", "/a b")` gives the text `cat '/a b'`,** for a program that takes a whole command as one text, such as `ssh`. A word has quotes when it has a space or one of the signs `\`, `'`, `"` and `$`, or a character of
+  the keyword `special`. The signs of a shell such as `*` and `;` get quotes only with `special = "*;"`. Julia has it as `Base.shell_escape`.
 - **`which(name)`** gives the whole path of a program, or `nothing`. It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
 - **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
 - **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `run` with a number of a file above 2, the signal of a group of programs, and `read(stream, Char)`, which no other stream has either. A call of `pipeline`
