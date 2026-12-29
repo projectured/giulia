@@ -290,6 +290,14 @@ the option `--part 2/3`, as `runtests.jl` has it, and the workflow gives such a 
 had 220 s. `prints` needed 258 s and had no number. It was the fifth job in two days that the limit stopped without a fault. Two runs of own-show gave the seconds of each kind, and the table has the larger one. `builds`, `language` and `questions` have parts now, no job counts more than
 450 s, and LandTest checks this sum. With the 75 to 150 s before the tests, a job with 450 s needs up to 17.5 minutes on a runner that is two times slower, so the limit is 20 minutes and not 15. All kinds need 21 jobs. With the three jobs of the test files, four of them wait for a runner.
 
+**A job has a limit of 30 minutes, and `land.sh` waits 90 minutes for a result.** The owner approved both on 2026-12-29. On this day, the limit of 20 minutes stopped four jobs without a fault: three with a third of the test files, and one with
+`questions:2/2`, `loads` and `keyword-lists`, whose comparisons had all ended with no difference. In 18 runs of the day, 41 of 549 jobs with tests needed more than 15 minutes. The limit is only for a job that hangs, which holds the queue for up to 10 minutes longer now.
+`land.sh` counts its time from the commit of the entry, so 30 minutes were less than one job can need.
+
+**`times` has the medians of nine entries of 2026-12-29.** The sum of the table was right, 8,340 s against 8,285 s, but the kinds had other shares: `loads` needs 260 s and had 110 s, `type-parameters` 499 s and 115 s, `builds` 360 s and 735 s, and `instances` 77 s and 355 s.
+So the longest job had 788 s of comparisons and the shortest one 114 s. With the new numbers they should have about 457 s and 365 s. This is computed from the logs with the shell code of the workflow. The number of jobs stays 33, and an entry needs about as long as before,
+19 minutes by the same computation, because the work is the same. The rounds of `questions` do not divide evenly: each of its three parts needs about 290 s, and the table counts 260 s.
+
 **Four kinds have fewer processes, because the memory of a runner was nearly full.** With four processes, `builds` left 318 MB of 16 GB free, `instances` 453 MB, `kills` 619 MB and `git-merges` 1,274 MB. Now `instances` has two
 processes, and the other three have three. The 20 rounds of `builds` do not divide well over three processes, so it counts 735 s and has three parts.
 

@@ -31,9 +31,10 @@ function edit_until(is_done, send, seconds)
     end
 end
 
-# The two stores are on a disk. In a folder in memory, as `/tmp` can be, the log also gets small when the keeper has no limit, so the test would miss this fault.
+# The two stores are on a disk, as each temporary file of a test. In a folder in memory, the log also gets small when the keeper has no limit, so the test would miss this
+# fault.
 @testset "the log of the store gets small while edits come without a pause" begin
-    mktempdir("/var/tmp") do folder
+    mktempdir() do folder
         with_new_server(folder) do send
             for _ in 1:2
                 fill_log(folder)
@@ -45,7 +46,7 @@ end
 end
 
 @testset "a request that reads an old state stops no edit, and the log gets small after its end" begin
-    mktempdir("/var/tmp") do folder
+    mktempdir() do folder
         with_new_server(folder) do send
             edit_until(() -> true, send, 60)
             # This connection reads the same state until its end, as a request does while its tests run.

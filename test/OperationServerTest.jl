@@ -542,6 +542,58 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    # The run selects the default constructor `new Entry(Any, Any)`, which changes each value into the type of its field.
+    @testset "an error in an own conversion blocks each function that calls a constructor with an open value" begin
+        parts = """
+            struct Shade
+                level::Int
+            end
+            struct Tint
+                level::Int
+            end
+            struct Entry
+                shade::Shade
+                size::Int
+            end
+            struct Couple{T}
+                shade::Shade
+                item::T
+            end
+            function hide(value)::Any
+                return value
+            end
+            function Entry(value::String, size::Int)
+                return Entry(Shade(size), size)
+            end
+            function Entry(value)
+                return Entry(value, 1)
+            end
+            function Entry(; shade)
+                return Entry(shade, 1)
+            end
+            function make_couple(type::Type{T}, value) where {T}
+                return Couple{T}(value, 2)
+            end
+            function test_exact()
+                return Entry(Shade(3), 1).size == 1
+            end
+            """
+        forms = ["method" => "Entry(hide(Shade(3)))", "call" => "Entry(hide(Shade(3)), 2)", "keyword" => "Entry(; shade = hide(Shade(3)))", "list" => "Entry(Any[Shade(3), 2]...)",
+                 "closure" => "(value -> Entry(value, 2))(hide(Shade(3)))", "braces" => "Couple{Int}(hide(Shade(3)), 2)",
+                 "parameter" => "make_couple(Int, hide(Shade(3)))", "open_parameter" => "make_couple(hide(Int), hide(Shade(3)))"]
+        tests = join("function test_$name()\n    return $text.shade.level == 3\nend\n" for (name, text) in forms)
+        make_conversion(level) = "function Base.convert(::Type{Shade}, value::Tint)::Shade\n    return Shade($level)\nend\n"
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\": \"convert\(Type\{Shade\}, Tint\)\"", answer))
+            answer = ask("set"; input = parts * tests * make_conversion("missing_level"))
+            @test list_blocked(answer) == Set(first.(forms))
+            # The server knows the blocked tests before it compiles something.
+            @test contains(answer, "\"tests\": {\"passed\": 1, \"problems\": [], ") && contains(answer, "\"ran_count\": 1}")
+            @test contains(ask("set"; input = make_conversion("value.level")), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": $(length(forms) + 1), \"problems\": []")
+            @test list_blocked(ask("set"; input = make_conversion("missing_level"))) == Set(first.(forms))
+        end
+    end
+
     @testset "a build names the error in an own comparison that a function as a value can reach" begin
         folder = mktempdir()
         with_new_server(folder; seed = 7) do send
