@@ -259,6 +259,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl`, which `PrinterTest.jl` compares |
 | `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
 | `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
+| `Explaining.gl`, `GitUse.gl`, `StoreUse.gl` | more helpers of the tests of the server in Giulia: the first difference in a report of `explain`; a repository, another writer and a `git` with faults; the blocks of the code file ([below](#a-test-of-the-server-in-giulia)) |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
@@ -397,8 +398,14 @@ end
   A test can not see the start from a seed: `runtime/Server.c`, the first start of a clone and the choice of the version stay with the tests that start the real program.
 - `giulia explain` shows the last calls of a test with their values, but not those inside of a whole server. So such a test compares with `check_parts` and `check_text`, which stop with the text that is wrong.
 - `start_command` starts a command that writes lines, such as `run`, and `read_line_bytes` reads the next one. `evaluate_code` gives the value of a code in an instance.
+- **No file of the tests defines a name that a file of the server has.** The last text of a definition counts, so such a constant or function changes the server without an error. `give-tests.sh` and
+  `ServerProgramTest.jl` refuse it.
+- A test that needs a fault of git writes a line into the file that `use_git_with_faults` gives ([GitUse.gl](../../test/GitUse.gl)). A test never ends the parent of a process, because that can be a program of the person. It ends
+  only a copy that it made with `copy_process`.
+- In the direct form, a lock that lasts until the end of the process of a request lasts until the end of the test. So a test deletes a branch with one name only once.
+- A store that must be on a disk comes from `make_test_server_in("/var/tmp")`, because `/tmp` is mostly in memory.
 - The run process ends each program that a test leaves behind. A test that waits longer than 30 s for its server ends with the signal 14.
-- A test that stops leaves its store in `/tmp/giulia-server-tests-<number of the user>/`, and the next test deletes it.
+- A test that stops leaves its store in `/tmp/giulia-server-tests-<number of the user>/`, or in the same folder of `/var/tmp`, and the next test of this folder deletes it.
 - **An edit of the server runs in these tests with the rights of the person.** A wrong edit in the code that ends a process or deletes a file does this wrong thing at once, and not only when somebody starts the tests.
 
 ### A test of a program in Giulia
