@@ -6803,3 +6803,18 @@ descriptions of the types, to make the hash of their addresses and to compare th
 - **A server has a file with samples for each of its processes,** which the memory of the process maps. Only the code of `write-seed --profile` has the tables that a sample needs, so a normal server stays 0.5 MB smaller. **Rejected: each process writes its samples at its end,** because the
   server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.
+
+## 302. The check for a tuple behind an open call is an answer of the store
+
+**Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `compute_tuple_obstacle`). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. The run selects a method by the type numbers of the values, and all tuples have one number.
+So the compiler refuses a call such as `measure(value)` with `value::Any` when a method such as `measure(pair::Tuple{Int,Int})` needs the types of the parts. For this it compares the call with each method that can fit it. Many bodies have the same call, above all the use of a property,
+`getproperty(Any, Symbol)`, and each body made the comparison again. Now the error of a call, or an empty text, is the answer of the question `ASK_TUPLE_OBSTACLE`, whose name is the slot of the call.
+
+- **What the whole editor asked.** Its first check had 378,018 such checks for 23,442 different calls, and they compared 29.6 million methods.
+- **What it gives:** the first check of the whole editor needs 1,348 G instructions and 125 s in place of 1,665 G and 153 s, on one processor. A new own method of `getproperty` for one struct needs 131 G and 15 s in place of 409 G and 38 s, a new method of `print_document` 4.1 G in place of
+  7.4 G, and the edit of a body 0.87 G as before. The answers of the load and of each edit have the same bytes.
+- **An edit checks fewer bodies again.** After a new method of `measure`, the compiler computes the answer for each call of `measure` again. A body whose answer stays equal keeps its own answer, also when the list of the methods changed.
+- **The search for the callers of a function goes through these answers too** (`list_name_questions!`), because a body with this call can read nothing else about the function.
+- **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
+- **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
+- **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
