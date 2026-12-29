@@ -502,7 +502,7 @@ function compare_build_texts(random, edit_count)
                         elseif choice < 0.79
                             send("delete", branch, rand(random, read_shown_definitions(last(send("show", branch))).slots))
                         elseif choice < 0.89
-                            send("merge", branch, branch == "first" ? "second" : "first")
+                            send("merge", branch == "first" ? "second" : "first", branch)
                         elseif choice < 0.95
                             send("set", branch; input = "function $(rand(random, TEXT_NAMES))(text::String)\n    return $(rand(random, 1:9))\nend\n")
                         else

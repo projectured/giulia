@@ -1921,19 +1921,20 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 mark_texts()
                 @test build() && find_limits() == ["1111", "2222"]
                 @test first(send("collect")) == 0 && count_builds() == 0 && build() && find_limits() == ["1000", "2000"]
-                # Another definition gets the name of `compute_half`, so its texts have a number, and they lose it when the other one goes away.
+                # Another definition gets the name of `compute_half`, so its texts have a number, and they lose it when the other one goes away. The last method is not the function.
                 has_name(name) = findfirst(codeunits("of `$name(Int)`"), read(path)) !== nothing
                 @test has_name("compute_half")
                 code, answer = send("rename", "main", "get_third", "compute_half")
                 @test code == 0 && build() && !has_name("compute_half")
                 other = match(r"\"slot\": \"(compute_half[₀-₉]+)", answer)[1]
-                @test first(send("delete", "main", "$other(Int)")) == 0 && build() && has_name("compute_half")
+                @test first(send("delete", "main", "$other(Int)")) == 0 && build() && !has_name("compute_half")
+                @test first(send("delete", "main", other)) == 0 && build() && has_name("compute_half")
                 # A merge brings a second definition of a name too.
                 quarter(limit) = "function get_quarter(number::Int)\n    requires(number < $limit)\n    return div(number, 4)\nend\n"
                 @test first(send("set", "other"; input = quarter(4000))) == 0
                 set(quarter(3000) * "function count_marks(arguments::Vector{String})::Int\n    return get_quarter(length(arguments))\nend\n")
                 @test build() && has_name("get_quarter")
-                @test first(send("merge", "main", "other")) == 0 && build() && !has_name("get_quarter")
+                @test first(send("merge", "other", "main")) == 0 && build() && !has_name("get_quarter")
             end
         end
     end
