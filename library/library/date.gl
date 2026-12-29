@@ -1,0 +1,772 @@
+# Days and moments of the calendar, with the names, the texts and the errors of the package `Dates` of Julia.
+
+abstract type AbstractTime₉₄₅₁ end
+
+# A count of one unit, such as `Month(3)` or `Hour(12)`.
+abstract type Period₉₄₅₂ <: AbstractTime end
+
+abstract type DatePeriod₉₄₅₃ <: Period end
+
+abstract type TimePeriod₉₄₅₄ <: Period end
+
+struct Year₉₄₅₅ <: DatePeriod
+    value₉₅₂₁::Int
+end
+
+struct Month₉₄₅₆ <: DatePeriod
+    value₉₅₂₂::Int
+end
+
+struct Week₉₄₅₇ <: DatePeriod
+    value₉₅₂₃::Int
+end
+
+struct Day₉₄₅₈ <: DatePeriod
+    value₉₅₂₄::Int
+end
+
+struct Hour₉₄₅₉ <: TimePeriod
+    value₉₅₂₅::Int
+end
+
+struct Minute₉₄₆₀ <: TimePeriod
+    value₉₅₂₆::Int
+end
+
+struct Second₉₄₆₁ <: TimePeriod
+    value₉₅₂₇::Int
+end
+
+struct Millisecond₉₄₆₂ <: TimePeriod
+    value₉₅₂₈::Int
+end
+
+# The count from the last day before the year 1 of the calendar, in the unit `P`.
+struct UTInstant₉₄₆₃{P}
+    periods₉₅₂₉::P
+end
+
+abstract type TimeType₉₄₆₄ <: AbstractTime end
+
+abstract type AbstractDateTime₉₄₆₅ <: TimeType end
+
+# A moment, exact to a millisecond.
+struct DateTime₉₄₆₆ <: AbstractDateTime
+    instant₉₅₃₀::UTInstant{Millisecond}
+
+    function DateTime₉₄₆₆(instant::UTInstant{Millisecond})
+        return new(instant)
+    end
+
+    function DateTime₉₄₆₆(year::Int, month::Int = 1, day::Int = 1, hour::Int = 0, minute::Int = 0,
+                          second::Int = 0, millisecond::Int = 0)
+        check_day(year, month, day)
+        # The hour 24 is the midnight at the end of the day.
+        if hour != 24 || minute != 0 || second != 0 || millisecond != 0
+            check_time_part("Hour", hour, 0, 23)
+        end
+        check_time_part("Minute", minute, 0, 59)
+        check_time_part("Second", second, 0, 59)
+        check_time_part("Millisecond", millisecond, 0, 999)
+        seconds = second + 60 * minute + 3600 * hour + 86400 * totaldays(year, month, day)
+        return new(UTM(millisecond + 1000 * seconds))
+    end
+
+    # The first moment of the day.
+    function DateTime₉₄₆₆(day::Date)
+        return new(UTM(86400000 * value(day)))
+    end
+end
+
+# The moment in a text such as `2026-11-24T10:00:01.5`. The parts from the end can be absent.
+function DateTime₉₄₆₆(text::S) where {S<:AbstractString}
+    return make_moment(read_moment_text(String(text)))
+end
+
+function DateTime₉₄₆₆(text::S, format::F) where {S<:AbstractString, F<:AbstractString}
+    return make_moment(read_time_parts(String(text), split_format(String(format))))
+end
+
+function DateTime₉₄₆₆(time::DateTime)
+    return time
+end
+
+# A day of the calendar.
+struct Date₉₄₆₇ <: TimeType
+    instant₉₅₃₁::UTInstant{Day}
+
+    function Date₉₄₆₇(instant::UTInstant{Day})
+        return new(instant)
+    end
+
+    function Date₉₄₆₇(year::Int, month::Int = 1, day::Int = 1)
+        check_day(year, month, day)
+        return new(UTD(totaldays(year, month, day)))
+    end
+
+    function Date₉₄₆₇(time::DateTime)
+        return new(UTD(days(time)))
+    end
+end
+
+function Date₉₄₆₇(text::S, format::F = "yyyy-mm-dd") where {S<:AbstractString, F<:AbstractString}
+    parts = read_time_parts(String(text), split_format(String(format)))
+    return Date(parts[1], parts[2], parts[3])
+end
+
+function Date₉₄₆₇(day::Date)
+    return day
+end
+
+function make_moment₉₄₆₈(parts::Vector{Int})::DateTime
+    return DateTime(parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7])
+end
+
+function UTM₉₄₆₉(count::N)::UTInstant{Millisecond} where {N<:Number}
+    return UTInstant{Millisecond}(Millisecond(count))
+end
+
+function UTD₉₄₇₀(count::N)::UTInstant{Day} where {N<:Number}
+    return UTInstant{Day}(Day(count))
+end
+
+function check_time_part₉₄₇₁(name::String, number::Int, first::Int, last::Int)::Nothing
+    if number < first || number > last
+        throw(ArgumentError("$name: $number out of range ($first:$last)"))
+    end
+    return nothing
+end
+
+function check_day₉₄₇₂(year::Int, month::Int, day::Int)::Nothing
+    check_time_part("Month", month, 1, 12)
+    check_time_part("Day", day, 1, daysinmonth(year, month))
+    return nothing
+end
+
+function isleapyear₉₄₇₃(year::Int)::Bool
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+end
+
+const MONTH_LENGTHS₉₄₇₄ = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+function daysinmonth₉₄₇₅(year::Int, month::Int)::Int
+    if month == 2 && isleapyear(year)
+        return 29
+    end
+    return MONTH_LENGTHS[month]
+end
+
+# The days before each month in a year that starts with March, and 306 for the ten months from March to December.
+const MONTH_STARTS₉₄₇₆ = [306, 337, 0, 31, 61, 92, 122, 153, 184, 214, 245, 275]
+
+# The number of a day, where 1 is the first day of the year 1.
+function totaldays₉₄₇₇(year::Int, month::Int, day::Int)::Int
+    shifted = year
+    if month < 3
+        shifted = year - 1
+    end
+    leap_days = fld(shifted, 4) - fld(shifted, 100) + fld(shifted, 400)
+    return day + MONTH_STARTS[month] + 365 * shifted + leap_days - 306
+end
+
+# The year, the month and the day of the number of a day, as `yearmonthday` of Julia computes them: `century`, `shifted` and `month` count from the first day of March of the year 0.
+function yearmonthday₉₄₇₈(number::Int)::Tuple{Int,Int,Int}
+    shifted_day = number + 306
+    hundredths = 100 * shifted_day - 25
+    century = fld(hundredths, 3652425)
+    century_days = century - fld(century, 4)
+    year = fld(100 * century_days + hundredths, 36525)
+    day_of_year = century_days + shifted_day - 365 * year - fld(year, 4)
+    month = (5 * day_of_year + 456) ÷ 153
+    day = day_of_year - (153 * month - 457) ÷ 5
+    if month > 12
+        return (year + 1, month - 12, day)
+    end
+    return (year, month, day)
+end
+
+function yearmonthday₉₄₇₈(time::T)::Tuple{Int,Int,Int} where {T<:TimeType}
+    return yearmonthday(days(time))
+end
+
+function value₉₄₇₉(period::P)::Int where {P<:Period}
+    return period.value
+end
+
+function value₉₄₇₉(time::T)::Int where {T<:TimeType}
+    return value(time.instant.periods)
+end
+
+# The number of the day of a time.
+function days₉₄₈₀(day::Date)::Int
+    return value(day)
+end
+
+function days₉₄₈₀(time::DateTime)::Int
+    return fld(value(time), 86400000)
+end
+
+function year₉₄₈₁(time::T)::Int where {T<:TimeType}
+    return yearmonthday(time)[1]
+end
+
+function month₉₄₈₂(time::T)::Int where {T<:TimeType}
+    return yearmonthday(time)[2]
+end
+
+function day₉₄₈₃(time::T)::Int where {T<:TimeType}
+    return yearmonthday(time)[3]
+end
+
+function hour₉₄₈₄(time::DateTime)::Int
+    return mod(fld(value(time), 3600000), 24)
+end
+
+function minute₉₄₈₅(time::DateTime)::Int
+    return mod(fld(value(time), 60000), 60)
+end
+
+function second₉₄₈₆(time::DateTime)::Int
+    return mod(fld(value(time), 1000), 60)
+end
+
+function millisecond₉₄₈₇(time::DateTime)::Int
+    return mod(value(time), 1000)
+end
+
+# Monday is 1, and Sunday is 7.
+function dayofweek₉₄₈₈(time::T)::Int where {T<:TimeType}
+    return mod1(days(time), 7)
+end
+
+function firstdayofweek₉₄₈₉(day::Date)::Date
+    return Date(UTD(value(day) - dayofweek(day) + 1))
+end
+
+function firstdayofweek₉₄₈₉(time::DateTime)::DateTime
+    return DateTime(firstdayofweek(Date(time)))
+end
+
+function Base.convert(::Type{DateTime}, day::Date)::DateTime
+    return DateTime(day)
+end
+
+function Base.convert(::Type{Date}, time::DateTime)::Date
+    return Date(time)
+end
+
+function Base.:(==)(one::A, other::B)::Bool where {A<:TimeType, B<:TimeType}
+    return value(DateTime(one)) == value(DateTime(other))
+end
+
+function Base.:(==)(one::Date, other::Date)::Bool
+    return value(one) == value(other)
+end
+
+function Base.isless(one::A, other::B)::Bool where {A<:TimeType, B<:TimeType}
+    return value(DateTime(one)) < value(DateTime(other))
+end
+
+function Base.isless(one::Date, other::Date)::Bool
+    return value(one) < value(other)
+end
+
+# A day and its first moment are equal, so they have one hash.
+function Base.hash(time::T, seed::UInt64)::UInt64 where {T<:TimeType}
+    return hash(value(DateTime(time)), seed)
+end
+
+# Whether a period is a count of months. Its days are not fixed, so it is equal to no count of days but 0.
+function has_months₉₄₉₀(period::P)::Bool where {P<:Period}
+    return period isa Year || period isa Month
+end
+
+# The size of a unit: in months for a year and a month, and in milliseconds for each other one.
+function get_unit_size₉₄₉₁(period::P)::Int where {P<:Period}
+    if period isa Year
+        return 12
+    elseif period isa Week
+        return 604800000
+    elseif period isa Day
+        return 86400000
+    elseif period isa Hour
+        return 3600000
+    elseif period isa Minute
+        return 60000
+    elseif period isa Second
+        return 1000
+    end
+    return 1
+end
+
+# The count of a period in its own unit, or in the one of `other` when that is smaller.
+function count_units₉₄₉₂(period::P, other::Q)::Int where {P<:Period, Q<:Period}
+    factor = max(get_unit_size(period) ÷ get_unit_size(other), 1)
+    limit = typemax(Int) ÷ factor
+    if factor > 1 && (value(period) > limit || value(period) < -limit)
+        throw(OverflowError("the period `$period` is too long for a comparison with `$other`"))
+    end
+    return factor * value(period)
+end
+
+# Two periods with different units can be equal, as `Week(1)` and `Day(7)`.
+function Base.:(==)(one::P, other::Q)::Bool where {P<:Period, Q<:Period}
+    if has_months(one) != has_months(other)
+        return value(one) == 0 && value(other) == 0
+    end
+    return count_units(one, other) == count_units(other, one)
+end
+
+function Base.isless(one::P, other::Q)::Bool where {P<:Period, Q<:Period}
+    if has_months(one) != has_months(other)
+        throw(ArgumentError("a count of months and a count of days have no order: `$one` and `$other`"))
+    end
+    return count_units(one, other) < count_units(other, one)
+end
+
+function Base.hash(period::P, seed::UInt64)::UInt64 where {P<:Period}
+    return hash(get_unit_size(period) * value(period), seed)
+end
+
+# `Month(3)`, and `3 months` in `print`.
+function Base.show(io::IO, period::P)::Nothing where {P<:Period}
+    type::Any = P
+    print(io, type, "(", value(period), ")")
+    return nothing
+end
+
+function Base.print(io::IO, period::P)::Nothing where {P<:Period}
+    type::Any = P
+    print(io, value(period), " ", lowercase(string(type)))
+    if abs(value(period)) != 1
+        print(io, "s")
+    end
+    return nothing
+end
+
+# The number of the day that is so many months later. A day that the month does not have becomes the last day of the month.
+function add_months₉₄₉₃(number::Int, years::Int, months::Int)::Int
+    year, month, day = yearmonthday(number)
+    new_year = year + years + fld(month + months - 1, 12)
+    new_month = mod1(month + months, 12)
+    return totaldays(new_year, new_month, min(day, daysinmonth(new_year, new_month)))
+end
+
+function add_days₉₄₉₄(day::Date, count::Int)::Date
+    return Date(UTD(value(day) + count))
+end
+
+# The time that is `count` units of the period later.
+function add_units₉₄₉₅(day::Date, period::Year, count::Int)::Date
+    return Date(UTD(add_months(value(day), count, 0)))
+end
+
+function add_units₉₄₉₅(day::Date, period::Month, count::Int)::Date
+    return Date(UTD(add_months(value(day), 0, count)))
+end
+
+function add_units₉₄₉₅(day::Date, period::Week, count::Int)::Date
+    return add_days(day, 7 * count)
+end
+
+function add_units₉₄₉₅(day::Date, period::Day, count::Int)::Date
+    return add_days(day, count)
+end
+
+function add_units₉₄₉₅(time::DateTime, period::Year, count::Int)::DateTime
+    return move_day(time, add_months(days(time), count, 0))
+end
+
+function add_units₉₄₉₅(time::DateTime, period::Month, count::Int)::DateTime
+    return move_day(time, add_months(days(time), 0, count))
+end
+
+function add_units₉₄₉₅(time::DateTime, period::P, count::Int)::DateTime where {P<:Period}
+    return DateTime(UTM(value(time) + count * get_unit_size(period)))
+end
+
+# The same time of another day.
+function move_day₉₄₉₆(time::DateTime, number::Int)::DateTime
+    return DateTime(UTM(86400000 * number + mod(value(time), 86400000)))
+end
+
+function Base.:(+)(time::T, period::P)::T where {T<:TimeType, P<:Period}
+    return add_units(time, period, value(period))
+end
+
+function Base.:(+)(period::P, time::T)::T where {P<:Period, T<:TimeType}
+    return time + period
+end
+
+function Base.:(-)(time::T, period::P)::T where {T<:TimeType, P<:Period}
+    return add_units(time, period, -value(period))
+end
+
+function Base.:(-)(one::Date, other::Date)::Day
+    return Day(value(one) - value(other))
+end
+
+function Base.:(-)(one::DateTime, other::DateTime)::Millisecond
+    return Millisecond(value(one) - value(other))
+end
+
+const MONTH_NAMES₉₄₉₇ = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+                         "Nov", "Dec"]
+
+# A part of the form of a time: a code such as `yyyy`, or the text between two codes.
+struct FormatPart₉₄₉₈
+    # the letter of the code, and a space for a text
+    code₉₅₃₂::Char
+    width₉₅₃₃::Int
+    # whether another code follows directly, so the part has exactly `width` characters
+    is_fixed₉₅₃₄::Bool
+    text₉₅₃₅::String
+end
+
+function is_format_code₉₄₉₉(character::Char)::Bool
+    return occursin(character, "yYmuUeEdHIMSsnp")
+end
+
+function split_format₉₅₀₀(format::String)::Vector{FormatPart}
+    characters = collect(format)
+    parts = FormatPart[]
+    text = IOBuffer()
+    has_text = false
+    place = 1
+    while place <= length(characters)
+        character = characters[place]
+        if !is_format_code(character) || place > 1 && characters[place - 1] == '\\'
+            # A backslash makes the next character a part of the text.
+            if character == '\\' && place < length(characters) && characters[place + 1] != '\n'
+                place = place + 1
+            end
+            print(text, characters[place])
+            has_text = true
+            place = place + 1
+            continue
+        end
+        if occursin(character, "UeEInp")
+            throw(ArgumentError("the library has no code `$character` for a time; use y, Y, m, u, d, H, M, S or s, or write `\\$character` for the letter"))
+        end
+        if has_text
+            push!(parts, FormatPart(' ', 0, false, String(take!(text))))
+            has_text = false
+        end
+        width = 1
+        while place + width <= length(characters) && characters[place + width] == character
+            width = width + 1
+        end
+        place = place + width
+        is_fixed = place <= length(characters) && is_format_code(characters[place])
+        push!(parts, FormatPart(character, width, is_fixed, ""))
+    end
+    if has_text
+        push!(parts, FormatPart(' ', 0, false, String(take!(text))))
+    end
+    return parts
+end
+
+# A time as a text of the form `format`, such as `format(day, "yyyy-mm-dd")`. The library has the codes y, Y, m, u, d, H, M, S and s.
+function format₉₅₀₁(time::T, format::S)::String where {T<:TimeType, S<:AbstractString}
+    io = IOBuffer()
+    for part in split_format(String(format))
+        write_time_part(io, part, time)
+    end
+    return String(take!(io))
+end
+
+function write_time_part₉₅₀₂(io::IO, part::FormatPart, time::T)::Nothing where {T<:TimeType}
+    code = part.code
+    if code == ' '
+        print(io, part.text)
+    elseif code == 'y'
+        # only the last digits of the year
+        digits = string(year(time); pad = part.width)
+        print(io, digits[(length(digits) - part.width + 1):end])
+    elseif code == 'Y'
+        print(io, string(year(time); pad = part.width))
+    elseif code == 'm'
+        print(io, string(month(time); pad = part.width))
+    elseif code == 'u'
+        print(io, MONTH_NAMES[month(time)])
+    elseif code == 'd'
+        print(io, string(day(time); pad = part.width))
+    else
+        write_clock_part(io, part, time)
+    end
+    return nothing
+end
+
+function write_clock_part₉₅₀₃(io::IO, part::FormatPart, time::DateTime)::Nothing
+    code = part.code
+    if code == 'H'
+        print(io, string(hour(time); pad = part.width))
+    elseif code == 'M'
+        print(io, string(minute(time); pad = part.width))
+    elseif code == 'S'
+        print(io, string(second(time); pad = part.width))
+    else
+        # The digits after the point, without the zeros at the end that the width does not ask for.
+        print(io, rpad(rstrip(string(millisecond(time); pad = 3), '0'), part.width, '0'))
+    end
+    return nothing
+end
+
+function write_clock_part₉₅₀₃(io::IO, part::FormatPart, day::Date)::Nothing
+    throw(ArgumentError("a `Date` has no value for the code `$(part.code)` of a time; use a `DateTime`"))
+end
+
+# The name of a part in a message, as Julia writes it.
+function describe_format_part₉₅₀₄(part::FormatPart)::String
+    if part.code != ' '
+        return string("DatePart(", repeat(string(part.code), part.width), ")")
+    end
+    io = IOBuffer()
+    print(io, "Delim(")
+    for character in part.text
+        if is_format_code(character)
+            print(io, '\\')
+        end
+        print(io, character)
+    end
+    print(io, ")")
+    return String(take!(io))
+end
+
+# The place of a code in the list of the year, the month, the day, the hour, the minute, the second and the millisecond.
+function find_part_place₉₅₀₅(code::Char)::Int
+    if code == 'y' || code == 'Y'
+        return 1
+    elseif code == 'm' || code == 'u'
+        return 2
+    elseif code == 'd'
+        return 3
+    elseif code == 'H'
+        return 4
+    elseif code == 'M'
+        return 5
+    elseif code == 'S'
+        return 6
+    end
+    return 7
+end
+
+# The seven numbers of a time in a text. A text can end before the form ends, and each number that it does not have is the first one of its kind.
+function read_time_parts₉₅₀₆(text::String, parts::Vector{FormatPart})::Vector{Int}
+    numbers = [1, 1, 1, 0, 0, 0, 0]
+    place = 1
+    if text == ""
+        throw(ArgumentError("Cannot parse an empty string as a Date or Time"))
+    end
+    for part in parts
+        if place > lastindex(text)
+            return numbers
+        end
+        if part.code == ' '
+            next = skip_format_text(text, place, part.text)
+        else
+            number, next = read_time_part(text, place, part)
+            if next > 0
+                numbers[find_part_place(part.code)] = number
+            end
+        end
+        if next == 0
+            throw(ArgumentError(string("Unable to parse date time. Expected directive ",
+                                       describe_format_part(part), " at char ", place)))
+        end
+        place = next
+    end
+    if place <= lastindex(text)
+        throw(ArgumentError("Found extra characters at the end of date time string"))
+    end
+    return numbers
+end
+
+# The place after `expected`, or 0 when the text has something else there.
+function skip_format_text₉₅₀₇(text::String, start::Int, expected::String)::Int
+    place = start
+    for character in expected
+        if place > lastindex(text) || text[place] != character
+            return 0
+        end
+        place = nextind(text, place)
+    end
+    return place
+end
+
+# The number of a part and the place after it. The place is 0 when the text has no such number there.
+function read_time_part₉₅₀₈(text::String, start::Int, part::FormatPart)::Tuple{Int,Int}
+    least = 1
+    most = 0
+    if part.is_fixed
+        least = part.width
+        most = part.width
+    end
+    if part.code == 'u'
+        return read_month_name(text, start, most)
+    elseif part.code == 's'
+        return read_fraction(text, start, least, most)
+    elseif part.code == 'y' || part.code == 'Y'
+        return read_year(text, start, least, most)
+    end
+    return read_digits(text, start, least, most)
+end
+
+# At least `least` digits, and at most `most` of them when it is not 0.
+function read_digits₉₅₀₉(text::String, start::Int, least::Int, most::Int)::Tuple{Int,Int}
+    number = 0
+    place = start
+    while place <= lastindex(text) && (most == 0 || place < start + most) && isdigit(text[place])
+        digit = Int(text[place]) - 48
+        if number > (typemax(Int) - digit) ÷ 10
+            return (0, 0)
+        end
+        number = 10 * number + digit
+        place = place + 1
+    end
+    if place < start + least
+        return (0, 0)
+    end
+    return (number, place)
+end
+
+function read_year₉₅₁₀(text::String, start::Int, least::Int, most::Int)::Tuple{Int,Int}
+    if text[start] == '-'
+        number, next = read_digits(text, start + 1, least, most)
+        return (-number, next)
+    elseif text[start] == '+'
+        return read_digits(text, start + 1, least, most)
+    end
+    return read_digits(text, start, least, most)
+end
+
+# The digits after the point as milliseconds. A digit behind the third one must be 0.
+function read_fraction₉₅₁₁(text::String, start::Int, least::Int, most::Int)::Tuple{Int,Int}
+    number = 0
+    place = start
+    while place <= lastindex(text) && (most == 0 || place < start + most) && isdigit(text[place])
+        if place < start + 3
+            number = 10 * number + Int(text[place]) - 48
+        elseif text[place] != '0'
+            return (0, 0)
+        end
+        place = place + 1
+    end
+    if place < start + least
+        return (0, 0)
+    end
+    for missing_digit in (place - start + 1):3
+        number = 10 * number
+    end
+    return (number, place)
+end
+
+function read_month_name₉₅₁₂(text::String, start::Int, most::Int)::Tuple{Int,Int}
+    place = start
+    count = 0
+    while place <= lastindex(text) && (most == 0 || count < most) && isletter(text[place])
+        place = nextind(text, place)
+        count = count + 1
+    end
+    if count == 0
+        return (0, 0)
+    end
+    name = lowercase(text[start:prevind(text, place)])
+    for month in 1:12
+        if lowercase(MONTH_NAMES[month]) == name
+            return (month, place)
+        end
+    end
+    return (0, 0)
+end
+
+const MOMENT_SEPARATORS₉₅₁₃ = ['-', '-', 'T', ':', ':', '.']
+
+# The seven numbers of a text such as `2026-11-24T10:00:01.5`, which can end behind each number and each separator.
+function read_moment_text₉₅₁₄(text::String)::Vector{Int}
+    if text == ""
+        throw(ArgumentError("Cannot parse an empty string as a DateTime"))
+    end
+    numbers = [1, 1, 1, 0, 0, 0, 0]
+    numbers[1], place = read_year(text, 1, 1, 0)
+    for part in 2:7
+        if place == 0
+            break
+        elseif place > lastindex(text)
+            return numbers
+        elseif text[place] != MOMENT_SEPARATORS[part - 1]
+            place = 0
+            break
+        end
+        place = place + 1
+        if place > lastindex(text)
+            return numbers
+        elseif part == 7
+            numbers[part], place = read_fraction(text, place, 1, 3)
+        else
+            numbers[part], place = read_digits(text, place, 1, 2)
+        end
+    end
+    if place <= lastindex(text)
+        throw(ArgumentError("Invalid DateTime string"))
+    end
+    return numbers
+end
+
+# `2026-11-24`, and `Date("2026-11-24")` in `show`.
+function Base.print(io::IO, day::Date)::Nothing
+    print(io, format(day, "YYYY-mm-dd"))
+    return nothing
+end
+
+function Base.print(io::IO, time::DateTime)::Nothing
+    if millisecond(time) == 0
+        print(io, format(time, "YYYY-mm-ddTHH:MM:SS"))
+    else
+        print(io, format(time, "YYYY-mm-ddTHH:MM:SS.sss"))
+    end
+    return nothing
+end
+
+function Base.show(io::IO, time::T)::Nothing where {T<:TimeType}
+    type::Any = T
+    print(io, type, "(\"", time, "\")")
+    return nothing
+end
+
+abstract type TimeZone₉₅₁₅ end
+
+struct UTC₉₅₁₆ <: TimeZone
+end
+
+# The time of the machine in its time zone. It changes with each call, so a kept test must declare that it uses it.
+function now₉₅₁₇()::DateTime
+    seconds = time()
+    split = TmStruct(seconds)
+    return DateTime(Int(split.year) + 1900, Int(split.month) + 1, Int(split.mday), Int(split.hour),
+                    Int(split.min), Int(split.sec), Int(floor(1000 * mod(seconds, 1.0))))
+end
+
+function now₉₅₁₇(::Type{UTC})::DateTime
+    return unix2datetime(time())
+end
+
+# The number of milliseconds of the first moment of the year 1970.
+const UNIX_START₉₅₁₈ = 62135683200000
+
+# The moment that is so many seconds after the start of the year 1970 in UTC, without the part of a millisecond.
+function unix2datetime₉₅₁₉(seconds::Int)::DateTime
+    return DateTime(UTM(UNIX_START + 1000 * seconds))
+end
+
+function unix2datetime₉₅₁₉(seconds::Float64)::DateTime
+    count = 1000 * seconds
+    if count < 0
+        return DateTime(UTM(UNIX_START + Int(ceil(count))))
+    end
+    return DateTime(UTM(UNIX_START + Int(floor(count))))
+end
+
+function datetime2unix₉₅₂₀(time::DateTime)::Float64
+    return (value(time) - UNIX_START) / 1000.0
+end

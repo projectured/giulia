@@ -6962,3 +6962,16 @@ The other points below are proposals of the assistant.
 - **Rejected: the list of the monitors in the run process.** It needs no line at the start, but new code in C, a new seed, and bytes in each executable.
 - **Rejected: a task in the background that reads for all.** A monitor of an instance must also work in the next request, and no task has to run between the requests.
 - **Shown by:** [MonitorTest.jl](../../test/MonitorTest.jl), in which 200 watched folders use one file of `inotify`, and the cases with several monitors run with and without the place.
+
+## 312. The days and the moments of Julia are a group of the library, without a module
+
+**Built** on 2026-12-29 ([date.gl](../../library/library/date.gl)). **The owner** approved on 2026-12-29 that a small part of the package `Dates` becomes a group of the library. **The points below are proposals of the assistant.**
+
+- **A program writes `Date("2026-11-24")` and not `Dates.Date("2026-11-24")`,** because the language has no modules. The converter of ProjecturEd takes the name of the module away.
+- **The group has what the packages of the editor call:** `Date`, `DateTime`, eight periods, a move by a period, the difference of two times, the comparisons, `format`, the read of a text, `now`, and the seconds since 1970.
+- **The code follows the package of Julia** where a rule decides the result: the count of the days, the parts of a day, and the codes of a format. [THIRD-PARTY.md](../../THIRD-PARTY.md) has the row.
+- **A code that is not there is an error,** and no letter goes into a text as it is. So a program that uses the name of a weekday stops, and it does not write a wrong text.
+- **`==` and `<` of two periods with different units compare counts,** as in Julia. Without own methods, `Week(1) == Day(7)` would be `false`, because the types differ.
+- **Rejected: `Dates` as a package that the converter reads.** It has 132 definitions that a loop with `@eval` makes, a parser that makes its code from the types of a format, and generated functions. 112 of its methods are needed, and each program would carry the rules for the others.
+- **Rejected: the names `Date` and `DateTime` in a branch that only some programs take.** The formats of ProjecturEd, its files of values and the package JSON all use them.
+- **Shown by:** [DateTest.jl](../../test/DateTest.jl), and [DateComparison.jl](../../test/DateComparison.jl) with random times in each round of the comparison `library`.
