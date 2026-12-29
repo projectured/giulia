@@ -55,6 +55,7 @@ mutable struct SavedText
     text::String
     sha256::String                           # the SHA-256 of the text, or "" before somebody asked for it
     git_id::String                           # the same for the number that git gives to a file with this text
+    lines::Vector{Int}                       # the line of each node of the text, by its number, or no line before somebody asked for one
 end
 
 # The use of a field that keeps its number while a whole text has only the name of the field there.
@@ -96,7 +97,7 @@ function make_bound_program(program::Program)
 end
 
 function make_saved_text()
-    return SavedText("", "", "", "", "", 0, Int[], 0, "", "", "")
+    return SavedText("", "", "", "", "", 0, Int[], 0, "", "", "", Int[])
 end
 
 # The entry of a list that grows, or 0.

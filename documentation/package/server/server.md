@@ -100,6 +100,9 @@ this program, and reads from the store only what the holder does not have.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+- **The warnings after an edit.** The answer to an edit lists all warnings of the program, and most of their functions did not change. So the next holder keeps the shown text of each of these
+  definitions with the line of each of its nodes (`lines` of `SavedText` in [Thing.gl](../../../compiler/Thing.gl)), and an edit reads only a text that is new. It also reads only the warnings from the
+  answer about a function, and not its code (`read_function_warnings` in [Checker.gl](../../../compiler/Checker.gl)).
 - **A new branch.** The copy that made a branch of the program of its holder makes a copy of itself as the first holder of the new branch (`answer_branch` in
   [BranchAnswer.gl](../../../server/BranchAnswer.gl)). So the first request of the branch reads nothing again, and has the answers that only the memory of the source has. The holder of the
   source stays, and both share the memory that none of them writes. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.

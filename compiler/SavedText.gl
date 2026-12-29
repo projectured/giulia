@@ -122,6 +122,7 @@ function set_kept_text!(bound::BoundProgram, saved::SavedText, text::String)
     saved.text = text
     saved.sha256 = ""
     saved.git_id = ""
+    saved.lines = Int[]
 end
 
 # The text of the file of a group.

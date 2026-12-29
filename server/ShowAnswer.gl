@@ -802,10 +802,10 @@ function list_slot_warnings(bound::BoundProgram, slot::Int)
     elseif thing == 0
         return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
     end
-    answer = ask_function_answer(bound, slot)
-    lines = find_shown_lines(bound, thing, answer.warning_nodes)
+    found = read_function_warnings(find_question_text!(bound.program, ASK_FUNCTION, slot))
+    lines = find_shown_lines(bound, thing, found.nodes)
     for index in 1:length(lines)
-        push!(warnings, ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index])))
+        push!(warnings, ShownError(show_name(bound, slot), lines[index], show_names(bound, found.messages[index])))
     end
     return warnings
 end
