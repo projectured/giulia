@@ -244,7 +244,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         push!(runs, "run_known_calls")
         push!(parts, make_known_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(1)) % UInt32), last(runs)))
         push!(runs, "run_line_calls")
-        push!(parts, make_line_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(4)) % UInt32), last(runs)))
+        push!(parts, make_line_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(4)) % UInt32), last(runs), closed_names))
     end
     # The methods with any number of values have random numbers of their own, so each other program is the same with this choice and without it.
     list_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(2)) % UInt32)
