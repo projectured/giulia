@@ -1,6 +1,10 @@
 # A test makes only the machine code that it calls
 
-> **Status (2026-12-26): stopped by the owner after step 1, the probe.** The words of the owner: "yes, stop the test plan and land the three plan files". The gain of the first `set` with 8 processors is just above the limit of the plan, and a small edit gains nothing. The price is a large change and another rule about machine code in decision 42. Steps 2 to 4 are not built.
+> **Status (2026-12-29): opened again by the owner.** A test can wait at the first call of a function, which is question 1 of [section 7](#7-the-questions-for-the-owner). Steps 2 to 4 are not built. The reason is a measure with the whole editor: the first edit after its load needed 163.5 s, because two tests compiled 154,642 functions, and
+> they used 445 of them. About 130 s of this time are the compile in three processes, which is calculated
+> ([the measure](a-build-copies-what-did-not-change.md#6-the-first-edit-after-a-load)).
+>
+> **The state before, on 2026-12-26: stopped by the owner after step 1, the probe.** The words of the owner: "yes, stop the test plan and land the three plan files". The gain of the first `set` with 8 processors is just above the limit of the plan, and a small edit gains nothing. The price is a large change and another rule about machine code in decision 42. Steps 2 to 4 are not built.
 >
 > - **A small edit gains nothing.** An edit of one function gives one function new code in most cases, and LLVM has 2 % of the time of the `set`.
 > - **The first `set` of a large program gains 2.4 to 2.6 s of 28 s with 8 processors,** at most 0.5 s with 16, and 7 s with 4. This is calculated from the measured order of the calls.
@@ -131,7 +135,7 @@ Form 3:
 - **A small edit gains nothing,** and a person waits for small edits all day.
 - **The price is high.** The plan changes two sentences of decision 42, and a missing piece of data can give a wrong value without a clear error.
 
-**What can change this recommendation:** a machine with few free processors. With 4 processors, form 3 saves 7 s of the first `set` for the key press. The same is true when many agents share one machine, because form 3 needs only half of the time of the processor. The whole editor has more codes, and nobody measured them.
+**What can change this recommendation:** a machine with few free processors. With 4 processors, form 3 saves 7 s of the first `set` for the key press. The same is true when many agents share one machine, because form 3 needs only half of the time of the processor. The whole editor has more codes: its first edit compiled 154,642 of them in about 130 s with 3 processors, and the tests used 445.
 
 **Only a test waits.** An instance, a program of `giulia run` and an executable get all code that they can reach before they start, as today. Section 5 says what this means for each of them.
 
@@ -197,7 +201,7 @@ gives the function to the compile processes, and the entry writes the address in
 
 ## 7. The questions for the owner
 
-The owner stopped the plan before an answer to these questions. They matter only when the work goes on, for example after a measure with the whole editor.
+The owner answered question 1 on 2026-12-29 with yes. Questions 2 and 3 are open, and step 2 needs their answers.
 
 1. **Can a test wait for the compiler at the first call of a function, while a program, an instance and an executable never wait?** Section 5 has the two sentences of decision 42 that change. The assistant recommends yes: a test does not see the wait.
 2. **Can the `set` say nothing about a function that LLVM can not compile, when no test calls it?** The assistant recommends yes. It is a fault of Giulia and not of the program, and `build`, `run` and `start` still name the function.
