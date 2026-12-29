@@ -1067,6 +1067,19 @@ ten near test files pass, and the C test finds all 37 planted faults.
 - The C test finds all 37 planted faults of the C code. Without a fault it finds nothing.
 - The near test files pass: ArenaTest, ArenaReportTest, ArenaInstanceTest, OpenArenasTest, MemorySearchTest, SearchThreadsTest and DocumentationTest, 882 checks.
 
+**The memory of the largest program,** on 2026-12-29 at 741849cac: ProjecturEd with 31,372 definitions goes into an empty store with `load`, on 4 processors. One run for each row, while other programs used the computer, so the times are only rough.
+All four runs stored the same 803,991 states.
+
+| Setting | All programs of the job, at most | Time | Processor time |
+| --- | --- | --- | --- |
+| no arenas, the full limit (as on `main`) | 3,343 MB | 105 s | 127 s |
+| arenas, the full limit | 3,314 MB | 95 s | 103 s |
+| arenas, 50 % of the limit (the choice of the owner) | 2,725 MB (−18 %) | 104 s | 121 s |
+| arenas, 25 % of the limit | 2,378 MB (−29 %) | 113 s | 138 s |
+
+The converter of ProjecturEd needs more, 13.8 GB for its complete job with 33,248 definitions: 4.0 GB of Julia, about 8 GB of the server, and 1.6 GB of file pages. The largest part comes from the copies of a request that make machine code beside each
+other (`start_block_maker` in [Code.gl](../../server/Code.gl)). A `load` does not have this step, so the table says nothing about it.
+
 **The size of an executable.** The smallest executable has 352,347 bytes in place of 331,867 (+6.2 %), and with `--small` 303,195 in place of 286,811 (+5.7 %). 16.6 KB of it are the code for the arenas: 5 KB for the start and the end of a block with the
 copy of its result, 3 KB for a write that breaks the rule and for a join, 6 KB for the pages and the search of one arena, and the rest in many small functions. The names of these C functions need 3.6 KB more. The ways to leave them out:
 
