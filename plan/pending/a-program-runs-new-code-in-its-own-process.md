@@ -454,7 +454,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *What it refuses:* a definition (step 4), and a type at a variable, as in `x::Int = 3`.
     - **Open, for the piece with functions as values:** a value of a type that no text can name, such as a closure, has the type `Any`. When the run calls it and it gives no value where a value must be, the process ends. This is a limit of
       the language and no exception (decision 131). In Julia the value is `nothing`. New code must not end the program, so this piece needs an answer.
-  - [ ] The branch with the prefix on each name, and the documents.
+  - [x] The branch with the prefix on each name, and the documents. [ParserBranch.gl](../../server/ParserBranch.gl) makes the branches, and [run-code.md](../../documentation/package/parser/run-code.md) says how a program uses `run_code`.
+    What the work showed (2026-12-29, choices of the assistant):
+    - *There are two branches.* `giulia-parser` has the files that read a text, as before, and the new `giulia-compiler` has the whole compiler too. With one branch for both, the merge of `parse_code` alone needed 22 s in place of 5 s.
+      Both take the long numbers from the same names, so a definition is the same thing in both, and a program can take both.
+    - *Both branches have the prefix.* So a program with `parse_code` can also have a struct `Node` of its own now.
+    - *The server compares the compilers at the build,* with the constant `COMPILER_HASH` of the branch. The program compares them again at its first new code.
+    - *`--only` must name `showerror` too,* because `--with-used` takes only what a definition uses, and nothing uses the method for an `UndefVarError`. The message for a missing `run_code` has the whole command.
+    - *The merge of the compiler needs 11 s,* and the build of a small program 14 s. The program has 4,316 functions and 5.2 MB. A quarter of the merge is the search for free memory, and the rest is the check of about 5,400 definitions.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.
 - [ ] **Step 5: the small store for another computer.** `build --with-store` writes it. *Done when* the editor runs all code of step 4 in a system that has only the folder of the program, and the plan has the size of the folder and the time of the

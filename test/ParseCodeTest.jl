@@ -117,7 +117,6 @@ end
 
 "The long numbers of the things of the first program of the branch `giulia-parser`, with their names and their other parts, but without the small numbers."
 read_parser_things(send, folder) = filter(row -> row[2] != Giulia.PART_SHORT_NUMBER, read_new_parts(folder, find_branch_program(send, "giulia-parser")))
-find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])
 
 @testset "a program takes the parser from the branch giulia-parser" begin
     @testset "the error for a program without parse_code names the command, which makes the branch" begin
@@ -128,6 +127,8 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
             path = joinpath(folder, "print-code")
             @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
             @test read(`$path "limit + 1"`, String) == "Code(:call, Any[:+, :limit, 1])\n"
+            # `RunCodeTest` checks the same number in the branch `giulia-compiler`. So a program can take things from both branches.
+            @test read_struct_number(folder, find_branch_program(send, "giulia-parser"), "Code") == "~mpczwxw0sc"
             # A second merge gives the branch no new program, and a new branch has the same things. So neither of them brings anything.
             number, things = find_branch_program(send, "giulia-parser"), read_parser_things(send, folder)
             code, answer = send(MERGE_OF_PARSER...)

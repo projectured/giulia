@@ -17,7 +17,7 @@ Put the files that the server reads beside the executable: the tools of an agent
 `parser/groups` names.
 """
 function write_program_files(folder::String)
-    for groups in ("tools/groups", "parser/groups"), path in [groups; filter(!isempty, readlines(joinpath(ROOT_FOLDER, groups)))]
+    for groups in ("tools/groups", "parser/groups", "parser/compiler-groups"), path in [groups; filter(!isempty, readlines(joinpath(ROOT_FOLDER, groups)))]
         mkpath(dirname(joinpath(folder, path)))
         cp(joinpath(ROOT_FOLDER, path), joinpath(folder, path); force = true)
     end

@@ -24,11 +24,11 @@ load_helpers("CloneUse")
         # The store has its own server now, so a new start compiles nothing.
         @test with_clone_server(clone) do store, round
             @test round == 1
-            # The store has the files of the parser, and its program reads them for a merge. `ParseCodeTest` merges the whole parser.
-            names = ["parser/groups"; readlines(joinpath(clone, "parser", "groups"))]
+            # The store has the files of the compiler, and its program reads them for a merge. `ParseCodeTest` merges the whole parser, and `RunCodeTest` the whole compiler.
+            names = ["parser/groups"; "parser/compiler-groups"; readlines(joinpath(clone, "parser", "compiler-groups"))]
             @test all(name -> read(joinpath(store, name)) == read(joinpath(clone, name)), names)
-            code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "LIMB_MASK")
-            @test code == 0 && contains(answer, "LIMB_MASK")
+            code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "COMPILER_LIMB_MASK")
+            @test code == 0 && contains(answer, "COMPILER_LIMB_MASK")
         end == ""
         # The script of the example makes an executable in the store of the clone, whose branch `main` is still empty.
         output = read(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 3`, String)

@@ -20,7 +20,7 @@ end.
 6. Bring your work into `main` with `store/giulia merge agent-a main --message "why you made this change"`. If the answer contains `refused`, a test or a definition is broken, and `main` did not
    change. Repeat step 5, fix the problem in your branch, and merge again.
 
-Do not change the branches `server`, `tools` and `giulia-parser`. If a command says that no server has the store open, ask the user to start it.
+Do not change the branches `server`, `tools`, `giulia-parser` and `giulia-compiler`. If a command says that no server has the store open, ask the user to start it.
 
 ## The commands
 
@@ -142,7 +142,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`. There is no `*` for texts, so write
   `string(text, part)`. `strip`, `replace` and `findfirst` work as in Julia.
 - `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
-  ([the parser for a program](../package/parser/parser.md)).
+  ([the parser for a program](../package/parser/parser.md)). `run_code(code, (; rate = 0.06))` runs such a value with some values of the program. Add both with
+  `store/giulia merge giulia-compiler agent-a --only run_code parse_code showerror --with-used` ([new code in a program](../package/parser/run-code.md)).
 - For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)`, `occursin(pattern, text)`, and `replace`, `split`, `findall`, `startswith` and the others with a pattern work as in Julia. In the place of `s"\1"`, write `SubstitutionString("\\1")`. A group such as `found[1]` can be `nothing`, so write `String(found[1])` where a
   function needs a text, as in `parse(Int, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and

@@ -4,6 +4,9 @@
 # - A type that the run made first (`runtime/MadeType.h`) has the number that the run gave it, so a type has one number in the process.
 # - A slot that the store did not have at the first new code gets a number of the process above `last_slot`, also when the store has it later under another number.
 #
+# The answers of the store hold only for the compiler that made them, so the program must have the same one. The server writes its hash into the constant `COMPILER_HASH` of the branch
+# `giulia-compiler` (`server/ParserBranch.gl`).
+#
 # A function of the store that the file does not have gets its machine code at its first call. `runtime/NewCode.h` has the functions of the run process.
 
 const MADE_TYPE_START = 16777216             # the types that the run made have larger numbers, as `SLOT_LIMIT` in `runtime/Runtime.h`
@@ -45,9 +48,18 @@ function open_new_code()
     own = open_own_store()
     reason = start_reading_own_store!(own)
     if reason != ""
+        close_own_store!(own)
         error(combine_texts(["new code can not run: ", reason]))
     end
+    statement = prepare_statement(own.database, "SELECT hash FROM compilers WHERE number = ?")
+    bind_number!(statement, 1, own.compiler)
+    hash = take_text!(statement)
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
     end_reading_own_store!(own)
+    if hash != COMPILER_HASH
+        close_own_store!(own)
+        error("new code can not run: the program has the compiler of another version of Giulia than the server that built it")
+    end
     open_llvm()
     new_code = NewCode(own, make_bound_program(make_program()), make_code_machine(find_processor()), make_number_map(), make_text_table(), make_number_map(), make_text_table(),
                        make_text_table(), Int[], Int[], Any[], false, 0, 0, 0)

@@ -1,0 +1,148 @@
+# The branches with the parts of Giulia that a program can take: `giulia-parser` has the files of the compiler that read a text, with `parse_code`, and `giulia-compiler` has the whole
+# compiler too, with `run_code`. The server makes them from the files beside the program `giulia`, which two lists in the folder `parser` name. After a new version of Giulia, a branch gets a
+# new program with the new files. So a merge of the changes starts from the version that a program has. A thing that both branches have is the same thing, so a program can take both.
+#
+# The names of the compiler must not mean two things in a program, so each name that these files define gets a prefix: `Node` becomes `CompilerNode`, `add_text!` becomes
+# `compiler_add_text!`, and `LIBC` becomes `COMPILER_LIBC`. Only the names for a program stay.
+
+const PARSER_BRANCH = "giulia-parser"
+const PARSER_GROUPS_FILE = "parser/groups"   # in the folder of the program `giulia`
+const COMPILER_BRANCH = "giulia-compiler"
+const COMPILER_GROUPS_FILE = "parser/compiler-groups"        # it also names each file of the parser
+const COMPILER_HASH_NAME = "COMPILER_HASH"   # the constant with the hash of the compiler of the branch, as the table `compilers` of the store has it
+const NAMES_FOR_PROGRAMS = ["Code", "CodeException", "UndefVarError", "parse_code", "write_code_text", "run_code", "open_own_store", COMPILER_HASH_NAME]
+
+# Before a merge from one of the two branches, give this branch the files of now.
+function prepare_program_branch(store::Store, source::String)
+    if source != PARSER_BRANCH && source != COMPILER_BRANCH
+        return
+    end
+    folder = find_program_files(store, COMPILER_GROUPS_FILE, "files of the compiler for a program")
+    files = read_group_files(folder, COMPILER_GROUPS_FILE)
+    names = make_names()
+    prefixed_names = make_prefixed_names(files, names)
+    if source == PARSER_BRANCH
+        # A variable of the parser can have the name of a function that only the other files define. It gets the prefix too, so both branches have the same text.
+        files = read_group_files(folder, PARSER_GROUPS_FILE)
+    end
+    texts = String[]
+    for file in files
+        push!(texts, write_prefixed_text(read_tokens(file, names), prefixed_names))
+    end
+    if source == COMPILER_BRANCH
+        push!(texts, combine_texts([GROUP_LINE, "parser/Version.gl\n\n# The version of this compiler. `giulia build` compares it with that of the server.\nconst ", COMPILER_HASH_NAME,
+                                    " = \"", get_compiler_hash(store), "\"\n"]))
+    end
+    set_branch_text!(store, source, PARSER_BRANCH, combine_texts(texts))
+end
+
+# Why the compiler that a program has can not use the answers of this store, or "". A program can come from a store with another version of Giulia.
+function find_compiler_obstacle(store::Store, bound::BoundProgram)::String
+    things = find_things(bound, COMPILER_HASH_NAME)
+    if length(things) == 1
+        tree = ask_tree(bound.program, load_thing!(bound, things[1]).number)
+        value = tree.children[length(tree.children)]
+        if value.kind != NODE_TEXT || get_text(bound.program.names, value.name) != get_compiler_hash(store)
+            return combine_texts(["the program has the compiler of another version of Giulia, so it can not run new code; `giulia merge ", COMPILER_BRANCH,
+                                  " <branch> --known --with-used` brings the compiler of this version"])
+        end
+    end
+    return ""
+end
+
+# The hash of the compiler of this server, with its settings.
+function get_compiler_hash(store::Store)::String
+    statement = prepare_query!(store, QUERY_COMPILER_HASH, "SELECT hash FROM compilers WHERE number = ?")
+    bind_number!(statement, 1, store.compiler)
+    return take_text!(statement)
+end
+
+# The new name of each name that gets a prefix, in the numbers of `names`, or "" for each other name.
+function make_prefixed_names(texts::Vector{String}, names::TextTable)::Vector{String}
+    prefixed_names = String[]
+    for text in texts
+        tokens = read_tokens(text, names).tokens
+        while length(prefixed_names) < length(names.texts)
+            push!(prefixed_names, "")
+        end
+        for index in 1:(length(tokens) - 2)
+            name = find_defined_name(tokens, index, names)
+            if name != 0 && prefixed_names[name] == ""
+                prefixed_names[name] = make_prefixed_name(get_text(names, name))
+            end
+        end
+    end
+    for name in NAMES_FOR_PROGRAMS
+        number = find_number(names, name)
+        if number != 0
+            prefixed_names[number] = ""
+        end
+    end
+    return prefixed_names
+end
+
+# The name that a definition starts at a token gives, or 0. A method of a function of the language, such as `Base.show`, defines no name.
+function find_defined_name(tokens::Vector{Token}, index::Int, names::TextTable)
+    if tokens[index].kind != TOKEN_KEYWORD && tokens[index].kind != TOKEN_NAME
+        return 0
+    end
+    word = get_text(names, tokens[index].name)
+    place = index + 1
+    if word == "abstract" && has_token_text(tokens[place], names, "type")
+        place = place + 1
+    elseif word != "function" && word != "struct" && word != "const"
+        return 0
+    end
+    if tokens[place].kind != TOKEN_NAME || place < length(tokens) && has_token_text(tokens[place + 1], names, ".")
+        return 0
+    end
+    return tokens[place].name
+end
+
+function has_token_text(token::Token, names::TextTable, text::String)
+    return token.name != 0 && token.kind != TOKEN_INTEGER && token.kind != TOKEN_FAULT && get_text(names, token.name) == text
+end
+
+function make_prefixed_name(name::String)
+    first = get_byte(name, 1)
+    if first < 65 || first > 90
+        return combine_texts(["compiler_", name])
+    end
+    for place in 1:ncodeunits(name)
+        byte = get_byte(name, place)
+        if byte >= 97 && byte <= 122
+            return combine_texts(["Compiler", name])
+        end
+    end
+    return combine_texts(["COMPILER_", name])
+end
+
+# The text of a file with the prefixes, also at the names in its texts, such as `"$name"`. A field and a variable with the name of a definition get the prefix too, so each use still finds
+# its own definition.
+function write_prefixed_text(lexer::Lexer, prefixed_names::Vector{String})
+    text = lexer.text
+    tokens = Token[]
+    list_name_tokens!(tokens, lexer)
+    bytes = UInt8[]
+    place = 1
+    for token in tokens
+        if token.name <= length(prefixed_names) && prefixed_names[token.name] != "" && !is_name_of_language(text, token.first)
+            append_text!(bytes, get_text_part(text, place, token.first - 1))
+            append_text!(bytes, prefixed_names[token.name])
+            place = token.last + 1
+        end
+    end
+    append_text!(bytes, get_text_part(text, place, ncodeunits(text)))
+    return make_text(bytes)
+end
+
+# Whether the name at a place is that of a function of the language, as in `Base.show`, or a symbol, as in `:memcpy`. The name in `1:count` and that in `item::Node` are none.
+function is_name_of_language(text::String, first::Int)
+    if first > 5 && has_text_at(text, first - 5, "Base.")
+        return true
+    elseif first < 3 || get_byte(text, first - 1) != 58
+        return false
+    end
+    before = get_byte(text, first - 2)
+    return before == 32 || before == 40 || before == 44 || before == 91
+end

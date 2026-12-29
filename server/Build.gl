@@ -175,6 +175,12 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     slot_names = UInt8[]
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     compiles_code = opens_own_store(bound, reached)
+    if compiles_code
+        obstacle = find_compiler_obstacle(program.store.store, bound)
+        if obstacle != ""
+            return refuse_executable(obstacle)
+        end
+    end
     bytes = read_run_process(compiles_code)
     if options.is_small
         bytes = remove_debugger_names(bytes)

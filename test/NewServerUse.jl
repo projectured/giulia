@@ -72,6 +72,12 @@ read_new_parts(folder, number) = Set(run_store_query(folder, """
     FROM changes AS own WHERE program = ?1 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
         WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER))
 
+"The number of the last program of a branch."
+find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])
+
+"The long number of the struct with a name that is new in a program."
+read_struct_number(folder, program, name) = only(row[1] for row in read_new_parts(folder, program) if startswith(row[1], "~") && row[2] == Giulia.PART_NAME && row[3] == name)
+
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64
 

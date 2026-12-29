@@ -88,7 +88,10 @@ function get_new_code()::NewCode
     # The code of these two must be in the file of the program, because no other code can wait for its first call before.
     add_waiting_code!()
     take_given_values()
-    compile_given_code!(new_code, "", "add_waiting_code!()")
+    faults = compile_given_code!(new_code, "", combine_texts([string(nameof(add_waiting_code!)), "()"]))
+    if length(faults.lines) > 0
+        error(combine_texts(["new code can not run: ", faults.messages[1]]))
+    end
     ccall((:set_waiting_answer, RUNTIME), Cvoid, (Int,), new_code.known_addresses[1])
     return new_code
 end
@@ -135,7 +138,7 @@ function add_given_code!(new_code::NewCode, key::String, variable::String, names
         forget_program!(new_code)
     end
     writer = CodeWriter(UInt8[], make_names())
-    add_code_text!(writer, combine_texts([variable, " = take_given_values()\n"]))
+    add_code_text!(writer, combine_texts([variable, " = ", string(nameof(take_given_values)), "()\n"]))
     start_reading_program!(new_code)
     is_done = false
     try

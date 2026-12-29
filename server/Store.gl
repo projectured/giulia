@@ -249,7 +249,8 @@ const QUERY_LAST_BUILD = 135
 const QUERY_ADD_BUILD = 136
 const QUERY_LAST_BUILDS = 137
 const QUERY_SLOT_NAME = 138
-const QUERY_COUNT = 138
+const QUERY_COMPILER_HASH = 139
+const QUERY_COUNT = 139
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

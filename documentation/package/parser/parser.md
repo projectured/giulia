@@ -3,7 +3,7 @@
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [language.md](../compiler/language.md), [compiler.md](../compiler/compiler.md), [program.md](../compiler/program.md)
 
 A program can read code of Giulia when it runs. The function `parse_code` takes a text and gives its code as a value of the type `Code`. An editor for code needs this, and a macro gets its code in the same form.
-This document says what a `Code` is, how a program gets the function, and why it works in this way.
+This document says what a `Code` is, how a program gets the function, and why it works in this way. [run-code.md](run-code.md) says how a program runs a `Code`.
 
 ```julia
 code = parse_code("limit + 1")
@@ -55,8 +55,8 @@ giulia merge giulia-parser main --only parse_code --with-used
   The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
   A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
-- **The program gets 1,345 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
-  [the number of the thing](../compiler/program.md). When it has none, a text with `struct Node` changes the struct of the parser. So give your struct another name, or give the one of the parser another name with `giulia rename`.
+- **The program gets 1,345 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Only `Code`, `CodeException`, `parse_code` and `write_code_text` have a name that a program can meet. Each other name has a prefix, so the struct `Node` of the
+  parser is `CompilerNode` in the branch, and a program can have a `Node` of its own ([the names of the compiler](run-code.md#the-names-of-the-compiler)).
 - **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call adds about 600 KB.
 
 ## Why it works in this way
@@ -73,6 +73,5 @@ giulia merge giulia-parser main --only parse_code --with-used
 - `parse_code` knows no code of Julia that Giulia does not know, such as `a ? b : c` or a `module`.
 - `write_code_text(code)` in [CodeWriter.gl](../../../parser/CodeWriter.gl) gives a text of a `Code` for the compiler, and `parse_code` of this text gives the same tree again. The text is for no person: each operation has
   its parentheses, and the comments and the lines are gone. Nothing gives the first text back.
-- The names of the parser are names of the program, because the language has no modules.
 
 [ParseCodeTest.jl](../../../test/ParseCodeTest.jl) compares the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the function in a program of Giulia.

@@ -50,7 +50,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
 - **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
   number to two things. When a merge brings these together, the one of the source gets a new number.
-- **A long number** comes by chance, with two exceptions. In a branch that the server makes from its own files, such as `giulia-parser`, the number of each thing comes from the names of the branch and
+- **A long number** comes by chance, with two exceptions. In a branch that the server makes from its own files, such as `giulia-parser` and `giulia-compiler`, the number of each thing comes from the names of the branch and
   of the thing (`make_named_number!` in [Thing.gl](../../../compiler/Thing.gl)). So two stores have the same things there.
 - **The long number of a group** comes from its name in the same way. So two branches that make a group
   with one name, such as `motion.gl`, make the same group. Each branch gives it a small number of its own, and a merge then takes one of them.
