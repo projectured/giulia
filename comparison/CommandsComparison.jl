@@ -54,7 +54,29 @@ const COMMAND_FUNCTIONS = raw"""
         write(stream, text)
         return close(stream)
     end
-    function collect_lines(stream)::Vector{String}
+    # A method for each type: in an instance, a function without the type of its argument can not make the lines of a connection, because no text names their type.
+    function collect_lines(stream::Process)::Vector{String}
+        found = String[]
+        for line in eachline(stream)
+            push!(found, line)
+        end
+        return found
+    end
+    function collect_lines(stream::ProcessChain)::Vector{String}
+        found = String[]
+        for line in eachline(stream)
+            push!(found, line)
+        end
+        return found
+    end
+    function collect_lines(stream::TCPSocket)::Vector{String}
+        found = String[]
+        for line in eachline(stream)
+            push!(found, line)
+        end
+        return found
+    end
+    function collect_lines(stream::PipeEndpoint)::Vector{String}
         found = String[]
         for line in eachline(stream)
             push!(found, line)
@@ -103,6 +125,7 @@ const COMMAND_JULIA_NAMES = """
     const process_signaled = Base.process_signaled
     const Process = Base.Process
     const ProcessChain = Base.ProcessChain
+    const PipeEndpoint = Base.PipeEndpoint
     """
 Core.eval(Main, :(using Sockets))
 
@@ -168,7 +191,8 @@ function write_chain(random, folder_files)
     append!(commands, rand(random, filters, rand(random, 0:count)))
     for index in eachindex(commands)
         text = commands[index]
-        rand(random) < 0.2 && !contains(text, "no-such") && (text = "Cmd($text; dir = folder)")
+        # An instance and stock Julia run in different folders, so `pwd` always gets one.
+        (text == "`pwd`" || rand(random) < 0.2 && !contains(text, "no-such")) && (text = "Cmd($text; dir = folder)")
         rand(random) < 0.35 && (text = "ignorestatus($text)")
         if contains(text, "err >&2") || contains(text, "yes")
             push!(folder_files, "err$(length(folder_files))")
@@ -176,9 +200,9 @@ function write_chain(random, folder_files)
         end
         commands[index] = text
     end
-    # A `cat` at the start needs a file for its input. An `IOBuffer` there is fault 303: the program gets an empty input.
+    # A `cat` at the start needs an input.
     needs_input = contains(first(commands), "`cat`")
-    needs_input && (commands[1] = "pipeline($(first(commands)); stdin = $(rand(random, ["source", "devnull"])))")
+    needs_input && (commands[1] = "pipeline($(first(commands)); stdin = $(rand(random, ["source", "devnull", "IOBuffer($(repr(make_text(random, LINE_PIECES, 0:8))))"])))")
     # The library connects at most three programs in one call.
     while length(commands) > 1
         count = min(length(commands), rand(random, 2:3))
@@ -200,6 +224,8 @@ function write_chain_case(random)
                                "open(stream -> readline(stream), $chain)", "open(stream -> read(stream, String), $chain)", "a buffer"])
         if action == "a buffer"
             push!(lines, "buffer$index = IOBuffer()", add_line("run(pipeline($chain; stdout = buffer$index))"), add_line("String(take!(buffer$index))"))
+            # When a program does not start, the task that writes to the buffer had no turn yet, and a request of an instance must end all its tasks.
+            contains(chain, "no-such") && push!(lines, "sleep(0.01)")
         else
             push!(lines, add_line(action))
         end
@@ -419,8 +445,7 @@ end
 function compare_random_commands(random, part_count)
     functions = write_command_functions(random, part_count)
     text = COMMAND_FUNCTIONS * join(functions, "\n")
-    # An instance stops at `readlines(command)`, `eachline(command)` and `addenv` with pairs, which is fault 304. Until its repair, only an executable runs the functions.
-    is_direct = true
+    is_direct = rand(random, Bool)
     program, julia_module = compile_program(COMMAND_LIBRARY * "\n" * text; is_direct), define_in_julia(COMMAND_JULIA_NAMES * text)
     different = 0
     for (number, source) in enumerate(functions)
