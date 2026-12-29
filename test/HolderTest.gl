@@ -157,14 +157,21 @@ end
 # A connection to the store in a holder would stop a checkpoint of SQLite, and a file that each edit leaves open would end the numbers of the files.
 function test_files_of_holder()
     declares(outside_effect)
-    server = start_test_server()
+    # A pipe has a name of its own in `/proc`, and a file in memory has none.
+    server = start_test_server_with_log(make_pipe()[2])
     set_main(server, make_example_text())
     change_good(server, "main", "set", String[], make_limited_example(50))
     count = count_files(wait_for_holders(server, 1)[1])
     for limit in 51:60
         change_good(server, "main", "set", String[], make_limited_example(limit))
     end
-    check_number(count_files(wait_for_holders(server, 1)[1]), count)
+    # A copy of the holder answers `test`, and the holder answers `show`.
+    ask_good(server, ["test", "main"], "")
+    ask_good(server, ["show", "main"], "")
+    holder = wait_for_holders(server, 1)[1]
+    check_number(count_files(holder), count)
+    # A read gives the holder a file for its fault in the place of the log, and then the holder has the log again.
+    check_text(read_link(make_process_path(holder, "fd/2")), read_link(make_process_path(server.process, "fd/2")))
     end_test_server(server)
     return true
 end
@@ -735,13 +742,22 @@ function test_program_that_other_process_gave_branch()
     check_parts(ask_good(other, ["load", folder, "main"], ""), ["\"commits\": 1"])
     check_parts(ask_server(other, ["show", "main", "wrap"]), ["< 50"])
     check_holders(other, holders)
-    # An edit finds the old program too, and a new holder comes after it.
+    # A copy of the holder answers `test`. It tells the server that the holder is old, and the next request makes another one.
     ask_load(one, ["set", "main"], "const THIRD = 3")
     commit_load_program(one, folder, "third")
     use_load_store(other)
     ask_good(other, ["load", folder, "main"], "")
+    ask_good(other, ["test", "main"], "")
+    wait_for_holders(other, 0)
+    check_parts(ask_server(other, ["show", "main"]), ["const THIRD = 3"])
+    holders = wait_for_holders(other, 1)
+    # An edit finds the old program too, and a new holder comes after it.
+    ask_load(one, ["set", "main"], "const FOURTH = 4")
+    commit_load_program(one, folder, "fourth")
+    use_load_store(other)
+    ask_good(other, ["load", folder, "main"], "")
     change_good(other, "main", "set", String[], "function new_one()\n    return 1\nend\n")
-    check_parts(ask_server(other, ["show", "main"]), ["< 50", "new_one()", "THIRD"])
+    check_parts(ask_server(other, ["show", "main"]), ["< 50", "new_one()", "const FOURTH = 4"])
     if has_number(wait_for_holders(other, 1), holders[1])
         error("the holder of the old program stays")
     end
@@ -819,12 +835,21 @@ function test_which_holder_ends_first()
     end
     # Now both holders had a request, so another new branch gets no holder.
     ask_good(server, ["show", "agent-b"], "")
+    wait_some_time(2)
     ask_good(server, ["branch", "agent-c", "main"], "")
     check_text(show_numbers(wait_for_holders(server, 2)), show_numbers(next))
+    # A request makes the holder of `main` the one that waited the shortest time, and then the next requests let it wait longest.
+    ask_good(server, ["show", "main"], "")
+    wait_some_time(2)
     ask_good(server, ["show", "agent-c"], "")
+    if !has_number(wait_for_holders(server, 2), holder_of_main)
+        error("the holder with the newest request ended")
+    end
+    before = wait_for_holders(server, 2)
+    wait_some_time(2)
     ask_good(server, ["show", "agent-a"], "")
     if has_number(wait_for_holders(server, 2), holder_of_main)
-        error("the holder that waited longest stays")
+        error(combine_texts(["the holder ", make_number_text(holder_of_main), " waited longest and stays, and before were ", show_numbers(before), "\n", describe_children(server)]))
     end
     for branch in ["main", "agent-a", "agent-b", "agent-c"]
         check_text(ask_server(server, ["show", branch]), shown)
@@ -960,11 +985,15 @@ function test_function_with_many_methods()
     test = combine_texts(["function test_measure()\n    return measure(Val{:case_7_", long_name, "}()) == 7\nend\n"])
     check_parts(change_good(server, "main", "set", String[], combine_texts([test, replace_text(methods[7], "return 7", "return 0 + 7")])), ["\"passed\": 1, \"problems\": []"])
     shown = ask_good(server, ["show", "main"], "")
-    for index in 1:METHOD_COUNT
-        if !has_text_part(shown, combine_texts(["function measure(::Val{:case_", make_number_text(index), "_"]))
-            error(combine_texts(["the program has not the method ", make_number_text(index)]))
+    # `show` has the methods in the order of the edit.
+    index = 0
+    for line in split_lines(shown)
+        if starts_with(line, "function measure(")
+            index = index + 1
+            check_parts(get_text_part(line, 1, 40), [combine_texts(["function measure(::Val{:case_", make_number_text(index), "_a"])])
         end
     end
+    check_number(index, METHOD_COUNT)
     end_test_server(server)
     return true
 end
@@ -976,7 +1005,7 @@ function measure_request_memory(reserve::String)::Int
     set_main(server, "const LIMIT = 1")
     wait_for_holders(server, 1)
     make_slow_write(server, "UPDATE ON branches")
-    edit = start_edit(server, "main", find_main_program(server), make_work_functions(3000, 0))
+    edit = start_edit(server, "main", find_main_program(server), make_work_functions(5000, 0))
     writer = find_writer(server.process)
     while writer == 0
         wait_shortly()
@@ -999,7 +1028,7 @@ function test_late_search_of_request()
     declares(outside_effect)
     late = measure_request_memory("0")
     usual = measure_request_memory("100000000")
-    if late < usual + 40
+    if late < usual + 50
         error(combine_texts(["the largest memory of the two requests in megabytes: ", show_numbers([late, usual])]))
     end
     return true

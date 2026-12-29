@@ -161,6 +161,7 @@ test/KeptResultTest.gl
 test/EditAnswerTest.gl
 test/DeclarationServerTest.gl
 test/FactsServerTest.gl
+test/LevelServerTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
 test/ComputedConstantServerTest.gl
