@@ -454,6 +454,80 @@ function with_all_branches(action)
     end
 end
 
+# `read_all` selects `read_size` in the run, which then runs its general code. `read_row` gives the same method an exact code, in which the compiler knows the type.
+const GENERAL_USE_STRUCTS = """
+    struct Box
+        size::Int
+    end
+    struct Row
+        size::Int
+    end
+    """
+const GENERAL_USE_PROGRAM = """
+    function read_size(value::P) where {P}
+        return value.size
+    end
+    function read_all(values::Vector{Any})
+        total = 0
+        for value in values
+            total = total + read_size(value)
+        end
+        return total
+    end
+    function read_box()
+        return read_all(Any[Box(3)])
+    end
+    function read_row()
+        return read_size(Row(3))
+    end
+    """
+# With a second method, the call asks for the method in the run too.
+const SECOND_READ = "function read_size(value::String)\n    return ncodeunits(value)\nend\n"
+
+"Check that a run of the general code stops at the use, after an answer named it. No test ran the use before, so nothing else says it."
+function check_general_stop(answer)
+    @test find_broken_tests(answer) == ["test_box"] && contains(answer, "\"outcome\": \"stopped\"") && contains(answer, "Box has no field size")
+end
+
+@testset "a use in a general code counts, also when another call gives the method an exact code" begin
+    box_test = "function test_box()\n    return read_box() == 3\nend\n"
+    use = ["read_size(Any)" => ["return value.size"]]
+    lost = ["read_size(Any)" => 0]
+    with_all_branches() do ask
+        for (index, more) in enumerate(("", SECOND_READ))
+            branch(name) = "$name-$index"
+            foreach(name -> ask("branch", branch(name), "main"), ("all", "source", "target"))
+            ask("set", branch("all"); input = GENERAL_USE_STRUCTS * GENERAL_USE_PROGRAM * more)
+            foreach(name -> ask("branch", branch(name), branch("all")), ("renamed", "edited"))
+            @testset "uses" begin
+                @test find_listed_uses(ask("uses", branch("all"), "Box.size"), "open_uses") == use
+                @test find_listed_uses(ask("uses", branch("all"), "Row.size"), "open_uses") == use
+            end
+            @testset "rename" begin
+                answer = ask("rename", branch("renamed"), "Box.size", "width")
+                @test contains(answer, "\"errors\": []") && find_lost_uses(answer) == lost
+                check_general_stop(ask("set", branch("renamed"); input = box_test))
+            end
+            @testset "set" begin
+                answer = ask("set", branch("edited"); input = "struct Box\n    width::Int\nend\n")
+                @test contains(answer, "\"errors\": []") && find_lost_uses(answer) == lost
+                check_general_stop(ask("set", branch("edited"); input = box_test))
+            end
+            @testset "merge" begin
+                # The target wrote the use, and the source took the name away.
+                ask("set", branch("source"); input = GENERAL_USE_STRUCTS), ask("branch", branch("reader"), branch("source"))
+                ask("rename", branch("source"), "Box.size", "width"), ask("set", branch("reader"); input = GENERAL_USE_PROGRAM * more)
+                answer = ask("merge", branch("source"), branch("reader"))
+                @test contains(answer, "\"errors\": []") && find_lost_uses(answer) == lost
+                check_general_stop(ask("set", branch("reader"); input = box_test))
+            end
+        end
+        # When each call gives the method an exact code, no run comes to the general code, and only the types of the calls count.
+        ask("branch", "exact", "all-1"), ask("delete", "exact", "read_box"), ask("delete", "exact", "read_all")
+        @test isempty(find_listed_uses(ask("uses", "exact", "Box.size"), "open_uses")) && find_listed_uses(ask("uses", "exact", "Row.size"), "open_uses") == use
+    end
+end
+
 const KNOWN_USE_PROGRAM = """
     abstract type Item end
     struct Label <: Item

@@ -310,6 +310,15 @@ struct CodeCalls
 end
 
 function find_code_calls(program::Program, slot::Int)
+    while true
+        calls = list_code_calls(program, slot)
+        if has_each_answer!(program)
+            return calls
+        end
+    end
+end
+
+function list_code_calls(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     if is_precompile_line(tree)
         return find_line_calls(program, slot, tree)
@@ -352,7 +361,7 @@ function find_definition_calls(bound::BoundProgram, definition::Int)
     lists = Vector{Int}[]
     steps = StructStep[]
     has_unknown = false
-    for code in list_reached_codes(bound, slot)
+    for code in list_reached_codes(bound, slot, false)
         calls = find_code_calls(program, code)
         for list in calls.lists
             push!(lists, list)
@@ -481,9 +490,10 @@ function find_open_field_uses(bound::BoundProgram, field::FieldReference, groups
     for user in sort_by_groups(bound, load_field_users!(bound, field.name), groups)
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         slot = load_thing!(bound, user).slot
-        objects = find_object_types(bound, list_checked_codes(bound, slot), false)
-        add_fitting_nodes!(open, bound, user, list_fitting_nodes(bound.program, slot, nodes, objects, types, OBJECT_FITS))
-        add_fitting_nodes!(unbound, bound, user, list_fitting_nodes(bound.program, slot, nodes, objects, types, OBJECT_UNKNOWN))
+        codes = list_checked_codes(bound, slot)
+        objects = find_object_types(bound, codes, false)
+        add_fitting_nodes!(open, bound, user, list_fitting_nodes(bound.program, slot, nodes, codes, objects, types, OBJECT_FITS))
+        add_fitting_nodes!(unbound, bound, user, list_fitting_nodes(bound.program, slot, nodes, codes, objects, types, OBJECT_UNKNOWN))
     end
     return FieldUses(open.texts, unbound.texts)
 end
@@ -503,7 +513,7 @@ struct NameTypes
 end
 
 # The nodes of a definition whose object fits as `fit` says: a type that can use the name in this way. A use that never calls an own method, such as `getfield(x, :size)`, means only the first type.
-function list_fitting_nodes(program::Program, slot::Int, nodes::Vector{Int}, objects::Vector{Vector{Int}}, types::NameTypes, fit::Int)
+function list_fitting_nodes(program::Program, slot::Int, nodes::Vector{Int}, codes::Vector{Int}, objects::Vector{Vector{Int}}, types::NameTypes, fit::Int)
     fitting = Int[]
     reads = Int[]
     questions = Int[]
@@ -517,7 +527,7 @@ function list_fitting_nodes(program::Program, slot::Int, nodes::Vector{Int}, obj
         elseif has_number(questions, node)
             node_types = types.lists
         end
-        if compute_object_fit(program, objects, node, node_types) == fit
+        if compute_object_fit(program, codes, objects, node, node_types) == fit
             push!(fitting, node)
         end
     end
@@ -560,7 +570,7 @@ function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users:
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         codes = list_checked_codes(bound, load_thing!(bound, user).slot)
         objects = find_object_types(bound, codes, true)
-        fitting = list_fitting_nodes(bound.program, load_thing!(bound, user).slot, nodes, objects, types, OBJECT_FITS)
+        fitting = list_fitting_nodes(bound.program, load_thing!(bound, user).slot, nodes, codes, objects, types, OBJECT_FITS)
         if length(fitting) > 0
             push!(uses, DefinitionUses(user, fitting, list_answered_codes(bound.program, codes, objects, fitting, type)))
         end
@@ -650,32 +660,32 @@ function list_run_slots(bound::BoundProgram, index::Int)
     return slots
 end
 
-# Whether the object of a node can have one of some types. A method with type parameters has another type of the object in each of its exact codes. When no call gives it one, the
-# limit of the type parameter counts.
-function compute_object_fit(program::Program, objects::Vector{Vector{Int}}, node::Int, types::Vector{Int})
+# Whether the object of a node can have one of some types. A method with type parameters has another type of the object in each of its exact codes. `codes` has these codes, and then the
+# definition itself. A call that selects its method in the run runs the general code, also when other calls run an exact code. So the limit of the type parameter counts for a general code. For the
+# definition itself, it counts only when no code gives the object a type.
+function compute_object_fit(program::Program, codes::Vector{Int}, objects::Vector{Vector{Int}}, node::Int, types::Vector{Int})
     names = program.names
     fit = OBJECT_UNKNOWN
-    is_known = false
-    for list in objects
-        object = list[node]
+    limit_fit = OBJECT_UNKNOWN
+    for place in 1:length(codes)
+        object = objects[place][node]
         if object == HIDDEN_USE
             return OBJECT_FITS
-        elseif object == REPORTED_USE
-            is_known = true
-            if fit == OBJECT_UNKNOWN
-                fit = OBJECT_OTHER
+        elseif object != 0
+            found = OBJECT_OTHER
+            if object != REPORTED_USE && meets_type(program, object, types)
+                found = OBJECT_FITS
             end
-        elseif object != 0 && !(is_known && names_unknown_type(names, object))
-            if !is_known && !names_unknown_type(names, object)
-                is_known = true
-                fit = OBJECT_OTHER
-            end
-            if meets_type(program, object, types)
-                fit = OBJECT_FITS
-            elseif fit == OBJECT_UNKNOWN
-                fit = OBJECT_OTHER
+            runs = object == REPORTED_USE || !names_unknown_type(names, object) || is_general_code(names, codes[place])
+            if runs && fit != OBJECT_FITS
+                fit = found
+            elseif !runs && limit_fit != OBJECT_FITS
+                limit_fit = found
             end
         end
+    end
+    if fit == OBJECT_UNKNOWN
+        return limit_fit
     end
     return fit
 end
@@ -694,10 +704,10 @@ function meets_type(program::Program, type::Int, types::Vector{Int})
     return false
 end
 
-# The slots whose check says what the objects in the text of a definition are: each exact code that a call reaches, and then the definition itself.
+# The slots whose check says what the objects in the text of a definition are: each exact code that a call reaches, the general code when a run can come to it, and then the definition itself.
 function list_checked_codes(bound::BoundProgram, definition::Int)
     slot = find_code_slot(bound.program, definition)
-    codes = list_reached_codes(bound, slot)
+    codes = list_reached_codes(bound, slot, true)
     push!(codes, slot)
     return codes
 end
@@ -707,9 +717,18 @@ end
 function find_object_types(bound::BoundProgram, codes::Vector{Int}, marks_reported::Bool)
     lists = Vector{Int}[]
     for code in codes
-        push!(lists, list_object_types(bound.program, code, marks_reported))
+        push!(lists, find_code_objects(bound.program, code, marks_reported))
     end
     return lists
+end
+
+function find_code_objects(program::Program, slot::Int, marks_reported::Bool)
+    while true
+        types = list_object_types(program, slot, marks_reported)
+        if has_each_answer!(program)
+            return types
+        end
+    end
 end
 
 function list_object_types(program::Program, slot::Int, marks_reported::Bool)
@@ -875,22 +894,12 @@ function add_asked_objects!(objects::Vector{Int}, receivers::Vector{NameReceiver
     if length(places) == 0
         return
     end
-    # The check takes the code that never runs out of the tree, so the search for the objects is before it.
-    tree = ask_tree(program, receiver.code)
-    asked = Node[]
-    for place in places
-        object = find_node(tree, place.call).children[1]
-        if object.kind == NODE_CALL && object.name == NAME_TYPEOF
-            object = object.children[1]
-        end
-        push!(asked, object)
-    end
+    types = find_place_types(program, receiver.code, places)
     calls = find_code_calls(program, receiver.code)
-    check_definition(program, receiver.code, tree)
     for index in 1:length(places)
         if places[index].argument == 0
-            if asked[index].type != 0
-                add_number!(objects, asked[index].type)
+            if types[index] != 0
+                add_number!(objects, types[index])
             elseif calls.has_error
                 add_number!(objects, NAME_ANY)
             end
@@ -906,6 +915,30 @@ end
 struct NamePlace
     call::Int                                # the number of the node
     argument::Int                            # the argument of a function of the program that gets the name, or 0 when the language uses it as the name of a field
+end
+
+# The type of the first argument at each of some places in a code, or 0 when the check does not know it.
+function find_place_types(program::Program, code::Int, places::Vector{NamePlace})
+    while true
+        # The check takes the code that never runs out of the tree, so the search for the objects is before it.
+        tree = ask_tree(program, code)
+        objects = Node[]
+        for place in places
+            object = find_node(tree, place.call).children[1]
+            if object.kind == NODE_CALL && object.name == NAME_TYPEOF
+                object = object.children[1]
+            end
+            push!(objects, object)
+        end
+        check_definition(program, code, tree)
+        if has_each_answer!(program)
+            types = Int[]
+            for object in objects
+                push!(types, object.type)
+            end
+            return types
+        end
+    end
 end
 
 # The places in a tree that hand the variable `variable` on. `own_object` is the variable with the object of an own method, or 0.
