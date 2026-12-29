@@ -624,6 +624,43 @@ function test_agent_that_does_not_read()
     return true
 end
 
+# The process of a request ends after it sent a part of its answer. The server puts a zero byte and the fault behind this part, and the command shows only the fault.
+function test_process_that_ends_in_its_answer()
+    declares(outside_effect)
+    server = start_test_server()
+    text = "long long long long "
+    while ncodeunits(text) < 1000000
+        text = combine_texts([text, text])
+    end
+    change_good(server, "main", "set", String[], combine_texts(["const LONG = \"", text, "\"\n"]))
+    wait_for_holders(server, 1)
+    slow = send_words(server, ["show", "main"])
+    round = 0
+    while !has_child_with_name(server, "request")
+        if round == 1000
+            error(combine_texts(["no process waits for the slow agent: ", describe_children(server)]))
+        end
+        round = round + 1
+        wait_shortly()
+    end
+    # The server stops until the agent took the part, so there is room for the fault.
+    send_signal(server.process, STOP_SIGNAL)
+    kill_requests(server.process)
+    part = make_bytes(1000)
+    size = 0
+    while wait_for_file(slow, WAIT_FOR_READ, 20)
+        size = size + check_call(ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(slow), part, length(part)), "read a part of the answer")
+        if part[1] == UInt8(0)
+            error("the fault came before the server went on")
+        end
+    end
+    send_signal(server.process, CONTINUE_SIGNAL)
+    answer = read_to_end(slow)
+    close_file(slow)
+    end_test_server(server)
+    return size > 1000 && check_text(answer, combine_texts([make_text([UInt8(0)]), "1{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}\n"]))
+end
+
 # What a server can write to an agent before it closes the connection, and what the command says then.
 struct BrokenAnswer
     parts::Vector{String}                    # with a zero byte between two of them
@@ -771,6 +808,22 @@ function test_program_that_other_process_gave_branch()
     check_text(ask_server(other, ["show", "agent-a"]), shown)
     end_test_server(other)
     end_test_server(one)
+    return true
+end
+
+# The row of a branch goes away behind the back of its holder. The next request finds this out, and the server ends the holder.
+function test_holder_of_branch_that_is_gone()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    ask_good(server, ["show", "agent-a"], "")
+    wait_for_holders(server, 2)
+    change_tables(server, "DELETE FROM branches WHERE name = 'agent-a'")
+    check_refusal(send_request(server, ["show", "agent-a"], ""), "there is no branch agent-a")
+    wait_for_holders(server, 1)
+    check_parts(ask_server(server, ["show", "main"]), ["# program 2, "])
+    end_test_server(server)
     return true
 end
 
