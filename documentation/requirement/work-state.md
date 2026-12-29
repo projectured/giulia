@@ -17,7 +17,7 @@ it and gives the sign.
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
 | 3 | `tests-after-a-change` | Giulia optimization | a `set` runs only the tests that the change reaches: 1.4 s in place of 60 to 71 s in the store with all platform tests | its near tests pass, and the run of all tests at GitHub is green. Its exact run is next |
-| 4 | `lists-in-brackets` with `names-of-function-types`, `library-log`, `memory-profile` and `method-types-once` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, `giulia profile --memory`, and a first check of the whole editor with 19 % fewer instructions | the seed is built, and its near tests pass. Its exact run is in work, and then come all kinds of comparisons |
+| 4 | `lists-in-brackets` with `names-of-function-types`, `library-log`, `memory-profile` and `method-types-once` | Giulia ranges and lists | `[f(x) for x in items if …]`, `nameof(typeof(f))`, the log of Julia, `giulia profile --memory`, and a first check of the whole editor with 19 % fewer instructions | the seed is built, and its near tests pass. Its exact run has no row over 2 %. All tests and kinds of comparisons run at GitHub, and one text of 420,000 shows fault 290 |
 | 5 | `time-limit-sets-a-mark` with `store-without-order` | Giulia memory management | the search for free memory on many threads, the repair of fault 262, and a store that does not depend on the order of the work | the seed is built, and its near tests pass. Its exact run and its kinds of comparisons come after those of place 4 |
 
 `functions-and-keywords` was place 1, and it landed on 2026-12-28. `macro-forms-next` was place 2, and it landed on 2026-12-29 at 10:05. Each land starts from the joined commit of the place before it, and does not wait until that one is on `main`. The owner approved on 2026-12-28 that the two branches of place 5 land as one, when all tests pass and no measure is more than 2 % worse.
@@ -145,6 +145,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |
 | 276 | the reader refuses `program. .. , slot` | |
+| 290 | an operator as the name of a field without a type, in one line with the supertype: `struct JsonNothing <: JsonDocument~`. Julia takes it, and the reader of Giulia says "a value is missing". No known program writes it. | the random comparison `reader` with the seed 4003 |
 
 **A message, a report or an order that is not right.** The program itself is right.
 
@@ -186,7 +187,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 290 |
+| fault | 291 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
