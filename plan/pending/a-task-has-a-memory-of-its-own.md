@@ -1054,6 +1054,22 @@ No result of a program changes by these points. Each one is a proposal of the bu
 - The C test ran 100 times with 400 random programs each, and it finds all 37 planted faults of the C code. One of them was too rare for the random programs, so it has a fixed case now.
 - The near test files pass: 10 files for part 7 and the arenas, and 5 files for the search.
 
+**The proof after the last changes,** on 2026-12-29 at c549fbc8d (the check of a write in one place of the run process, and the marks of the search):
+
+- 480 random programs with arenas and tasks gave the results of stock Julia in 1,440 calls.
+- A planted fault in the new check, which then takes each two arenas as the same one, was found in 24 of 24 rounds.
+- The C test finds all 37 planted faults of the C code. Without a fault it finds nothing.
+- The near test files pass: ArenaTest, ArenaReportTest, ArenaInstanceTest, OpenArenasTest, MemorySearchTest, SearchThreadsTest and DocumentationTest, 882 checks.
+
+**The size of an executable.** The smallest executable has 352,347 bytes in place of 331,867 (+6.2 %), and with `--small` 303,195 in place of 286,811 (+5.7 %). 16.6 KB of it are the code for the arenas: 5 KB for the start and the end of a block with the
+copy of its result, 3 KB for a write that breaks the rule and for a join, 6 KB for the pages and the search of one arena, and the rest in many small functions. The names of these C functions need 3.6 KB more. The ways to leave them out:
+
+| Way | A file without arenas | `giulia` | |
+| --- | --- | --- | --- |
+| 1. a second run process without arenas | 20 KB smaller | about 330 KB larger (+37 %, calculated) | decision 171 rejected a second run process for this reason |
+| 2. the arenas in a part at the end of the file, which a build cuts off | at most 17 KB smaller | the same | each call into this part needs a guard |
+| 3. nothing | the same | the same | the proposal: `--small` makes a file 14 % smaller |
+
 **Rules that the random programs found.** Each one has a planted fault in the test:
 
 - When the memory of a loose block joins, the arenas that its loose values can refer to join too.
