@@ -110,11 +110,6 @@ function check_planted_fault(random, folders, branch, program, settings)
     isempty(texts) && return true, 0
     slot = rand(random, sort!(collect(keys(texts))))
     number = only(only(run_store_query(folders[2], "SELECT MAX(number) FROM texts WHERE text = ?", slot)))
-    # The functions that ran, for each run of the text of a test.
-    runs = Dict{Int,Vector{Vector{Int32}}}()
-    for (text, slots) in run_store_query(folders[2], "SELECT test, slots FROM runs")
-        push!(get!(Vector{Vector{Int32}}, runs, text), reinterpret(Int32, collect(codeunits(slots))))
-    end
     answers = map(folders, ((;), (; late_code = 0), (; late_code = 0, has_one_processor = true))) do folder, options
         options = (; options..., settings, errors = devnull)
         ask(send) = send("test", branch, "--again")
@@ -134,7 +129,14 @@ function check_planted_fault(random, folders, branch, program, settings)
     is_equal &= compare_results("$place: the outcomes of the tests that ran", list_outcomes(late), filter(((test, _),) -> !(test in blocked), list_outcomes(before)))
     is_equal &= compare_results("$place: the count of the tests", count_tests(late), count_tests(before))
     is_equal &= compare_results("$place: whether the answer names a function without code", contains(get(late, "error", ""), "the machine code of "), !isempty(blocked))
+    # The functions that ran, for each run of the text of a test.
+    runs = Dict{Int,Vector{Vector{Int32}}}()
+    for (text, slots) in run_store_query(folders[2], "SELECT test, slots FROM runs")
+        push!(get!(Vector{Vector{Int32}}, runs, text), reinterpret(Int32, collect(codeunits(slots))))
+    end
     for (test, test_slot) in tests
+        # A test that an error in the program blocks did not run now, but the store can have a run from before the error.
+        test in list_blocked(before) && continue
         # A test that ran with other methods before has more than one run in the store.
         used = [number in slots for slots in get(runs, get(texts, test_slot, 0), Vector{Int32}[])]
         (isempty(used) || settings == "" && !(test in blocked)) && continue
