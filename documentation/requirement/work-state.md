@@ -45,10 +45,11 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `new-code-in-a-program` | Giulia executable | step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. A probe gives the right result in 960 random rounds. After 1,000 formulas, the program holds 79 MB when the compiler forgets each formula, and 285 MB when it keeps all. A formula needs 6 to 9 ms. | in work. The measure in the JSON editor started on 2026-12-29, and the one in the whole editor comes next. |
 | `random-programs-and-tuples` | Giulia CI | the two comparisons that reported 23 false differences in the night of 2026-12-29. The random calls use no operator that has an own method for a tuple, because Giulia does not select a method by the types in a tuple of an open type yet. | done. Of the 24 red seeds, 22 are green. `types` 290165 shows a known limit: a method has one result type for all calls. The owner approved the land on 2026-12-29, and its place is after `lists-and-log`. |
 | `faults-286-287` | Giulia server faults | the repair of the faults 286 and 287: the description of a type with an error names only what has a description | done: its 25 near test files pass with `six-gaps` merged. It gets one seed and one land with `six-gaps` and `keep-lines-of-warnings`. |
-| `sockets` | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. ProjecturEd needs them for the server that gives its tools to an agent. | started on 2026-12-29 |
+| `sockets` | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. ProjecturEd needs them for the server that gives its tools to an agent. | built. The owner approved its land on 2026-12-29, after `six-gaps`, when the tests pass and no measure is more than 2 % worse. |
 | `statements-in-a-text` | Giulia macro | step 1 of [the written text of code](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): `parse_code` takes a text with more than one statement, and the repair of fault 288 | started on 2026-12-29. Its land needs a word of the owner. |
 | no branch name yet | Giulia type parameters | the repair of the faults 293 and 292: `rename` and `set` name each open use of a field | the owner approved the build on 2026-12-29. Its land needs a word of the owner. |
 | `four-false-alarms` | Giulia CI | the comparisons `types`, `queries`, `loads` and `library` report four false differences less | the owner approved the build on 2026-12-29. Its land needs a word of the owner. |
+| `callers-of-constructors` | Giulia server faults | the repair of the faults 291 and 289 | built on 2026-12-29, and its 28 near test files pass. It needs a seed. Its place is after `six-gaps` and `sockets`. Its land needs a word of the owner. |
 
 ## The branches at rest
 
@@ -127,8 +128,9 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
 | 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right. The cause is that of 287, and the repair of both is on `faults-286-287`. | `const l = 0`, and `struct A{B<:l}` with the fields `a::Vector{B}` and `b::B`; then `const l = Val{:f}`. `servers` and `store` with the seed 290095 |
 | 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. The repair is on `faults-286-287`. |
-| 289 | a request with the whole program of the platform tests of ProjecturEd ended once in the server, on 2026-12-29: "the index 1 is outside, the number of elements is 0". The cause is not that of 286 and 287: no type of the program has an error. It did not come again in the second run, with a slightly different text. | the saved request of "Giulia converter 2". It needs 12 GB. "Giulia server faults" looks for the cause after 291. |
-| 291 | all tests run while the method `showerror(io::IO, …)` of an exception has an error: "the machine code of `showerror`: the machine code has no function". The cause is not that of 287: here a method with an error is reached on a path that the search for blocked tests does not see. The path is not known, and there is no small program. | the answer file of "Giulia converter 2", from the count of the platform tests. The owner approved the repair on a branch on 2026-12-29: "Giulia server faults" |
+| 289 | a constant whose value gives a closure to a method with a type parameter cannot leave the program, and the server stops: "the index 1 is outside, the number of elements is 0". A `giulia delete` of the constant shows it too. The repair is on `callers-of-constructors`. | a test in `ComputedConstantServerTest.jl` on the branch; the saved request of "Giulia converter 2" |
+| 291 | all tests run while a method has an error, and a test reaches this method through a default constructor that the run selects: "the machine code has no function". The search for the tests that cannot run did not find the callers of such a constructor. The repair is on `callers-of-constructors`. | a test in `OperationServerTest.jl` on the branch |
+| 295 | the server in Julia stops with `KeyError: key "Closure " not found` when a closure with an error goes to a method with a type parameter. The server in Giulia gives the correct answer. | `const TABLE::Int = call_it(() -> missing_size)`, where `call_it(compute::F)::Int where {F}` calls `compute()` |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
@@ -191,7 +193,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 295 |
+| fault | 296 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
