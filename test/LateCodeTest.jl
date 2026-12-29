@@ -129,6 +129,60 @@ end
     end
 end
 
+@testset "a late call keeps its arguments, and it needs no signal and no stack of the run" begin
+    # `SIG_IGN` is 1, and 11 is the number of `SIGSEGV`. The arguments of `add_all` fill all registers of a call, and more of them are on the stack. `test_end_of_stack`
+    # finds the deepest call that the stack has room for, and `get_second` is late at this place.
+    input = """
+        const LIBC = "libc.so.6"
+        @noinline function add_all(a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int, i::Float64, j::Float64, k::Float64, l::Float64, m::Float64, n::Float64, o::Float64, p::Float64, q::Float64)
+            whole = a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h
+            return Float64(whole) + i + 2.0 * j + 3.0 * k + 4.0 * l + 5.0 * m + 6.0 * n + 7.0 * o + 8.0 * p + 9.0 * q
+        end
+        function test_without_signal()
+            declares(outside_effect)
+            ccall((:signal, LIBC), Int, (Int32, Int), Int32(11), 1)
+            return add_all(1, 2, 3, 4, 5, 6, 7, 8, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0) == 489.0
+        end
+        @noinline function get_first()
+            return 1
+        end
+        @noinline function get_second()
+            return 1
+        end
+        @noinline function count_calls(depth::Int, is_first::Bool)::Int
+            if depth == 0
+                if is_first
+                    return get_first()
+                end
+                return get_second()
+            end
+            return 0 - count_calls(depth - 1, is_first)
+        end
+        @noinline function has_room(depth::Int, is_first::Bool)
+            try
+                return count_calls(depth, is_first) != 0
+            catch
+                return false
+            end
+        end
+        function test_end_of_stack()
+            low = 1
+            high = 10000000
+            while high - low > 1
+                middle = div(low + high, 2)
+                if has_room(middle, true)
+                    low = middle
+                else
+                    high = middle
+                end
+            end
+            return low > 1000 && has_room(low, false)
+        end
+        """
+    whole, late = run_both_ways(input; settings = "copy limit=0")
+    @test all(answers -> answers[1]["tests"]["passed"] == answers[2]["passed"] == 2, (whole, late))
+end
+
 @testset "the steady clock of a test stands still while it waits for a function" begin
     # Both clocks run at the same speed. The wait needs a compile process and LLVM, so the time of the system goes on for longer.
     input = """

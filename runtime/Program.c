@@ -92,11 +92,11 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
     forget_frames();
 }
 
-// Lets the table of a program have functions whose code is not there yet. The result is the first of `count` addresses without access, one for each such
-// function. They lie in front of the code, so a walk over the calls that wait takes none of them for the start of a block. The second half of the range of the
-// code is for `late_file`, which gets the blocks of these functions. No entry can be in the table before this call.
-const char *make_room_for_late_code(Program *program, int64_t count, int late_file) {
-    size_t room = round_to_pages(count), half = CODE_SPACE / 2;
+// Lets the table of a program have functions whose code is not there yet. The result is the start of `size` bytes without access for the entries of these functions
+// (`make_late_entries`). They lie in front of the code, so a walk over the calls that wait takes none of them for the start of a block. The second half of the range of
+// the code is for `late_file`, which gets the blocks of these functions. No entry can be in the table before this call.
+char *make_room_for_late_code(Program *program, size_t size, int late_file) {
+    size_t room = round_to_pages(size), half = CODE_SPACE / 2;
     char *start = map_memory(room + CODE_SPACE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE), *code = start + room;
     if (mmap(code, half, PROT_READ | PROT_EXEC, MAP_SHARED | MAP_FIXED, program->code_file, 0) == MAP_FAILED ||
         mmap(code + half, half, PROT_READ | PROT_EXEC, MAP_SHARED | MAP_FIXED, late_file, 0) == MAP_FAILED)

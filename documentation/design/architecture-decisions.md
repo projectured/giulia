@@ -6940,9 +6940,11 @@ assistant.
 - **Why:** the tests of a large program reach many more functions than they call. In the whole ProjecturEd, the first run of the tests makes 108,243 functions, and the tests call 290 of them.
 - **A function that LLVM can not compile is a fault of Giulia,** and not of the program. `build`, `run` and `start` need all functions, so they still name it.
 - **All data is there before the tests start.** A run reads the description of a type without a call, so it can not ask for it. A run that finds a description later gives the type two numbers, and `isa` is then wrong.
-- **A call finds the missing code by a signal.** The place of the function in the table has an address without access, one for each function, and the handler of the signal waits for the code. So the code of the callers is the same as in an executable.
+- **Each missing function has an entry of its own.** The table has the address of this entry in the place of the code. The entry waits for the code and then goes to its start, with each register as the call left it. So the code of the callers is the same as in an executable.
+- **The wait has a stack of its own.** So the wait does not change how deep a test can call.
 - **The processes share one state for each function,** in a common memory. Each step from one state to the next is one instruction of the processor. So signal 9 can end each process at each moment, and no function stays between two states. The language has no such instruction, so these steps are in C.
 - **The store gets only the functions that a test called,** after the last test and in the order of the request. So it does not depend on the time that a process needed ([decision 290](#290-the-store-does-not-depend-on-the-order-of-the-work)).
+- **Rejected: an address without access for each missing function, and a wait in the handler of the signal.** A test can call a C function that takes the signal `SIGSEGV` away, and the next late call then ended the process of the test.
 - **Rejected: a pipe for the questions.** A test can make processes of its own, and two of them can mix their answers.
 - **Rejected: the code of a function together with the data that it names.** The type of another function that nobody called is then not there.
 - **Shown by:** the random comparison `late-code` ([LateCodeComparison.jl](../../test/LateCodeComparison.jl)) and [LateCodeTest.jl](../../test/LateCodeTest.jl).

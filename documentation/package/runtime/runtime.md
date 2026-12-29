@@ -388,12 +388,13 @@ it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestR
 The server can start the run process while some functions have no machine code ([decision 309](../../design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). Then `run-tests` gets two more arguments, the numbers of two
 open files in memory: the exchange and the file with the late blocks ([LateCode.c](../../../runtime/LateCode.c)).
 
-- **The table has an address without access for each late function.** All these addresses lie before the code, so the walk over the calls that wait never takes one for a block. A call of such a function gives a signal, and `continue_late_call` in [Call.c](../../../runtime/Call.c) knows the function from
-  the address. It waits for the block, writes its address into the table, and lets the run go on at its start with all registers of the call. Each other use of such an address ends the test with a crash, because only a fault of the compiler makes one.
+- **The table has an entry of 16 bytes for each late function** (`make_late_entries` in [Call.c](../../../runtime/Call.c)). It takes the number of the function to `enter_late_call`. This code waits for the block, writes its address into the table, and goes to its start with all registers of the call. All
+  entries lie before the code, so the walk over the calls that wait never takes one for a block.
+- **A wait uses no signal and no stack of the run.** A test can take each signal away with a C function. And a call at the end of the stack must need no byte more than one of a function that is there, because a test can see how deep it can call.
 - **The exchange has a state for each late function:** missing, wished, in work, ready, or refused. A test changes the first one, and a compile process of the server the others. Each change is one instruction of the processor. A test waits with `futex` for the next state.
 - **A list of the wishes is only the fast way to a compile process.** A process that signal 9 ends can leave a wish out of this list. A compile process without work looks at all states after a second, so it finds this function too.
 - **The late file is the second half of the range of the code.** The first half is the code file of the store. So a late block is a block like each other one, also for the calls that wait.
-- **Before each test, the run process takes the ready functions into its table.** So the next test gives no signal for them. A process that a test makes has a table of its own and shares the exchange, so it can ask too.
+- **Before each test, the run process takes the ready functions into its table.** So the next test does not ask for them. A process that a test makes has a table of its own and shares the exchange, so it can ask too.
 - **A test that calls a refused function has the outcome `UNMADE`,** also when one of its processes made the call. The server then says which function blocks the test.
 - **The steady clock stands still during a wait** ([decision 310](../../design/architecture-decisions.md#310-the-steady-clock-of-a-test-stands-still-while-the-test-waits-for-machine-code)).
 

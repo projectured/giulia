@@ -43,9 +43,9 @@ function copy_store(folder, other_folder)
 end
 
 """
-Send an edit to a server that makes the code late, and send `SIGKILL` to one of the processes of this request at a random moment of the first `time` seconds. Then the store
-is good, no process of the request runs any more, and the same edit and a new run of the tests give the answers of a server without a fault, which `ask_expected` gives. Return whether this holds, and which
-process got the signal: `:run` for one that ran tests, `:other` for each other one, such as a compile process, or `:none`.
+Send an edit to a server that makes the code late, and send `SIGKILL` to one of the processes of this request: at a random moment of the first `time` seconds, or, in half of the cases, soon after the start of the
+tests. Then the store is good, no process of the request runs any more, and the same edit and a new run of the tests give the answers of a server without a fault, which `ask_expected` gives. Return whether this
+holds, and which process got the signal: `:killed_runs` for one that ran tests, `:killed_makers` for a compile process beside it, `:killed_others`, or `nothing`.
 """
 function check_killed_edit(random, folder, branch, input, options, time, ask_expected)
     server = start_new_server(folder; options..., late_code = 0, errors = devnull)
@@ -56,13 +56,21 @@ function check_killed_edit(random, folder, branch, input, options, time, ask_exp
         number, root = read_number(), getpid(server)
         old = Set(process.id for process in list_process_tree(root))
         request = @async send_request(folder, ["set", branch, "--from", number], input)
-        sleep(time * rand(random))
-        killed = :none
-        while killed == :none && !istaskdone(request)
+        waits_for_run, pause, killed = rand(random, Bool), rand(random), nothing
+        waits_for_run || sleep(time * pause)
+        while killed === nothing && !istaskdone(request)
             made = filter(process -> !(process.id in old), list_process_tree(root))
-            if !isempty(made)
-                process = rand(random, made)
-                ccall(:kill, Cint, (Cint, Cint), process.id, 9) == 0 && (killed = contains(process.command, "run-tests") ? :run : :other)
+            place = findfirst(process -> contains(process.command, "run-tests"), made)
+            if waits_for_run && place !== nothing
+                # The tests of a random program need some hundredths of a second.
+                Libc.systemsleep(0.03 * pause)
+                waits_for_run = false
+            elseif !waits_for_run && !isempty(made)
+                parent = place === nothing ? 0 : made[place].parent
+                # Beside the tests, the processes of the request that only wait are of no interest.
+                process = rand(random, filter(process -> parent == 0 || process.parent == parent || contains(process.command, "run-tests"), made))
+                ccall(:kill, Cint, (Cint, Cint), process.id, 9) == 0 || continue
+                killed = contains(process.command, "run-tests") ? :killed_runs : process.parent == parent ? :killed_makers : :killed_others
             end
             pause_look()
         end
@@ -137,7 +145,7 @@ end
 
 "Send random commands to the three servers, and compare their answers and their stores after each command."
 function compare_late_code(random, command_count)
-    counts = Dict(name => 0 for name in (:different, :refused, :merges, :builds, :uncalled, :killed, :killed_runs, :planted, :kept_tests))
+    counts = Dict(name => 0 for name in (:different, :refused, :merges, :builds, :uncalled, :killed_runs, :killed_makers, :killed_others, :planted, :kept_tests))
     settings = rand(random, ("", "copy limit=0"))
     options = (; seed = rand(random, 1:1_000_000), settings)
     mktempdir() do folder
@@ -177,9 +185,14 @@ function compare_late_code(random, command_count)
                     isempty(tests) && continue
                     send("set", branch; input = "function start_test()::Int\n    $(rand(random, tests))\n    return 0\nend\n")
                     # Each store has all code of the function then, and the bytes of the file do not depend on the way to it.
-                    files = map(place -> (send_command(place, "build", branch, "start_test()", joinpath(folder, "executable")); read(joinpath(folder, "executable"))), places)
+                    files = map(places) do place
+                        path = joinpath(folder, "executable")
+                        rm(path; force = true)
+                        answer = send_command(place, "build", branch, "start_test()", path)
+                        return isfile(path) ? read(path) : answer
+                    end
                     counts[:different] += !compare_results("in the bytes of an executable", length(unique(files)), 1)
-                    counts[:builds] += 1
+                    counts[:builds] += first(files) isa Vector{UInt8}
                 elseif choice < 0.4
                     send("test", branch, "--again")
                 elseif choice < 0.5
@@ -211,8 +224,7 @@ function compare_late_code(random, command_count)
                             is_equal, killed = check_killed_edit(random, places[2] * "-killed-$index", branch, input, options, edit_time,
                                                                  remove_compiled ∘ send)
                             counts[:different] += !is_equal
-                            counts[:killed] += killed != :none
-                            counts[:killed_runs] += killed == :run
+                            killed === nothing || (counts[killed] += 1)
                         end
                     end
                 end

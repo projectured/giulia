@@ -61,7 +61,6 @@ typedef struct { int64_t slot, has_outside_effect; } RequestedTest;
 static Program program;
 static struct {
     Exchange *exchange;                 // NULL without late code
-    const char *start;                  // the address that stands for the first late function
     int64_t taken_count;                // how many of the late functions that are ready the table has
 } late;
 static int answer_file;                 // the number of the file of the answers; a copy closes it
@@ -81,15 +80,15 @@ static const char *find_late_function(int64_t index) {
 static void prepare_late_code(int exchange_file, int late_file) {
     late.exchange = open_exchange(exchange_file);
     int64_t count = count_late_functions(late.exchange);
-    late.start = make_room_for_late_code(&program, count, late_file);
+    char *entries = make_room_for_late_code(&program, compute_late_entry_size(count), late_file);
+    make_late_entries(entries, count, find_late_function);
     close(exchange_file);
     close(late_file);
     for (int64_t index = 0; index < count; index++) {
         int64_t slot = get_late_slot(late.exchange, index);
         if (slot < 1 || slot > program.slot_count) fail("a slot is outside the table");
-        program.table[slot] = (char *)late.start + index;
+        program.table[slot] = (char *)get_late_entry(entries, index);
     }
-    catch_late_calls(late.start, count, find_late_function);
 }
 
 // Puts the late functions that are ready into the table, so that the next test does not ask for them.

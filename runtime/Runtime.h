@@ -958,7 +958,7 @@ void read_names(Program *program, int file);
 bool is_program_code(const Program *program, const char *address);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
-const char *make_room_for_late_code(Program *program, int64_t count, int late_file);
+char *make_room_for_late_code(Program *program, size_t size, int late_file);
 const char *get_late_code(const Program *program, int64_t place);
 
 // The memory that the processes of the tests share with the compile processes of the server, which make the code of a function at its first call (`LateCode.c`).
@@ -969,7 +969,9 @@ int64_t get_late_slot(const Exchange *exchange, int64_t index);
 int64_t wait_for_late_code(Exchange *exchange, int64_t index);
 int64_t get_ready_function(Exchange *exchange, int64_t number);
 int64_t get_late_place(const Exchange *exchange, int64_t index);
-void catch_late_calls(const char *start, int64_t count, const char *(*find)(int64_t index));
+size_t compute_late_entry_size(int64_t count);
+const char *get_late_entry(const char *entries, int64_t index);
+void make_late_entries(char *entries, int64_t count, const char *(*find)(int64_t index));
 
 void prepare_calls(size_t memory_size);
 // Lets each run of the process make types (`MadeType.h`), and says whether a run made one.
