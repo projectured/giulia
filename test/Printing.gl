@@ -33,6 +33,24 @@ function print_text(text::String)::String
     return print_definitions(read_text(text))
 end
 
+# The text with `new` in the place of each `old`, as `replace` of Julia gives it.
+function replace_text(text::String, old::String, new::String)::String
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(text)
+        if has_text_at(text, index, old)
+            for place in 1:ncodeunits(new)
+                push!(bytes, codeunit(new, place))
+            end
+            index = index + ncodeunits(old)
+        else
+            push!(bytes, codeunit(text, index))
+            index = index + 1
+        end
+    end
+    return make_text(bytes)
+end
+
 # The first case whose print in a function is not the expected one, with this print, or "".
 function find_wrong_expression(cases::Vector{PrintedText})::String
     start = "function f()\n    return "
