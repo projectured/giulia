@@ -6937,6 +6937,8 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 - **The time stays the same.** On 2 cores and two runs each, `ServerTest` took 16.0 and 16.2 s with its files in the memory, and 16.1 s two times with its files on the disk. A round of the comparison `servers` took 17.9 to 18.2 s in both places. These runs do
   not show the time beside heavy work on the disk.
 - **A stopped parent:** the name of a folder has the number and the start time of the process that must remove it. The next run removes each folder whose process does not run any more. The number alone is not enough, because the system gives it to another process later.
+- **A sandbox or a container** can have a namespace of processes of its own, and then sees no process of the others. So the name also has the number of the namespace, and a run removes only folders of its own. Without this number, a process in a sandbox removed the folder of a process that ran.
+  **Cost:** the folder of a run that a signal ended together with its sandbox stays in `/var/tmp`, until the system deletes old files there.
 - **A text for a person stays in `/tmp`,** because the parent writes it. So the comparison `prints` prints a program with a difference, and writes no file for it.
 - **Rejected: the tool that limits a job gives the folder.** It would help only the runs that use such a tool, and it would also delete the texts for a person.
 - **Rejected: a removal by the process itself, at a softer signal.** A process that does not answer or has no memory can not do it.

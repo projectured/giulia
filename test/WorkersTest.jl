@@ -164,9 +164,10 @@ read_group(path) = parse(Int, read(path * ".group", String))
         folder = readline(process)
         write(joinpath(folder, "file"), "x")
         # The process runs, so its folder stays. A folder with the number of a process that runs and another start time belongs to a process that ended.
-        old_folder = mktempdir(PLACE_OF_FOLDERS; prefix = "giulia-$(getpid())-1-")
+        # Nobody can say this of a folder of another namespace.
+        old_folder, other_folder = [mktempdir(PLACE_OF_FOLDERS; prefix = "giulia-$namespace-$(getpid())-1-") for namespace in (get_process_namespace(), 1)]
         remove_left_folders()
-        @test isfile(joinpath(folder, "file")) && !ispath(old_folder)
+        @test isfile(joinpath(folder, "file")) && !ispath(old_folder) && isdir(other_folder) && remove_folder(other_folder)
         kill(process, Base.SIGKILL)
         wait(process)
         own_folder = make_process_folder()

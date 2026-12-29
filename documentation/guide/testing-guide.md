@@ -54,9 +54,9 @@ full, the system ends a process. Such a file runs again when there is room, at m
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
-Each process also has a folder of its own for temporary files, `/var/tmp/giulia-<number>-<start>-…`, with the number and the start time of the command as the system gives them. The process gets it as `TMPDIR`, so
+Each process also has a folder of its own for temporary files, `/var/tmp/giulia-<namespace>-<number>-<start>-…`, with the namespace, the number and the start time of the command as the system gives them. The process gets it as `TMPDIR`, so
 `mktempdir()` and `tempname()` of a test make their files there. The command removes the folder after the end of the process, also when it stopped the process. When a signal ended the command itself, the next run of any
-test or comparison removes the folder. So only two things of the tests and the comparisons can stay in `/tmp`: the texts that a run writes for a person, whose paths it prints, and the folder with the sockets of `InstanceRequest.jl`, when a signal ended
+test or comparison removes the folder. A run in a sandbox or a container with processes of its own removes only the folders of its own namespace, because it does not see whether the others are in use. So only two things of the tests and the comparisons can stay in `/tmp`: the texts that a run writes for a person, whose paths it prints, and the folder with the sockets of `InstanceRequest.jl`, when a signal ended
 its process ([decision 313](../design/architecture-decisions.md#313-a-test-process-gets-a-folder-on-the-disk-and-its-parent-removes-it)).
 
 The runner switches off the report that the system writes of a crash. On GitHub, a program reads all the memory of the process for it, and the end of the process waits.
