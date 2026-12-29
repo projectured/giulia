@@ -5970,7 +5970,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 **Built** ([Code.gl](../../server/Code.gl)) by step 4 of [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the shared list with the longest text first on 2026-12-26.
 
 - **Why:** before, each process had a fixed share of the functions, such as each eighth one. The time of a function in LLVM differs from 0.7 ms to 2.3 s, so with 8 processes the first one ended after 6.2 s and the last one after 9.9 s.
-- **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. The system moves the place in one step, so no two copies get the same function.
+- **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. No two copies get the same function, because the system moves the place in one step.
+- **The system does this only for a file that a process opened by a path.** Such a file has a lock for its place, and a file of `memfd_create` has none: in a test on Linux 7.0, 8 processes took up to 68,186 of 400,000 places two times. So `make_shared_file` in [System.gl](../../server/System.gl) opens the file in memory again, by its path in `/proc/self/fd`. Then no place was taken two times. Without `/proc`, the request ends with an error that names the path.
 - **The result does not depend on the copies.** The blocks go into the code file in the order of the request. When some functions have a fault, the answer names the first one in this order, and how many more there are. So one processor and many give the same bytes.
 - **A copy that ends early loses at most one function.** The others take the rest of the list. A new copy starts only when functions are left.
 - **What it gives,** measured on 2026-12-26 with the first `set` of the program for one key press: 5,527 definitions, 21,207 functions for LLVM, 131 tests. One run each, with a limit of 7 GB for 8 processors
@@ -5990,7 +5991,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **The bytes are equal.** The code file is the same with 1, 4, 8 and 16 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
 - **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
 - **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
-- **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).
+- **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl), and
+  "processes that move the place of a shared file never get the same place" in [LanguageTest.jl](../../test/LanguageTest.jl).
 
 ## 259. The fields with a fixed size stand first in a struct that can change
 
