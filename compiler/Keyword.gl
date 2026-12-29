@@ -293,7 +293,7 @@ function compute_default_result_type(program::Program, slot::Int)
     end
     method = find_keyword_method(program, get_positional_slot(names, slot))
     tree = ask_tree(program, method)
-    put_exact_types!(names, slot, tree)
+    put_exact_types!(program, slot, tree)
     message = find_keyword_error(program, slot, tree)
     if message != "" && !has_keywords(tree)
         return make_call_error([message])

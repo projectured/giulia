@@ -171,6 +171,9 @@ function get_printed_name(names::TextTable, name::Int, values::Vector{String})::
         return get_printed_named_tuple_type(names, name, values)
     elseif is_tuple_type(names, name)
         return get_printed_tuple_type(names, name, values)
+    elseif is_open_tuple_type(names, name) && name != NAME_TUPLE && has_only_counted_part(names, name)
+        counted = read_tuple_parts(names, name)
+        return combine_texts(["NTuple{", get_printed_name(names, counted.count, values), ",", get_printed_name(names, counted.repeated, values), "}"])
     elseif has_braces(names, name)
         parts = String[]
         for part in get_written_arguments(names, name)
@@ -186,6 +189,12 @@ function get_printed_name(names::TextTable, name::Int, values::Vector{String})::
         return values[get_mark_number(text)]
     end
     return text
+end
+
+# Whether a tuple type has only a part that repeats as often as a type parameter says, as `NTuple{N,T}`.
+function has_only_counted_part(names::TextTable, type::Int)
+    parts = read_tuple_parts(names, type)
+    return parts.count != 0 && length(parts.types) == 0
 end
 
 # A tuple type as the text has it. More than three parts of one type are one type and their count, as Julia prints them.

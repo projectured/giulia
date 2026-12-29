@@ -30,7 +30,7 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
     for part in node.children
         value = get_argument(part)
         type = get_checked_type(checker, value, find_value_type!(checker, value))
-        parts = TupleParts([type], 0)
+        parts = TupleParts([type], 0, 0)
         if type != 0 && gives_elements(part)
             if !holds_tuples(names, type) && !is_pair_type(checker.program, type) && find_open_element_type(checker.program, type) == 0
                 place = "`...`"
@@ -194,15 +194,15 @@ end
 function read_list_parts(program::Program, type::Int)
     names = program.names
     if type != 0 && (is_tuple_type(names, type) || is_pair_type(program, type))
-        return TupleParts(list_known_parts(names, type), 0)
+        return TupleParts(list_known_parts(names, type), 0, 0)
     elseif type != 0 && is_open_tuple_type(names, type)
         return read_tuple_parts(names, type)
     elseif type != 0 && is_vector_type(names, type)
-        return TupleParts(Int[], get_element_type(names, type))
+        return TupleParts(Int[], get_element_type(names, type), 0)
     elseif type == NAME_STRING
-        return TupleParts(Int[], NAME_CHAR)
+        return TupleParts(Int[], NAME_CHAR, 0)
     end
-    return TupleParts(Int[], NAME_ANY)
+    return TupleParts(Int[], NAME_ANY, 0)
 end
 
 # The layout of a tuple type from those of its parts.

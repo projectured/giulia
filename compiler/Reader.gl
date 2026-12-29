@@ -23,7 +23,7 @@ mutable struct Reading
     error_messages::Vector{String}
     printed::Vector{Int}                     # the definitions whose text is their print: a struct with methods inside it, and these methods
     type_parameters::Vector{Int}             # those that the types see at a place of the text
-    value_parameters::Vector{Int}            # those of them that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`
+    value_parameters::Vector{Int}            # those of them that stand for a value, such as `K` of `f(::Val{K}) where {K}` and `N` of `f(::NTuple{N,Int}) where {N}`
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, where the rules for the paths do not hold (`Macro.gl`)
     holds_definitions::Bool                  # whether such code can define things: in a `quote`, and in a macro call between the definitions
 end
@@ -478,10 +478,11 @@ function check_definition_in_scope!(reading::Reading, node::Node)
     outer_values = reading.value_parameters
     reading.type_parameters = Int[]
     reading.value_parameters = Int[]
+    remove_count_parameters!(reading.names, node)
     if node.kind == NODE_FUNCTION
         collect_val_names!(reading.value_parameters, node.children[1])
     end
-    remove_count_parameters!(reading.names, node)
+    collect_count_names!(reading.value_parameters, reading.names, node)
     check_type_parameters!(reading, node)
     check_definition_parts!(reading, node)
     reading.type_parameters = outer
@@ -1354,10 +1355,10 @@ function get_form_message(reading::Reading, node::Node, message::String)
     return message
 end
 
-const COUNT_FORM = "write the number of the parts as a number from 0 to 100, as in `NTuple{4,Int}`, or write `Tuple{Vararg{Int}}` for each number of parts"
+const COUNT_FORM = "write the number of the parts as a number from 0 to 100, as in `NTuple{4,Int}`, or as a type parameter, or write `Tuple{Vararg{Int}}` for each number of parts"
 const REPEATED_PART_FORM = "a part that repeats is the last one in the braces of a `Tuple`, as in `Tuple{String,Vararg{Int}}`; write an argument as `cells::Int...`"
 
-# The name of a tuple type: `Tuple{Int,String}`, and `NTuple{4,Int}`, which is `Tuple{Int,Int,Int,Int}`.
+# The name of a tuple type: `Tuple{Int,String}`, and `NTuple{4,Int}`, which is `Tuple{Int,Int,Int,Int}`. `NTuple{N,Int}` with a type parameter is `Tuple{Vararg{Int,N}}`.
 function read_tuple_type!(reading::Reading, node::Node)
     parts = Int[]
     if node.name == NAME_TUPLE
@@ -1401,7 +1402,8 @@ function add_repeated_part!(reading::Reading, parts::Vector{Int}, node::Node)
 end
 
 function add_equal_parts!(reading::Reading, parts::Vector{Int}, type::Node, count::Node)
-    if count.kind != NODE_INTEGER || count.name < 0 || count.name > 100
+    is_open = is_parameter_node(reading, count)
+    if !is_open && (count.kind != NODE_INTEGER || count.name < 0 || count.name > COUNTED_PART_LIMIT)
         add_code_error!(reading, count, COUNT_FORM)
         return
     elseif is_repeated_form(reading.names, type)
@@ -1409,6 +1411,10 @@ function add_equal_parts!(reading::Reading, parts::Vector{Int}, type::Node, coun
         return
     end
     check_type!(reading, type)
+    if is_open
+        push!(parts, make_counted_part(reading.names, type.name, count.name))
+        return
+    end
     for index in 1:count.name
         push!(parts, type.name)
     end
@@ -1566,7 +1572,7 @@ function check_method_braces!(reading::Reading, method::Node, braces::Node)
     end
     check_whole_type!(reading, braces)
     for part in braces.children
-        type = read_type_part!(reading, part, false)
+        type = read_type_part!(reading, part, method.name)
         if type != 0
             part.name = type
             part.kind = NODE_NAME

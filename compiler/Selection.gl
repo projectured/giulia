@@ -584,7 +584,7 @@ function make_default_tree(program::Program, slot::Int)
     if length(get_type_parameters(tree)) != count_exact_types(names, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
-    put_exact_types!(names, slot, tree)
+    put_exact_types!(program, slot, tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
     count = length(get_slot_types(names, call))

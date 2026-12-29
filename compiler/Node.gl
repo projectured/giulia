@@ -402,6 +402,19 @@ function is_named_call(node::Node)
     return node.name != 0 && (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL)
 end
 
+# Whether the child of a node at a place is a type, and no value: `T` in `x::T`, `T[]`, `new{T}` and `(a::T) -> a`. A type that is an argument of a call, such as `T` in `x isa T`, is a value.
+function holds_type(node::Node, place::Int)
+    kind = node.kind
+    if kind == NODE_TYPED_NAME || kind == NODE_EMPTY_ARRAY || kind == NODE_LIST_RULE || kind == NODE_INDEX
+        return place == 1
+    elseif kind == NODE_TYPED_VALUE || kind == NODE_FUNCTION || kind == NODE_CLOSURE
+        return place == 2
+    elseif kind == NODE_ASSIGNMENT
+        return place == 3
+    end
+    return kind == NODE_PARAMETERS || kind == NODE_BRACES
+end
+
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name

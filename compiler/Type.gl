@@ -875,6 +875,8 @@ function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})
         return make_tuple_type(names, arguments)
     elseif family == NAME_ABSTRACT_ARRAY && length(arguments) == 2 && (get_text(names, arguments[2]) == "1" || get_text(names, arguments[2]) == "2")
         return make_braces_type(names, NAME_ABSTRACT_ARRAY + get_byte(get_text(names, arguments[2]), 1) - 48, [arguments[1]])
+    elseif length(arguments) == 2 && get_text(names, family) == REPEATED_PART_NAME
+        return make_counted_part(names, arguments[1], arguments[2])
     end
     count = length(arguments)
     while count > 0 && get_text(names, arguments[count]) == "<:Any"

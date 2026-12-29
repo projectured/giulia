@@ -27,7 +27,7 @@ function check_general_method(program::Program, slot::Int, tree::Node)
             end
         end
     end
-    put_unknown_types!(names, tree)
+    put_unknown_types!(program, tree)
     checker = check_tree(program, slot, tree, false, true)
     for index in 1:length(lost_nodes)
         add_check_error!(checker, lost_nodes[index], lost_messages[index])
@@ -102,6 +102,28 @@ function describe_lost_parameter(names::TextTable, tree::Node, parameter::Int)
         end
     end
     return combine_texts(["a call can leave ", name, " without a type, and this place uses it"])
+end
+
+# The first type parameter of a struct that a call of its default constructor leaves without a type, as `Holder(nothing)` leaves `T` of a field `value::Union{Nothing,T}`, or 0.
+# Julia throws an `UndefVarError` for each such call.
+function find_lost_name(program::Program, constructor::Int, struct_name::Int)
+    if !is_exact_slot(program.names, constructor)
+        return 0
+    end
+    types = get_exact_types(program.names, constructor)
+    parameters = list_type_parameters(program, struct_name)
+    for index in 1:length(types)
+        if types[index] == 0
+            return parameters[index].name
+        end
+    end
+    return 0
+end
+
+function describe_lost_name(names::TextTable, struct_name::Int, parameter::Int)
+    name = get_text(names, struct_name)
+    lost = get_text(names, parameter)
+    return combine_texts(["the values give ", lost, " of ", name, " no type, so write the type in braces behind ", name])
 end
 
 # The answer about an exact code whose method is not valid, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.
@@ -283,8 +305,9 @@ function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool
             end
         end
         return !is_in_braces
-    elseif is_repeated_part(names, type) && !is_in_braces
-        return false
+    elseif is_repeated_part(names, type) && (!is_in_braces || get_part_count(names, type) != 0)
+        # `NTuple{N,T}` always gives `N` a number, and with the number 0 it gives `T` no type.
+        return get_part_count(names, type) == name
     end
     for part in get_type_arguments(names, type)
         if always_names(names, part, name, is_in_braces || !grows_with_parts(names, type) && !is_limit(names, part))
