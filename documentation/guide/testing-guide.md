@@ -397,7 +397,8 @@ Some kinds of tests are special:
   writes the code of the store of this clone, and no test starts a clone from the written seed. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error. A first start that a signal ends leaves no part of the branch `server` ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
   [CloneErrorTest.jl](../../test/CloneErrorTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
-  and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
+  and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. [KeptBuildTest.jl](../../test/KeptBuildTest.jl) shows which parts
+  of the last build the next one takes, and after which edits it makes them again. A machine where
   `bwrap` can not make a container skips this test. It also runs a small round of the comparisons `executables` and `builds`. With the variable
   `GIULIA_EXECUTABLES`, the comparison `executables` writes each file, with the code for each x86-64 processor, and each call into a folder, and
   [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.

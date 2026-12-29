@@ -1,0 +1,151 @@
+# The parts of the last build that the next one takes: the list of the functions, their names and the texts of their conditions. The random comparisons `builds` and `build-texts` of
+# `ExecutableComparison.jl` compare the files of such builds with those of complete builds.
+
+load_helpers("NewServerUse")
+
+@testset "the kept parts of a build" begin
+    @testset "a build takes the names and the texts of the last build" begin
+        program = """
+            struct Mark
+                number::Int
+            end
+            function make_mark(number::Int)
+                requires(number < 1000)
+                return Mark(number)
+            end
+            function get_half(number::Int)
+                requires(number < 2000)
+                return div(number, 2)
+            end
+            function count_marks(arguments::Vector{String})::Int
+                return get_half(make_mark(length(arguments)).number)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                path = joinpath(folder, "marks")
+                build(branch = "main") = first(send("build", branch, "count_marks(Vector{String})", path)) == 0
+                count_builds() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept_builds")))
+                # The next build shows which texts it takes: the kept ones have other numbers of the same length.
+                mark_texts() = run_store_query(folder, "UPDATE kept_builds SET conditions = CAST(replace(replace(CAST(conditions AS TEXT), '< 1000', '< 1111'), '< 2000', '< 2222') AS BLOB)")
+                find_limits() = [limit for limit in ("1000", "1111", "2000", "2222") if findfirst(codeunits("number < $limit"), read(path)) !== nothing]
+                set(text) = @test first(send("set", "main"; input = text)) == 0
+                set(program)
+                @test build() && find_limits() == ["1000", "2000"] && count_builds() == 1
+                mark_texts()
+                set("function get_half(number::Int)\n    requires(number < 2000)\n    return div(number, 2) + 1\nend")
+                @test build() && find_limits() == ["1111", "2000"] && count_builds() == 1
+                # A build after a new definition in a new group, and one of another branch, take the texts too.
+                mark_texts()
+                set("# group other.gl\nfunction get_third(number::Int)\n    return div(number, 3)\nend")
+                @test build() && find_limits() == ["1111", "2222"]
+                @test first(send("branch", "other", "main")) == 0 && build("other") && find_limits() == ["1111", "2222"] && count_builds() == 2
+                # A new name, another content of a struct and `collect` make all texts again.
+                @test first(send("rename", "main", "get_half", "compute_half")) == 0 && build() && find_limits() == ["1000", "2000"]
+                mark_texts()
+                set("struct Mark\n    number::Int\n    other::Int\nend\nfunction Mark(number::Int)\n    return Mark(number, 1)\nend")
+                @test build() && find_limits() == ["1000", "2000"]
+                mark_texts()
+                @test build() && find_limits() == ["1111", "2222"]
+                @test first(send("collect")) == 0 && count_builds() == 0 && build() && find_limits() == ["1000", "2000"]
+                # Another definition gets the name of `compute_half`, so its texts have a number, and they lose it when the other one goes away. The last method is not the function.
+                has_name(name) = findfirst(codeunits("of `$name(Int)`"), read(path)) !== nothing
+                @test has_name("compute_half")
+                code, answer = send("rename", "main", "get_third", "compute_half")
+                @test code == 0 && build() && !has_name("compute_half")
+                other = match(r"\"slot\": \"(compute_half[₀-₉]+)", answer)[1]
+                @test first(send("delete", "main", "$other(Int)")) == 0 && build() && !has_name("compute_half")
+                @test first(send("delete", "main", other)) == 0 && build() && has_name("compute_half")
+                # A merge brings a second definition of a name too.
+                quarter(limit) = "function get_quarter(number::Int)\n    requires(number < $limit)\n    return div(number, 4)\nend\n"
+                @test first(send("set", "other"; input = quarter(4000))) == 0
+                set(quarter(3000) * "function count_marks(arguments::Vector{String})::Int\n    return get_quarter(length(arguments))\nend\n")
+                @test build() && has_name("get_quarter")
+                @test first(send("merge", "other", "main")) == 0 && build() && !has_name("get_quarter")
+            end
+        end
+    end
+
+    @testset "a build keeps the list of the functions when an edit changes only bodies or adds functions" begin
+        # The compiler copies a short function into its callers, so each function has a loop.
+        write_function(head, value) = """
+            function $head
+                total = 0
+                count = 0
+                while count < 9
+                    total = total + rem(count * 3, 7) + rem(count * 5, 11) + rem(count * 7, 13)
+                    count = count + 1
+                end
+                return total + $value
+            end
+            """
+        write_start(value) = write_function("start_areas(arguments::Vector{String})::Int", value)
+        areas = write_function("area(shape::Circle)::Int", "shape.size") * write_function("area(shape::Square)::Int", "shape.side")
+        program = """
+            abstract type Shape end
+            struct Circle <: Shape
+                size::Int
+            end
+            struct Square <: Shape
+                side::Int
+            end
+            function make_shape(size::Int)::Shape
+                return Circle(size)
+            end
+            """ * areas * write_function("get_double(number::Int)", "number") * write_function("get_later(number::Int)", "get_double(number)") * write_function("get_other(number::Int)", "number")
+        size = "length(arguments)"
+        all_calls = "area(make_shape($size)) + get_double($size) + get_later($size)"
+        # An edit, whether the build after it keeps the list, and how many functions more the file has.
+        edits = [
+            "another number in a body" => (write_start("$all_calls + 7"), true, 0),
+            "a call less of a function that another one brought" => (write_function("get_later(number::Int)", "number"), true, 0),
+            "a new function that calls another one" => (write_function("get_third(number::Int)", "get_last(number)") * write_function("get_last(number::Int)", "get_other(number)") *
+                                                        write_start("$all_calls + get_third($size)"), true, 3),
+            "one more call of a function of the list" => (write_start("$all_calls + get_third($size) + get_other($size)"), true, 0),
+            "no call of a function that this code brought" => (write_start("$all_calls + get_other($size)"), false, -2),
+            "a value of another type" => ("function make_shape(size::Int)::Shape\n    if size > 3\n        return Circle(size)\n    end\n    return Square(size)\nend\n", false, nothing),
+            "a new open call" => (replace(areas, "area(" => "count_sides(") * write_start("$all_calls + get_other($size) + count_sides(make_shape($size))"), false, nothing),
+            "a new method of an old function" => (write_function("get_other(text::String)", "1"), false, 0),
+            "a new struct" => ("struct Line <: Shape\n    count::Int\nend\n", false, 0),
+            "another field" => ("struct Line <: Shape\n    count::Int\n    other::Int\nend\n", false, 0)]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                path = joinpath(folder, "areas")
+                build() = ((code, answer) = send("build", "main", "start_areas(Vector{String})", path); @test code == 0; (; bytes = read(path), count = parse(Int, match(r"\"functions\": (\d+)", answer)[1])))
+                # The first number of the list says how many slots the table has. The kept build has another number here, so the next file shows whether the list comes from it.
+                get_count_place(bytes) = only(reinterpret(Int, bytes[end-15:end-8])) + 1
+                read_table_count(bytes) = only(reinterpret(Int, bytes[get_count_place(bytes):get_count_place(bytes)+7]))
+                remove_table_count(bytes) = (place = get_count_place(bytes); [bytes[1:place-1]; bytes[place+8:end]])
+                mark_build() = run_store_query(folder, "UPDATE kept_builds SET table_count = table_count + 1000000")
+                function check_edit(is_kept)
+                    kept = build()
+                    @test (read_table_count(kept.bytes) > 1000000) == is_kept
+                    run_store_query(folder, "DELETE FROM kept_builds")
+                    new = build()
+                    @test read_table_count(new.bytes) < 1000000 && remove_table_count(kept.bytes) == remove_table_count(new.bytes) && kept.count == new.count
+                    mark_build()
+                    return new.count
+                end
+                @test first(send("set", "main"; input = program * write_start(all_calls))) == 0
+                count = check_edit(false)
+                @testset "$name" for (name, (text, is_kept, added)) in edits
+                    @test first(send("set", "main"; input = text)) == 0
+                    new_count = check_edit(is_kept)
+                    @test added === nothing || new_count == count + added
+                    count = new_count
+                end
+                # Without an edit, on another branch, after a new name, after a delete, and for another server.
+                check_edit(true)
+                @test first(send("branch", "other", "main")) == 0
+                @test read_table_count((send("build", "other", "start_areas(Vector{String})", path); read(path))) > 1000000
+                run_store_query(folder, "DELETE FROM kept_builds WHERE branch != (SELECT number FROM branches WHERE name = 'main')")
+                @test first(send("rename", "main", "get_later", "get_next")) == 0
+                check_edit(false)
+                @test first(send("delete", "main", "get_third")) == 0
+                check_edit(false)
+                run_store_query(folder, "UPDATE kept_builds SET server = server + 1")
+                check_edit(false)
+            end
+        end
+    end
+end
