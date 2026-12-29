@@ -1,4 +1,4 @@
-# The code of a text with the parser of Julia, in the forms of `parse_code` of `parser/Code.gl`. A `Code` is an `Expr` here.
+# The code of a text with the parser of Julia, in the forms of `parse_code` and of `parse_written_code`. A `Code` is an `Expr` here.
 
 load_helpers("JuliaReader")
 
@@ -122,6 +122,14 @@ function change_head(head)
     return Meta.isexpr(head, :curly) ? Expr(:curly, map(change_parameter, head.args)...) : change_code(head)
 end
 
+"A tree without the numbers of the lines, with a `:quote` for each symbol, and with a symbol as the name of a macro."
+drop_lines(value) = value
+drop_lines(value::QuoteNode) = Expr(:quote, drop_lines(value.value))
+drop_lines(value::GlobalRef) = value.name
+drop_lines(value::Expr) = Expr(value.head, map(drop_lines, filter(!is_line, value.args))...)
+
+has_syntax_error(value) = Meta.isexpr(value, (:error, :incomplete)) || value isa Expr && any(has_syntax_error, value.args)
+
 "Whether two trees are equal, also in the type of each number."
 is_same_code(code, other) = typeof(code) == typeof(other) && isequal(code, other)
 is_same_code(code::Expr, other::Expr) = code.head === other.head && length(code.args) == length(other.args) && all(splat(is_same_code), zip(code.args, other.args))
@@ -130,13 +138,13 @@ is_same_code(code::Expr, other::Expr) = code.head === other.head && length(code.
 make_expression(value) = nameof(typeof(value)) === :Code ? Expr(value.head, map(make_expression, value.args)...) : value
 
 """
-Compare `parse_code` with the parser of Julia for some texts, and print each difference. A text without a code of `read_code_in_julia` must be an error of `parse_code` too. `rejected` counts the texts
+Compare `parse_code` with the parser of Julia for some texts, and print each difference. A text without a code of `read_code` must be an error of `parse_code` too. `rejected` counts the texts
 that only Julia reads.
 """
-function compare_codes(parse_code, texts)
+function compare_codes(parse_code, texts, read_code = read_code_in_julia)
     same = rejected = wrong = different = 0
     for text in texts
-        expected = read_code_in_julia(text)
+        expected = read_code(text)
         code = try
             Some(make_expression(parse_code(text)))
         catch exception

@@ -1,4 +1,4 @@
-# Tests of `parse_code`, the parser as a function for a program. `ParseCodeTest.jl` compares its trees with those of the parser of Julia.
+# Tests of `parse_code` and `parse_written_code`, the parser as functions for a program. `ParseCodeTest.jl` compares their trees with those of the parser of Julia.
 
 function is_code(text::String, code::String)
     return repr(parse_code(text)) == code
@@ -103,4 +103,46 @@ end
 
 function test_wrong_text_has_the_message_of_the_compiler()
     return is_wrong_code("try\n    a()\nend", 3, "a `try` needs a `catch` or a `finally`") && is_wrong_code("struct Point\n    x::Int\n    x::Int\nend", 3, "there are two fields with the name x")
+end
+
+function is_written_code(text::String, parts::String)
+    return repr(parse_written_code(text)) == combine_texts(["Code(:toplevel, Any[", parts, "])"])
+end
+
+function test_written_code_of_a_short_form()
+    return is_written_code("total += 1", "Code(:+=, Any[:total, 1])") && is_written_code("a < b ≤ c", "Code(:comparison, Any[:a, :<, :b, :≤, :c])") &&
+           is_written_code("f(x) = x", "Code(:(=), Any[Code(:call, Any[:f, :x]), Code(:block, Any[:x])])") && is_written_code("a + b + c", "Code(:call, Any[:+, :a, :b, :c])")
+end
+
+function test_written_code_of_a_closure()
+    return is_written_code("x -> x", "Code(:->, Any[:x, Code(:block, Any[:x])])") && is_written_code("(x,) -> x", "Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[:x])])") &&
+           is_written_code("map(v) do x\n    x\nend", "Code(:do, Any[Code(:call, Any[:map, :v]), Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[:x])])])")
+end
+
+function test_written_code_of_an_else_if()
+    return is_written_code("if a\n    b\nelseif c\n    d\nend", "Code(:if, Any[:a, Code(:block, Any[:b]), Code(:elseif, Any[Code(:block, Any[:c]), Code(:block, Any[:d])])])")
+end
+
+function test_written_code_of_a_mark_and_a_text_above()
+    return is_written_code("\"The size.\"\n@inline size(x) = 1", combine_texts(["Code(:macrocall, Any[Symbol(\"@doc\"), \"The size.\", Code(:macrocall, Any[Symbol(\"@inline\"), ",
+        "Code(:(=), Any[Code(:call, Any[:size, :x]), Code(:block, Any[1])])])])"]))
+end
+
+function test_written_code_of_lines()
+    return is_written_code("", "") && is_written_code("a; b\nc", "Code(:toplevel, Any[:a, :b]), :c")
+end
+
+function test_written_code_of_a_number_with_another_base()
+    return is_written_code("0x1f", "0x1f")
+end
+
+function test_written_code_of_comments()
+    return is_written_code("# a\nf(x) = x  # b", "Code(:comment, Any[\" a\", :line]), Code(:(=), Any[Code(:call, Any[:f, :x]), Code(:block, Any[:x])]), Code(:comment, Any[\" b\", :behind])") &&
+           is_written_code("if a  # b\n    c(1,  # d\n        2)\nend", "Code(:if, Any[:a, Code(:block, Any[Code(:comment, Any[\" b\", :behind]), Code(:comment, Any[\" d\", :line]), Code(:call, Any[:c, 1, 2])])])") &&
+           is_written_code("  #= a\n     b =#", "Code(:long_comment, Any[\" a\\n   b \", :line])")
+end
+
+function test_written_code_of_a_statement_that_is_not_in_the_language()
+    return is_written_code("using Dates\nlimit = 10", "Code(:error, Any[\"using Dates\", 1, \"`using Dates`: this is not in the language\"]), Code(:(=), Any[:limit, 10])") &&
+           is_written_code("a\nfunction f(x)\n    x = )", ":a, Code(:error, Any[\"function f(x)\\n    x = )\", 3, \"a value is missing before `)`\"])")
 end

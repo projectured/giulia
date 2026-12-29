@@ -1,0 +1,1032 @@
+# `parse_written_code` gives the code of a text as a person wrote it. The parser of the compiler makes one tree of two texts with one meaning, such as `x += 1` and `x = x + 1`. But each node
+# has its first and its last byte in the text, so this file finds the written form there. A mark or a short form that the compiler takes needs its written form here too.
+
+# `reader` has the text and its comments, and `is_taken` says for each comment whether a list of statements has it.
+struct WrittenMaker <: CodeMaker
+    names::TextTable
+    quoted::Vector{Node}
+    reader::NoteReader
+    is_taken::Vector{Bool}
+end
+
+function set_quoted(maker::WrittenMaker, quoted::Vector{Node})
+    return WrittenMaker(maker.names, quoted, maker.reader, maker.is_taken)
+end
+
+# The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements, the definitions and the comments of the text. It is the
+# tree of `Meta.parseall` of Julia with these differences:
+# - It has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the `@doc` of a text above a definition and in the
+#   `@cmd` of a command.
+# - A comment is a part of the list of statements around it: `Code(:comment, Any[" a comment", :line])`, or with `:behind` when code stands before it in its line. `#= … =#` has the head
+#   `:long_comment`. A comment between two parts of a statement stands before this statement.
+# - A statement that is not in the language is `Code(:error, Any[text, line, message])`, with its letters, and with the line of the error in the text.
+# As in Julia, the statements of a line with a `;` are a `:toplevel` of their own. The text can have what the text of `parse_code` can have, and also a text above a definition, a short
+# method with a `where`, and the lines `maintains(…)`, `precompile(…)` and `keeps(…)`.
+function parse_written_code(text::String)::Code
+    reading = make_code_reading(text)
+    lexer = read_tokens(text, reading.names)
+    is_taken = Bool[]
+    for comment in lexer.comments
+        push!(is_taken, false)
+    end
+    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[]), is_taken)
+    places = Int[]
+    trees = read_written_statements!(reading, lexer.tokens, places)
+    codes = make_statement_codes(maker, reading, lexer.tokens, places, trees)
+    return make_code("toplevel", make_line_codes(maker, lexer.tokens, places, codes))
+end
+
+# The trees of the statements of a text. `places` gets two numbers for each one: the place of its first token and the place of the token behind it. A statement that is not in the language is
+# a `NODE_OTHER` with its message.
+function read_written_statements!(reading::Reading, tokens::Vector{Token}, places::Vector{Int})
+    parser = make_parser(reading.text, reading.names, tokens)
+    trees = Node[]
+    while skip_to_definition!(parser)
+        place = parser.place
+        token = get_token(parser)
+        if is_block_end(token)
+            fail!(parser, describe_stray_word(parser, token))
+        else
+            push!(trees, parse_written_statement!(parser))
+            if !parser.has_fault && !is_statement_end(get_token(parser))
+                fail!(parser, NO_LINE_BETWEEN)
+            end
+        end
+        if parser.has_fault
+            add_error!(reading, parser.fault_line, parser.fault_message)
+        else
+            add_tree_errors!(reading, trees[length(trees)])
+        end
+        if length(reading.error_lines) > 0
+            line = reading.error_lines[1]
+            message = get_number!(reading.names, reading.error_messages[1])
+            drop_errors!(reading)
+            parser = make_parser(reading.text, reading.names, tokens)
+            parser.place = place
+            go_behind_statement!(parser)
+            if !is_block_end(token)
+                pop!(trees)
+            end
+            push!(trees, Node(NODE_OTHER, message, Node[], token.first, get_last_byte(parser, parser.place), line, 0, 0, 0))
+        end
+        push!(places, place)
+        push!(places, parser.place)
+    end
+    return trees
+end
+
+function drop_errors!(reading::Reading)
+    while length(reading.error_lines) > 0
+        pop!(reading.error_lines)
+        pop!(reading.error_messages)
+    end
+end
+
+# Go behind a statement that is not in the language, with the text above it. A bracket or a word such as `end` without a start does not end it, and when it has no end, it has the rest of the
+# text.
+function go_behind_statement!(parser::Parser)
+    if is_text_above_statement(parser)
+        take_token!(parser)
+        skip_new_lines!(parser)
+    end
+    go_to_end!(parser, false)
+    while get_token(parser).kind != TOKEN_NEW_LINE && get_token(parser).kind != TOKEN_END_OF_TEXT && !is_sign(get_token(parser), NAME_SEMICOLON)
+        parser.place = parser.place + 1
+        go_to_end!(parser, false)
+    end
+end
+
+# The last byte of the code before a token. The token of a letter that is not in the language can end in the letter.
+function get_last_byte(parser::Parser, place::Int)
+    token = place - 1
+    while parser.tokens[token].kind == TOKEN_NEW_LINE
+        token = token - 1
+    end
+    last = parser.tokens[token].last
+    while peek_byte(parser.text, last + 1) >= 128 && peek_byte(parser.text, last + 1) < 192
+        last = last + 1
+    end
+    return last
+end
+
+# The codes of the statements of a text. The checks change the trees, so they come behind the codes. They can refuse a statement too.
+function make_statement_codes(maker::WrittenMaker, reading::Reading, tokens::Vector{Token}, places::Vector{Int}, trees::Vector{Node})
+    codes = Any[]
+    for tree in trees
+        if tree.kind == NODE_OTHER
+            push!(codes, make_refused_code(maker, tree.first, tree.last, tree.line, get_text(maker.names, tree.name)))
+        else
+            push!(codes, make_code(maker, tree))
+        end
+    end
+    assigned = Bool[]
+    reader = make_statement_reader!(reading, trees, assigned)
+    parser = make_parser(reading.text, reading.names, tokens)
+    for index in 1:length(trees)
+        tree = trees[index]
+        if tree.kind != NODE_OTHER
+            check_text_statement!(reader, tree, assigned)
+            if length(reading.error_lines) > 0
+                first = tokens[places[2 * index - 1]].first
+                codes[index] = make_refused_code(maker, first, get_last_byte(parser, places[2 * index]), reading.error_lines[1], reading.error_messages[1])
+                drop_errors!(reading)
+            end
+        end
+    end
+    return codes
+end
+
+# The code of a statement that is not in the language, with its first and its last byte. Its comments are in its letters.
+function make_refused_code(maker::WrittenMaker, first::Int, last::Int, line::Int, message::String)
+    comments = maker.reader.comments
+    index = find_comment_index(comments, first)
+    while index <= length(comments) && comments[index].first <= last
+        maker.is_taken[index] = true
+        index = index + 1
+    end
+    return make_code("error", Any[get_text_part(maker.reader.text, first, last), line, message])
+end
+
+# A statement of a text, or a definition with the text above it. `f(x) = x` is a method here, and not a local function as in the code for a macro. In a struct, a text can stand above a field
+# only outside of the code for a macro.
+function parse_written_statement!(parser::Parser)::Node
+    place = parser.place
+    if is_text_above_statement(parser)
+        parser.place = place + 1
+        skip_new_lines!(parser)
+    end
+    is_described = parser.place != place
+    is_macro = is_keyword(get_token(parser), NAME_MACRO)
+    is_definition = is_macro || is_definition_start(parser) || is_definition_call_start(parser) || is_short_method_start(parser, parser.place + count_mark_tokens(parser))
+    parser.is_in_code = !is_macro && !is_struct_start(parser)
+    parser.place = place
+    if is_described && !is_definition
+        start = get_token(parser)
+        parse_described!(parser, false)
+        return finish_other(parser, start, DESCRIPTION_FORM)
+    elseif is_described
+        return parse_described!(parser, false)
+    elseif is_macro
+        return parse_macro!(parser)
+    elseif is_definition
+        return parse_definition!(parser)
+    end
+    return parse_statement!(parser)
+end
+
+# Whether the next token is a text that describes the statement behind it. As in Julia, this can be each statement in the same line or in the next one.
+function is_text_above_statement(parser::Parser)
+    if !is_quoted_text(parser, get_token(parser))
+        return false
+    elseif parser.tokens[parser.place + 1].kind == TOKEN_NEW_LINE
+        return !is_statement_end(parser.tokens[parser.place + 2])
+    end
+    return is_description(parser, false)
+end
+
+function is_struct_start(parser::Parser)
+    token = get_token(parser)
+    return is_keyword(token, NAME_STRUCT) || token.kind == TOKEN_NAME && token.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT)
+end
+
+# Whether a definition with the form of a call starts here: `maintains(List, list -> condition)`, `precompile(peek, (Int,))` or `keeps(area, Algorithm)`.
+function is_definition_call_start(parser::Parser)
+    token = get_token(parser)
+    return token.kind == TOKEN_NAME && (token.name == NAME_MAINTAINS || token.name == NAME_PRECOMPILE || token.name == NAME_KEEPS) &&
+           is_sign(parser.tokens[parser.place + 1], NAME_LEFT_PARENTHESIS)
+end
+
+# The codes of the lines of a text, with the comments between them. A line with a `;` is a `:toplevel` with its statements, also when it has none. Such a line has no comment: each one between
+# its first and its last token stands before the line.
+function make_line_codes(maker::WrittenMaker, tokens::Vector{Token}, places::Vector{Int}, codes::Vector{Any})
+    parser = make_parser(get_code_text(maker), maker.names, tokens)
+    lines = Any[]
+    from = 1                                 # the first byte behind the line before
+    index = 1                                # the next statement
+    while skip_to_line!(parser)
+        line = Any[]
+        has_sign = false
+        first = get_token(parser).first
+        while get_token(parser).kind != TOKEN_NEW_LINE && get_token(parser).kind != TOKEN_END_OF_TEXT
+            if index <= length(codes) && parser.place == places[2 * index - 1]
+                parser.place = places[2 * index]
+                push!(line, codes[index])
+                has_sign = has_sign || !is_statement_end(get_token(parser)) || is_block_end(get_token(parser)) && get_token(parser).kind != TOKEN_END_OF_TEXT
+                index = index + 1
+            else
+                has_sign = true
+                parser.place = parser.place + 1
+            end
+        end
+        last = get_last_byte(parser, parser.place)
+        add_comment_codes!(lines, maker, from, first - 1, false)
+        add_comment_codes!(lines, maker, first, last, true)
+        if has_sign
+            push!(lines, make_code("toplevel", line))
+        else
+            join_values(lines, line)
+        end
+        from = last + 1
+    end
+    add_comment_codes!(lines, maker, from, ncodeunits(get_code_text(maker)), false)
+    return lines
+end
+
+# Go to the next line with code. Return whether there is one.
+function skip_to_line!(parser::Parser)
+    while get_token(parser).kind == TOKEN_NEW_LINE
+        parser.place = parser.place + 1
+    end
+    return get_token(parser).kind != TOKEN_END_OF_TEXT
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the comments
+
+# The codes of the statements of a list with an `end`, with the comments of the list. A struct is such a list too, and as in Julia, the text above a field is a part of its own there.
+# When the list has no statement, `place` is in it or at the word before it. The value behind an `->` or an `=` has the form of a list, but no comment stands in it.
+function make_list_codes(maker::WrittenMaker, statements::Vector{Node}, place::Int, is_struct::Bool)
+    text = get_code_text(maker)
+    if length(statements) > 0
+        place = find_statement_start(maker.reader, statements[1])
+    elseif is_word_at(text, place, "begin") || is_word_at(text, place, "quote")
+        place = place + 5
+    end
+    from = find_list_start(maker.reader, place)
+    is_list = from == 1 || !is_byte_in(get_byte(text, from - 1), "=>")
+    codes = Any[]
+    above = 0                                # the last byte of the statement before, when it is a text of a struct
+    for statement in statements
+        part = statement
+        if is_struct && has_description(text, statement)
+            add_comment_codes!(codes, maker, from, statement.first - 1, false)
+            push!(codes, get_description(maker, statement))
+            above = find_quote_end(text, statement.first)
+            from = above + 1
+            part = move_start(statement, find_mark_start(maker.reader, statement))
+        end
+        code = make_code(maker, part)
+        if is_list
+            first = find_statement_start(maker.reader, part)
+            last = find_statement_end(text, part)
+            if above > 0 && is_description_place(text, above + 1, first - 1)
+                description = pop!(codes)
+                add_comment_codes!(codes, maker, from, last, true)
+                push!(codes, description)
+            else
+                add_comment_codes!(codes, maker, from, first - 1, false)
+                add_comment_codes!(codes, maker, first, last, true)
+            end
+            from = last + 1
+        end
+        push!(codes, code)
+        above = 0
+        if is_struct && (part.kind == NODE_TEXT || part.kind == NODE_JOINED_TEXT)
+            above = part.last
+        end
+    end
+    if is_list
+        add_comment_codes!(codes, maker, from, find_list_end(text, from), false)
+    end
+    return codes
+end
+
+# Whether a text describes the statement behind it, when only spaces and comments stand between two places. As in Julia, the statement stands in the same line or in the next one.
+function is_description_place(text::String, first::Int, last::Int)
+    lines = 0
+    place = first
+    while place <= last
+        if get_byte(text, place) == 35
+            place = find_comment_end(text, place)
+        elseif get_byte(text, place) == 10
+            lines = lines + 1
+        end
+        place = place + 1
+    end
+    return lines < 2
+end
+
+# The first place behind the code before a list of statements.
+function find_list_start(reader::NoteReader, first::Int)
+    place = find_code_before(reader, first)
+    while place > 0 && get_byte(reader.text, place) == 59
+        place = find_code_before(reader, place)
+    end
+    return place + 1
+end
+
+# The last place before the code behind a list of statements.
+function find_list_end(text::String, first::Int)
+    place = find_code_after(text, first)
+    while peek_byte(text, place) == 59
+        place = find_code_after(text, place + 1)
+    end
+    return place - 1
+end
+
+# The place of the first `(` around a statement, or of the statement.
+function find_statement_start(reader::NoteReader, statement::Node)
+    first = statement.first
+    place = find_code_before(reader, first)
+    while place > 0 && get_byte(reader.text, place) == 40
+        first = place
+        place = find_code_before(reader, place)
+    end
+    return first
+end
+
+# The place of the last `)` behind a statement, or of its last byte. In a list, each `)` behind a statement belongs to it, also that of a mark such as `@inline(f(x))`.
+function find_statement_end(text::String, statement::Node)
+    last = statement.last
+    place = find_code_after(text, last + 1)
+    while peek_byte(text, place) == 41
+        last = place
+        place = find_code_after(text, last + 1)
+    end
+    return last
+end
+
+# Add the comments between two places that no other list has. `is_inside` is true for those between the parts of a statement.
+function add_comment_codes!(codes::Vector{Any}, maker::WrittenMaker, first::Int, last::Int, is_inside::Bool)
+    comments = maker.reader.comments
+    index = find_comment_index(comments, first)
+    while index <= length(comments) && comments[index].first <= last
+        if !maker.is_taken[index]
+            maker.is_taken[index] = true
+            push!(codes, make_comment_code(maker.reader, comments[index], is_inside))
+        end
+        index = index + 1
+    end
+end
+
+# The number of the first comment that starts at a place or behind it.
+function find_comment_index(comments::Vector{Token}, place::Int)
+    first = 1
+    last = length(comments)
+    while first <= last
+        middle = div(first + last, 2)
+        if comments[middle].first < place
+            first = middle + 1
+        else
+            last = middle - 1
+        end
+    end
+    return first
+end
+
+function make_comment_code(reader::NoteReader, comment::Token, is_inside::Bool)
+    text = reader.text
+    place = "line"
+    code = find_code_before(reader, comment.first)
+    if code > 0 && !is_inside && !has_new_line(text, code + 1, comment.first - 1)
+        place = "behind"
+    end
+    if peek_byte(text, comment.first + 1) == 61 && comment.last > comment.first + 2
+        return make_code("long_comment", Any[get_long_comment_text(text, comment), Symbol(place)])
+    end
+    last = comment.last
+    if get_byte(text, last) == 13
+        last = last - 1
+    end
+    return make_code("comment", Any[get_text_part(text, comment.first + 1, last), Symbol(place)])
+end
+
+# The text between `#=` and `=#`. When the comment is the first thing in its line, each other line loses the spaces that this line has before it.
+function get_long_comment_text(text::String, comment::Token)
+    start = comment.first
+    while start > 1 && is_byte_in(get_byte(text, start - 1), " \t\r")
+        start = start - 1
+    end
+    count = 0
+    if start == 1 || get_byte(text, start - 1) == 10
+        count = comment.first - start
+    end
+    bytes = UInt8[]
+    dropped = count
+    for place in (comment.first + 2):(comment.last - 2)
+        byte = get_byte(text, place)
+        if dropped < count && (byte == 32 || byte == 9)
+            dropped = dropped + 1
+        else
+            append_byte!(bytes, byte)
+            dropped = count
+            if byte == 10
+                dropped = 0
+            end
+        end
+    end
+    return make_text(bytes)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the places in the text
+
+function get_code_text(maker::WrittenMaker)
+    return maker.reader.text
+end
+
+# The first place at a place or after it with a byte that is no space, no `)` and not in a comment. Behind the last byte of a value, it is the place of the sign that follows the value, also
+# when the value stands in parentheses.
+function find_sign_place(text::String, first::Int)
+    place = find_code_after(text, first)
+    while peek_byte(text, place) == 41
+        place = find_code_after(text, place + 1)
+    end
+    return place
+end
+
+# The first place at a place or after it with a byte that is no space and not in a comment.
+function find_code_after(text::String, first::Int)
+    place = first
+    while true
+        byte = peek_byte(text, place)
+        if byte == 35
+            place = find_comment_end(text, place) + 1
+        elseif is_space(byte)
+            place = place + 1
+        else
+            return place
+        end
+    end
+end
+
+# The last byte of the comment that starts at a place.
+function find_comment_end(text::String, first::Int)
+    place = first
+    if peek_byte(text, first + 1) != 61
+        while peek_byte(text, place + 1) != 10 && peek_byte(text, place + 1) != -1
+            place = place + 1
+        end
+        return place
+    end
+    place = first + 2
+    depth = 1
+    while depth > 0
+        if has_text_at(text, place, "#=")
+            depth = depth + 1
+            place = place + 2
+        elseif has_text_at(text, place, "=#")
+            depth = depth - 1
+            place = place + 2
+        else
+            place = place + 1
+        end
+    end
+    return place - 1
+end
+
+# Whether a byte such as that of a `,` follows the value that ends at a place.
+function has_sign_behind(maker::WrittenMaker, last::Int, sign::Int)
+    return peek_byte(get_code_text(maker), find_sign_place(get_code_text(maker), last + 1)) == sign
+end
+
+# The same node with another first place.
+function move_start(node::Node, first::Int)
+    return Node(node.kind, node.name, node.children, first, node.last, node.line, node.number, node.type, node.target)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the texts and the marks
+
+function make_code(maker::WrittenMaker, node::Node)::Any
+    if has_description(get_code_text(maker), node)
+        code = make_code(maker, move_start(node, find_mark_start(maker.reader, node)))
+        return make_code("macrocall", Any[Symbol("@doc"), get_description(maker, node), code])
+    elseif is_marked(maker, node)
+        return make_marked_code(maker, node)
+    end
+    return make_unmarked_code(maker, node)
+end
+
+# The text above a definition or a field.
+function get_description(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    token = Token(TOKEN_TEXT, 0, node.first, find_quote_end(text, node.first), node.line)
+    parser = make_parser(text, maker.names, [token])
+    parser.place = 2
+    return get_text(maker.names, make_text_node(parser, token).name)
+end
+
+# Whether a node starts with a mark. When a child starts at the same place, the mark is that of the child.
+function is_marked(maker::WrittenMaker, node::Node)
+    if can_have_mark(maker.reader, node)
+        return true
+    elseif !is_word_at(get_code_text(maker), node.first, "@nospecialize")
+        return false
+    end
+    for child in node.children
+        if child.first == node.first
+            return false
+        end
+    end
+    return true
+end
+
+# The call of each mark before a node, such as `@inbounds` and `@simd ivdep`. The parentheses in `@inline(f(x))` are those of the call.
+function make_marked_code(maker::WrittenMaker, node::Node)::Any
+    text = get_code_text(maker)
+    words = String[]
+    place = read_marks!(maker.reader, words, node.first)
+    if peek_byte(text, place) == 40 && is_name_start(peek_byte(text, place - 1))
+        place = find_next_code(maker.reader, place + 1)
+    end
+    code = make_unmarked_code(maker, move_start(node, place))
+    for index in length(words):-1:1
+        if words[index] == "Base.@propagate_inbounds"
+            code = make_code("macrocall", Any[make_member_code("Base", "@propagate_inbounds"), code])
+        elseif index < length(words) && words[index + 1] == "ivdep"
+            code = make_code("macrocall", Any[Symbol(words[index]), Symbol("ivdep"), code])
+        elseif words[index] != "ivdep"
+            code = make_code("macrocall", Any[Symbol(words[index]), code])
+        end
+    end
+    return code
+end
+
+function make_field_codes(maker::WrittenMaker, tree::Node, parts::Vector{Node})
+    return make_list_codes(maker, parts, tree.last - 2, true)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- calls and operations
+
+function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
+    kind = node.kind
+    if (kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL) && find_do_block(maker, node) != 0
+        return make_do_code(maker, node)
+    elseif is_chain(node)
+        return make_chain_code(maker, node)
+    elseif is_plain_literal(maker, node)
+        code = make_literal_code(maker, node)
+        if find_quote_sign(maker.reader, node) != 0
+            return make_code("quote", Any[code])
+        end
+        return code
+    elseif kind == NODE_CALL && node.name == NAME_COLON
+        return make_range_code(maker, node)
+    elseif kind == NODE_CALL && length(node.children) == 2
+        return make_operation_code(maker, node)
+    elseif is_update(node)
+        return make_update_code(maker, node)
+    elseif kind == NODE_BREAK
+        return make_code("break", Any[])
+    elseif kind == NODE_BLOCK
+        return make_code("block", make_list_codes(maker, node.children, node.first, false))
+    elseif is_maintained_condition(node)
+        return make_maintained_code(maker, node)
+    elseif is_precompile_line(node)
+        types = Node[]
+        for argument in node.children[1].children
+            push!(types, argument.children[1])
+        end
+        return make_code("call", Any[Symbol("precompile"), make_code(maker, types[1]), make_code("tuple", make_codes(maker, get_last_nodes(types, 2)))])
+    elseif kind == NODE_FUNCTION_NAME && has_function_set(node)
+        return make_code("call", add_codes!(Any[Symbol("keeps"), make_name_code(maker, node.name)], maker, node.children[1].children))
+    end
+    return make_node_code(maker, node)
+end
+
+# `maintains(List, list -> condition)`. The tree of the compiler is that of a method with the argument `list::List`, so the closure gets its own tree again.
+function make_maintained_code(maker::WrittenMaker, node::Node)
+    argument = node.children[1].children[1]
+    type = argument.children[1]
+    block = node.children[3]
+    name = Node(NODE_NAME, argument.name, Node[], argument.last + 1 - ncodeunits(get_text(maker.names, argument.name)), argument.last, argument.line, 0, 0, 0)
+    arguments = Node(NODE_LIST, 0, [name], name.first, name.last, name.line, 0, 0, 0)
+    closure = Node(NODE_CLOSURE, 0, [arguments, node.children[2], block], name.first, block.last, name.line, 0, 0, 0)
+    return make_code("call", Any[Symbol("maintains"), make_code(maker, type), make_code(maker, closure)])
+end
+
+# Only one use of a value in a short form has the value, and the code has this one.
+function make_kept_code(maker::WrittenMaker, node::Node)::Any
+    return make_code(maker, node.children[1])
+end
+
+# The place of the `do` block in the children of a call, or 0. It stands before the arguments.
+function find_do_block(maker::WrittenMaker, call::Node)
+    place = 1
+    if call.name == 0
+        place = 2
+    end
+    if length(call.children) >= place && call.children[place].kind == NODE_CLOSURE && is_word_at(get_code_text(maker), call.children[place].first, "do")
+        return place
+    end
+    return 0
+end
+
+function make_do_code(maker::WrittenMaker, call::Node)
+    place = find_do_block(maker, call)
+    others = Node[]
+    for index in 1:length(call.children)
+        if index != place
+            push!(others, call.children[index])
+        end
+    end
+    plain_call = Node(call.kind, call.name, others, call.first, call.last, call.line, 0, 0, 0)
+    return make_code("do", Any[make_node_code(maker, plain_call), make_code(maker, call.children[place])])
+end
+
+# Whether a node is a number, a character, a text, `true` or `false`.
+function is_plain_literal(maker::WrittenMaker, node::Node)
+    return is_literal(node) && node.kind != NODE_SYMBOL || is_based_number(get_code_text(maker), node)
+end
+
+function make_literal_code(maker::WrittenMaker, node::Node)::Any
+    if node.kind == NODE_CALL
+        return make_based_value(maker, node)
+    end
+    return make_node_code(maker, node)
+end
+
+# The place of the `:` of a literal in a quote, such as `:(1)`, or 0. The parser gives the literal without the quote.
+function find_quote_sign(reader::NoteReader, node::Node)
+    text = reader.text
+    place = find_code_before(reader, node.first)
+    count = 0
+    while place > 0 && get_byte(text, place) == 40
+        count = count + 1
+        place = find_code_before(reader, place)
+    end
+    if place == 0 || count == 0 || get_byte(text, place) != 58 || get_byte(text, place + 1) != 40
+        return 0
+    end
+    # In `:((1), 2)`, the parentheses have more than the literal.
+    last = node.last
+    while count > 0
+        last = find_code_after(text, last + 1)
+        if peek_byte(text, last) != 41
+            return 0
+        end
+        count = count - 1
+    end
+    return place
+end
+
+# The last place before a place with a byte that is no space and not in a comment, or 0.
+function find_code_before(reader::NoteReader, first::Int)
+    place = find_letter_before(reader.text, first)
+    index = find_comment_index(reader.comments, place + 1) - 1
+    while index > 0 && reader.comments[index].last >= place
+        place = find_letter_before(reader.text, reader.comments[index].first)
+        index = index - 1
+    end
+    return place
+end
+
+# The last place before a place with a byte that is no space, or 0.
+function find_letter_before(text::String, first::Int)
+    place = first - 1
+    while place > 0 && is_space(get_byte(text, place))
+        place = place - 1
+    end
+    return place
+end
+
+# `first:last` or `first:step:last`. The `:` before a literal in parentheses is that of the range, as in `1:(2)`.
+function make_range_code(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    values = Any[Symbol(":"), make_code(maker, node.children[1])]
+    for index in 2:length(node.children)
+        value = node.children[index]
+        if is_plain_literal(maker, value) && find_quote_sign(maker.reader, value) == find_sign_place(text, node.children[index - 1].last + 1)
+            push!(values, make_literal_code(maker, value))
+        else
+            push!(values, make_code(maker, value))
+        end
+    end
+    return make_code("call", values)
+end
+
+# A number such as `0x1f`, with its type.
+function make_based_value(maker::WrittenMaker, node::Node)::Any
+    number = node.children[length(node.children)].name
+    type = node.name
+    if length(node.children) == 2
+        # `reinterpret(UInt64, -1)`
+        type = node.children[1].name
+    end
+    text = get_text(maker.names, type)
+    if text == "UInt8"
+        return UInt8(number)
+    elseif text == "UInt16"
+        return UInt16(number)
+    elseif text == "UInt32"
+        return UInt32(number)
+    end
+    return reinterpret(UInt64, number)
+end
+
+# A call with two values, which can be an operation such as `a + b`.
+function make_operation_code(maker::WrittenMaker, node::Node)
+    if is_long_operation(maker, node)
+        return make_code("call", add_operand_codes!(Any[make_name_code(maker, node.name)], maker, node))
+    elseif find_letter_sign(maker.reader, node) != 0
+        return make_code("call", Any[Symbol(get_written_sign(maker, node)), make_code(maker, node.children[1]), make_code(maker, node.children[2])])
+    end
+    return make_node_code(maker, node)
+end
+
+# Whether a call is `a + b` or `a * b` with the sign between the values. As in Julia, `a + b + c` is one call with three values.
+function is_long_operation(maker::WrittenMaker, node::Node)
+    if node.kind != NODE_CALL || length(node.children) != 2 || node.name != NAME_PLUS && node.name != NAME_TIMES
+        return false
+    end
+    sign = get_byte(get_text(maker.names, node.name), 1)
+    return has_sign_behind(maker, node.children[1].last, sign)
+end
+
+# The values of `a + b + c`. The operation `a + b` starts at the same place as the whole one, but not in `(a + b) + c`. In `@inbounds(a + b) + c`, it has a mark of its own.
+function add_operand_codes!(values::Vector{Any}, maker::WrittenMaker, node::Node)::Vector{Any}
+    first = node.children[1]
+    if first.first == node.first && first.name == node.name && is_long_operation(maker, first) && !is_marked(maker, first)
+        add_operand_codes!(values, maker, first)
+    else
+        push!(values, make_code(maker, first))
+    end
+    push!(values, make_code(maker, node.children[2]))
+    return values
+end
+
+# The sign of a comparison, which can be one of the letters `≤`, `≥` and `≠`.
+function get_written_sign(maker::WrittenMaker, comparison::Node)
+    if comparison.name == NAME_LESS_EQUAL || comparison.name == NAME_GREATER_EQUAL || comparison.name == NAME_NOT_EQUAL
+        place = find_letter_sign(maker.reader, comparison)
+        if place != 0
+            return get_text_part(get_code_text(maker), place, place + 2)
+        end
+    end
+    return get_text(maker.names, comparison.name)
+end
+
+# `low <= x < high`: the values with the signs between them.
+function make_chain_code(maker::WrittenMaker, node::Node)
+    values = Any[make_code(maker, node.children[1].children[1])]
+    rest = node
+    while is_chain(rest)
+        add_comparison_code!(values, maker, rest.children[1])
+        rest = rest.children[2]
+    end
+    return make_code("comparison", add_comparison_code!(values, maker, rest))
+end
+
+function add_comparison_code!(values::Vector{Any}, maker::WrittenMaker, comparison::Node)
+    push!(values, Symbol(get_written_sign(maker, comparison)))
+    push!(values, make_code(maker, comparison.children[2]))
+    return values
+end
+
+# `total += value`. The first use of each value in the place that gets the value is in the old value, and for a field it is in the place itself.
+function make_update_code(maker::WrittenMaker, node::Node)
+    operation = node.children[2]
+    place = operation.children[1]
+    if place.kind == NODE_FIELD
+        place = node.children[1]
+    end
+    return make_code(combine_texts([get_text(maker.names, operation.name), "="]), Any[make_code(maker, place), make_code(maker, operation.children[2])])
+end
+
+# `size` alone, or a field such as `size.width`, stands for its own name.
+function make_named_value(maker::WrittenMaker, keyword::Node)::Any
+    if length(keyword.children) == 0
+        return make_name_code(maker, keyword.name)
+    elseif keyword.children[1].first == keyword.first
+        return make_code(maker, keyword.children[1])
+    end
+    return make_code("kw", Any[make_name_code(maker, keyword.name), make_code(maker, keyword.children[1])])
+end
+
+# `(; width = 3)`, or `(width = 3, height = 4)`, whose parts are assignments.
+function make_named_tuple_code(maker::WrittenMaker, node::Node)
+    values = make_keyword_codes(maker, node.children, true)
+    if has_sign_behind(maker, node.first, 59)
+        return make_code("tuple", Any[make_code("parameters", values)])
+    end
+    parts = Any[]
+    for keyword in node.children
+        push!(parts, make_code("=", Any[make_name_code(maker, keyword.name), make_code(maker, keyword.children[1])]))
+    end
+    return make_code("tuple", parts)
+end
+
+# The text between the backticks of a command. As in Julia, a `\` before a backtick, or before such a `\`, is no part of it.
+function make_command_code(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    bytes = UInt8[]
+    count = 0
+    for place in (node.first + 1):node.last
+        byte = get_byte(text, place)
+        if byte == 92
+            count = count + 1
+        else
+            if byte == 96
+                count = div(count, 2)
+            end
+            for index in 1:count
+                append_byte!(bytes, 92)
+            end
+            count = 0
+            if place < node.last
+                append_byte!(bytes, byte)
+            end
+        end
+    end
+    return make_code("macrocall", Any[Symbol("@cmd"), make_text(bytes)])
+end
+
+# A text with values in it. The fixed texts have the odd places. A value that is a text itself, as in `"$("a")"`, is a `:string` with one part.
+function make_joined_code(maker::WrittenMaker, node::Node)
+    values = Any[]
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if index % 2 == 0 && child.kind == NODE_TEXT
+            push!(values, make_code("string", Any[make_code(maker, child)]))
+        elseif index % 2 == 0
+            push!(values, make_code(maker, child))
+        elseif get_text(maker.names, child.name) != ""
+            push!(values, get_text(maker.names, child.name))
+        end
+    end
+    return make_code("string", values)
+end
+
+# The value of an `@async`, or its `begin` block.
+function make_task_code(maker::WrittenMaker, block::Node)::Any
+    code = make_body_code(maker, block)
+    if is_word_at(get_code_text(maker), block.first, "begin")
+        return code
+    end
+    return code.args[1]
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- closures and statements
+
+# `x -> value`, `function (x) … end` or a `do` block, or a function with a name in another one, as `f(x) = value` or with a `function`.
+function make_closure_code(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    arguments = node.children[1]
+    body = make_body_code(maker, node.children[3])
+    has_word = is_word_at(text, node.first, "function")
+    if node.name != 0
+        signature = make_signature_code(maker, Any[make_name_code(maker, node.name)], arguments.children, node.children[2])
+        if has_word
+            return make_code("function", Any[signature, body])
+        end
+        return make_code("=", Any[signature, body])
+    elseif has_word
+        return make_code("function", Any[make_argument_tuple(maker, arguments), body])
+    elseif is_word_at(text, node.first, "do")
+        return make_code("->", Any[make_argument_tuple(maker, arguments), body])
+    end
+    return make_code("->", Any[make_arrow_arguments(maker, arguments), body])
+end
+
+# The arguments of a closure as a tuple. A default value of one before the `;` is an assignment.
+function make_argument_tuple(maker::WrittenMaker, arguments::Node)
+    keywords = get_keywords(arguments)
+    values = Any[]
+    if length(keywords) > 0
+        push!(values, make_code("parameters", make_keyword_codes(maker, keywords, false)))
+    end
+    for argument in arguments.children
+        if argument.kind != NODE_KEYWORD
+            push!(values, make_code(maker, argument))
+        end
+    end
+    return make_code("tuple", values)
+end
+
+function get_keywords(arguments::Node)
+    keywords = Node[]
+    for argument in arguments.children
+        if argument.kind == NODE_KEYWORD
+            push!(keywords, argument)
+        end
+    end
+    return keywords
+end
+
+# The arguments before an `->`. As in Julia, one argument without a `,` behind it is no tuple, and `(x; size = 2)` has the form of a block with two statements, also with a `,` before the `;`.
+function make_arrow_arguments(maker::WrittenMaker, arguments::Node)::Any
+    keywords = get_keywords(arguments)
+    if length(arguments.children) != length(keywords) + 1 || length(keywords) > 1 || length(keywords) == 0 && has_sign_behind(maker, arguments.children[1].last, 44)
+        return make_argument_tuple(maker, arguments)
+    end
+    argument = make_code(maker, arguments.children[1])
+    if length(keywords) == 0
+        return argument
+    end
+    keyword = make_keyword_codes(maker, keywords, false)[1]
+    if keyword isa Code
+        if keyword.head === :kw
+            keyword = make_code("=", keyword.args)
+        end
+    end
+    return make_code("block", Any[argument, keyword])
+end
+
+# Behind an `elseif`, the other block has only an `if`, and its text starts with the `elseif`.
+function add_else_code!(values::Vector{Any}, maker::WrittenMaker, node::Node)::Vector{Any}
+    block = node.children[3]
+    if length(block.children) == 1 && is_word_at(get_code_text(maker), block.children[1].first, "elseif")
+        branch = block.children[1]
+        parts = Any[make_code("block", Any[make_code(maker, branch.children[1])]), make_code(maker, branch.children[2])]
+        push!(values, make_code("elseif", add_else_code!(parts, maker, branch)))
+    elseif length(block.children) > 0 || has_else(maker, node.children[2])
+        push!(values, make_code(maker, block))
+    end
+    return values
+end
+
+# Whether an `else` follows the first block of an `if`. An empty block starts at the token behind the condition, which can be the `else` itself.
+function has_else(maker::WrittenMaker, block::Node)
+    text = get_code_text(maker)
+    place = block.first
+    if length(block.children) > 0
+        place = block.last + 1
+    end
+    place = find_sign_place(text, place)
+    while peek_byte(text, place) == 59
+        place = find_sign_place(text, place + 1)
+    end
+    return is_word_at(text, place, "else")
+end
+
+# A loop with all variables of its head, as `for i in 1:3, j in 1:3`.
+function make_for_code(maker::WrittenMaker, node::Node)
+    places = Any[]
+    block = node.children[2]
+    for loop in get_loops_of_head(get_code_text(maker), node)
+        push!(places, make_code("=", Any[make_loop_place(maker, loop), make_code(maker, loop.children[1])]))
+        block = loop.children[2]
+    end
+    if length(places) == 1
+        return make_code("for", Any[places[1], make_code(maker, block)])
+    end
+    return make_code("for", Any[make_code("block", places), make_code(maker, block)])
+end
+
+# The name before the `->` in a `provides`. It can stand in parentheses, and with a `,` behind it, it is a tuple.
+function make_result_code(maker::WrittenMaker, node::Node)::Any
+    text = get_code_text(maker)
+    place = find_next_code(maker.reader, node.first + ncodeunits("provides("))
+    while peek_byte(text, place) == 40
+        place = find_next_code(maker.reader, place + 1)
+    end
+    name = make_name_code(maker, node.name)
+    if has_sign_behind(maker, find_name_end(text, place), 44)
+        return make_code("tuple", Any[name])
+    end
+    return name
+end
+
+# The level of a condition, also when it is the default one, which the tree does not have.
+function add_level_code!(values::Vector{Any}, maker::WrittenMaker, node::Node)
+    if length(node.children) == 1 && has_sign_behind(maker, node.children[1].last, 44)
+        push!(values, get_default_level(node.kind))
+        return values
+    end
+    return add_codes!(values, maker, get_last_nodes(node.children, 2))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------ definitions
+
+# Whether a type parameter has a written limit. Else its limit stands at the place of the parameter.
+function shows_limit(maker::WrittenMaker, parameter::Node)
+    return parameter.children[1].first != parameter.first
+end
+
+function get_function_head(maker::WrittenMaker, node::Node)
+    if is_word_at(get_code_text(maker), find_code_start(maker.reader, node), "function")
+        return "function"
+    end
+    return "="
+end
+
+# `where {S} where {T}` has the type parameters of the last `where` first, and those of one `where` in the order of the text.
+function make_where_code(maker::WrittenMaker, signature::Any, parameters::Vector{Node})
+    code = signature
+    last = length(parameters)
+    while last > 0
+        first = last
+        while first > 1 && parameters[first - 1].first < parameters[first].first
+            first = first - 1
+        end
+        values = Node[]
+        for index in first:last
+            push!(values, parameters[index])
+        end
+        code = make_code("where", join_values(Any[code], make_parameter_codes(maker, values)))
+        last = first - 1
+    end
+    return code
+end
+
+# The name behind the `Base.`, which can be the sign `÷` for `div` or `%` for `rem`. The `(` of the arguments stands directly behind it.
+function get_language_name(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    place = node.children[1].first - 1
+    while get_byte(text, place) == 41 || is_space(get_byte(text, place))
+        place = place - 1
+    end
+    sign = get_function_sign(node.name)
+    if sign != node.name && !is_name_start(get_byte(text, place))
+        return get_text(maker.names, sign)
+    end
+    return get_text(maker.names, node.name)
+end

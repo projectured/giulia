@@ -243,50 +243,145 @@ function is_block_start(parser::Parser)
             token.name == NAME_STRUCT || token.name == NAME_DO)
 end
 
-# Go over a construct to its `end`. In brackets, `end` is the last index, and `for` and `if` belong to a list.
+const OPEN_BLOCK = 1                         # what `go_to_end!` has open: a construct that ends with `end`
+const OPEN_BRACKET = 2
+const OPEN_INDEX = 3                         # the `[` of an index, where `begin` and `end` are places
+
+# Go over a construct to its `end`.
 function skip_block!(parser::Parser)
-    depth = 0
-    brackets = 0
-    while !parser.has_fault
-        token = parser.tokens[parser.place]
-        if brackets == 0 && is_block_start(parser)
-            depth = depth + 1
-        elseif token.kind == TOKEN_END_OF_TEXT || token.kind == TOKEN_FAULT
-            fail!(parser, "an `end` is missing")
-        elseif is_sign(token, NAME_LEFT_BRACKET)
-            brackets = brackets + 1
-        elseif is_sign(token, NAME_RIGHT_BRACKET)
-            brackets = brackets - 1
-        elseif brackets == 0 && is_keyword(token, NAME_END) && !is_keyword_as_name(parser)
-            depth = depth - 1
-        end
-        if !parser.has_fault
-            parser.place = parser.place + 1
-        end
-        if depth == 0
-            return
-        end
-    end
+    skip_construct!(parser, true)
 end
 
 # Go over the rest of a statement, with the brackets and the blocks in it.
 function skip_statement!(parser::Parser)
-    depth = 0
-    while depth > 0 || !is_statement_end(parser.tokens[parser.place]) || is_keyword_as_name(parser)
-        token = parser.tokens[parser.place]
-        if token.kind == TOKEN_END_OF_TEXT || token.kind == TOKEN_FAULT
-            fail!(parser, "a bracket has no end")
+    skip_construct!(parser, false)
+end
+
+function skip_construct!(parser::Parser, is_block::Bool)
+    start = parser.place
+    open = go_to_end!(parser, is_block)
+    for place in start:(parser.place - 1)
+        if parser.tokens[place].kind == TOKEN_FAULT
+            parser.place = place
+            fail!(parser, "")
             return
-        elseif depth == 0 && is_block_start(parser)
-            skip_block!(parser)
-        else
-            depth = depth + get_bracket_step(token)
-            if depth < 0
-                return
-            end
-            parser.place = parser.place + 1
         end
     end
+    if open == OPEN_BLOCK
+        fail!(parser, "an `end` is missing")
+    elseif open != 0
+        fail!(parser, "a bracket has no end")
+    end
+end
+
+# Go behind a construct with an `end`, or behind the rest of a statement. The result is what is open at the end of the text, or 0. No token is a fault here, so a name that is not in the
+# language is a value.
+function go_to_end!(parser::Parser, is_block::Bool)
+    open = Int[]
+    while true
+        token = parser.tokens[parser.place]
+        is_name = is_keyword_as_name(parser) || is_keyword_of_symbol(parser)
+        if token.kind == TOKEN_END_OF_TEXT
+            if length(open) == 0
+                return 0
+            end
+            return open[length(open)]
+        elseif length(open) == 0 && !is_block && !is_name && (get_bracket_step(token) == -1 || is_statement_end(token) && !has_open_line(parser))
+            return 0
+        elseif !is_name && is_block_start(parser)
+            if length(open) == 0 && is_block || !belongs_to_bracket(parser, open)
+                push!(open, OPEN_BLOCK)
+            end
+        elseif !is_name && is_keyword(token, NAME_END)
+            if length(open) > 0 && open[length(open)] == OPEN_BLOCK
+                pop!(open)
+            end
+        elseif is_sign(token, NAME_LEFT_BRACKET) && is_behind_value(parser, parser.place) && parser.tokens[parser.place - 1].last + 1 == token.first
+            push!(open, OPEN_INDEX)
+        elseif get_bracket_step(token) == 1
+            push!(open, OPEN_BRACKET)
+        elseif get_bracket_step(token) == -1
+            close_bracket!(open)
+        end
+        parser.place = parser.place + 1
+        if is_block && length(open) == 0
+            return 0
+        end
+    end
+end
+
+# Close the last bracket, also when a construct in it has no `end`.
+function close_bracket!(open::Vector{Int})
+    last = length(open)
+    while last > 0 && open[last] == OPEN_BLOCK
+        last = last - 1
+    end
+    while last > 0 && length(open) >= last
+        pop!(open)
+    end
+end
+
+# Whether the start of a construct is none: in a bracket, a `for` or an `if` behind a value belongs to a list from a rule, and in an index, `begin` is the first place.
+function belongs_to_bracket(parser::Parser, open::Vector{Int})
+    name = parser.tokens[parser.place].name
+    if name == NAME_FOR || name == NAME_IF
+        is_in_bracket = parser.parentheses > 0 || parser.is_in_brackets
+        if length(open) > 0
+            is_in_bracket = open[length(open)] != OPEN_BLOCK
+        end
+        return is_in_bracket && is_behind_value(parser, parser.place)
+    elseif name == NAME_BEGIN
+        for index in length(open):-1:1
+            if open[index] == OPEN_BLOCK
+                return false
+            elseif open[index] == OPEN_INDEX
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether the next token is the keyword of a symbol, such as `:end`. Behind a value, the `:` is an operator.
+function is_keyword_of_symbol(parser::Parser)
+    place = parser.place
+    return parser.tokens[place].kind == TOKEN_KEYWORD && place > 1 && is_sign(parser.tokens[place - 1], NAME_COLON) && parser.tokens[place - 1].last + 1 == parser.tokens[place].first &&
+           !(is_behind_value(parser, place - 1) && parser.tokens[place - 2].last + 1 == parser.tokens[place - 1].first)
+end
+
+# Whether the token before a place ends a value.
+function is_behind_value(parser::Parser, place::Int)
+    if place == 1
+        return false
+    end
+    token = parser.tokens[place - 1]
+    if token.kind == TOKEN_KEYWORD
+        return token.name == NAME_END || token.name == NAME_TRUE || token.name == NAME_FALSE || token.name == NAME_NOTHING || place > 2 && is_sign(parser.tokens[place - 2], NAME_DOT)
+    end
+    return token.kind == TOKEN_NAME || token.kind == TOKEN_INTEGER || token.kind == TOKEN_OTHER_NUMBER || token.kind == TOKEN_TEXT || token.kind == TOKEN_FAULT || get_bracket_step(token) == -1
+end
+
+# Whether the next token is a new line in a statement: behind a `,`, a `:` or an operator with its first value. The operator of `import Base: +` has none.
+function has_open_line(parser::Parser)
+    place = parser.place - 1
+    if parser.tokens[parser.place].kind != TOKEN_NEW_LINE
+        return false
+    end
+    while place > 0 && parser.tokens[place].kind == TOKEN_NEW_LINE
+        place = place - 1
+    end
+    if place == 0
+        return false
+    end
+    token = parser.tokens[place]
+    if is_sign(token, NAME_COMMA) || is_sign(token, NAME_COLON)
+        return true
+    elseif token.kind == TOKEN_DOTTED_SIGN
+        return true
+    end
+    is_operator = token.kind == TOKEN_SIGN && (token.name == NAME_ARROW || get_rank(token.name) > 0) ||
+                  token.kind == TOKEN_NAME && (token.name == NAME_IN || token.name == NAME_ISA || token.name == NAME_WHERE)
+    return is_operator && is_behind_value(parser, place)
 end
 
 function get_bracket_step(token::Token)
@@ -1661,6 +1756,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
         return finish_other(parser, start, PRODUCT_FORM)
     elseif name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_TYPED_VALUE
         # In the tree, a value with a type is the first value of `ScopedValue{Int}(0)`, so `ScopedValue(0::Int)` can not have the same tree.
+        return finish_other(parser, start, SCOPED_VALUE_FORM)
+    elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_KEYWORD
         return finish_other(parser, start, SCOPED_VALUE_FORM)
     elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(called.children) == 1 && length(arguments) == 1 && length(values) == 2
         # `ScopedValue{Int}(0)` has its written type at its value.
