@@ -195,7 +195,7 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "1 < next_number(numbers) < 3", "list[next_index(numbers)] += 1", "begin\n    list[next_index(numbers)] *= 2\n    list\nend", "list[end] -= 1", "list[end - next_index(numbers) + 1] += rho", "begin\n    1 < next_number(numbers) < 3\n    numbers\nend",
     "begin\n    total = 0\n    for i in 1:3, j in 1:3\n        i * j == 4 && break\n        total += i * j\n    end\n    total\nend",
     # A given value with a name of the language, and a list of functions that is used as a module.
-    "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
+    "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "((x; size = length) -> x + size)(1)", "((x, y = count; size = y + count) -> x + size)(1)", "((x; count = 2, size = count) -> x + size)(1) + count", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
     # A value that nothing uses.
@@ -211,6 +211,7 @@ const SHORT_FORM_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
     "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")", "length(4)" => "! CodeException CodeException(1, \"a call needs a function, length gives Int\")",
+    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the argument count names count, which is no argument before it",
     "((; length = 2) -> length)()" => "! CodeException CodeException(1, \"`length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\")",
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     # The language itself has a `show`, and the last value in a closure needs a `return`.

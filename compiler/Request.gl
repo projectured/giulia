@@ -341,23 +341,26 @@ function mark_rule_variables!(states::Vector{Int}, node::Node, variables::Vector
 end
 
 # Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use. A call
-# with the name of a variable calls its value, and `scale` in `draw(text; scale)` and in `(; scale)` is a use. The arguments of a closure hide the variables with
-# their names.
+# with the name of a variable calls its value, and `scale` in `draw(text; scale)` and in `(; scale)` is a use. An argument and a keyword of a closure hide the variable
+# with their name in the body and in the default values behind them.
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
     if node.kind == NODE_CLOSURE
-        before = copy(states)
-        for argument in node.children[1].children
+        hidden = Int[]
+        kept_states = Int[]
+        for part in node.children[1].children
+            argument = get_argument(read_argument(part))
             if has_default_value(argument)
                 mark_used_variables!(states, argument.children[2], variables)
+                restore_hidden_states!(states, hidden, kept_states)
+            end
+            place = find_number_place(variables, argument.name)
+            if place != 0
+                push!(hidden, place)
+                push!(kept_states, states[place])
             end
         end
         mark_used_variables!(states, node.children[3], variables)
-        for argument in node.children[1].children
-            place = find_number_place(variables, argument.name)
-            if place != 0
-                states[place] = before[place]
-            end
-        end
+        restore_hidden_states!(states, hidden, kept_states)
         return
     elseif node.kind == NODE_LIST_RULE
         mark_rule_variables!(states, node, variables)
@@ -380,6 +383,12 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
     end
     for index in first:length(node.children)
         mark_used_variables!(states, node.children[index], variables)
+    end
+end
+
+function restore_hidden_states!(states::Vector{Int}, hidden::Vector{Int}, kept_states::Vector{Int})
+    for index in 1:length(hidden)
+        states[hidden[index]] = kept_states[index]
     end
 end
 

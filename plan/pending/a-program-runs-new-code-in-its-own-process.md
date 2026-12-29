@@ -491,6 +491,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     `x -> x^2` has no list of arguments. The writer makes the text of such a tree, and `parse_code` of this text gives the tree of the language, so all other functions of `run_code` read one form. A check in stock Julia:
     for 163 texts of the tests and 794 random ones, each tree that the writer takes gives the tree of `parse_code`. `parse_written_code` gives the same form in a program, and its comments are no code. The random texts of the probe run in both
     forms: on 2026-12-29, 1,000 texts with the seed 5 gave the same in new code, in new code from `parse_written_code` and in finished code. 7 of them differ from stock Julia, each one with an empty list from a rule (decision 288).
+  - [x] *The default value of a closure* (fault 325) did not see a given value: with `count = 3`, `((x; size = count) -> x + size)(1)` took the function `count` of the program. It is a fault of each request, so a request in an instance has it too.
+    `mark_used_variables!` in [Request.gl](../../compiler/Request.gl) reads the tree directly from the parser, where an argument with a default value does not have its final form yet. So it did not see the default value of a keyword, and none of an argument either:
+    `((x, y = count) -> x + y)(1)`. The repair gives each argument its final form with `read_argument` first.
+    - An instance with the code of `main` showed the fault on 2026-12-29: an error for a variable with a name of its own, and a wrong value with no message for a variable with the name of a constant or a function of the program. With the repair, 18 of 18
+      requests take the variable, and stock Julia gives the same values.
+    - The cases stand in [RequestTest.gl](../../test/RequestTest.gl), [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) and [RunCodeTest.jl](../../test/RunCodeTest.jl), and they pass.
+    - The owner said "Yes, land together" on 2026-12-29 to the question "May the repair of fault 325 also cover the default value of an argument, and land on `main` of Giulia with a push, together with steps 1 to 3 of `new-code-in-a-program`, when all tests
+      pass?"
   - **What it can not do:** the last value in a closure with more than one statement needs `return`.
   - **What Giulia itself does not have.** Finished code has the same limits, and other plans close them:
 
