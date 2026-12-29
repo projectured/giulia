@@ -147,6 +147,14 @@ Its size is 150 MB. The program opens it at the first new code, and not at the s
 It calls `run_code`. The build then finds that the program reaches the compiler, and puts it into the file. The compiler comes as a part of the library, as `parse_code` does. A program that does not
 call `run_code` has the same bytes as today, and a test shows this.
 
+**Step 3 changes this promise, and the owner did not decide about it yet (2026-12-29).** The hook and the exception for a limit of the language added two tests to `arrive_at_check` and `stop` in [Machine.c](../../runtime/Machine.c): 128 bytes of code and
+64 bytes of text in the run process of each program. A program without new code never takes them, and no loop runs them: the check of a loop only counts down a number, and `arrive_at_check` runs after a signal. A small program has 383,576 bytes
+with and without them, because its parts start at full pages. Two more differences are not special to this plan. The text with the version of the run process is a hash of its sources. The numbers of the things in the code are higher, because the store
+gives them in the order in which things come, and the server comes first: 6,079 things on `main`, and 6,100 on the branch.
+
+A second compile of `Machine.c` without the two tests gives the run process of `main` again, byte for byte, when both have the same text for the version. It needs five places with `#ifndef` and 4 s of one processor at each build of Giulia. A trial outside of the
+branch showed it. The coordinator decided not to do it for the land. The owner reads this before the land.
+
 **The names of the compiler.** The compiler and the program share one space of names. The compiler and the server have 252 structs and 5,071 names of functions. The converted editor has 3,206 and 9,528. The compiler shares 39 names with
 the JSON editor and its library, and 43 with the whole editor and its library, such as `Parser`, `peek`, `open_file` and `find_part`. A first count found only 6, because the text of the editor has numbers behind its names.
 
@@ -473,15 +481,120 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     The code counts the word of the check down without a lock, so it can overwrite a request, and in an empty loop it often does. So the thread asks again each millisecond. In a trial, the longest pause between two calls was 23 ms, and it was
     50 ms with one request for each 10 ms. A loop without an end stopped less than 0.1 ms after the hook threw. A loop of 0.46 s in a finished function has the same time as finished code, with and without a hook.
   - [x] *The random texts:* [probe/new-code-texts](../../probe/new-code-texts/run.sh) makes texts with types that fit: expressions, closures, loops, conditions, `try` and lists. For 1,000 of 1,000 texts, new code and finished code give the
-    same, and 170 of these results are exceptions with the same text. Stock Julia gives the same for 997. The other 3 are empty lists from a rule, whose type differs from Julia by decision 288. A text needs 8.6 ms on average.
-  - **What it can not do:** the last value in a closure with more than one statement needs `return`, and a given value with the name of a function of the language, such as `show`, can not be called.
-    `(sleep(1.0); 2)` and `Base.current_task()` are not in the language, and the library has no `map` for a `Vector`. Finished code has the same limits.
+    same, and 170 of these results are exceptions with the same text. Three more seeds gave the same in all of their 3,000 texts. Stock Julia gives the same for 3,981 of the 4,000 texts. The other 19 have an empty list from a rule, whose
+    type differs from Julia by decision 288, in finished code too. A text needs 8.6 ms on average.
+  - [x] *A given value wins over a name of the language,* such as `println`, `show` and `sleep`. The code tool of the editor catches in this way what new code prints, and its `sleep` ends at a stop. The compiler looks for these names before
+    it looks for a variable, so the text of the request has another name for such a value, and a message of the compiler gets the first name back.
+  - [x] *The short forms* of the parser: `list[f(x)] += 1`, `a < f(x) < b` and a `break` out of `for i in a, j in b`. [CodeWriter.gl](../../parser/CodeWriter.gl) writes them as short forms again, because only a short form gives a tree with a
+    value that runs one time.
+  - [ ] *The trees of the parser of Julia:* a formula of the editor is such a tree, so `run_code` takes both the tree of `parse_code` and that of `Meta.parse`. In the second one, `a + b + c` is one call, a chain has the head `:comparison`, and
+    `x -> x^2` has no list of arguments. The writer makes the text of such a tree, and `parse_code` of this text gives the tree of the language, so all other functions of `run_code` read one form. A check in stock Julia:
+    for 163 texts of the tests and 794 random ones, each tree that the writer takes gives the tree of `parse_code`. `parse_written_code` gives the same form in a program, and its comments are no code. The random texts of the probe run in both
+    forms: on 2026-12-29, 1,000 texts with the seed 5 gave the same in new code, in new code from `parse_written_code` and in finished code. 7 of them differ from stock Julia, each one with an empty list from a rule (decision 288).
+  - **What it can not do:** the last value in a closure with more than one statement needs `return`.
+  - **What Giulia itself does not have.** Finished code has the same limits, and other plans close them:
+
+    | Example | What is missing |
+    | --- | --- |
+    | `1 + (flag ? 1 : 2)` | a condition as a value inside of an expression |
+    | `(sleep(1.0); 2)` | more than one statement between parentheses |
+    | `V .* A` | an operator with a point |
+    | `a ⊻ b` | the operator |
+    | `map(f, [1, 2])` | a method of `map` for a `Vector` |
+    | `Base.current_task()` | this name with its module. `current_task()` works. |
+    | `(x; count = count) -> x + count` | a default value with the name of its own argument. Giulia says that the argument needs another name. |
+    | `f = ((count, x),) -> x`, then `count = "a"` | the names of an argument that is taken apart do not hide a given value, so its variable keeps its type in this text. |
+    | `list[end] += 1` as the last statement, in a program without the library | the method of `lastindex` for the list. The value of the update needs the place outside of the brackets. `list[end]` works without it. |
+    | `exp(1.0)`, `tan(1.0)`, `factorial(5)` | the library has none of these functions. New code calls only the functions that the program has. |
+**The land of steps 1 to 3.** The owner said "Yes" on 2026-12-29 at 21:25 to the question "Do you agree that steps 1 to 3 of new code in a program land on `main` of Giulia with a push, after the six language branches and under the same
+conditions as the other branches?" The conditions:
+
+1. All tests pass, and the random comparisons show no difference that is not known.
+2. No measure is more than 2 % worse than its record on `main`.
+3. The branch refuses no correct program that `main` takes.
+4. A program without new code does not grow: it has the same bytes, or a reason for each byte.
+5. The coordinator reads the last commit before the land.
+
+If one of them does not hold, the land goes back to the owner with the numbers. Step 4 and the land of step 6 in the editor need a word of their own.
+
+**The order from here (2026-12-29).** Step 6 for the formulas comes directly after the land of steps 1 to 3, and step 4 after it. The reason is a count of the test sets of the editor. 2,505 of 2,883 sets pass in Giulia, and 109 of the
+others need new code in a program. The sort comes from the texts of the tests, and none of these sets ran.
+
+| Sets | What they do | What closes them |
+| ---: | --- | --- |
+| 83 | one expression with given values: 44 formulas, 24 of the code tool of the assistant, 12 answers of a rule for references, 3 others | steps 3 and 6 |
+| 1 | asks only whether a text has a syntax error | `parse_code` and step 6 |
+| about 8 | a variable, a function or a type that a later text of the same session uses | step 4 |
+| 4 | a new method of a finished function | nothing, they do not count: see the decision below |
+| 4 | another use of new code that no step has | open, see below |
+| 9 | a macro of the program refuses code | no step |
+
+Two more sets belong to the first row and are not in the count:
+- `test_code_execution`: about 24 of its parts test the code that the assistant runs, and its last part starts another Julia.
+- `test_reference_rules_the_object_is_closed`: it wants an error for an answer with a name that the module does not have. It passes today only because the program stops at the `eval`, which is an error too.
+
+The count does not show all of it: the description of the code tool tells the model to keep each object in a variable and to use it in a later call. So the variables of a session matter more to a person than two test sets say.
+
+**Decided: the sets with a new method of a finished function do not count.** The owner said "I agree with option A" on 2026-12-29. So the decision of 2026-12-28 stays: new code does not replace a function of the running program, and it adds no
+method to one. An example of what these sets do:
+
+```julia
+@eval GraphModule.make_preferred_layout_engine(::Val{:test_engine}; orthogonal) = GridEmbedding()
+resolve_layout_engine(DeferredLayout(), 20)    # finished code now takes the new method
+```
+
+The reason: a search of the source of the editor found no feature that does this. The test imitates a package that loads later, and an executable has all its packages from the build. The four sets:
+
+- `test_fruchterman_reingold_layout_a_preferred_engine_is_resolved_for_the_size_of_the_graph`
+- `test_graph_projection_the_engine_a_caller_gets_when_it_names_none`
+- `test_assistant_api_a_loaded_package_offers_names_to_the_assistant`
+- `test_assistant_api_a_loaded_package_tells_the_model_about_its_names`
+
+Six sets outside of the 109 have a test that does the same. The session of the converter keeps the list of all sets that do not count, and the coordinator has these names:
+
+- `test_file_format_an_extension_that_two_formats_declare_is_an_error_that_names_both`
+- `test_file_format_a_format_of_a_later_world_stops_no_search_of_an_older_world`
+- `test_marker_language_nested_calls_evaluate_inside_out`
+- `test_pred_file_one_read_lists_the_loaded_modules_once…`, which also makes a new type
+- `test_declared_api_a_guide_root_that_an_application_gives_is_read`
+- `test_widget_icon`, but only in one of its parts. The other parts need no new code.
+
+**Rejected:**
+
+- **The converter gives such a test a program that has the method from its build.** The test then checks the same result, and not the moment when the method arrives. The test also removes its method at its end, and a method from the build stays
+  for all other tests: a second format for `.tly` makes `find_file_format` throw there too.
+- **New code can add a method to a finished function.** Each open call in the file must then look for new methods, and a call whose method the compiler selected must stay correct.
+
+**Four other sets are open.** The question to the owner spoke of about 8 sets with a new method. The reading of the tests shows that these four have none, so the decision does not cover them:
+
+| Set | What it does |
+| --- | --- |
+| `test_method_keys_a_method_that_a_part_adds_later_adds_its_key` | New code makes a function with one method, and then a second method. Finished code reads the list of the methods. |
+| `test_changed_parts_the_suite_keeps_the_parts_whose_file_is_reached` | New code has a `using` and functions, and finished code asks in which file each function stands. |
+| `test_global_state_checker` | New code makes a module with constants and types, and finished code reads all names of the module. |
+| `test_cell_struct_the_macro_needs_no_name_in_scope` | New code uses a macro of the program. |
+
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished
   functions and come back. *Needs* step 3.
 - [ ] **Step 5: the small store for another computer.** `build --with-store` writes it. *Done when* the editor runs all code of step 4 in a system that has only the folder of the program, and the plan has the size of the folder and the time of the
   build with and without the option. *Needs* step 2.
 - [ ] **Step 6: the editor uses it.** The converter writes `run_code` in place of `eval`, and the source of the editor does not change. *Done when* the test sets that stop at `eval` pass, or the plan names the other cause of each one. *Needs* step 4,
   and `parse_code` on `main`.
+  - [ ] **The formulas come first,** directly after the land of steps 1 to 3, and they need no step 4. The first place is `_run_formula_code`, which runs a `let` with the values of other formulas. The agreement of 2026-12-29 with the session that owns
+    the converter:
+    - The new text of `_run_formula_code` and the function that makes a `Code` from an `Expr` stand in a file of replacements of their own. Only the rules with the compiler name this file, because the kernel and the platform have no formula.
+    - The rules with the compiler are a second value beside the rules without it. They take `run_code` and the parser from the one branch `giulia-compiler`, because two branches give a program two copies of the parser. Each test set belongs to one of the
+      two programs, so the count stays right.
+    - The converter works with a fixed commit of Giulia, which must have `run_code`.
+    - Whether the normal executable has the compiler is a question for the owner. Before it: the size of the file, the memory and the time of the start, with and without the compiler, and the time of the first formula.
+    - Only the test sets that run a formula move to the program with the compiler. Those that only read or print a formula stay with the program that has only the parser, because the program of a person has only the parser too. The report gives the count of
+      the sets of both programs.
+    - The test of the way from an `Expr` to a `Code`: each formula of the test texts goes through this function and through its inverse, and gives the same `Code`.
+    - A formula can call only the functions that the program has. The notation of the editor names 23 functions (`_NOTATION_FUNCTIONS` in `MathToJulia.jl`). A search in the sources on 2026-12-29 found 14 of them in the language and the library:
+      `log`, `log10`, `sqrt`, `cbrt`, `sin`, `cos`, `atan`, `abs`, `sign`, `floor`, `ceil`, `round`, `min` and `max`. The functions of the converter have `exp`. No place has `tan`, `asin`, `acos`, `sinh`, `cosh`, `tanh`, `log2` and `factorial`.
+      The program must also keep each of the 23 functions, because no finished code calls some of them. *Done when* a formula with each of the 23 names gives the value of stock Julia.
+  - [ ] **The answers of a rule for references** come after the formulas: `_evaluate_answer` in `ReferenceRules.jl` runs one expression with the values that the pattern found. In the source of the editor no rule uses it now, so only the tests need it.
+  - [ ] **The filter over the columns of a data frame** is a step of its own after the formulas. It evaluates a function, and its code names a function of the editor, which must be a given value.
 
 Steps 5 and 6 can go in any order.
 

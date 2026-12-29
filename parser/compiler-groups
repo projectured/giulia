@@ -146,6 +146,7 @@ server/ParserBranch.gl
 server/Usage.gl
 server/Command.gl
 parser/Code.gl
+parser/WrittenCode.gl
 parser/CodeWriter.gl
 parser/NewCode.gl
 parser/RunCode.gl

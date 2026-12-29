@@ -2,7 +2,7 @@
 """generate.py <seed> <count> <folder> [--all-forms]: random texts with types that fit, for a comparison of new code, finished code and stock Julia (`run.sh`).
 
 It writes two files into the folder: `texts` has the texts, each with a byte 4 behind it, and `finished.gl` has a function for each text and `run_finished`, which prints what each one gives.
-With `--all-forms`, a text can also have forms that Giulia refuses: a condition as a value, a chain of comparisons, and `⊻`."""
+With `--all-forms`, a text can also have forms that Giulia refuses: a condition as a value and `⊻`."""
 import random, sys
 seed, count, folder = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 ALL_FORMS = len(sys.argv) > 4
@@ -51,7 +51,8 @@ def value(kind, depth, scope):
             (1, lambda: f"mod({v('I')}, {v('I')})"), (1, lambda: f"abs({v('I')})"), (1, lambda: f"{R.choice(['min', 'max'])}({v('I')}, {v('I')})"), (1, lambda: f"length({v(R.choice(['S', 'LI', 'LF']))})"),
             (1, lambda: f"{scope.pick('LI') or 'list'}[{v('I')}]"), (1, lambda: f"double({v('I')})"), (1, lambda: f"pair[1]"), (0.7, lambda: f"round(Int, {v('F')})"), (0.5, lambda: f"Int({v('F')})"),
             (0.7, lambda: f"(-{leaf('I', scope, False)})"), (0.7, lambda: f"({leaf('I', scope, False)})^{R.randint(0, 3)}"), (0.7, lambda: f"({v('I')} {R.choice(['&', '|', '⊻', '<<', '>>'] if ALL_FORMS else ['&', '|', '<<', '>>'])} {R.randint(0, 9)})"),
-            (0.5, lambda: f"Int({leaf('C', scope)})"), (0.7, lambda: f"parse(Int, {v('S')})"), (0.7, lambda: f"sum({v('LI')})"), (0.7, lambda: closure_sum("I", depth, scope)), (0.5, lambda: f"get_count(Node({v('S')}, {v('I')}))"),
+            (0.5, lambda: f"Int({leaf('C', scope)})"), (0.3, lambda: f"Int({R.choice(['0x1f', '0x0102', '0xffffffff', 'UInt8(7)'])})"), (0.4, lambda: f"{R.randint(2, 9)}{R.choice(['a', 'b'])}"),
+            (0.4, lambda: f"sum({R.randint(-2, 3)}:{R.randint(1, 4)}:{R.randint(-2, 20)})"), (0.7, lambda: f"parse(Int, {v('S')})"), (0.7, lambda: f"sum({v('LI')})"), (0.7, lambda: closure_sum("I", depth, scope)), (0.5, lambda: f"get_count(Node({v('S')}, {v('I')}))"),
             (0.5, lambda: f"count({one_closure('I', 'B', depth, scope)}, {v('LI')})")])
     if kind == "F":
         return choose([(2, lambda: leaf(kind, scope)), (4, lambda: wrap(f"{v('F')} {R.choice(['+', '-', '*'])} {v(R.choice(['F', 'F', 'I']))}")), (2, lambda: f"({v(R.choice(['F', 'I']))} / {v(R.choice(['F', 'I']))})"),
@@ -62,7 +63,7 @@ def value(kind, depth, scope):
         compare = lambda: R.choice(["<", ">", "<=", ">=", "==", "!="])
         return choose([(1, lambda: leaf(kind, scope)), (3, lambda: f"({v('I')} {compare()} {v(R.choice(['I', 'F']))})"), (2, lambda: f"({v('F')} {compare()} {v('F')})"), (1, lambda: f"({v('S')} == {v('S')})"),
             (1, lambda: f"({v('B')} && {v('B')})"), (1, lambda: f"({v('B')} || {v('B')})"), (1, lambda: f"!{leaf('B', scope)}"), (0.7, lambda: f"isempty({v(R.choice(['S', 'LI']))})"), (0.7, lambda: f"({v('I')} in {v('LI')})"),
-            (0.5 if ALL_FORMS else 0, lambda: f"({leaf('I', scope)} < {v('I')} <= {leaf('I', scope)})"), (0.5, lambda: f"startswith({v('S')}, {v('S')})"), (0.4, lambda: f"(kind === {leaf('Y', scope)})"), (0.5, lambda: f"({v('LI')} == {v('LI')})")])
+            (1, lambda: f"({v('I')} {compare()} {v(R.choice(['I', 'F']))} {compare()} {v('I')})"), (0.5, lambda: f"startswith({v('S')}, {v('S')})"), (0.4, lambda: f"(kind === {leaf('Y', scope)})"), (0.5, lambda: f"({v('LI')} == {v('LI')})")])
     if kind == "S":
         any_kind = lambda: R.choice(["I", "F", "B", "S", "C", "P", "T", "LI"])
         return choose([(2, lambda: leaf(kind, scope)), (2, lambda: f"string({', '.join(v(any_kind()) for _ in range(R.randint(1, 3)))})"), (1, lambda: f"({v('S')} * {v('S')})"), (1, lambda: f"\"<$({in_text(v, any_kind())})>\""),
@@ -149,10 +150,11 @@ def statements(depth, scope, level):
                 body = statements(depth - 1, inner, level - 1)
             else:
                 body = []
-            lines.append(f"for {i} in 1:{R.randint(0, 5)}"); lines += ["    " + l for l in body]
+            others = "" if R.random() < 0.7 else f", {new_name('i')} in {value('LI', 1, scope)}"
+            lines.append(f"for {i} in 1:{R.randint(0, 5)}{others}"); lines += ["    " + l for l in body]
             if R.random() < 0.3:
                 lines += [f"    if {value('B', depth - 1, inner)}", "        " + R.choice(["continue", "break"]), "    end"]
-            lines += [f"    {n} = {n} {R.choice(['+', '-'])} {value(kind, depth - 1, inner)}", "end"]
+            lines += [R.choice([f"    {n} = {n} {R.choice(['+', '-'])} {value(kind, depth - 1, inner)}", f"    {n} {R.choice(['+', '-'])}= {value(kind, depth - 1, inner)}"]), "end"]
             scope.names.append((n, kind))
         elif form < 0.75:
             n = new_name("w")
@@ -162,12 +164,13 @@ def statements(depth, scope, level):
         elif form < 0.87:
             kind = R.choice(["I", "F", "S"]); n = new_name("v")
             lines += [f"if {value('B', depth, scope)}", f"    {n} = {value(kind, depth - 1, scope)}", "else", f"    {n} = {value(kind, depth - 1, scope)}", "end"]; scope.names.append((n, kind))
-        elif form < 0.95:
+        elif form < 0.93:
             kind = R.choice(["I", "F", "S"]); n = new_name("v")
             lines += [f"{n} = {leaf(kind, scope)}", "try", f"    {n} = {value(kind, depth, scope)}", "catch", f"    {n} = {value(kind, 0, scope)}", "end"]; scope.names.append((n, kind))
         else:
             n = new_name("l")
-            lines += [f"{n} = [{value('I', 1, scope)}]", f"push!({n}, {value('I', depth - 1, scope)})"]; scope.names.append((n, "LI"))
+            lines += [f"{n} = [{value('I', 1, scope)}]", f"push!({n}, {value('I', depth - 1, scope)})"]
+            lines += [f"{n}[{R.choice(['1', 'end', 'end - 1', 'length(' + n + ')', f'get_count(Node(name, 2))'])}] {R.choice(['+', '-', '*'])}= {value('I', depth - 1, scope)}"]; scope.names.append((n, "LI"))
     return lines
 
 texts, functions = [], []

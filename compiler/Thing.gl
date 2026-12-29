@@ -658,6 +658,10 @@ function remove_links!(bound::BoundProgram, index::Int)
         remove_fields!(bound, index)
     elseif thing.kind == NODE_MACRO_CALL
         members = thing.members
+        # A thing that comes from the store finds the call that defines it by this list.
+        for member in members
+            load_thing!(bound, member)
+        end
         thing.members = Int[]
         for member in members
             remove_defined_thing!(bound, member, index)

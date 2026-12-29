@@ -8,9 +8,13 @@ mkdir -p "$folder"
 python3 "$here/generate.py" "$seed" "$count" "$folder"
 julia --startup-file=no "$here/julia.jl" "$folder"
 program=$($giulia branch "$branch" library | grep -o '"program": [0-9]*' | grep -o '[0-9]*$')
-cat "$here/Things.gl" "$folder/finished.gl" "$here/Program.gl" | $giulia set "$branch" --from "$program" > "$folder/set.out"
-$giulia merge giulia-compiler "$branch" --only run_code parse_code showerror --with-used > "$folder/merge.out"
+# The definitions of a file, without the comment about the file. In a text of definitions, Giulia takes such a comment as the text of a group.
+definitions() { sed '1,/^$/d' "$1"; }
+{ definitions "$here/Things.gl"; cat "$folder/finished.gl"; definitions "$here/Program.gl"; } > "$folder/all.gl"
+$giulia set "$branch" --from "$program" < "$folder/all.gl" > "$folder/set.out" || { cut -c1-2000 "$folder/set.out"; exit 1; }
+$giulia merge giulia-compiler "$branch" --only run_code parse_code parse_written_code showerror --with-used > "$folder/merge.out" || { cut -c1-2000 "$folder/merge.out"; exit 1; }
 $giulia build "$branch" "run_random(Vector{String})" "$folder/program"
-"$folder/program" < "$folder/texts" > "$folder/new.out"
+"$folder/program" new < "$folder/texts" > "$folder/new.out"
+"$folder/program" written < "$folder/texts" > "$folder/written.out"
 "$folder/program" finished > "$folder/finished.out"
 python3 "$here/compare.py" "$folder"

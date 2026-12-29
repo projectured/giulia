@@ -66,16 +66,36 @@ function is_operator_byte(byte::Int)
     return is_byte_in(byte, "+-*/\\^%<>=!&|~?:.\$")
 end
 
-# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, and `∘` has 226,
-# 136 and 152.
+# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, `∘` has 226,
+# 136 and 152, and `≠`, `≤` and `≥` have 226, 137 and 160, 164 or 165.
 function get_operator_size(lexer::Lexer, distance::Int)
     byte = peek(lexer, distance)
-    if byte == 195 && peek(lexer, distance + 1) == 183
-        return 2
-    elseif byte == 226 && peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152
-        return 3
+    if byte == 226
+        if peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152 || get_letter_sign(lexer.text, lexer.place + distance) != 0
+            return 3
+        end
+    elseif byte == 195
+        if peek(lexer, distance + 1) == 183
+            return 2
+        end
     elseif is_operator_byte(byte)
         return 1
+    end
+    return 0
+end
+
+# The comparison whose sign is the letter at a place: `<=` for `≤`, `>=` for `≥` and `!=` for `≠`, or 0 for each other text.
+function get_letter_sign(text::String, place::Int)
+    if peek_byte(text, place) != 226 || peek_byte(text, place + 1) != 137
+        return 0
+    end
+    byte = peek_byte(text, place + 2)
+    if byte == 160
+        return NAME_NOT_EQUAL
+    elseif byte == 164
+        return NAME_LESS_EQUAL
+    elseif byte == 165
+        return NAME_GREATER_EQUAL
     end
     return 0
 end
@@ -297,7 +317,9 @@ function read_number!(lexer::Lexer)
     if peek(lexer, 0) == 48 && is_byte_in(peek(lexer, 1), "xbo")
         kind = TOKEN_OTHER_NUMBER
         lexer.place = first + 2
-        while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0))
+        # Behind `0x`, Julia has numbers with a point too, such as `0x1.8p3`, which the language does not have.
+        can_have_point = get_byte(lexer.text, first + 1) == 120
+        while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || can_have_point && peek(lexer, 0) == 46 && (is_name_start(peek(lexer, 1)) || is_digit(peek(lexer, 1)))
             lexer.place = lexer.place + 1
         end
     else
@@ -305,7 +327,9 @@ function read_number!(lexer::Lexer)
         if peek(lexer, 0) == 46 && peek(lexer, 1) != 46
             kind = TOKEN_OTHER_NUMBER
             lexer.place = lexer.place + 1
-            skip_digits!(lexer)
+            if is_digit(peek(lexer, 0))
+                skip_digits!(lexer)
+            end
         end
         if is_byte_in(peek(lexer, 0), "eEf")
             distance = 1
@@ -448,10 +472,10 @@ function read_code_tokens!(lexer::Lexer)::Lexer
 end
 
 # Add the names in the code of a text to a list, in the order of the text, with those in the texts in quotes: the `name` of `"$name"`, and each name in
-# the code of `"$(…)"`.
+# the code of `"$(…)"`. A mark of a side part, such as `var"#1"`, is a name here, though the lexer gives a fault for it.
 function list_name_tokens!(found::Vector{Token}, code::Lexer)
     for token in code.tokens
-        if token.kind == TOKEN_NAME
+        if token.kind == TOKEN_NAME || token.kind == TOKEN_FAULT && has_text_at(code.text, token.first, "var\"")
             push!(found, token)
         elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) != 39
             list_text_name_tokens!(found, code, token)
@@ -533,6 +557,12 @@ function read_operator!(lexer::Lexer)
         lexer.place = first + 1
     end
     start = lexer.place
+    if peek(lexer, 0) == 226 && get_letter_sign(lexer.text, start) != 0
+        letter_sign = get_letter_sign(lexer.text, start)
+        lexer.place = start + 3
+        add_token!(lexer, kind, letter_sign, first, lexer.line)
+        return
+    end
     size = get_operator_size(lexer, 0)
     while size < 4 && is_operator_byte(peek(lexer, size))
         size = size + 1

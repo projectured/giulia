@@ -1,14 +1,22 @@
 # The text of a `Code` for the compiler. `parse_code` of the text gives the same tree again. The text is for no person: each operation has its parentheses, and the comments and the lines of
 # the first text are gone.
+#
+# A tree can also have the forms of `Meta.parse` of Julia: `a + b + c`, `a < b < c`, `a += 1`, `elseif`, `do`, `0x1f`, `x -> x`, `function (x) … end`, `for i in a, j in b` and a mark such as
+# `@inbounds`. `parse_code` of the text then gives the tree of the language.
 
 mutable struct CodeWriter
     bytes::Vector{UInt8}
     names::TextTable                         # what the check of a name needs
+    loop_count::Int                          # the loops that a `break` ends here, or 0 outside of a loop
+end
+
+function make_code_writer()
+    return CodeWriter(UInt8[], make_names(), 0)
 end
 
 # The text of a `Code` or of a part of one. A tree that `parse_code` does not give, such as one with a wrong count of parts, throws a `CodeException`.
 function write_code_text(code::Any)::String
-    writer = CodeWriter(UInt8[], make_names())
+    writer = make_code_writer()
     if code isa Code && code.head == :toplevel
         write_code_lines!(writer, code.args)
     else
@@ -24,6 +32,65 @@ end
 function refuse_code_head(code::Code)
     refuse_code(combine_texts(["a `Code` with the head `", string(code.head), "` and ", make_number_text(length(code.args)),
                                " parts is no code of the language; `parse_code` gives the code of a text"]))
+end
+
+# Whether a tree has a form of `Meta.parse` that `parse_code` does not give.
+function has_julia_form(writer::CodeWriter, value::Any)::Bool
+    if !(value isa Code)
+        return false
+    end
+    head = string(value.head)
+    count = length(value.args)
+    if head == "comparison" || head == "do" || head == "elseif" || is_long_operation(value) || is_update_sign(writer, head) || is_marked_code(value)
+        return true
+    elseif (head == "->" || head == "function") && count == 2 && is_julia_closure(value)
+        return true
+    elseif head == "for" && count == 2 && has_code_head(value.args[1], "block")
+        return true
+    end
+    for part in value.args
+        if has_code_head(part, "toplevel") || head == "tuple" && has_code_head(part, "=") || head == "parameters" && !is_special_argument(part) || has_julia_form(writer, part)
+            return true
+        end
+    end
+    return false
+end
+
+function has_code_head(value::Any, head::String)::Bool
+    return value isa Code && string(value.head) == head
+end
+
+# Whether the arguments of a closure do not have the form of the language, or the closure starts with `function`.
+function is_julia_closure(code::Code)::Bool
+    arguments = code.args[1]
+    if !(arguments isa Code && arguments.head == :tuple)
+        return code.head == Symbol("->")
+    elseif code.head == Symbol("function")
+        return true
+    end
+    for argument in arguments.args
+        if has_code_head(argument, "=")
+            return true
+        end
+    end
+    return false
+end
+
+# A mark such as `@inbounds` changes the speed and not the meaning, and the tree of the language has none.
+function is_marked_code(code::Code)::Bool
+    if code.head != :macrocall || length(code.args) < 2 || !(code.args[1] isa Symbol)
+        return false
+    end
+    name = string(code.args[1])
+    return name == "@inline" || name == "@inbounds" || name == "@simd" || name == "@nospecialize"
+end
+
+function drop_marks(value::Any)::Any
+    code = value
+    while code isa Code && is_marked_code(code)
+        code = code.args[length(code.args)]
+    end
+    return code
 end
 
 function add_code_text!(writer::CodeWriter, text::String)
@@ -77,7 +144,7 @@ function write_code_literal!(writer::CodeWriter, value::Any)
             text = combine_texts(["(", text, ")"])
         end
         add_code_text!(writer, text)
-    elseif value isa String || value isa Char || value isa Bool || value === nothing
+    elseif value isa String || value isa Char || value isa Bool || value === nothing || value isa UInt8 || value isa UInt16 || value isa UInt32 || value isa UInt64
         add_code_text!(writer, repr(value))
     else
         refuse_code(combine_texts(["a value of the type ", string(typeof(value)), " has no text in the language; give it to the code as a value with a name"]))
@@ -106,7 +173,8 @@ function is_closed_form(value::Any)
 end
 
 # Write a value of an expression.
-function write_code_value!(writer::CodeWriter, value::Any)
+function write_code_value!(writer::CodeWriter, given::Any)
+    value = drop_marks(given)
     if is_closed_form(value)
         write_code_form!(writer, value)
         return
@@ -128,7 +196,8 @@ function write_code_values!(writer::CodeWriter, values::Vector{Any}, first::Int)
 end
 
 # An argument, an element or a type: also `size = 2`, `x::Int`, `T<:Item` and `values...`.
-function write_code_argument!(writer::CodeWriter, value::Any)
+function write_code_argument!(writer::CodeWriter, given::Any)
+    value = drop_marks(given)
     if !(value isa Code)
         write_code_value!(writer, value)
         return
@@ -194,15 +263,62 @@ function is_special_argument(value::Any)
     return value isa Code && (value.head == :parameters || value.head == Symbol("...") || value.head == :kw)
 end
 
+function has_special_argument(code::Code)
+    for value in code.args
+        if is_special_argument(value)
+            return true
+        end
+    end
+    return false
+end
+
+# `first:last` or `first:step:last`.
+function write_code_range!(writer::CodeWriter, code::Code)
+    for index in 2:length(code.args)
+        value = code.args[index]
+        if index > 2
+            add_code_text!(writer, " : ")
+        end
+        if value isa Code && value.head == Symbol("quote")
+            add_code_text!(writer, "(")
+            write_code_form!(writer, value)
+            add_code_text!(writer, ")")
+        else
+            write_code_value!(writer, value)
+        end
+    end
+    return
+end
+
+# `a + b + c` is one call with three values in the tree of Julia.
+function is_long_operation(code::Code)::Bool
+    return code.head == :call && length(code.args) > 3 && (code.args[1] == Symbol("+") || code.args[1] == Symbol("*")) && !has_special_argument(code)
+end
+
+# The values from the place `first` on, with an operator between two of them.
+function write_code_operation!(writer::CodeWriter, operator::Symbol, values::Vector{Any}, first::Int)
+    for index in first:length(values)
+        if index > first
+            add_code_text!(writer, combine_texts([" ", string(operator), " "]))
+        end
+        write_code_value!(writer, values[index])
+    end
+    return
+end
+
 function write_code_call!(writer::CodeWriter, code::Code)
     if length(code.args) == 0
         refuse_code_head(code)
     end
     called = code.args[1]
-    if is_infix_call(code)
-        write_code_value!(writer, code.args[2])
-        add_code_text!(writer, combine_texts([" ", string(called::Symbol), " "]))
-        write_code_value!(writer, code.args[3])
+    if called == Symbol(":") && length(code.args) > 2 && !has_special_argument(code)
+        write_code_range!(writer, code)
+        return
+    elseif is_long_operation(code)
+        write_code_operation!(writer, called::Symbol, code.args, 2)
+        return
+    elseif is_infix_call(code)
+        write_code_operation!(writer, called::Symbol, code.args, 2)
         return
     elseif is_operator_code(called) && length(code.args) == 2 && !is_special_argument(code.args[2])
         add_code_text!(writer, string(called::Symbol))
@@ -250,6 +366,8 @@ end
 # A symbol such as `:size`, or code that is a value.
 function write_code_quote!(writer::CodeWriter, code::Code)
     value = code.args[1]
+    loop_count = writer.loop_count
+    writer.loop_count = 0
     if value isa Symbol && !is_written_name(writer, string(value))
         # The language writes such a symbol, as that of a keyword, only in this way.
         add_code_text!(writer, combine_texts(["Symbol(", repr(string(value)), ")"]))
@@ -264,14 +382,16 @@ function write_code_quote!(writer::CodeWriter, code::Code)
         write_code_form!(writer, value)
         add_code_text!(writer, ")")
     end
+    writer.loop_count = loop_count
     return
 end
 
 # A text with values in it, such as `"a $name b"`.
 function write_code_joined_text!(writer::CodeWriter, code::Code)
     add_code_text!(writer, "\"")
-    for value in code.args
-        if value isa String
+    for index in 1:length(code.args)
+        value = code.args[index]
+        if value isa String && (index == 1 || !(code.args[index - 1] isa String))
             text = repr(value)
             add_code_text!(writer, get_text_part(text, 2, ncodeunits(text) - 1))
         else
@@ -358,10 +478,38 @@ function write_code_command!(writer::CodeWriter, text::String)
 end
 
 # A closure. The value of one expression stands behind the `->`. More statements stand in a `function`, because a `begin` between brackets is the first index of an array.
+# The arguments of a closure. The one argument of `x -> x` has no list in the tree of Julia, and `(x; size) -> x` has a block.
+function get_closure_arguments(value::Any)::Vector{Any}
+    if !(value isa Code && (value.head == :tuple || value.head == :block))
+        return Any[make_keyword_argument(value)]
+    end
+    arguments = Any[]
+    keywords = Any[]
+    for index in 1:length(value.args)
+        argument = make_keyword_argument(value.args[index])
+        if value.head == :block && index > 1
+            push!(keywords, argument)
+        else
+            push!(arguments, argument)
+        end
+    end
+    if length(keywords) > 0
+        push!(arguments, Code(:parameters, keywords))
+    end
+    return arguments
+end
+
+function make_keyword_argument(value::Any)::Any
+    if value isa Code && value.head == Symbol("=")
+        return Code(:kw, value.args)
+    end
+    return value
+end
+
 function write_code_closure!(writer::CodeWriter, code::Code)
-    arguments = code.args[1]
+    arguments = get_closure_arguments(code.args[1])
     body = code.args[2]
-    if !(arguments isa Code && arguments.head == :tuple && body isa Code && body.head == :block)
+    if !(body isa Code && body.head == :block)
         refuse_code_head(code)
     end
     has_value = length(body.args) == 1
@@ -369,8 +517,8 @@ function write_code_closure!(writer::CodeWriter, code::Code)
         add_code_text!(writer, "function ")
     end
     add_code_text!(writer, "(")
-    write_code_arguments!(writer, arguments.args, 1)
-    if has_value && length(arguments.args) == 1 && !is_special_argument(arguments.args[1])
+    write_code_arguments!(writer, arguments, 1)
+    if has_value && length(arguments) == 1 && !is_special_argument(arguments[1])
         add_code_text!(writer, ",")
     end
     add_code_text!(writer, ")")
@@ -381,6 +529,21 @@ function write_code_closure!(writer::CodeWriter, code::Code)
         write_code_body!(writer, "", body)
         add_code_text!(writer, "end")
     end
+    return
+end
+
+# `f(items) do x … end` is a call whose first argument is a closure.
+function write_code_do!(writer::CodeWriter, code::Code)
+    call = code.args[1]
+    closure = code.args[2]
+    if !(call isa Code && call.head == :call && length(call.args) > 0 && closure isa Code && closure.head == Symbol("->"))
+        refuse_code_head(code)
+    end
+    values = Any[call.args[1], closure]
+    for index in 2:length(call.args)
+        push!(values, call.args[index])
+    end
+    write_code_call!(writer, Code(:call, values))
     return
 end
 
@@ -418,14 +581,230 @@ function write_code_rule!(writer::CodeWriter, value::Any)
     return
 end
 
-# `item in items`.
+# `item in items`, or more of them in the tree of Julia.
 function write_code_loop_place!(writer::CodeWriter, place::Any)
+    if place isa Code && place.head == :block && length(place.args) > 0
+        for index in 1:length(place.args)
+            if index > 1
+                add_code_text!(writer, ", ")
+            end
+            write_code_loop_place!(writer, place.args[index])
+        end
+        return
+    end
     if !(place isa Code && place.head == Symbol("=") && length(place.args) == 2)
         refuse_code("a loop has no place for its element")
     end
     write_code_value!(writer, place.args[1])
     add_code_text!(writer, " in ")
     write_code_value!(writer, place.args[2])
+    return
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- values that run one time
+
+# A value that the code has two times and that runs one time has the head `:kept`. Its first use has a number and the value, and the second one has only the number. Two forms of a text give such
+# a tree: a chain such as `1 < f(x) < 3`, and an update such as `list[f(x)] += 1`.
+function is_first_use(value::Any)::Bool
+    return value isa Code && value.head == :kept && length(value.args) == 2
+end
+
+# Whether a part is the second use of another one. A name, a type and a literal stand two times in the tree.
+function is_second_use(first::Any, second::Any)::Bool
+    if !(first isa Code && second isa Code)
+        return first === second
+    elseif is_first_use(first)
+        return second.head == :kept && length(second.args) == 1 && first.args[1] === second.args[1]
+    elseif first.head != second.head || length(first.args) != length(second.args)
+        return false
+    end
+    for index in 1:length(first.args)
+        if !is_second_use(first.args[index], second.args[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The value of a first use, also in `values...`, or the part itself.
+function get_first_value(value::Any)::Any
+    if value isa Code && is_first_use(value)
+        return value.args[2]
+    elseif value isa Code && value.head == Symbol("...") && length(value.args) == 1
+        return Code(value.head, Any[get_first_value(value.args[1])])
+    end
+    return value
+end
+
+# The text of a number such as `0x1f`, or an empty one for other code. Its tree is that of `UInt8(31)`, but only the call has a first and a second use.
+function make_based_text(value::Any)::String
+    if !(value isa Code && value.head == :call && (length(value.args) == 2 || length(value.args) == 3 && value.args[1] == :reinterpret))
+        return ""
+    end
+    number = value.args[length(value.args)]
+    type = value.args[length(value.args) - 1]
+    digits = 0
+    if type == :UInt8
+        digits = 2
+    elseif type == :UInt16
+        digits = 4
+    elseif type == :UInt32
+        digits = 8
+    elseif type == :UInt64
+        digits = 16
+    end
+    if digits == 0 || !(number isa Int) || (number < 0) != (length(value.args) == 3) || digits < 16 && number >= 1 << (4 * digits)
+        return ""
+    end
+    bytes = UInt8[48, 120]
+    for place in digits:-1:1
+        append_byte!(bytes, get_byte("0123456789abcdef", ((number >> (4 * (place - 1))) & 15) + 1))
+    end
+    return make_text(bytes)
+end
+
+# Write a value of a chain or a part of the place of an update. The language keeps the value of each code that is no name and no literal.
+function write_code_operand!(writer::CodeWriter, value::Any)
+    text = make_based_text(value)
+    if text != ""
+        add_code_text!(writer, text)
+    elseif value isa Code && value.head == Symbol("...")
+        write_code_argument!(writer, get_first_value(value))
+    else
+        write_code_value!(writer, get_first_value(value))
+    end
+    return
+end
+
+function has_operator_rank(writer::CodeWriter, operator::Any, lowest::Int, highest::Int)
+    rank = get_rank(get_number!(writer.names, string(operator)))
+    return rank >= lowest && rank <= highest
+end
+
+# The operator of a comparison and its two values, or none for other code.
+function get_comparison_parts(writer::CodeWriter, value::Any)::Vector{Any}
+    if value isa Code && value.head == Symbol("<:") && length(value.args) == 2
+        return Any[value.head, value.args[1], value.args[2]]
+    elseif value isa Code && value.head == :call && is_infix_call(value) && has_operator_rank(writer, value.args[1], RANK_COMPARISON, RANK_COMPARISON)
+        return value.args
+    end
+    return Any[]
+end
+
+# Whether a `&&` is a chain of comparisons with a value that runs one time.
+function is_kept_chain(writer::CodeWriter, code::Code)::Bool
+    if code.head != Symbol("&&") || length(code.args) != 2
+        return false
+    end
+    parts = get_comparison_parts(writer, code.args[1])
+    return length(parts) == 3 && is_first_use(parts[3])
+end
+
+# The tree of `a < b < c < d` is that of `a < b && (b < c && c < d)`.
+function write_code_chain!(writer::CodeWriter, code::Code)
+    parts = get_comparison_parts(writer, code.args[1])
+    others = Any[code.args[2]]
+    write_code_value!(writer, parts[2])
+    while true
+        add_code_text!(writer, combine_texts([" ", string(parts[1]), " "]))
+        write_code_operand!(writer, parts[3])
+        if length(others) == 0
+            return
+        end
+        next = pop!(others)
+        if next isa Code && next.head == Symbol("&&") && length(next.args) == 2
+            push!(others, next.args[2])
+            next = next.args[1]
+        end
+        last = parts[3]
+        parts = get_comparison_parts(writer, next)
+        if length(parts) != 3 || !is_second_use(last, parts[2])
+            refuse_code_head(code)
+        end
+    end
+end
+
+# `a < b <= c` as the values with the signs between them.
+function write_code_comparison!(writer::CodeWriter, code::Code)
+    write_code_value!(writer, code.args[1])
+    for index in 2:2:(length(code.args) - 1)
+        sign = code.args[index]
+        if !(sign isa Symbol && (is_letter_sign(string(sign)) || sign == Symbol("<:") || has_operator_rank(writer, sign, RANK_COMPARISON, RANK_COMPARISON)))
+            refuse_code_head(code)
+        end
+        add_code_text!(writer, combine_texts([" ", string(sign), " "]))
+        write_code_value!(writer, code.args[index + 1])
+    end
+    return
+end
+
+# The signs of a comparison that are one letter.
+function is_letter_sign(text::String)::Bool
+    return text == "≤" || text == "≥" || text == "≠"
+end
+
+# Whether a text is the sign of an update, such as `+=`.
+function is_update_sign(writer::CodeWriter, text::String)::Bool
+    count = ncodeunits(text)
+    if count < 2 || get_byte(text, count) != 61
+        return false
+    end
+    operator = get_text_part(text, 1, count - 1)
+    return is_operator_name(operator) && has_operator_rank(writer, Symbol(operator), RANK_SUM, RANK_POWER)
+end
+
+# The parts of the place of an update such as `list[f(x)] += 1`, each one with its first use, or none for other code. The tree is that of `list[place] = list[f(x)] + 1`, and that of `f(x).size += 1`
+# is the one of `f(x).size = place.size + 1`.
+function get_update_parts(writer::CodeWriter, code::Code)::Vector{Any}
+    if code.head != Symbol("=") || length(code.args) != 2
+        return Any[]
+    end
+    place = code.args[1]
+    operation = code.args[2]
+    if !(place isa Code && operation isa Code && operation.head == :call && is_infix_call(operation) && has_operator_rank(writer, operation.args[1], RANK_SUM, RANK_POWER))
+        return Any[]
+    end
+    old = operation.args[2]
+    if !(old isa Code && old.head == place.head && length(old.args) == length(place.args))
+        return Any[]
+    end
+    firsts = old.args
+    seconds = place.args
+    if place.head == Symbol(".")
+        firsts = place.args
+        seconds = old.args
+    end
+    has_first_use = false
+    for index in 1:length(firsts)
+        if !is_second_use(firsts[index], seconds[index])
+            return Any[]
+        end
+        part = firsts[index]
+        has_first_use = has_first_use || is_first_use(part) || part isa Code && part.head == Symbol("...") && length(part.args) == 1 && is_first_use(part.args[1])
+    end
+    if !has_first_use
+        return Any[]
+    end
+    return firsts
+end
+
+function write_code_update!(writer::CodeWriter, code::Code, parts::Vector{Any})
+    operation = code.args[2]::Code
+    if (code.args[1]::Code).head == Symbol(".")
+        write_code_field!(writer, Code(Symbol("."), Any[get_first_value(parts[1]), parts[2]]))
+    else
+        write_code_operand!(writer, parts[1])
+        add_code_text!(writer, "[")
+        for index in 2:length(parts)
+            if index > 2
+                add_code_text!(writer, ", ")
+            end
+            write_code_operand!(writer, parts[index])
+        end
+        add_code_text!(writer, "]")
+    end
+    add_code_text!(writer, combine_texts([" ", string(operation.args[1]), "= "]))
+    write_code_value!(writer, operation.args[3])
     return
 end
 
@@ -436,7 +815,12 @@ function write_code_lines!(writer::CodeWriter, statements::Vector{Any})
         if index > 1
             add_code_text!(writer, "\n")
         end
-        write_code_form!(writer, statements[index])
+        statement = statements[index]
+        if statement isa Code && statement.head == :toplevel
+            write_code_lines!(writer, statement.args)
+        else
+            write_code_form!(writer, statement)
+        end
     end
     return
 end
@@ -458,10 +842,27 @@ function write_code_if!(writer::CodeWriter, code::Code)
     write_code_value!(writer, code.args[1])
     write_code_body!(writer, "", code.args[2])
     if length(code.args) == 3
-        write_code_body!(writer, "else", code.args[3])
+        other = code.args[3]
+        if other isa Code && other.head == Symbol("elseif") && (length(other.args) == 2 || length(other.args) == 3)
+            parts = copy(other.args)
+            parts[1] = get_only_statement(parts[1])
+            add_code_text!(writer, "else\n")
+            write_code_if!(writer, Code(Symbol("if"), parts))
+            add_code_text!(writer, "\n")
+        else
+            write_code_body!(writer, "else", other)
+        end
     end
     add_code_text!(writer, "end")
     return
+end
+
+# The condition behind an `elseif` is a block with one statement.
+function get_only_statement(value::Any)::Any
+    if value isa Code && value.head == :block && length(value.args) == 1
+        return value.args[1]
+    end
+    return value
 end
 
 function write_code_try!(writer::CodeWriter, code::Code)
@@ -480,8 +881,98 @@ function write_code_try!(writer::CodeWriter, code::Code)
     return
 end
 
+# The body of a loop, or of more loops with one `for`, and its `end`.
+function write_code_loop_body!(writer::CodeWriter, block::Any, loop_count::Int)
+    before = writer.loop_count
+    writer.loop_count = loop_count
+    write_code_body!(writer, "", block)
+    add_code_text!(writer, "end")
+    writer.loop_count = before
+    return
+end
+
+# The loop that is the only statement of the body of a loop, or `nothing`.
+function get_inner_loop(code::Code)::Any
+    block = code.args[2]
+    if block isa Code && block.head == :block && length(block.args) == 1
+        inner = block.args[1]
+        if inner isa Code && inner.head == Symbol("for") && length(inner.args) == 2
+            return inner
+        end
+    end
+    return nothing
+end
+
+# How many loops the first `break` of a body ends, or 0 without a `break`.
+function find_break_count(value::Any)::Int
+    if !(value isa Code)
+        return 0
+    elseif value.head == Symbol("break")
+        if length(value.args) == 0
+            return 1
+        end
+        return value.args[1]::Int
+    elseif value.head == Symbol("for") || value.head == Symbol("while") || value.head == Symbol("->") || value.head == Symbol("quote")
+        return 0
+    end
+    for part in value.args
+        count = find_break_count(part)
+        if count > 0
+            return count
+        end
+    end
+    return 0
+end
+
+# A loop. `for i in a, j in b` has the tree of a loop in a loop, and only a `break` shows the difference: it ends both.
+function write_code_for!(writer::CodeWriter, code::Code)
+    places = Any[code.args[1]]
+    last = code
+    while true
+        inner = get_inner_loop(last)
+        if !(inner isa Code)
+            break
+        end
+        push!(places, inner.args[1])
+        last = inner
+    end
+    count = 1
+    if find_break_count(last.args[2]) == length(places)
+        count = length(places)
+    end
+    add_code_text!(writer, "for ")
+    for index in 1:count
+        if index > 1
+            add_code_text!(writer, ", ")
+        end
+        write_code_loop_place!(writer, places[index])
+    end
+    if count > 1
+        write_code_loop_body!(writer, last.args[2], count)
+    else
+        write_code_loop_body!(writer, code.args[2], 1)
+    end
+    return
+end
+
+function write_code_break!(writer::CodeWriter, code::Code)
+    count = 1
+    if length(code.args) == 1
+        count = code.args[1]::Int
+    end
+    if count != writer.loop_count && (count > 1 || writer.loop_count > 1)
+        refuse_code(combine_texts(["a `break` ends ", make_number_text(count), " loops here, and the language has no text for it"]))
+    end
+    add_code_text!(writer, "break")
+    return
+end
+
 # `a && b`, also with a statement behind the sign, as in `is_done && return`.
 function write_code_choice!(writer::CodeWriter, code::Code)
+    if is_kept_chain(writer, code)
+        write_code_chain!(writer, code)
+        return
+    end
     write_code_value!(writer, code.args[1])
     add_code_text!(writer, combine_texts([" ", string(code.head), " "]))
     other = code.args[2]
@@ -494,6 +985,11 @@ function write_code_choice!(writer::CodeWriter, code::Code)
 end
 
 function write_code_assignment!(writer::CodeWriter, code::Code)
+    parts = get_update_parts(writer, code)
+    if length(parts) > 0
+        write_code_update!(writer, code, parts)
+        return
+    end
     write_code_argument!(writer, code.args[1])
     add_code_text!(writer, " = ")
     write_code_value!(writer, code.args[2])
@@ -583,7 +1079,8 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------------ the whole tree
 
 # Write a value or a statement without parentheses around it.
-function write_code_form!(writer::CodeWriter, value::Any)
+function write_code_form!(writer::CodeWriter, given::Any)
+    value = drop_marks(given)
     if value isa Symbol
         if is_operator_name(string(value)) && !is_written_name(writer, string(value))
             add_code_text!(writer, string(value))
@@ -659,22 +1156,28 @@ function write_code_statement!(writer::CodeWriter, code::Code)
         write_code_argument!(writer, code)
     elseif head == "=" && count == 2
         write_code_assignment!(writer, code)
+    elseif head == "comparison" && count > 4 && count % 2 == 1
+        write_code_comparison!(writer, code)
+    elseif count == 2 && is_update_sign(writer, head)
+        write_code_argument!(writer, code.args[1])
+        add_code_text!(writer, combine_texts([" ", head, " "]))
+        write_code_value!(writer, code.args[2])
+    elseif head == "do" && count == 2
+        write_code_do!(writer, code)
     elseif head == "block"
         write_code_body!(writer, "begin", code)
         add_code_text!(writer, "end")
     elseif head == "if" && (count == 2 || count == 3)
         write_code_if!(writer, code)
     elseif head == "for" && count == 2
-        add_code_text!(writer, "for ")
-        write_code_loop_place!(writer, code.args[1])
-        write_code_body!(writer, "", code.args[2])
-        add_code_text!(writer, "end")
+        write_code_for!(writer, code)
     elseif head == "while" && count == 2
         add_code_text!(writer, "while ")
         write_code_value!(writer, code.args[1])
-        write_code_body!(writer, "", code.args[2])
-        add_code_text!(writer, "end")
-    elseif (head == "break" || head == "continue") && count == 0
+        write_code_loop_body!(writer, code.args[2], 1)
+    elseif head == "break" && (count == 0 || count == 1 && code.args[1] isa Int)
+        write_code_break!(writer, code)
+    elseif head == "continue" && count == 0
         add_code_text!(writer, head)
     elseif head == "return" && count == 1
         add_code_text!(writer, "return")
@@ -693,6 +1196,8 @@ function write_code_statement!(writer::CodeWriter, code::Code)
         add_code_text!(writer, " end")
     elseif head == "struct" && count == 3
         write_code_struct!(writer, code)
+    elseif head == "function" && count == 2 && is_julia_closure(code) && has_code_head(code.args[1], "tuple")
+        write_code_closure!(writer, code)
     elseif (head == "function" || head == "macro") && (count == 1 || count == 2)
         write_code_method!(writer, code)
     else

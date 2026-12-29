@@ -60,7 +60,13 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::A
     end
 end
 
-function run_given_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+# The code can also have the forms of `Meta.parse` of Julia. The parser of the compiler then gives the tree of the language, which all other functions here read.
+function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+    writer = make_code_writer()
+    code = given_code
+    if has_julia_form(writer, code)
+        code = parse_code(write_code_text(code))
+    end
     used_names = Symbol[]
     given = Any[]
     push!(given, given)
@@ -71,7 +77,17 @@ function run_given_code(code::Any, names::Vector{Symbol}, values::Vector{Any})::
         end
     end
     variable = find_free_name(write_code_text(code))
-    writer = CodeWriter(UInt8[], make_names())
+    language_names = Symbol[]
+    for index in 1:length(used_names)
+        name = used_names[index]
+        if find_number(writer.names, string(name)) != 0 && !is_operator_name(string(name))
+            push!(language_names, name)
+            used_names[index] = make_given_name(variable, name)
+        end
+    end
+    if length(language_names) > 0
+        code = rename_given_names(code, language_names, variable)
+    end
     write_kept_value!(writer, variable, code)
     text = make_text(writer.bytes)
     new_code = get_new_code()
@@ -206,7 +222,7 @@ function add_given_code!(new_code::NewCode, key::String, variable::String, names
         kept_text = drop_empty_values(text, variable, faults)
     end
     if length(faults.lines) > 0
-        throw_code_fault(faults.messages[1])
+        throw_code_fault(drop_name_starts(faults.messages[1], combine_texts([variable, "_"])))
     end
     return
 end
@@ -311,6 +327,95 @@ function find_free_name(text::String)
     return name
 end
 
+# The name in the text for a given value with a name of the language, such as `println`. The compiler looks for such a name before it looks for a variable, but a given value wins in `run_code`.
+function make_given_name(variable::String, name::Symbol)
+    return Symbol(combine_texts([variable, "_", string(name)]))
+end
+
+# The code with another name for each given value of the list. The name of a field, the name before the `=` of a keyword and the code of a `quote` stay.
+function rename_given_names(code::Any, names::Vector{Symbol}, variable::String)::Any
+    if code isa Symbol
+        for name in names
+            if name == code
+                return make_given_name(variable, name)
+            end
+        end
+        return code
+    elseif !(code isa Code)
+        return code
+    end
+    if code.head == Symbol("->")
+        check_closure_keywords(code, names)
+    end
+    parts = Any[]
+    for index in 1:length(code.args)
+        part = code.args[index]
+        if code.head == :kw && index == 1
+            push!(parts, part)
+        elseif code.head == Symbol("quote")
+            push!(parts, rename_inserted_names(part, names, variable))
+        elseif code.head == :braces && part isa Code && length(part.args) == 2
+            push!(parts, Code(part.head, Any[part.args[1], rename_given_names(part.args[2], names, variable)]))
+        else
+            push!(parts, rename_given_names(part, names, variable))
+        end
+    end
+    return Code(code.head, parts)
+end
+
+# The code of a `quote`, in which only the values behind a `$` read a variable.
+function rename_inserted_names(code::Any, names::Vector{Symbol}, variable::String)::Any
+    if !(code isa Code)
+        return code
+    elseif code.head == Symbol("\$")
+        return rename_given_names(code, names, variable)
+    end
+    parts = Any[]
+    for part in code.args
+        push!(parts, rename_inserted_names(part, names, variable))
+    end
+    return Code(code.head, parts)
+end
+
+# A closure whose keyword has one of the names. A new name would change its calls.
+function check_closure_keywords(code::Code, names::Vector{Symbol})
+    arguments = code.args[1]
+    if !(arguments isa Code && length(arguments.args) > 0)
+        return
+    end
+    keywords = arguments.args[1]
+    if !(keywords isa Code && keywords.head == :parameters)
+        return
+    end
+    for keyword in keywords.args
+        target = keyword
+        if keyword isa Code && keyword.head == :kw
+            target = keyword.args[1]
+        end
+        for name in names
+            if has_code_name(target, name)
+                refuse_code(combine_texts(["`", string(name), "` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name"]))
+            end
+        end
+    end
+    return
+end
+
+# A message of the compiler with the names that the code has.
+function drop_name_starts(message::String, start::String)
+    bytes = UInt8[]
+    place = 1
+    while place <= ncodeunits(message)
+        next = place + ncodeunits(start)
+        if has_text_at(message, place, start) && next <= ncodeunits(message) && !is_digit(get_byte(message, next))
+            place = next
+        end
+        append_byte!(bytes, get_byte(message, place))
+        place = place + 1
+    end
+    return make_text(bytes)
+end
+
 # Write a `Code` that also puts its value into the first place of the given values, which `variable` has. The value of a block is that of its last statement, and a loop has none.
 function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
     if !(code isa Code)
@@ -325,12 +430,15 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
             refuse_new_definition(code.args[index])
             if is_only_value(code.args[index])
                 # The language allows no value that nothing uses.
-                add_code_text!(writer, combine_texts([variable, "_", make_number_text(length(writer.bytes)), " = "]))
-                write_code_value!(writer, code.args[index])
+                write_named_value!(writer, variable, code.args[index])
+            elseif has_branches(code.args[index])
+                # Each branch can end with such a value.
+                write_kept_value!(writer, variable, code.args[index])
+                add_code_text!(writer, combine_texts(["\n", variable, "[1] = nothing\n"]))
             else
                 write_code_form!(writer, code.args[index])
+                add_code_text!(writer, "\n")
             end
-            add_code_text!(writer, "\n")
         end
         if count > 0
             write_kept_value!(writer, variable, code.args[count])
@@ -343,6 +451,9 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
             write_kept_body!(writer, variable, "else", code.args[3])
         end
         add_code_text!(writer, "end")
+    elseif is_kept_chain(writer, code)
+        write_kept_place!(writer, variable)
+        write_code_value!(writer, code)
     elseif (head == "&&" || head == "||") && count == 2 && !is_path_end(code.args[2])
         # The right side can have a value of each type, or none, as in `is_good || error("no")`.
         add_code_text!(writer, "if ")
@@ -365,11 +476,9 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         add_code_text!(writer, "end")
     elseif head == "=" && count == 2
         # The value of an assignment is that of its right side.
-        value = combine_texts([variable, "_", make_number_text(length(writer.bytes))])
-        add_code_text!(writer, combine_texts([value, " = "]))
-        write_code_value!(writer, code.args[2])
-        add_code_text!(writer, "\n")
-        write_code_argument!(writer, code.args[1])
+        assignment = name_first_uses!(writer, variable, code)
+        value = write_named_value!(writer, variable, assignment.args[2])
+        write_code_argument!(writer, assignment.args[1])
         add_code_text!(writer, combine_texts([" = ", value, "\n"]))
         write_kept_place!(writer, variable)
         add_code_text!(writer, value)
@@ -381,6 +490,62 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         write_code_value!(writer, code)
     end
     return
+end
+
+# Write a line that gives a value a name of its own.
+function write_named_value!(writer::CodeWriter, variable::String, value::Any)
+    name = combine_texts([variable, "_", make_number_text(length(writer.bytes))])
+    add_code_text!(writer, combine_texts([name, " = "]))
+    write_code_value!(writer, value)
+    add_code_text!(writer, "\n")
+    return name
+end
+
+# An assignment without a value that runs one time. For an update such as `list[f(x)] += 1`, each such value first gets a line with a name.
+function name_first_uses!(writer::CodeWriter, variable::String, code::Code)
+    parts = get_update_parts(writer, code)
+    if length(parts) == 0
+        return code
+    end
+    named = Any[]
+    for index in 1:length(parts)
+        part = parts[index]
+        last = Code(:call, Any[:lastindex])
+        if index > 1
+            push!(last.args, named[1])
+            if length(parts) > 2
+                push!(last.args, index - 1)
+            end
+        end
+        if part isa Code && is_first_use(part)
+            push!(named, Symbol(write_named_value!(writer, variable, replace_last_index(part.args[2], last))))
+        elseif part isa Code && part.head == Symbol("...") && is_first_use(part.args[1])
+            push!(named, Code(part.head, Any[Symbol(write_named_value!(writer, variable, replace_last_index(get_first_value(part.args[1]), last)))]))
+        else
+            push!(named, part)
+        end
+    end
+    operation = code.args[2]::Code
+    place = Code((code.args[1]::Code).head, named)
+    return Code(code.head, Any[place, Code(:call, Any[operation.args[1], place, operation.args[3]])])
+end
+
+# An index of a list that stands outside of its brackets: each `end` that means this list becomes a call.
+function replace_last_index(code::Any, last::Code)::Any
+    if code isa Symbol && code == Symbol("end")
+        return last
+    elseif !(code isa Code)
+        return code
+    end
+    parts = Any[]
+    for index in 1:length(code.args)
+        if index > 1 && code.head == :ref
+            push!(parts, code.args[index])
+        else
+            push!(parts, replace_last_index(code.args[index], last))
+        end
+    end
+    return Code(code.head, parts)
 end
 
 function write_kept_place!(writer::CodeWriter, variable::String)
@@ -401,6 +566,15 @@ function choose_part(is_first::Bool, first::Any, second::Any)::Any
         return first
     end
     return second
+end
+
+# Whether a statement has other statements in it whose last one can be a value.
+function has_branches(code::Any)
+    if code isa Code
+        head = string(code.head)
+        return head == "if" || head == "try" || head == "block" || (head == "&&" || head == "||")
+    end
+    return false
 end
 
 # Whether a statement can only give a value, such as a name or `x + 1`. A call of a function with a name can be a statement.

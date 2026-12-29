@@ -1,4 +1,4 @@
-# Tests of `parse_code`, the parser as a function for a program. `ParseCodeTest.jl` compares its trees with those of the parser of Julia.
+# Tests of `parse_code` and `parse_written_code`, the parser as functions for a program. `ParseCodeTest.jl` compares their trees with those of the parser of Julia.
 
 function is_code(text::String, code::String)
     return repr(parse_code(text)) == code
@@ -51,6 +51,21 @@ function test_code_of_a_quote()
     return is_code(":(\$a + 1)", "Code(:quote, Any[Code(:call, Any[:+, Code(:\$, Any[:a]), 1])])")
 end
 
+function test_code_of_a_short_form_is_that_of_its_long_form()
+    return is_code("total += 1", repr(parse_code("total = total + 1"))) && is_code("a < b < c", repr(parse_code("a < b && b < c"))) && is_code("2x", repr(parse_code("2 * x"))) &&
+           is_code("a ≤ b", repr(parse_code("a <= b"))) && is_code("@inbounds a[1]", repr(parse_code("a[1]")))
+end
+
+# A value that runs one time has a number, and its second use has only this number.
+function test_code_of_a_kept_value()
+    return is_code("1 < f(x) < 3",
+        "Code(:&&, Any[Code(:call, Any[:<, 1, Code(:kept, Any[1, Code(:call, Any[:f, :x])])]), Code(:call, Any[:<, Code(:kept, Any[1]), 3])])")
+end
+
+function test_code_of_a_break_has_the_count_of_its_loops()
+    return has_text_part(repr(parse_code("for i in a, j in b\n    break\nend")), "Code(:break, Any[2])") && has_text_part(repr(parse_code("for i in a\n    break\nend")), "Code(:break, Any[])")
+end
+
 function test_code_has_no_lines()
     return is_code("begin\n\n    a()\nend", "Code(:block, Any[Code(:call, Any[:a])])")
 end
@@ -63,8 +78,27 @@ function test_parts_of_a_code()
     return false
 end
 
-function test_text_without_one_code_is_an_error()
-    return is_wrong_code("", 1, "the text has no code") && is_wrong_code("a\nb", 2, "the text has more than one expression, statement or definition")
+function test_code_of_a_text_with_more_than_one_statement()
+    return is_code("# The limit.\nlimit = 1\n\nwrap(limit)  # the first use\n", "Code(:toplevel, Any[Code(:(=), Any[:limit, 1]), Code(:call, Any[:wrap, :limit])])") &&
+           is_code("a; b\nc", "Code(:toplevel, Any[:a, :b, :c])") && is_code("a;", ":a")
+end
+
+function test_code_of_a_macro_between_other_definitions()
+    code = parse_code("const LIMIT = 1\nmacro twice(value)\n    return :(\$value + \$value)\nend\nf(x) = @twice x")
+    if code isa Code
+        return code.head === :toplevel && repr(code.args[1]) == repr(parse_code("const LIMIT = 1")) && length(code.args) == 3 &&
+               repr(code.args[2]) == repr(parse_code("macro twice(value)\n    return :(\$value + \$value)\nend"))
+    end
+    return false
+end
+
+function test_text_without_code_is_an_error()
+    return is_wrong_code("", 1, "the text has no code") && is_wrong_code("# A comment.\n", 1, "the text has no code")
+end
+
+function test_error_in_a_later_statement_has_its_line()
+    return is_wrong_code("a = 1\nb = 2 3", 2, "a new line or `;` is missing between two statements") && is_wrong_code("a\n\nend", 3, "`end` has no start") &&
+           is_wrong_code("a\nbegin\n    b = 1 2\nend", 3, "a new line or `;` is missing between two statements")
 end
 
 function test_wrong_text_has_the_message_of_the_compiler()
@@ -93,4 +127,46 @@ function test_code_without_a_text_is_an_error()
             exception.message == "a `Code` with the head `comparison` and 3 parts is no code of the language; `parse_code` gives the code of a text"
     end
     return false
+end
+
+function is_written_code(text::String, parts::String)
+    return repr(parse_written_code(text)) == combine_texts(["Code(:toplevel, Any[", parts, "])"])
+end
+
+function test_written_code_of_a_short_form()
+    return is_written_code("total += 1", "Code(:+=, Any[:total, 1])") && is_written_code("a < b ≤ c", "Code(:comparison, Any[:a, :<, :b, :≤, :c])") &&
+           is_written_code("f(x) = x", "Code(:(=), Any[Code(:call, Any[:f, :x]), Code(:block, Any[:x])])") && is_written_code("a + b + c", "Code(:call, Any[:+, :a, :b, :c])")
+end
+
+function test_written_code_of_a_closure()
+    return is_written_code("x -> x", "Code(:->, Any[:x, Code(:block, Any[:x])])") && is_written_code("(x,) -> x", "Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[:x])])") &&
+           is_written_code("map(v) do x\n    x\nend", "Code(:do, Any[Code(:call, Any[:map, :v]), Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[:x])])])")
+end
+
+function test_written_code_of_an_else_if()
+    return is_written_code("if a\n    b\nelseif c\n    d\nend", "Code(:if, Any[:a, Code(:block, Any[:b]), Code(:elseif, Any[Code(:block, Any[:c]), Code(:block, Any[:d])])])")
+end
+
+function test_written_code_of_a_mark_and_a_text_above()
+    return is_written_code("\"The size.\"\n@inline size(x) = 1", combine_texts(["Code(:macrocall, Any[Symbol(\"@doc\"), \"The size.\", Code(:macrocall, Any[Symbol(\"@inline\"), ",
+        "Code(:(=), Any[Code(:call, Any[:size, :x]), Code(:block, Any[1])])])])"]))
+end
+
+function test_written_code_of_lines()
+    return is_written_code("", "") && is_written_code("a; b\nc", "Code(:toplevel, Any[:a, :b]), :c")
+end
+
+function test_written_code_of_a_number_with_another_base()
+    return is_written_code("0x1f", "0x1f")
+end
+
+function test_written_code_of_comments()
+    return is_written_code("# a\nf(x) = x  # b", "Code(:comment, Any[\" a\", :line]), Code(:(=), Any[Code(:call, Any[:f, :x]), Code(:block, Any[:x])]), Code(:comment, Any[\" b\", :behind])") &&
+           is_written_code("if a  # b\n    c(1,  # d\n        2)\nend", "Code(:if, Any[:a, Code(:block, Any[Code(:comment, Any[\" b\", :behind]), Code(:comment, Any[\" d\", :line]), Code(:call, Any[:c, 1, 2])])])") &&
+           is_written_code("  #= a\n     b =#", "Code(:long_comment, Any[\" a\\n   b \", :line])")
+end
+
+function test_written_code_of_a_statement_that_is_not_in_the_language()
+    return is_written_code("using Dates\nlimit = 10", "Code(:error, Any[\"using Dates\", 1, \"`using Dates`: this is not in the language\"]), Code(:(=), Any[:limit, 10])") &&
+           is_written_code("a\nfunction f(x)\n    x = )", ":a, Code(:error, Any[\"function f(x)\\n    x = )\", 3, \"a value is missing before `)`\"])")
 end

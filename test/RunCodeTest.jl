@@ -51,6 +51,16 @@ const RUN_CODE_THINGS = """
         return found
     end
 
+    # A call changes the list, so the list shows how often the code calls it.
+    function next_number(numbers::Vector{Int})
+        push!(numbers, length(numbers) + 1)
+        return length(numbers)
+    end
+
+    function next_index(numbers::Vector{Int})
+        return 1 + rem(next_number(numbers), 2)
+    end
+
     # A loop without an end that no new code compiles.
     function count_up(place::Point{Int})
         total = place.x
@@ -73,11 +83,20 @@ const RUN_CODE_THINGS = """
 
 const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200), name = "pipe", letter = 'é', flag = true, kind = :round, nil = nothing, T = Int, point = Point{Int}(1, 2),
     deep = hide(hide(Point{Float64}(1.5, 2.0))), list = [1.5, 2.5], mixed = Any[1, "b", 'c'], pair = (1, "b"), named = (; size = 2, tag = "x"), triple = double, closure = x -> x + 1, value = Val(3), pi = 3,
-    LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"))"""
+    LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"), numbers = Int[],
+    print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet))"""
 
-"A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text."
+"""
+A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start goes through
+`parse_written_code`.
+"""
 const RUN_CODE_PROGRAM = """
     $RUN_CODE_THINGS
+    # The value of `list[end] += 1` needs this method, which the library has.
+    function Base.lastindex(items::Vector{T})::Int where {T}
+        return length(items)
+    end
+
     function read_next_text()
         bytes = UInt8[]
         byte = compiler_make_bytes(1)
@@ -99,6 +118,9 @@ const RUN_CODE_PROGRAM = """
             return "forgotten"
         end
         try
+            if ncodeunits(text) > 0 && compiler_get_byte(text, 1) == 5
+                return repr(run_code(parse_written_code(compiler_get_text_part(text, 2, ncodeunits(text))), names))
+            end
             return repr(run_code(parse_code(text), names))
         catch exception
             return describe_exception(exception)
@@ -148,7 +170,8 @@ Core.eval(RunCodeInJulia, :(const GIVEN = $(Meta.parse(GIVEN_NAMES))))
 
 "What stock Julia gives for a text, with the output of the text before it."
 function run_in_julia(text)
-    names = keys(RunCodeInJulia.GIVEN)
+    # Julia compiles each name of the `let`, so it gets only those that can be in the text.
+    names = filter(name -> occursin(string(name), text), keys(RunCodeInJulia.GIVEN))
     code = Expr(:let, Expr(:block, (:($name = GIVEN.$name) for name in names)...), Meta.parse(text))
     mktemp() do path, file
         value = redirect_stdout(() -> repr(Core.eval(RunCodeInJulia, code); context = :module => RunCodeInJulia), file)
@@ -165,15 +188,30 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "nil === nothing", "list[2]", "list[end]", "mixed[2]", "mixed[1] = 7", "point === Point{Int}(1, 2)", ":size", "count > 1 && count < 4", "flag || error(\"no\")", "flag && println(name)", "flag && name", "count > 5 && name", "\"count is \$count\"", "pair[2]", "named.size", "value", "given_values + 1",
     "(a, b) = (1, 2)", "begin\n    greet(name)\n    greet(\"b\")\nend", "typeof(rho)", "get_text(Node(name), count)", "Node(\"a\")", "point isa Point{Int}", "'a'", "-count",
     # Functions as values. `shout` gives no value in Giulia.
-    "scale(count)", "scale(count) + 1", "shout(count)", "if count > 1\n    shout(name)\nend", "try\n    shout(name)\nfinally\n    shout(count)\nend", "sum_with(scale, 3)", "sum_with(x -> scale(x) * rho, 3)", "apply_all(closure, list)",
+    "scale(count)", "scale(count) + 1", "[closure(x) for x in list if count > 5]", "shout(count)", "if count > 1\n    shout(name)\nend", "try\n    shout(name)\nfinally\n    shout(count)\nend", "sum_with(scale, 3)", "sum_with(x -> scale(x) * rho, 3)", "apply_all(closure, list)",
     "[scale(1), closure(2)]", "functions[1](4)", "begin\n    add = x -> x + count\n    add(add(3))\nend", "apply_all(x -> begin\n    y = x + 1\n    return y * y\nend, [1, 2])", "count = \"a\"",
     "try\n    throw_text()\ncatch e\n    e.msg\nend", "((x, y) -> x + y)(count, 4)",
+    # A value that runs one time.
+    "1 < next_number(numbers) < 3", "list[next_index(numbers)] += 1", "begin\n    list[next_index(numbers)] *= 2\n    list\nend", "list[end] -= 1", "list[end - next_index(numbers) + 1] += rho", "begin\n    1 < next_number(numbers) < 3\n    numbers\nend",
+    "begin\n    total = 0\n    for i in 1:3, j in 1:3\n        i * j == 4 && break\n        total += i * j\n    end\n    total\nend",
+    # A given value with a name of the language, and a list of functions that is used as a module.
+    "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
+    "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
+    "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
     # A value that nothing uses.
-    "begin\n    count\n    count + 1\n    name\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend", "x -> x"]
+    "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend", "x -> x"]
+
+"Texts with an empty list from a rule, and what the program gives. By decision 288 the list has the type that the compiler knows, and stock Julia takes the type of its own analysis."
+const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]
+
+"Texts whose tree has a short form when `parse_written_code` reads them, as the trees of `Meta.parse` have."
+const SHORT_FORM_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1", "begin\n    x = 1\n    x += count\n    x\nend", "begin\n    list[1] *= 2\n    list[1]\nend",
+    "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
-    "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")",
+    "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")", "length(4)" => "! CodeException CodeException(1, \"a call needs a function, length gives Int\")",
+    "((; length = 2) -> length)()" => "! CodeException CodeException(1, \"`length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\")",
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     # The language itself has a `show`, and the last value in a closure needs a `return`.
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
@@ -191,7 +229,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
         with_new_server(store) do send
             code, answer = send("set", "main"; input = RUN_CODE_PROGRAM, limit = 120)
             @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch")
-            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "showerror", "--with-used"; limit = 120)
+            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "showerror", "--with-used"; limit = 120)
             @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
             code == 0 || (println(answer); return)
             # `ParseCodeTest` checks the same number in the branch `giulia-parser`. So a program can take things from both branches.
@@ -208,6 +246,17 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
                     @test (text, ask(text)) == (text, run_in_julia(text))
                 end
                 @test startswith(ask("x -> x"), "closure ")
+            end
+            @testset "a tree can have the short forms of the parser of Julia" begin
+                for text in SHORT_FORM_TEXTS
+                    @test (text, ask("\x05" * text)) == (text, run_in_julia(text))
+                end
+                @test ask("\x05x = 1; x + count") == "4\n"
+            end
+            @testset "an empty list from a rule is a known difference from stock Julia" begin
+                for (text, value) in EMPTY_LIST_TEXTS
+                    @test ask(text) == value * "\n" != run_in_julia(text)
+                end
             end
             @testset "a text with an error leaves the program in work" begin
                 for (text, start) in WRONG_TEXTS

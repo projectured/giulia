@@ -21,7 +21,16 @@ This document says what `run_code` does, how a program gets it, and how it works
 | `run_code(code)` | the code needs no value |
 
 - **The value is that of the code in Julia.** A block has the value of its last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
-- **A given value wins over a name of the program.** With `pi = 3`, the code `pi * 2` gives 6. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
+- **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
+  of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
+
+  ```julia
+  lines = String[]
+  run_code(parse_code("println(\"from the work\")\n40 + 2"), (; println = line -> push!(lines, line)))    # 42, and lines is ["from the work"]
+  ```
+
+  Finished code that the new code calls still prints as before. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
+- **The code can come from `parse_code` or from `parse_written_code`,** or the program makes the `Code` itself. It can have the short forms of `Meta.parse` of Julia: a chain such as `1 < x < 3`, `x += 1`, `a + b + c` as one call, `elseif`, `do` and `0x1f`.
 - **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.
 - **A variable of the code belongs to this one call.** The next `run_code` does not see it.
 - **A function is a value too.** The code can get a closure, call it, and give one back. The program and later code can call it at any time:
@@ -135,7 +144,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws an `ErrorException`. In Julia, the value is `nothing`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - The last value in a closure with more than one statement needs `return`, as in the program itself.
-- A given value does not win over a function of the language in a call: with a value `show`, the code `show(1)` still calls the `show` of the language.
+- A keyword of a closure can not have the name of a given value that is also a name of the language, such as `length`: `run_code` throws a `CodeException`.
 - The code can call a function of [the library](../library/library.md) only when the store of the program has it.
 - Without a hook, only Ctrl-C stops new code that does not end.
 

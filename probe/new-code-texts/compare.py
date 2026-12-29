@@ -1,4 +1,6 @@
-"""compare.py <folder> [the most texts of a group]: compares what new code, finished code and stock Julia give for each text, and prints the texts with a difference in groups."""
+"""compare.py <folder> [the most texts of a group]: compares what new code, finished code and stock Julia give for each text, and prints the texts with a difference in groups.
+
+The new code of a text comes from two trees: that of `parse_code` and that of `parse_written_code`. Both must give the same."""
 import sys
 folder = sys.argv[1]
 def read(name):
@@ -6,9 +8,13 @@ def read(name):
         return open(f"{folder}/{name}", encoding="utf8", errors="replace").read().split("\x04")[:-1]
     except OSError:
         return []
-texts, new, done, julia = read("texts"), read("new.out"), read("finished.out"), read("julia.out")
-print("texts", len(texts), "new", len(new), "finished", len(done), "julia", len(julia))
+texts, new, written, done, julia = read("texts"), read("new.out"), read("written.out"), read("finished.out"), read("julia.out")
+print("texts", len(texts), "new", len(new), "finished", len(done), "julia", len(julia), "written", len(written))
 get = lambda items, i: items[i] if i < len(items) else "(nothing)"
+different = [i for i in range(len(texts)) if get(new, i) != get(written, i)]
+print("new code from the written form with another result:", len(different))
+for i in sorted(different, key=lambda i: len(texts[i]))[:10]:
+    print(f"-- {i + 1}: {texts[i][:700]}\n   new      {get(new, i)[:300]}\n   written  {get(written, i)[:300]}")
 same = same_kind = thrown = shown = 0
 groups = {}
 for i, text in enumerate(texts):

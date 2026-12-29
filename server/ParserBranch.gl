@@ -10,7 +10,7 @@ const PARSER_GROUPS_FILE = "parser/groups"   # in the folder of the program `giu
 const COMPILER_BRANCH = "giulia-compiler"
 const COMPILER_GROUPS_FILE = "parser/compiler-groups"        # it also names each file of the parser
 const COMPILER_HASH_NAME = "COMPILER_HASH"   # the constant with the hash of the compiler of the branch, as the table `compilers` of the store has it
-const NAMES_FOR_PROGRAMS = ["Code", "CodeException", "UndefVarError", "parse_code", "write_code_text", "run_code", "open_own_store", COMPILER_HASH_NAME]
+const NAMES_FOR_PROGRAMS = ["Code", "CodeException", "UndefVarError", "parse_code", "parse_written_code", "write_code_text", "run_code", "open_own_store", COMPILER_HASH_NAME]
 
 # Before a merge from one of the two branches, give this branch the files of now.
 function prepare_program_branch(store::Store, source::String)
