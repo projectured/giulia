@@ -14,8 +14,8 @@ struct CodeException <: Exception
     message::String
 end
 
-# The code of a text with one expression, one statement or one definition. The text can have what a `quote` can have, and also a `macro`. Each other text throws a `CodeException`. As for a
-# `quote`, nothing checks what only a whole program shows, such as whether a name has a definition.
+# The code of a text with expressions, statements and definitions. For more than one of them, it is a `Code` with the head `:toplevel`, and each of them is a part. The text can have what a
+# `quote` can have, and also a `macro`. Each other text throws a `CodeException`. As for a `quote`, nothing checks what only a whole program shows, such as whether a name has a definition.
 #
 # Two texts with one meaning mostly have one code, where Julia gives two trees:
 # - `x -> x`, `(x,) -> x`, `function (x) x end` and a `do` block have the head `:->` and a tuple of arguments.
@@ -23,51 +23,60 @@ end
 # - `f(x) = x` in a function and `function f(x) x end` have the head `:function`.
 # - An `elseif` is an `if` in the other block, and an empty other block is not there.
 # - `a + b + c` is `(a + b) + c`.
+# - `a; b` in one line has the code of two lines.
 # - The names of a tuple and `f(; size)` have the form `(; size = size)`.
 function parse_code(text::String)::Any
     names = make_names()
     reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false)
-    part = read_code_part!(reading)
-    code = nothing
+    parts = read_code_parts!(reading)
+    codes = Any[]
     if length(reading.error_lines) == 0
-        # The check changes the tree.
-        code = make_code(CodeMaker(names, Node[]), part)
-        check_read_part!(reading, part)
+        # The check changes the trees.
+        codes = make_codes(CodeMaker(names, Node[]), parts)
+        check_read_parts!(reading, parts)
     end
     if length(reading.error_lines) > 0
         throw(CodeException(reading.error_lines[1], reading.error_messages[1]))
+    elseif length(codes) == 1
+        return codes[1]
     end
-    return code
+    return make_code("toplevel", codes)
 end
 
-# The tree of the one part of a text.
-function read_code_part!(reading::Reading)::Node
+# The trees of the expressions, the statements and the definitions of a text.
+function read_code_parts!(reading::Reading)::Vector{Node}
     parser = make_parser(reading.text, reading.names, read_tokens(reading.text, reading.names).tokens)
-    skip_new_lines!(parser)
     parts = Node[]
-    if is_keyword(get_token(parser), NAME_MACRO)
-        push!(parts, parse_definition!(parser))
-    end
-    parser.is_in_code = true
-    for part in parse_block!(parser, BLOCK_OF_CODE).children
-        push!(parts, part)
-    end
-    token = get_token(parser)
-    if !parser.has_fault && token.kind != TOKEN_END_OF_TEXT
-        fail!(parser, combine_texts(["`", get_text(reading.names, token.name), "` has no start"]))
+    while skip_to_definition!(parser)
+        token = get_token(parser)
+        if is_block_end(token)
+            fail!(parser, combine_texts(["`", get_text(reading.names, token.name), "` has no start"]))
+        else
+            push!(parts, parse_text_statement!(parser))
+            if !parser.has_fault && !is_statement_end(get_token(parser))
+                fail!(parser, "a new line or `;` is missing between two statements")
+            end
+        end
     end
     if parser.has_fault
         add_error!(reading, parser.fault_line, parser.fault_message)
     elseif length(parts) == 0
         add_error!(reading, 1, "the text has no code")
-    elseif length(parts) > 1
-        add_error!(reading, parts[2].line, "the text has more than one expression, statement or definition")
     end
-    if length(reading.error_lines) > 0
-        return make_node(NODE_NONE, 0, Node[])
+    if length(reading.error_lines) == 0
+        for part in parts
+            add_tree_errors!(reading, part)
+        end
     end
-    add_tree_errors!(reading, parts[1])
-    return parts[1]
+    return parts
+end
+
+function parse_text_statement!(parser::Parser)::Node
+    parser.is_in_code = !is_keyword(get_token(parser), NAME_MACRO)
+    if !parser.is_in_code || is_definition_start(parser)
+        return parse_definition!(parser)
+    end
+    return parse_statement!(parser)
 end
 
 # Add an error for each part of a tree that is not in the language.
@@ -80,18 +89,31 @@ function add_tree_errors!(reading::Reading, node::Node)
     end
 end
 
-# Check the tree as the code of a `quote`, or as the definition of a macro.
-function check_read_part!(reading::Reading, part::Node)
-    if part.kind == NODE_FUNCTION && is_macro(part)
-        check_definition!(reading, part)
-        return
-    end
-    reading.is_in_code = true
-    reading.holds_definitions = true
+# Check each tree as a statement in the code of a `quote`, or as the definition of a macro.
+function check_read_parts!(reading::Reading, parts::Vector{Node})
     reader = make_path_reader(reading, false)
     assigned = Bool[]
-    add_block_variables!(reader, assigned, part)
-    check_code_part!(reader, part, assigned)
+    for part in parts
+        if !is_macro_definition(part)
+            add_block_variables!(reader, assigned, part)
+        end
+    end
+    block = make_node(NODE_BLOCK, 0, parts)
+    for index in 1:length(parts)
+        part = parts[index]
+        reading.is_in_code = !is_macro_definition(part)
+        reading.holds_definitions = reading.is_in_code
+        if reading.is_in_code
+            check_text_above!(reading, block, index)
+            check_code_part!(reader, part, assigned)
+        else
+            check_definition!(reading, part)
+        end
+    end
+end
+
+function is_macro_definition(node::Node)
+    return node.kind == NODE_FUNCTION && is_macro(node)
 end
 
 # What the way from a tree to a `Code` needs: the names of the tree, and the children of the `quote` around a node, or none. A name such as `$11` stands for one of them.

@@ -106,18 +106,25 @@ is_same_code(code::Expr, other::Expr) = code.head === other.head && length(code.
 make_expression(value) = nameof(typeof(value)) === :Code ? Expr(value.head, map(make_expression, value.args)...) : value
 
 """
+The code that the parser of Julia reads from a text, or `nothing` when it can not read it. For more than one statement, it is a `:toplevel` with all of them, and those of one line
+stand beside the others.
+"""
+function read_julia_code(text)
+    statements = list_statements(Meta.parseall(text))
+    any(statement -> Meta.isexpr(statement, (:error, :incomplete)), statements) && return nothing
+    return Some(length(statements) == 1 ? only(statements) : Expr(:toplevel, statements...))
+end
+
+list_statements(tree) = Meta.isexpr(tree, :toplevel) ? reduce(vcat, map(list_statements, filter(!is_line, tree.args)); init = Any[]) : Any[tree]
+
+"""
 Compare `parse_code` with the parser of Julia for some texts, and print each difference. A text that Julia can not read must be an error of `parse_code` too. `rejected` counts the texts
 that only Julia reads.
 """
 function compare_codes(parse_code, texts)
     same = rejected = wrong = different = 0
     for text in texts
-        expected = try
-            tree = Meta.parse(text)
-            Meta.isexpr(tree, :incomplete) ? nothing : Some(tree)
-        catch exception
-            exception isa Meta.ParseError ? nothing : rethrow()
-        end
+        expected = read_julia_code(text)
         code = try
             Some(make_expression(parse_code(text)))
         catch exception

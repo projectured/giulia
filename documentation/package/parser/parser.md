@@ -23,7 +23,14 @@ code.args           # Any[:+, :limit, 1]
 | a symbol | `:size` | `Code(:quote, Any[:size])` |
 | a command | `` `git log $name` `` | `Code(:macrocall, Any[Symbol("@cmd"), "git log $name"])`, with one space between two words |
 
-**The text** has one expression, one statement or one definition. It can hold what [the code for a macro](../compiler/language.md#macros) can hold, and it can also be a `macro`. Each other text throws a `CodeException`, which has the
+**The text** has expressions, statements and definitions. For more than one of them, the value is a `Code` with the head `:toplevel`, and each of them is a part. For one, it is the code of this one:
+
+```julia
+parse_code("limit = 1")                       # Code(:(=), Any[:limit, 1])
+parse_code("limit = 1\nwrap(limit)")          # Code(:toplevel, Any[Code(:(=), Any[:limit, 1]), Code(:call, Any[:wrap, :limit])])
+```
+
+It can hold what [the code for a macro](../compiler/language.md#macros) can hold, and it can also be a `macro`. Each other text throws a `CodeException`, which has the
 line and the message of the compiler. `parse_code` checks the forms of the text, and not what only a whole program shows, such as whether a name has a definition.
 
 **A tree has no numbers of lines, and mostly one form for one meaning.** Julia has more than one tree in these cases:
@@ -36,6 +43,7 @@ line and the message of the compiler. `parse_code` checks the forms of the text,
 | `f(x) = x` and `function f(x) x end` | the head `:function` |
 | `elseif` | an `:if` in the block of the `else`; an empty block of an `else` is not there |
 | `a + b + c` | `(a + b) + c` |
+| `a; b` in one line | the code of `a` and `b` in two lines: each one is a part of the one `:toplevel` |
 | `f(; size)`, `(size = 1,)`, `(; size = 1)` | a part `Code(:parameters, …)` with a `Code(:kw, Any[:size, …])` for each name |
 | `requires(x > 0, 1)` | `requires(x > 0)`, because 1 is the level of each `requires` without a number |
 
@@ -55,9 +63,9 @@ giulia merge giulia-parser main --only parse_code --with-used
   The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
   A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
-- **The program gets 1,345 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
+- **The program gets 1,323 definitions,** in the groups `compiler/…` and `parser/Code.gl`. Their names are names of the program then. When the program has a struct `Node` of its own, two things have this name, and each new use needs
   [the number of the thing](../compiler/program.md). When it has none, a text with `struct Node` changes the struct of the parser. So give your struct another name, or give the one of the parser another name with `giulia rename`.
-- **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call adds about 600 KB.
+- **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call adds about 640 KB.
 
 ## Why it works in this way
 
@@ -69,7 +77,7 @@ giulia merge giulia-parser main --only parse_code --with-used
 
 ## Limits of today
 
-- The text of a file with many definitions needs one call for each definition.
+- An error in one statement is an error for the whole text.
 - `parse_code` knows no code of Julia that Giulia does not know, such as `a ? b : c` or a `module`.
 - Nothing gives the text of a `Code` back.
 - The names of the parser are names of the program, because the language has no modules.
