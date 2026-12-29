@@ -1,0 +1,287 @@
+# A process of the server that gets `SIGKILL`, as the system sends it when the memory is full. It stops only its own work: the answer names it, the store has each edit whole or
+# nothing of it, and the next request is good.
+
+# The new processes of a request, each one a child of the one before: the one of the request, its copy for the tests, and one that this copy started. A holder can stand between
+# the server and them. The list is empty when there are fewer.
+function find_new_processes(process::Int, known::Vector{Int}, count::Int)::Vector{Int}
+    for child in list_children(process)
+        if !has_number(known, child)
+            left = count
+            if read_process_file(child, "comm") != "holder\n"
+                left = count - 1
+            end
+            if left == 0
+                return [child]
+            end
+            found = find_new_processes(child, known, left)
+            if length(found) > 0
+                if left < count
+                    return join_numbers([child], found)
+                end
+                return found
+            end
+        end
+    end
+    return Int[]
+end
+
+function join_numbers(first::Vector{Int}, second::Vector{Int})::Vector{Int}
+    numbers = copy(first)
+    for number in second
+        push!(numbers, number)
+    end
+    return numbers
+end
+
+function wait_for_new_processes(server::TestServer, known::Vector{Int}, count::Int)::Vector{Int}
+    while true
+        found = find_new_processes(server.process, known, count)
+        if length(found) == count
+            return found
+        end
+        wait_shortly()
+    end
+end
+
+# The numbers that say who holds the lock of SQLite for a write: a lock of the byte 120 of the file `store.sqlite-shm`.
+function find_writer(process::Int)::Int
+    locks = read_file("/proc/locks")
+    for child in list_children(process)
+        name = combine_texts([" WRITE ", make_number_text(child), " "])
+        for line in split_lines(locks)
+            if has_text_part(line, name) && ends_with(line, " 120 120")
+                return child
+            end
+        end
+        writer = find_writer(child)
+        if writer != 0
+            return writer
+        end
+    end
+    return 0
+end
+
+# Wait until a process below another one writes into the store, end it, and return whether it was a child of the other one.
+function end_writer(process::Int)::Bool
+    writer = find_writer(process)
+    while writer == 0
+        wait_shortly()
+        writer = find_writer(process)
+    end
+    is_child = has_number(list_children(process), writer)
+    send_signal(writer, 9)
+    return is_child
+end
+
+# Let a write take a long time at its first row of a kind, such as `INSERT ON programs`. The rows before it are written then, and the lock is held.
+function make_slow_write(server::TestServer, event::String)
+    change_tables(server, combine_texts(["CREATE VIEW IF NOT EXISTS slow_count AS WITH RECURSIVE steps(step) AS (SELECT 1 UNION ALL SELECT step + 1 FROM steps WHERE step < 1000000000) ",
+                                         "SELECT count(*) AS count FROM steps; CREATE TRIGGER slow_write BEFORE ", event, " BEGIN SELECT count FROM slow_count; END"]))
+end
+
+function end_slow_write(server::TestServer)
+    change_tables(server, "DROP TRIGGER slow_write")
+end
+
+const REQUEST_ENDED = "a fault in the server: the process of the request ended with the signal 9"
+
+# An edit writes its program, its check and the place of the branch in one transaction, and `collect` deletes in one. After each end, the program is the one from before.
+function test_end_of_request_that_writes()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    ask_good(server, ["branch", "agent", "main"], "")
+    set_main(server, "function wrap(x::Int)\n    return x - 1\nend")
+    ask_good(server, ["delete-branch", "agent"], "")
+    shown = ask_server(server, ["show", "main"])
+    for event in ["INSERT ON programs", "INSERT ON checks", "INSERT ON states", "UPDATE ON branches", "DELETE ON programs"]
+        make_slow_write(server, event)
+        if starts_with(event, "DELETE")
+            started = start_command(server, ["collect"])
+        else
+            started = start_edit(server, "main", find_main_program(server), "function wrap(x::Int)\n    return x - 2\nend")
+        end
+        if !end_writer(server.process)
+            error(combine_texts([event, ": another process writes"]))
+        end
+        check_refusal(finish_any_edit(started), REQUEST_ENDED)
+        end_slow_write(server)
+        check_text(ask_server(server, ["show", "main"]), shown)
+    end
+    check_parts(set_main(server, "function wrap(x::Int)\n    return x - 2\nend"), ["\"errors\": []"])
+    ask_good(server, ["collect"], "")
+    check_blocks(server)
+    end_test_server(server)
+    return true
+end
+
+# The copy of the server for the tests writes the machine code and the results. The edit is in the store before it starts, so only the tests have the fault.
+function test_end_of_process_that_writes_results()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    for event in ["INSERT ON code", "INSERT ON results"]
+        make_slow_write(server, event)
+        number = find_main_program(server)
+        started = start_edit(server, "main", number, combine_texts(["function wrap(x::Int)\n    return x - ", make_number_text(number), "\nend"]))
+        if end_writer(server.process)
+            error(combine_texts([event, ": the process of the request writes"]))
+        end
+        answer = finish_any_edit(started)
+        check_parts(answer.text, ["\"errors\": []", "\"tests\": {\"error\": \"a fault in the server: the process of the tests ended with the signal 9\"}"])
+        end_slow_write(server)
+        check_number(find_main_program(server), number + 1)
+        check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": "])
+        if !answer.is_good
+            error(answer.text)
+        end
+    end
+    check_blocks(server)
+    end_test_server(server)
+    return true
+end
+
+# The processes of an edit whose test waits: the one of the request, its copy for the tests, and the one that runs the tests.
+struct EditProcesses
+    request::Int
+    tests::Int
+    run::Int
+    edit::StartedProgram
+end
+
+# The process that runs the tests has the folder of the store in its command line. A compile process has the command line of the server.
+function start_edit_with_processes(server::TestServer, round::Int)::EditProcesses
+    delete_file(get_go_file(server))
+    known = list_children(server.process)
+    edit = start_edit(server, "main", find_main_program(server), make_round(round))
+    found = wait_for_new_processes(server, known, 3)
+    while !has_text_part(read_process_file(found[3], "cmdline"), server.folder)
+        wait_shortly()
+        found = wait_for_new_processes(server, known, 3)
+    end
+    return EditProcesses(found[1], found[2], found[3], edit)
+end
+
+function test_end_of_processes_while_tests_run()
+    declares(outside_effect)
+    server = start_test_server()
+    write_file(get_go_file(server), "")
+    set_main(server, replace_text(RULE_WAITING_PROGRAM, "GO_FILE", get_go_file(server)))
+    # The edit is in the store, and its answer has the fault in the place of the results.
+    processes = start_edit_with_processes(server, 2)
+    send_signal(processes.run, 9)
+    check_parts(finish_any_edit(processes.edit).text, ["\"errors\": []", "\"tests\": {\"error\": \"a fault in the server: the run process stopped with the signal 9"])
+    processes = start_edit_with_processes(server, 3)
+    send_signal(processes.tests, 9)
+    check_parts(finish_any_edit(processes.edit).text, ["\"errors\": []", "\"tests\": {\"error\": \"a fault in the server: the process of the tests ended with the signal 9\"}"])
+    processes = start_edit_with_processes(server, 4)
+    send_signal(processes.request, 9)
+    check_refusal(finish_any_edit(processes.edit), REQUEST_ENDED)
+    check_parts(ask_server(server, ["show", "main", "ROUND"]), ["const ROUND = 4"])
+    # With the setting, nobody knows whether the tests of the program pass, so the branch keeps the old one.
+    write_file(get_go_file(server), "")
+    set_rule(server, "main", "no-worse")
+    processes = start_edit_with_processes(server, 5)
+    send_signal(processes.tests, 9)
+    refused = finish_any_edit(processes.edit)
+    check_parts(refused.text, ["\"refused\": {\"setting\": \"tests=no-worse\"}", "\"tests\": {\"error\": \"a fault in the server: the process of the tests ended with the signal 9\"}"])
+    check_parts(ask_server(server, ["show", "main", "ROUND"]), ["const ROUND = 4"])
+    end_test_server(server)
+    return !refused.is_good
+end
+
+# A function that LLVM needs a long time for.
+function make_long_function(value::Int)::String
+    lines = [combine_texts(["function compute_long(x::Int)\n    value = x + ", make_number_text(value), "\n"])]
+    for index in 1:1500
+        push!(lines, combine_texts(["    if value > ", make_number_text(7 * index), "\n        value = value * ", make_number_text(index + 2), " - x\n    end\n"]))
+    end
+    push!(lines, "    return value\nend\nfunction test_long()\n    return compute_long(-1000) == compute_long(-1000)\nend\n")
+    return combine_texts(lines)
+end
+
+# A compile process that ends takes only the function that it compiles with it: the answer names this function, and the next request compiles it.
+function test_end_of_compile_process()
+    declares(outside_effect)
+    # With one process, no other one takes the functions of the one that ends.
+    use_one_processor()
+    server = start_test_server()
+    known = list_children(server.process)
+    edit = start_edit(server, "main", find_main_program(server), make_long_function(1))
+    send_signal(wait_for_new_processes(server, known, 3)[3], 9)
+    check_parts(finish_any_edit(edit).text, ["\"errors\": []", "\"tests\": {\"error\": \"a fault in the server: the machine code of ", "the process ended with the signal 9"])
+    check_parts(ask_server(server, ["show", "main", "compute_long"]), ["value = x + 1\\n"])
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 1, "])
+    end_test_server(server)
+    return true
+end
+
+# A program that runs has a request of its own, which makes a copy for each message. Without the copy, the run gets a refusal and takes the next program. Without the request, the
+# program ends with the fault.
+function test_end_of_processes_of_run()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    ask_server(server, ["show", "main"])
+    known = list_children(server.process)
+    run = start_run(server, "main", "2")
+    check_parts(read_line_bytes(run.output), ["{\"program\": "])
+    runner = wait_for_new_processes(server, known, 1)[1]
+    make_slow_write(server, "INSERT ON code")
+    set_main(server, "const OTHER = 1")
+    end_slow_write(server)
+    check_parts(read_other_line(run), ["\"changed\": []}"])
+    # The copy that makes the message stops at the lock of the branch or of the store, so it is there when this test ends it.
+    store = open_test_store(server)
+    start_writing!(store)
+    waiting = Int[]
+    add_sleeping_processes!(waiting, server.process)
+    edit = start_edit(server, "main", find_main_program(server), "const OTHER = 2")
+    wait_for_sleeping_process(server.process, waiting)
+    end_writing!(store)
+    disconnect_store!(store)
+    finish_any_edit(edit)
+    check_parts(read_other_line(run), ["\"changed\": []}"])
+    send_signal(runner, 9)
+    check_text(read_other_line(run), combine_texts(["{\"error\": \"", REQUEST_ENDED, "\"}"]))
+    check_number(wait_for_process(run.process), 1)
+    end_test_server(server)
+    return true
+end
+
+# Without the keeper, the last request that closes the store writes the log of SQLite into it.
+function test_end_of_keeper()
+    declares(outside_effect)
+    server = start_test_server()
+    keeper = list_children(server.process)[1]
+    set_main(server, make_example_text())
+    send_signal(keeper, 9)
+    check_parts(set_main(server, "function wrap(x::Int)\n    return x - 1\nend"), ["\"errors\": []"])
+    ask_good(server, ["collect"], "")
+    check_parts(ask_server(server, ["show", "main", "wrap"]), ["return x - 1"])
+    check_blocks(server)
+    end_test_server(server)
+    return true
+end
+
+# The copy of `load` for a commit ends while it writes. The load stops with the number of the commit, and the next one brings the program.
+function test_end_of_process_of_commit()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    set_load_example(one)
+    commit = remove_spaces(commit_load_program(one, folder, "edit"))
+    other = start_test_server()
+    make_slow_write(other, "INSERT ON programs")
+    started = start_command(other, ["load", folder, "main"])
+    if end_writer(other.process)
+        error("the process of the request writes")
+    end
+    check_refusal(finish_any_edit(started), combine_texts(["a fault in the server: the process of the commit ", commit, " ended with the signal 9"]))
+    end_slow_write(other)
+    ask_good(other, ["load", folder, "main"], "")
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end

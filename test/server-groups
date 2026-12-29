@@ -192,3 +192,4 @@ test/StoreFormTest.gl
 test/OtherCompilerTest.gl
 test/ValueAnswerTest.gl
 test/CodeFaultTest.gl
+test/ProcessFaultTest.gl
