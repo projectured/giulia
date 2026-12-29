@@ -2015,7 +2015,7 @@ function parse_arguments!(parser::Parser)::Vector{Node}
             argument = finish_part!(parser, start, argument)
         elseif is_keyword(get_token(parser), NAME_FOR)
             return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
-        elseif is_update(argument) || argument.kind == NODE_ASSIGNMENT && starts_with_macro(parser, argument)
+        elseif argument.kind == NODE_ASSIGNMENT && (is_update(argument) || starts_with_macro(parser, argument))
             argument = finish_other(parser, start, ASSIGNMENT_GIVES_NO_VALUE)
         end
         if has_keywords
@@ -3401,7 +3401,7 @@ function parse_short_method!(parser::Parser)::Node
     take_token!(parser)
     skip_new_lines!(parser)
     has_where = length(children) == 3
-    children = insert_block(children, make_value_block(parse_expression!(parser, true)))
+    insert_block!(children, make_value_block(parse_expression!(parser, true)))
     if has_where && children[2].kind != NODE_NONE
         return finish_other(parser, start, WHERE_OF_RESULT)
     elseif form == VALUE_METHOD_FORM
@@ -3432,9 +3432,13 @@ function finish_named_method(parser::Parser, start::Token, name::Int, is_languag
     return finish_node(parser, start, NODE_FUNCTION, name, children)
 end
 
-# The parts of a signature with the block behind the result type. The type parameters stand behind the block.
-function insert_block(signature::Vector{Node}, block::Node)
-    return join_nodes([signature[1], signature[2], block], get_last_nodes(signature, 3))
+# Put the block of a method behind the result type in the parts of its signature. The type parameters stand behind the block.
+function insert_block!(signature::Vector{Node}, block::Node)
+    push!(signature, block)
+    for place in length(signature):-1:4
+        signature[place] = signature[place - 1]
+    end
+    signature[3] = block
 end
 
 function parse_function!(parser::Parser)::Node
@@ -3508,9 +3512,9 @@ function parse_signature_and_block!(parser::Parser, start::Token)::Vector{Node}
         return signature
     end
     take_marked_arguments!(parser, signature[1].children)
-    children = insert_block(signature, parse_block!(parser))
+    insert_block!(signature, parse_block!(parser))
     take_end!(parser, start)
-    return children
+    return signature
 end
 
 # A method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. Its tree is that of a method of `::`, the function of the language that
