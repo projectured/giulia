@@ -187,60 +187,60 @@ function floatmax₈₈₉₄(::Type{Float64})::Float64
 end
 
 # The type of the keys and the type of the values of a dictionary. A list has its places as keys, as in Julia.
-function keytype₉₄₁₂(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
+function keytype₉₄₄₀(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
     return K
 end
 
-function keytype₉₄₁₂(::Type{A}) where {T, A<:AbstractVector{T}}
+function keytype₉₄₄₀(::Type{A}) where {T, A<:AbstractVector{T}}
     return Int
 end
 
-function keytype₉₄₁₂(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
+function keytype₉₄₄₀(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
     return K
 end
 
-function keytype₉₄₁₂(items::A) where {T, A<:AbstractVector{T}}
+function keytype₉₄₄₀(items::A) where {T, A<:AbstractVector{T}}
     return Int
 end
 
-function valtype₉₄₁₃(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
+function valtype₉₄₄₁(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
     return V
 end
 
-function valtype₉₄₁₃(::Type{A}) where {T, A<:AbstractVector{T}}
+function valtype₉₄₄₁(::Type{A}) where {T, A<:AbstractVector{T}}
     return T
 end
 
-function valtype₉₄₁₃(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
+function valtype₉₄₄₁(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
     return V
 end
 
-function valtype₉₄₁₃(items::A) where {T, A<:AbstractVector{T}}
+function valtype₉₄₄₁(items::A) where {T, A<:AbstractVector{T}}
     return T
 end
 
 # The count of the dimensions of an array. A number and a character have none.
-function ndims₉₄₁₄(::Type{A})::Int where {T, A<:AbstractVector{T}}
+function ndims₉₄₄₂(::Type{A})::Int where {T, A<:AbstractVector{T}}
     return 1
 end
 
-function ndims₉₄₁₄(::Type{A})::Int where {T, A<:AbstractMatrix{T}}
+function ndims₉₄₄₂(::Type{A})::Int where {T, A<:AbstractMatrix{T}}
     return 2
 end
 
-function ndims₉₄₁₄(::Type{T})::Int where {T<:Union{Char,Number}}
+function ndims₉₄₄₂(::Type{T})::Int where {T<:Union{Char,Number}}
     return 0
 end
 
-function ndims₉₄₁₄(items::A)::Int where {T, A<:AbstractVector{T}}
+function ndims₉₄₄₂(items::A)::Int where {T, A<:AbstractVector{T}}
     return 1
 end
 
-function ndims₉₄₁₄(items::A)::Int where {T, A<:AbstractMatrix{T}}
+function ndims₉₄₄₂(items::A)::Int where {T, A<:AbstractMatrix{T}}
     return 2
 end
 
-function ndims₉₄₁₄(value::T)::Int where {T<:Union{Char,Number}}
+function ndims₉₄₄₂(value::T)::Int where {T<:Union{Char,Number}}
     return 0
 end
 

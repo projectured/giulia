@@ -525,7 +525,7 @@ function Base.convert(::Type{AbstractVector{T}}, items::A)::A where {T, A<:Abstr
 end
 
 # Give the last place of the array a value that the array can have: `nothing`, or the first item that is there.
-function fill_last_place!₉₄₇₈(items::Vector{T}) where {T}
+function fill_last_place!₉₄₄₉(items::Vector{T}) where {T}
     if Nothing <: T
         filler::Any = nothing
         items[length(items)] = filler

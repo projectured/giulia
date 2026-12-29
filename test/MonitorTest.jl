@@ -88,6 +88,87 @@ const MONITOR_CASES = """
         return nothing
     end
 
+    # Several monitors with one task for each: two of one folder, one of another folder and one of a file. Each change reaches the tasks that wait for it, and the end of a monitor
+    # ends only its own tasks.
+    function use_together(folder::String)::String
+        first = joinpath(folder, "first")
+        second = joinpath(folder, "second")
+        file = joinpath(folder, "file")
+        mkdir(first)
+        mkdir(second)
+        write(file, "text")
+        monitors = [FolderMonitor(first), FolderMonitor(first), FolderMonitor(second), FolderMonitor(file)]
+        tasks = Task[]
+        for monitor in monitors
+            push!(tasks, wait_in_task(monitor))
+        end
+        lines = [describe_tasks(tasks)]
+        mkdir(joinpath(first, "a"))
+        push!(lines, describe_tasks(tasks))
+        tasks[1] = wait_in_task(monitors[1])
+        tasks[2] = wait_in_task(monitors[2])
+        push!(lines, describe_tasks(tasks))
+        close(monitors[1])
+        push!(lines, describe_tasks(tasks))
+        chmod(file, 384)
+        push!(lines, describe_tasks(tasks))
+        mkdir(joinpath(second, "b"))
+        mkdir(joinpath(first, "c"))
+        push!(lines, describe_tasks(tasks))
+        # The changes that no task waits for stay until the next one. A closed monitor does not get them.
+        monitors[1] = FolderMonitor(first)
+        mkdir(joinpath(first, "d"))
+        mkdir(joinpath(first, "e"))
+        mkdir(joinpath(second, "f"))
+        for monitor in [monitors[3], monitors[2], monitors[2], monitors[1]]
+            push!(lines, describe_event(wait(monitor)))
+        end
+        close(monitors[2])
+        rm(joinpath(first, "a"))
+        rm(joinpath(first, "c"))
+        rm(joinpath(first, "d"))
+        rm(joinpath(first, "e"))
+        rm(first)
+        for index in 1:3
+            push!(lines, describe_event(wait(monitors[1])))
+        end
+        tasks[1] = wait_in_task(monitors[3])
+        tasks[2] = wait_in_task(monitors[3])
+        for monitor in monitors
+            close(monitor)
+        end
+        push!(lines, describe_tasks(tasks))
+        # A new monitor after the last one closed.
+        monitor = FolderMonitor(second)
+        rm(joinpath(second, "b"))
+        push!(lines, describe_event(wait(monitor)))
+        close(monitor)
+        return join(lines, "\\n")
+    end
+    function wait_in_task(monitor::FolderMonitor)::Task
+        return @async describe_result(() -> describe_event(wait(monitor)))
+    end
+    function describe_tasks(tasks::Vector{Task})::String
+        sleep(0.05)
+        texts = String[]
+        for task in tasks
+            if istaskdone(task)
+                push!(texts, fetch(task))
+            else
+                push!(texts, "waits")
+            end
+        end
+        return join(texts, ", ")
+    end
+
+    # The same with one place for all monitors.
+    function share_place(folder::String)::String
+        return with(WATCH_PLACE => make_watch_place()) do
+            mkdir(joinpath(folder, "end"))
+            return join([use_together(folder), end_monitor(joinpath(folder, "end"))], "\\n")
+        end
+    end
+
     # The changes of what the monitor watches itself have the last name of its path.
     function change_itself(folder::String)::String
         file = joinpath(folder, "file")
@@ -159,9 +240,12 @@ const MONITOR_CASES = """
     end
     """
 
-# What the text of the cases needs in stock Julia. The print of a type has no `FileWatching.` when `Main` knows its name.
+# What the text of the cases needs in stock Julia. Its process has one place for all monitors, so the line at the start does nothing there. The print of a type has no `FileWatching.` when `Main` knows its name.
 const JULIA_NAMES = """
     using FileWatching: FileEvent, FolderMonitor
+    using Base.ScopedValues: ScopedValue, with
+    const WATCH_PLACE = ScopedValue(0)
+    make_watch_place() = 1
     const IOError = Base.IOError
     """
 
@@ -181,6 +265,41 @@ const MONITOR_TESTS = """
         declares(outside_effect)
         return use_monitor()
     end
+    # How many open files of `inotify` this process has.
+    function count_watch_files()::Int
+        count = 0
+        for name in readdir("/proc/self/fd")
+            path = joinpath("/proc/self/fd", name)
+            if islink(path) && readlink(path) == "anon_inode:inotify"
+                count = count + 1
+            end
+        end
+        return count
+    end
+    # Watch many folders, wait for a change of the last one, and give the counts of the files before, during and after it.
+    function watch_many(folder::String, count::Int)::Vector{Int}
+        monitors = FolderMonitor[]
+        before = count_watch_files()
+        for index in 1:count
+            path = joinpath(folder, string(index))
+            mkdir(path)
+            push!(monitors, FolderMonitor(path))
+        end
+        mkdir(joinpath(folder, string(count), "new"))
+        name = wait(monitors[count]).first
+        during = count_watch_files()
+        for monitor in monitors
+            close(monitor)
+        end
+        return [before, during - before, count_watch_files() - before, ncodeunits(name)]
+    end
+    function watch_many_in_one_place(folder::String)::Vector{Int}
+        return with(() -> watch_many(folder, 200), WATCH_PLACE => make_watch_place())
+    end
+    function test_many_monitors()
+        declares(outside_effect)
+        return mktempdir(watch_many_in_one_place) == [0, 1, 0, 3]
+    end
     # Write the name of each change of a folder until a file with the name `end` comes.
     function show_changes(arguments::Vector{String})::Int
         monitor = FolderMonitor(arguments[1])
@@ -199,7 +318,7 @@ const MONITOR_TESTS = """
     program = compile_program(join((MONITOR_LIBRARY, MONITOR_CASES), "\n"))
     julia_module = define_in_julia(JULIA_NAMES * MONITOR_CASES)
     names = [found[1] for found in eachmatch(r"^function (\w+)\(folder::String\)::String"m, MONITOR_CASES)]
-    @test length(names) == 4
+    @test length(names) == 6
     @test list_different_cases(program, julia_module, names) == []
 end
 
@@ -209,7 +328,7 @@ end
             answer = send("set", "main"; input = join((MONITOR_LIBRARY, "# group use.gl\n", MONITOR_TESTS), "\n"))
             @test first(answer) == 0
             first(answer) == 0 || return
-            @test contains(answer[2], "\"passed\": 1, \"problems\": []")
+            @test contains(answer[2], "\"passed\": 2, \"problems\": []")
             # A monitor stays open between the requests of an instance, and it gets the changes in between.
             watched = mkdir(joinpath(folder, "watched"))
             run_code(code) = (answer = ask_json(send, "evaluate", "first", code); (answer["outcome"], get(answer, "value", get(answer, "reason", ""))))

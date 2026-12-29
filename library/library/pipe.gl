@@ -10,37 +10,41 @@ const CLOSE_AT_START₈₄₀₀ = 524288
 const NEVER_WAIT₈₄₀₁ = 2048
 const SET_FILE_FLAGS₈₄₀₂ = 4
 
+# The number of Linux for a copy of an open file that no program gets: `F_DUPFD_CLOEXEC`.
+const COPY_FILE₈₄₀₃ = 1030
+
 # The number of `shutdown` of C that ends only the writes, and the error of a write that nobody can read.
-const END_OF_WRITES₉₀₇₉ = 1
-const BROKEN_PIPE₉₀₈₀ = 32
+const END_OF_WRITES₉₁₀₅ = 1
+const BROKEN_PIPE₉₁₀₆ = 32
 
 # ------------------------------------------------------------------------------------------------------------------------------ the shared code
 #
 # A stream with an open file whose reads and writes wait. Each struct below it has one field, `state`, and the functions here work on it.
-abstract type LibuvStream₉₀₈₁ <: InputStream end
+abstract type LibuvStream₉₁₀₇ <: InputStream end
 
-mutable struct StreamState₉₀₈₂
-    file₉₁₇₃::Int                            # the number of the open file, or -1
-    status₉₁₇₄::Symbol                       # `:init`, `:connecting`, `:open`, `:eof`, `:closing` or `:closed`
-    is_readable₉₁₇₅::Bool
-    is_writable₉₁₇₆::Bool
-    stays_open₉₁₇₇::Bool                     # whether it still takes writes after the end of the bytes that it reads
-    part₉₁₇₈::Vector{UInt8}
-    next₉₁₇₉::Int                            # the index of the next byte in `part`
-    failure₉₁₈₀::Union{Nothing,IOError}      # of a read, which each later read throws again
-    writer₉₁₈₁::ReentrantLock                # of the task that writes, so that no other text comes into the middle of its text
-    writes₉₁₈₂::Int                          # how many tasks write or wait for the lock
-    is_idle₉₁₈₃::Base.Condition              # wakes the tasks that wait for the end of these writes
+mutable struct StreamState₉₁₀₈
+    file₉₂₁₃::Int                            # the number of the open file, or -1
+    status₉₂₁₄::Symbol                       # `:init`, `:connecting`, `:open`, `:eof`, `:closing` or `:closed`
+    is_readable₉₂₁₅::Bool
+    is_writable₉₂₁₆::Bool
+    stays_open₉₂₁₇::Bool                     # whether it still takes writes after the end of the bytes that it reads
+    part₉₂₁₈::Vector{UInt8}
+    next₉₂₁₉::Int                            # the index of the next byte in `part`
+    room₉₂₂₀::Vector{UInt8}                  # where Linux puts the bytes of each read, empty before the first one
+    failure₉₂₂₁::Union{Nothing,IOError}      # of a read, which each later read throws again
+    writer₉₂₂₂::ReentrantLock                # of the task that writes, so that no other text comes into the middle of its text
+    writes₉₂₂₃::Int                          # how many tasks write or wait for the lock
+    is_idle₉₂₂₄::Base.Condition              # wakes the tasks that wait for the end of these writes
 
-    function StreamState₉₀₈₂(stays_open::Bool)
-        return new(-1, :init, false, false, stays_open, UInt8[], 1, nothing, ReentrantLock(), 0,
-                   Base.Condition())
+    function StreamState₉₁₀₈(stays_open::Bool)
+        return new(-1, :init, false, false, stays_open, UInt8[], 1, UInt8[], nothing,
+                   ReentrantLock(), 0, Base.Condition())
     end
 end
 
 # One end of a pipe, or a connection through a path. At the end of the bytes, it closes.
 struct PipeEndpoint₈₄₂₄ <: LibuvStream
-    state₉₁₈₄::StreamState
+    state₉₂₂₅::StreamState
 
     function PipeEndpoint₈₄₂₄()
         return new(StreamState(false))
@@ -51,7 +55,7 @@ function Base.show(io::IO, stream::PipeEndpoint)
     print(io, "Base.PipeEndpoint(", describe_state(stream.state), ")")
 end
 
-function describe_state₉₀₈₃(state::StreamState)::String
+function describe_state₉₁₀₉(state::StreamState)::String
     return string(describe_end(state), ", ", bytesavailable(state), " bytes waiting")
 end
 
@@ -59,11 +63,11 @@ function describe_end₈₄₂₅(state::StreamState)::String
     return string(describe_file(state.file), " ", state.status)
 end
 
-function describe_file₉₀₈₄(file::Int)::String
+function describe_file₉₁₁₀(file::Int)::String
     return string("RawFD(", file, ")")
 end
 
-function open_stream!₉₀₈₅(state::StreamState, file::Int, is_readable::Bool,
+function open_stream!₉₁₁₁(state::StreamState, file::Int, is_readable::Bool,
                           is_writable::Bool)::Nothing
     if state.status !== :init
         error("pipe is already in use or has been closed")
@@ -105,7 +109,7 @@ function close₈₁(state::StreamState)::Nothing
 end
 
 # Close the stream after the writes that wait: at once, or at the end of the last one.
-function start_close!₉₀₈₆(state::StreamState)::Nothing
+function start_close!₉₁₁₂(state::StreamState)::Nothing
     if state.writes > 0
         state.status = :closing
     else
@@ -115,7 +119,7 @@ function start_close!₉₀₈₆(state::StreamState)::Nothing
 end
 
 # Each task that waits for the file goes on.
-function close_file!₉₀₈₇(state::StreamState)::Nothing
+function close_file!₉₁₁₃(state::StreamState)::Nothing
     file = state.file
     state.file = -1
     state.status = :closed
@@ -125,7 +129,7 @@ function close_file!₉₀₈₇(state::StreamState)::Nothing
     return nothing
 end
 
-function wait_for_writes₉₀₈₈(state::StreamState)::Nothing
+function wait_for_writes₉₁₁₄(state::StreamState)::Nothing
     while state.writes > 0
         wait(state.is_idle)
     end
@@ -170,16 +174,12 @@ function has_byte!₇₀₄₆(state::StreamState)::Bool
             wait_for_writes(state)
             return false
         end
-        part = Vector{UInt8}(undef, STREAM_PART_SIZE)
-        result = call_system(:pread, state.file, part, -1)
-        if result > 0
-            state.part = part
-            state.next = 1
-        elseif result == 0
+        result = read_part!(state)
+        if result == 0
             end_reads!(state)
         elseif result == NOT_READY
             call_system(:poll, state.file, READ_EVENT)
-        elseif result != -INTERRUPTED && isopen(state)
+        elseif result < 0 && result != -INTERRUPTED && isopen(state)
             state.failure = make_file_error("read", result)
             start_close!(state)
         end
@@ -187,8 +187,28 @@ function has_byte!₇₀₄₆(state::StreamState)::Bool
     return true
 end
 
+# Take the bytes that are there as the new part, and give their count or the negative number of the error. Linux puts them into `room`, one array for all reads of the stream,
+# because the time to fill a new large array with zeros is that of many short reads.
+function read_part!₉₁₁₅(state::StreamState)::Int
+    if length(state.room) == 0
+        state.room = Vector{UInt8}(undef, STREAM_PART_SIZE)
+    end
+    place = find_error_place()
+    count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(state.file), state.room,
+                  STREAM_PART_SIZE)
+    result = get_c_result(Int32(count), unsafe_load(place))
+    if result > 0
+        part = Vector{UInt8}(undef, result)
+        ccall((:memcpy, LIBC), Ptr{Nothing}, (Ptr{UInt8}, Ptr{UInt8}, Int), part, state.room,
+              result)
+        state.part = part
+        state.next = 1
+    end
+    return result
+end
+
 # The other side sends no more bytes. A stream that can not write any more, or that does not stay open, closes.
-function end_reads!₉₀₈₉(state::StreamState)::Nothing
+function end_reads!₉₁₁₆(state::StreamState)::Nothing
     if state.status !== :closing && state.is_writable && state.stays_open
         state.status = :eof
     else
@@ -257,7 +277,7 @@ function Base.write(state::StreamState, bytes::Vector{UInt8})::Int
 end
 
 # Wait until no other task writes. The caller unlocks `writer` and calls `end_write!` at its end.
-function start_write!₉₀₉₀(state::StreamState)::Nothing
+function start_write!₉₁₁₇(state::StreamState)::Nothing
     check_open(state)
     if !state.is_writable
         throw_file_error("write", -BROKEN_PIPE, "")
@@ -285,7 +305,7 @@ function take_write_result!₈₄₃₂(state::StreamState, result::Int)::Int
 end
 
 # The end of the last write closes a stream that `close` waits for.
-function end_write!₉₀₉₁(state::StreamState)::Nothing
+function end_write!₉₁₁₈(state::StreamState)::Nothing
     state.writes = state.writes - 1
     if state.writes == 0
         if state.status === :closing

@@ -30,7 +30,7 @@ function Base.convert(::Type{Tuple{A,B,C}}, parts::Tuple)::Tuple{A,B,C} where {A
 end
 
 # The second value in the type of the first one. A value that has this type already stays the same value.
-function oftype₉₄₁₇(value::T, other::S)::T where {T, S}
+function oftype₉₄₄₃(value::T, other::S)::T where {T, S}
     if other isa T
         return other
     end
@@ -38,51 +38,51 @@ function oftype₉₄₁₇(value::T, other::S)::T where {T, S}
 end
 
 # A whole number with the same bits in the type without a sign. A `Bool` gives a `UInt64`, as in Julia.
-function unsigned₉₄₁₆(number::Int)::UInt64
+function unsigned₉₄₄₄(number::Int)::UInt64
     return reinterpret(UInt64, number)
 end
 
-function unsigned₉₄₁₆(number::Int32)::UInt32
+function unsigned₉₄₄₄(number::Int32)::UInt32
     return reinterpret(UInt32, number)
 end
 
-function unsigned₉₄₁₆(number::Int16)::UInt16
+function unsigned₉₄₄₄(number::Int16)::UInt16
     return reinterpret(UInt16, number)
 end
 
-function unsigned₉₄₁₆(number::Int8)::UInt8
+function unsigned₉₄₄₄(number::Int8)::UInt8
     return reinterpret(UInt8, number)
 end
 
-function unsigned₉₄₁₆(number::Bool)::UInt64
+function unsigned₉₄₄₄(number::Bool)::UInt64
     return UInt64(number)
 end
 
-function unsigned₉₄₁₆(number::N)::N where {N<:Unsigned}
+function unsigned₉₄₄₄(number::N)::N where {N<:Unsigned}
     return number
 end
 
 # The type without a sign of each type of whole numbers.
-function unsigned₉₄₁₆(::Type{Int})
+function unsigned₉₄₄₄(::Type{Int})
     return UInt64
 end
 
-function unsigned₉₄₁₆(::Type{Int32})
+function unsigned₉₄₄₄(::Type{Int32})
     return UInt32
 end
 
-function unsigned₉₄₁₆(::Type{Int16})
+function unsigned₉₄₄₄(::Type{Int16})
     return UInt16
 end
 
-function unsigned₉₄₁₆(::Type{Int8})
+function unsigned₉₄₄₄(::Type{Int8})
     return UInt8
 end
 
-function unsigned₉₄₁₆(::Type{Bool})
+function unsigned₉₄₄₄(::Type{Bool})
     return UInt64
 end
 
-function unsigned₉₄₁₆(::Type{N}) where {N<:Unsigned}
+function unsigned₉₄₄₄(::Type{N}) where {N<:Unsigned}
     return N
 end

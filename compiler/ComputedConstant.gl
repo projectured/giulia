@@ -115,10 +115,10 @@ function check_constant!(checker::FunctionChecker)
     program = checker.program
     members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
     circle = Int[]
-    if program.needed == 0 && length(members) > 0
+    if program.worker.needed == 0 && length(members) > 0
         circle = list_needed_slots(program, checker.slot, members)
     end
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     elseif has_number(circle, checker.slot)
         needed = Int[]
@@ -127,13 +127,13 @@ function check_constant!(checker::FunctionChecker)
                 push!(needed, slot)
             end
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
         insert_check_error!(checker, checker.tree, describe_constant_circle(program, checker.slot, needed))
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     summary = read_summary(text)
@@ -146,7 +146,7 @@ function check_constant!(checker::FunctionChecker)
     elseif (result == FACT_NO || result == FACT_ONLY_FILES) && !comes_from_constant(program, checker.slot, FACT_SAME_RESULT)
         add_cause_error!(checker, FACT_SAME_RESULT, summary.causes[FACT_SAME_RESULT], ", and the value of a constant never changes")
     end
-    if program.needed == 0
+    if program.worker.needed == 0
         check_loop_measures!(checker)
     end
 end
@@ -174,7 +174,7 @@ function list_needed_slots(program::Program, slot::Int, members::Vector{Int})
                 push!(next, called)
             end
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return found
         end
     end

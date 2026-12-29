@@ -139,6 +139,35 @@ const SOCKET_CASES = ADDRESS_CASES * """
         return @async close(stream)
     end
 
+    # The bytes of a read stay as they are while the next reads of this connection run, and those of another connection in another task.
+    function keep_reads(text::String)::String
+        server = listen(IPv4("127.0.0.1"), 0)
+        client, other = make_connection(server)
+        second, far = make_connection(server)
+        parts = Vector{UInt8}[]
+        others = Vector{UInt8}[]
+        reading = @async begin
+            for index in 1:20
+                push!(others, readavailable(second))
+                write(second, "x")
+            end
+        end
+        for index in 1:20
+            write(other, string("a", 21 - index, text))
+            write(far, string("b", index, text, index))
+            push!(parts, readavailable(client))
+            read(far, UInt8)
+        end
+        wait(reading)
+        lines = String[]
+        for index in 1:20
+            append!(lines, [repr(String(parts[index])), repr(String(others[index]))])
+        end
+        foreach(close, [client, other, second, far])
+        close(server)
+        return join(lines, "\\n")
+    end
+
     # The writes that the system has no room for wait, and `close` and `closewrite` wait for them.
     function end_writes(text::String)::String
         server = listen(IPv4("127.0.0.1"), 0)
@@ -310,7 +339,7 @@ end
     program = compile_program(join((SOCKET_LIBRARY, SOCKET_CASES), "\n"))
     julia_module = define_in_julia(JULIA_NAMES * SOCKET_CASES)
     names = setdiff(list_case_names(SOCKET_CASES), list_case_names(ADDRESS_CASES))
-    @test length(names) == 7
+    @test length(names) == 8
     @test list_different_cases(program, julia_module, names) == []
 end
 

@@ -32,6 +32,7 @@ typedef struct {
     int64_t advance_slot, advance_caller;
     int64_t pause;                      // in milliseconds, from the start of one call to the start of the next
     int64_t time_limit;                 // in microseconds of processor time, for each call
+    int64_t search_threads;             // the option `--search-threads`, or 0
     int64_t state_size, value_count, text_size;
     int64_t name_size;                  // of the code file in the folder of the store
 } RunHeader;
@@ -166,14 +167,12 @@ static void print_json_bytes(const char *bytes, int64_t size) {
     }
 }
 
-// The line of one text of the program. The signal of the time limit waits until the line is complete.
+// The line of one text of the program.
 static void print_text(const char *field, const char *bytes, int64_t size) {
-    bool was_held = hold_time_limit();
     printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
-    release_time_limit(was_held);
 }
 
 static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }
@@ -241,10 +240,22 @@ static void wait_for_call(int64_t time, bool has_fault) {
     }
 }
 
-// Calls a function of the program. The text of the programs that it started comes before the text about the step.
+// Calls the functions of `atexit` at the end of a step, whose values go away with it. An `exit` of one ends the program.
+static void end_step(void) {
+    int64_t code = call_end_functions(true);
+    SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    if (code >= 0) exit((int)code);
+}
+
+// Calls a function of the program. The text of the programs that it started comes before the text about the step. An `exit` ends the program with its code.
 static enum Outcome call_step(int64_t caller, int64_t slot, char *result, const char *state) {
     enum Outcome outcome = call_function(&program, caller, slot, result, state, header.time_limit);
     SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    int64_t code = take_exit_code();
+    if (code >= 0) {
+        end_step();
+        exit((int)code);
+    }
     return outcome;
 }
 
@@ -261,6 +272,7 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
+    if (header.search_threads) set_search_threads(header.search_threads);
     set_output(print_output, print_error_output, NULL);
     take_interrupts();
 
@@ -268,9 +280,11 @@ _Noreturn void run_program(int connection, const char *folder) {
     enum Outcome outcome = call_step(header.make_caller, header.make_slot, state, NULL);
     if (outcome != COMPLETE) {
         print_fault(0, outcome);        // there is no state to wait with
+        end_step();
         exit(1);
     }
     print_state(0, state);
+    end_step();
     int64_t time = get_time();
     for (int64_t step = 1;;) {
         time += header.pause;
@@ -280,11 +294,13 @@ _Noreturn void run_program(int connection, const char *folder) {
         outcome = call_step(header.advance_caller, header.advance_slot, next_state, state);
         if (outcome != COMPLETE) {
             print_fault(step, outcome);
+            end_step();
             continue;
         }
         char *old_state = state;
         state = next_state;
         next_state = old_state;
         print_state(step++, state);
+        end_step();
     }
 }

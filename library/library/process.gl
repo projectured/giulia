@@ -15,9 +15,6 @@ const SIGCHLD₈₃₉₄ = 17
 const SIGCONT₈₃₉₅ = 18
 const SIGWINCH₈₃₉₆ = 28
 
-# The number of Linux for a copy of an open file that no program gets: `F_DUPFD_CLOEXEC`.
-const COPY_FILE₈₄₀₃ = 1030
-
 # The numbers for the start of a program: `POSIX_SPAWN_SETSIGDEF` with `POSIX_SPAWN_SETSIGMASK`, `POSIX_SPAWN_SETSID`, and the flag of a `Cmd` for a session of its own.
 const NEW_SIGNALS₈₄₀₄ = 12
 const NEW_SESSION₈₄₀₅ = 128
@@ -259,6 +256,9 @@ function open_program_file₈₄₅₁(target::T, is_read::Bool)::ProgramFile wh
 end
 
 function open_program_file₈₄₅₁(target::IO, is_read::Bool)::ProgramFile
+    if is_read && !(target isa ReadableStream)
+        throw(ArgumentError("a program can read only from a file, a pipe, a connection or an `IOBuffer`"))
+    end
     stream = PipeEndpoint()
     file = open_program_file(stream, is_read)
     task = @async copy_program_bytes(stream, target, is_read)
@@ -271,6 +271,8 @@ function copy_program_bytes₈₄₅₂(stream::PipeEndpoint, target::IO, is_rea
             while has_byte!(stream)
                 write(target, readavailable(stream))
             end
+        elseif target isa IOBuffer
+            write(stream, read(target))
         elseif target isa InputStream
             while has_byte!(target)
                 write(stream, read(target, STREAM_PART_SIZE))
@@ -1067,7 +1069,21 @@ function readlines₆₈₃₉(command::AbstractCmd; keep::Bool = false)::Vector
 end
 
 # The lines of a program, each one when a loop asks for it. The end of the loop waits for the end of the program.
-function eachline₆₈₄₀(command::AbstractCmd; keep::Bool = false)
+function eachline₆₈₄₀(command::AbstractCmd;
+                      keep::Bool = false)::Union{EachLine{ProcessChain},EachLine{Process}}
     process = open(command, "r")
+    if process isa Process
+        return EachLine(process, () -> check_success(process), keep)
+    end
     return EachLine(process, () -> check_success(process), keep)
+end
+
+# Each of the two types has its method, and the method above has a line for each of them, because an instance makes no type that no text names. The type of the lines has the type
+# of the stream in it.
+function eachline₆₈₄₀(process::Process; keep::Bool = false)::EachLine{Process}
+    return EachLine(process, () -> nothing, keep)
+end
+
+function eachline₆₈₄₀(chain::ProcessChain; keep::Bool = false)::EachLine{ProcessChain}
+    return EachLine(chain, () -> nothing, keep)
 end

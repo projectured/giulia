@@ -130,7 +130,7 @@ function add_rows₈₂₇₀(items::Vector{Float64}, first::Int, last::Int)::Fl
 end
 
 # The product of whole numbers. A product of small whole numbers is an `Int` or a `UInt64`, and one of the type `Bool` stays a `Bool`, as in Julia. A list without items gives 1.
-function prod₉₄₁₈(items::A)::Any where {N<:Integer, A<:AbstractVector{N}}
+function prod₉₄₄₆(items::A)::Any where {N<:Integer, A<:AbstractVector{N}}
     if length(items) == 0
         return widen_factor(convert(N, 1))
     elseif length(items) == 1
@@ -143,7 +143,7 @@ function prod₉₄₁₈(items::A)::Any where {N<:Integer, A<:AbstractVector{N}
     return total
 end
 
-function prod₉₄₁₈(items::Tuple)::Any
+function prod₉₄₄₆(items::Tuple)::Any
     if length(items) == 0
         return 1
     end
@@ -155,7 +155,7 @@ function prod₉₄₁₈(items::Tuple)::Any
 end
 
 # The product of one number: a small number gets more bits.
-function widen_factor₉₄₁₉(number::N) where {N}
+function widen_factor₉₄₄₇(number::N) where {N}
     if number isa Union{Int16,Int32,Int8}
         return Int(number)
     elseif number isa Union{UInt16,UInt32,UInt8}
@@ -165,7 +165,7 @@ function widen_factor₉₄₁₉(number::N) where {N}
 end
 
 # The product of two numbers. Two small ones, both with a sign or both without one, get more bits first.
-function multiply_factors₉₄₂₀(first::A, second::B) where {A, B}
+function multiply_factors₉₄₄₈(first::A, second::B) where {A, B}
     if first isa Union{Int16,Int32,Int8} && second isa Union{Int16,Int32,Int8}
         return Int(first) * Int(second)
     elseif first isa Union{UInt16,UInt32,UInt8} && second isa Union{UInt16,UInt32,UInt8}

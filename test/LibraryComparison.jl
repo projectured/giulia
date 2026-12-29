@@ -472,7 +472,10 @@ function compare_characters()
     return (; changes = div(ncodeunits(expected), 39), is_different = answer.text != expected)
 end
 
-const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]
+"Whether a call shows the sign of a `NaN`. A random program can give it a `NaN` that an operation makes, and no compiler promises the sign of such a `NaN`."
+shows_nan_sign(call) = call.name in ("signbit", "copysign") && "Float64" in call.argument_types
+
+const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short && !shows_nan_sign(call)]
 const KNOWN_LIBRARY_TEXT = TEXT_FUNCTIONS * "\n" * LIBRARY_TEXT
 const KNOWN_LIBRARY_MODULE = define_in_julia(KNOWN_LIBRARY_TEXT)
 

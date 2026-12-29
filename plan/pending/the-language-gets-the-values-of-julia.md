@@ -3055,8 +3055,7 @@ on the same day. Its land needs a question of its own. [The document of the libr
 
 **Decisions of the assistant,** each one with its reason:
 
-- **`deepcopy` of a struct of the program calls a method that the program writes.** The language can not make a value of a type from its fields when only the run knows the type. An error is better than the same value: a struct that can not
-  change can hold a list, and two values would then share it.
+- **`deepcopy` of a struct of the program called only a method that the program writes.** Step 11 of [the plan for more code of Julia](the-language-takes-more-code-of-julia-as-it-is.md) replaced this: `deepcopy` now copies the fields of each struct.
 - **`pi` is not in the library.** Its own type needs two changes of the compiler: a constant with the value of a struct, and a symbol in the braces of an own type. The editor uses `pi` in 11 lines, on 2026-12-27, each time in an operation with an
   `Int` or a `Float64`. There, `3.141592653589793` gives the same bits, so the converter can write this number.
 - **`view` keeps the list and the places,** with the parameters `T`, `P` and `I`. The two other parameters of Julia are for matrices and for a fast index.
@@ -3072,7 +3071,6 @@ executable.
 
 | Call | Julia | The library |
 | --- | --- | --- |
-| `deepcopy` of a struct without a method `deepcopy_internal` | copies each field | throws a `MethodError` |
 | `typeof(view([1, 2], 1:1))` | `SubArray{Int64, 1, Vector{Int64}, Tuple{UnitRange{Int64}}, true}` | `SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
 | `view([1, 2, 3], 2:3)[5]` | the `BoundsError` names `2-element view(::Vector{Int64}, 2:3) with eltype Int64` | it names `2-element SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
 | `typeof(codeunits("a"))` | prints `Base.CodeUnits{UInt8, String}` | prints `CodeUnits{UInt8, String}` |

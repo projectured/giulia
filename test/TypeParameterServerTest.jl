@@ -967,6 +967,55 @@ end
     end
 end
 
+# A struct can name a type with an error, because its field needs only the name of the type. The limit and the type above of such a type can be no type of the program.
+@testset "a struct has a field of a type with type parameters whose limit or whose type above is wrong, in both servers" begin
+    refused = "the type Val{:dark} is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+    missing_type = "there is no type Missing"
+    # The name of each type gets the number of its form behind it.
+    forms = ["abstract type Shape{T<:Missing} end" => missing_type,
+             "abstract type Shape{T<:find_size} end" => "find_size is no type",
+             "abstract type Shape{T<:Val{:dark}} end" => refused,
+             "abstract type Shape{S,T<:Vector{Val{:dark}}} end" => refused,
+             "abstract type Shape{T<:Union{Missing,Int}} end" => missing_type,
+             "abstract type Shape{T<:Shape{Missing}} end" => missing_type,
+             "struct Shape{T<:Missing}\n    value::T\nend" => missing_type,
+             "struct Shape{T<:Val{:dark}}\n    value::T\nend" => refused,
+             "mutable struct Shape{S,T<:Val{:dark}}\n    first::S\n    values::Vector{T}\nend" => refused,
+             "struct Shape{T<:Missing} <: Parent{T}\n    value::T\nend" => missing_type,
+             "mutable struct Shape{T<:Val{:dark}} <: Parent{T}\n    value::T\nend" => refused,
+             "abstract type Shape <: Parent{Missing} end" => missing_type,
+             "abstract type Shape{T} <: Parent{Val{:dark}} end" => refused,
+             "abstract type Shape <: AbstractVector{Missing} end" => missing_type,
+             "abstract type Shape <: NumberParent{String} end" => "T of NumberParent takes only a type below Number, and not String"]
+    program = "abstract type Parent{T} end\nabstract type NumberParent{T<:Number} end\nfunction find_size()\n    return 1\nend\nfunction hide(value)::Any\n    return value\nend\n" *
+              join("$(replace(shape, "Shape" => "Shape$index"))\nstruct Item$index\n    shape::Shape$index\nend\nfunction test_item_$index()\n    return !(hide(1) isa Item$index)\nend\n"
+                   for (index, (shape, _)) in enumerate(forms))
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = program)
+        for (index, (shape, message)) in enumerate(forms)
+            @test (shape, contains(answer, "{\"slot\": \"Shape$index\", \"line\": 1, \"message\": \"$message\"}")) == (shape, true)
+        end
+        @test count("\"message\": ", answer) == length(forms)
+        @test contains(answer, "\"blocked_count\": 0, \"tests\": {\"passed\": $(length(forms)), \"problems\": [], \"blocked\": []")
+        # A method for the call of its values is blocked by the struct.
+        @test contains(ask("set"; input = "function (shape::Shape8)(count::Int)\n    return count\nend"), "\"blocked_count\": 1, \"tests\": {\"passed\": $(length(forms)), ")
+    end
+end
+
+# A server answers the questions of an earlier program again, also when no definition names the struct any more.
+@testset "an edit gives a type parameter a wrong limit after a run used the description of the struct, in both servers" begin
+    program = "struct Shape{T<:limit}\n    value::T\nend\nstruct Item\n    shape::Shape\nend\nfunction hide(value)::Any\n    return value\nend\nfunction test_item()\n    return !(hide(1) isa Item)\nend\n"
+    with_both_servers() do ask
+        @test contains(ask("set"; input = "const limit = Number\n" * program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
+        for thing in ("", "test_item", "Item")
+            thing == "" || @test contains(ask("delete", thing), "\"errors\": [], ")
+            @test contains(ask("set"; input = "const limit = 0"), "\"message\": \"limit is no type\"}], \"blocked_count\": 0, ")
+            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 2
+            @test contains(ask("set"; input = "const limit = Integer"), "\"errors\": [], \"blocked_count\": 0, ")
+        end
+    end
+end
+
 @testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
     methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
               "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"

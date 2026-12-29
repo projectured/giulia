@@ -1496,7 +1496,7 @@ The first three change the approved plan, and the last one is a new form of the 
 
 1. **`@cfunction` leaves step 4 and waits until a program needs it** (a change of the plan). No run of the editor on Linux uses it. Section 8 stays its design.
 2. **`FolderMonitor` comes in place of `watch_folder` and `watch_file`** (a change of section 4), because the editor uses only this one.
-3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. Giulia runs no code at the end of a run, so a program that must end its programs does it in a `finally`.
+3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. `atexit` came later, with step 11 of [the plan of the language](the-language-takes-more-code-of-julia-as-it-is.md).
 4. **A constant can hold a struct that can not change** (a new form of the language).
 
 ### The parts of step 4
@@ -1646,11 +1646,13 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 - [x] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
   - [x] **The library:** `library/monitor.gl` has `FolderMonitor` with `wait`, `take!`, `isopen` and `close`, and `FileEvent` ([library.md](../../documentation/package/library/library.md#watched-folders)). `inotify_init1` and `inotify_add_watch` are calls of the C library, as for
     the connections ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)), so `call_system` gets none of the two names above, and the part needs no new seed.
-  - [x] **Each monitor has its own open file of `inotify`,** a proposal of the assistant. Linux gives a user 128 of them at one time, the sum over all programs, and Julia uses one for all monitors of a process. The next monitor throws an `IOError`, and the editor then looks at that folder from time to time.
-    One file for all monitors needs a list that belongs to the process, and the library has no such value today.
+  - [x] **All monitors of a program share one open file of `inotify`,** which a line at the start of the program gives them, as the line for the log: `with(WATCH_PLACE => make_watch_place()) do` ([decision 306](../../documentation/design/architecture-decisions.md#306-all-monitors-of-a-program-share-one-open-file-which-its-start-gives-them)). The owner approved it on 2026-12-29. Linux gives a user 128 of these files at one time, the sum over all
+    programs, and the explorer of the editor watches the opened folder and each folder shown in it. With one file for each monitor, a folder with 160 folders in it takes all of them, and no other program of the person gets a watch any more. Without the line, each monitor has a file of its own.
+    *Rejected:* the list of the monitors in the run process, which needs no line, but new code in C, a new seed, and bytes in each executable.
+  - [x] **One task at a time reads the file for all monitors,** and it waits for a second number of this file. The end of a monitor closes this number, so the task wakes up and the file stays open. No task runs in the background, so a monitor in an instance can wait for the next request.
   - [x] **A fact of stock Julia:** it reads the changes only while a task waits. So Linux joins equal changes that follow each other in the same way for both, and the test needs no wait for a time.
-  - [x] **The tests:** [MonitorTest.jl](../../test/MonitorTest.jl) runs four cases in Giulia and in stock Julia and compares each line: 19 actions in a folder, one of them with 300 new files, the changes of the watched file or folder itself, the end of a monitor while three tasks wait, and the exceptions. A monitor in an
-    instance gets the changes between two requests, and an executable writes the changes of a folder.
+  - [x] **The tests:** [MonitorTest.jl](../../test/MonitorTest.jl) runs six cases in Giulia and in stock Julia and compares each line: 19 actions in a folder, one of them with 300 new files, the changes of the watched file or folder itself, the end of a monitor while three tasks wait, four monitors with a task for each, two of them of one folder,
+    and the exceptions. The cases with several monitors run with and without a shared place. 200 watched folders use one file of `inotify`. A monitor in an instance gets the changes between two requests, and an executable writes the changes of a folder.
 - [x] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
   - [x] **The library:** `library/pipe.gl` has the code that the pipe of a program and a connection share, `library/address.gl` the addresses, and `library/socket.gl` the servers, the connections and the search for the address of a name
     ([library.md](../../documentation/package/library/library.md#connections)). `getpeername`, `nagle` and `quickack` came with them, because a server of the editor uses them.
