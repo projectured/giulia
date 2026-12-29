@@ -162,14 +162,15 @@ is_test(program::Program, slot::String) =
 
 abstract type Check end
 
-"What the compiler knows about a struct or a constant."
+"What the compiler knows about a struct or a constant. `value_slot` is the slot of the method of a computed constant, such as `value WHITE()`, or `nothing`."
 struct StructCheck <: Check
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
+    value_slot::Union{String,Nothing}
 end
 
 """
-What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
+What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked, and for a slot without a tree. A warning names a call that can
 stop the run, and it blocks nothing. `value_slots` holds the slots that the closures of the function call, the slot `type Typeof {f}` of each function
 `f` that it has as a value, and the tree of a comparison `f`, such as `language >=(Any, Any)`, which calls the methods of `<`. `definition` is the slot
 of the function itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says
@@ -194,7 +195,8 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`.
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`, and of a method
+with type parameters only the general code.
 """
 function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
@@ -205,7 +207,8 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
         foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
     end
-    get_callers(slot) = [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
+    get_callers(slot) = is_exact_slot(slot) && !is_general_slot(slot) ? get(callers, slot, String[]) :
+                        [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
     for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)
@@ -225,7 +228,7 @@ make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compile
 """
 The definition whose error stops a function that is not valid. The call with the default values at the end of `default f(Int)` can have an error that no
 definition on the way has. The walk then ends at the method with these default values, where the error stands: the slot has the error, the way has no other
-slot, or it comes back to a slot.
+slot, or it comes back to a slot. The reason of a struct can be a type with its types in braces, such as `Box{Int}`, and its definition is the struct `Box`.
 """
 function find_error_slot(checks::Dict{String,Check}, slot::String)
     visited = Set{String}()
@@ -233,7 +236,7 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
         push!(visited, slot)
         check = checks[slot]
         check.blocked_by === nothing && return check isa FunctionCheck ? something(check.definition, slot) : slot
-        slot = check.blocked_by
+        slot = haskey(checks, check.blocked_by) ? check.blocked_by : String(first(split(check.blocked_by, '{'; limit = 2)))
     end
     return startswith(slot, Compiler.DEFAULT_SLOT_START) && !is_exact_slot(slot) ? checks[slot].definition : slot
 end
@@ -255,6 +258,18 @@ function find_callers(checks::Dict{String,Check}, slots::Vector{String})
     return Dict(slot => find_calling_definitions(checks, direct_callers, slot, code_slots[slot]) for slot in slots)
 end
 
+"""
+Whether a caller of the method in `slot` is a slot of default values of the same function. The last call of its code selects a method for all values, which can be another one than the
+method with the default values. The text of no definition has this call, so the callers of the slot are the callers of the selected method.
+"""
+has_selecting_call(slot::String, caller::String) = startswith(caller, Compiler.DEFAULT_SLOT_START) && get_family_name(String(chopprefix(caller, Compiler.DEFAULT_SLOT_START))) == get_family_name(slot)
+
+"The name of the function in a slot, without the types in its braces: `Box{` for `Box{Int}(Any)`."
+function get_family_name(slot::String)
+    name = first(split(slot, '('; limit = 2))
+    return occursin('{', name) ? name[1:findfirst('{', name)] : name
+end
+
 "The definitions that call one of the slots of the function in `slot`. The small code before the body of the function itself calls the body, and the text has no such call."
 function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Dict{String,Set{String}}, slot::String, waiting::Vector{String})
     found, seen = Set{String}(), Set{String}()
@@ -263,7 +278,7 @@ function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Di
             caller in seen && continue
             push!(seen, caller)
             (; definition, has_body) = checks[caller]::FunctionCheck
-            if definition === nothing
+            if definition === nothing || has_selecting_call(slot, caller)
                 has_made_tree(caller) && push!(waiting, caller)
             elseif definition != slot || has_body
                 push!(found, definition)
@@ -271,6 +286,12 @@ function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Di
         end
     end
     return found
+end
+
+"The slot with the code of a definition among the checks of a program: that of the value for a computed constant, or the slot itself."
+function get_code_slot(checks::Dict{String,Check}, slot::String)
+    check = get(checks, slot, nothing)
+    return check isa StructCheck ? something(check.value_slot, slot) : slot
 end
 
 """

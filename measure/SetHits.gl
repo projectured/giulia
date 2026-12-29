@@ -1,0 +1,34 @@
+# Sets of objects by identity, with keys that are there. A round puts 10,000 objects into a new `IdSet` and searches each one. The program makes
+# the objects one after the other and asks for the number of each one, so in Giulia the numbers are 1, 2, 3 and so on.
+
+mutable struct SetItem
+    value::Int
+end
+
+function make_set_items(count::Int)::Vector{SetItem}
+    items = SetItem[]
+    for index in 1:count
+        push!(items, SetItem(index))
+    end
+    return items
+end
+
+function run_set_hits(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    items = make_set_items(10000)
+    total = 0
+    for turn in 1:rounds
+        found = IdSet{SetItem}()
+        for item in items
+            push!(found, item)
+        end
+        for item in items
+            if item in found
+                total = total + item.value
+            end
+        end
+        total = rem(total * 31 + length(found) + turn, 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end

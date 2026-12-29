@@ -6,7 +6,7 @@
 #
 # `Base.isempty(condition)` says whether no task waits for a condition, and `Base._wait2(task, waiter)` lets the second task go on at the end of the first one,
 # as if it waited for it. The library needs both, and Julia has them with these names. `Base._wait2(seconds, waiter)` lets the task go on after a time, as if it
-# slept, and only the language has this form. `errormonitor(task)` writes the exception of the task to the standard error, so it counts as an effect outside of
+# slept, and with `Base._wait2(nothing, waiter)` the process calls its function at the end of the run. Only the language has these two forms. `errormonitor(task)` writes the exception of the task to the standard error, so it counts as an effect outside of
 # the program.
 #
 # The functions of the clock are here too, because `sleep(seconds)` is a wait. `time()` gives the seconds since 1970, and `time_ns()` the nanoseconds of a
@@ -22,10 +22,10 @@ function is_task_name(name::Int)
     return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION
 end
 
-# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a change of files, a write of the memory of
-# C, a task that writes to the standard error, and a print. The target of the step is 1 when a call of the system only reads files.
+# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a call of the system that does not only
+# read files, a write of the memory of C, a task that writes to the standard error, and a print. The target of the step says what a call of the system does.
 function has_effect_outside(name::Int, target::Int)
-    return name == NAME_CCALL || name == NAME_CALL_SYSTEM && target == 0 || name == NAME_UNSAFE_STORE || name == NAME_ERRORMONITOR || is_print_name(name)
+    return name == NAME_CCALL || name == NAME_CALL_SYSTEM && target != CALL_READS || name == NAME_UNSAFE_STORE || name == NAME_ERRORMONITOR || is_print_name(name)
 end
 
 # Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.
@@ -85,7 +85,7 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
         check_found_type!(checker, node.children[1], types[1], NAME_CONDITION, "Base.isempty")
         return NAME_BOOL
     elseif node.name == NAME_ADD_WAITER
-        if !is_number_type(types[1])
+        if !is_number_type(types[1]) && types[1] != NAME_NOTHING_TYPE
             check_found_type!(checker, node.children[1], types[1], NAME_TASK, "Base._wait2")
         end
         check_found_type!(checker, node.children[2], types[2], NAME_TASK, "Base._wait2")
@@ -110,13 +110,10 @@ function check_task_function!(checker::FunctionChecker, node::Node, type::Int)
     end
     is_good = can_be_function(names, type) || can_call_struct(program, type)
     if is_closure_type(names, type)
-        closure = find_checked_closure(checker, type)
-        slot = closure.slot
-        if closure.type == 0
-            slot = ask_closure_slot(program, type)
-        end
-        is_good = slot == 0 || length(get_slot_types(names, slot)) == 0
-        if slot != 0 && is_good
+        slots = list_called_closure_slots(checker, type)
+        slot = find_slot_of_count(names, slots, 0)
+        is_good = length(slots) == 0 || slot != 0
+        if slot != 0
             # The method then counts as a caller of the closure, because its facts read those of the closure.
             add_slot!(checker, slot)
         end
@@ -131,7 +128,7 @@ end
 # Whether a value of a type can be a struct with a method of its call that needs no other value, such as `(limit::AtLeast)()`.
 function can_call_struct(program::Program, type::Int)
     for method in list_methods(program, NAME_DECLARE)
-        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
+        if count_required_arguments(program.names, ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
             return true
         end
     end
@@ -215,10 +212,7 @@ function find_started_slot(checker::FunctionChecker, type::Int)
     names = checker.program.names
     slot = 0
     if type != 0 && is_closure_type(names, type)
-        slot = find_checked_closure(checker, type).slot
-        if slot == 0
-            slot = ask_closure_slot(checker.program, type)
-        end
+        slot = find_slot_of_count(names, list_called_closure_slots(checker, type), 0)
     end
     if slot == 0
         return get_number!(names, OPEN_CALL_SLOT)
@@ -386,8 +380,12 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
     elseif node.name == NAME_ADD_WAITER && is_number_type(node.children[1].type)
         return write_sleep!(writer, node, values[1], values[2])
     elseif node.name == NAME_ADD_WAITER
+        task = values[1]
+        if node.children[1].type == NAME_NOTHING_TYPE
+            task = "null"
+        end
         note_node!(writer, node)
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_ADD_WAITER), "(ptr %table, ptr ", values[1], ", ptr ", values[2], ", ", write_task_types!(writer), ")"])
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_ADD_WAITER), "(ptr %table, ptr ", task, ", ptr ", values[2], ", ", write_task_types!(writer), ")"])
         return "zeroinitializer"
     elseif node.name == NAME_ERRORMONITOR
         note_node!(writer, node)

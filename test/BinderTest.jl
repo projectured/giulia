@@ -149,6 +149,13 @@ const MOTION = """
         @test show_thing(checked, "list(Truck)") == "function list(car::Truck)\n    return [Truck[car, car], Vector{Truck}[Truck[]][1], Vector{Truck}(undef, 2)][end]\nend"
     end
 
+    @testset "the type of a variable" begin
+        checked = set(start_program(MOTION), "function give(car::Car)\n found::Union{Nothing,Car} = nothing\n found = car\n return found\nend")
+        checked, edited = change(checked, "rename", "Car", "Truck")
+        @test count_parts(edited) == 1 && isempty(get_errors(checked))
+        @test show_thing(checked, "give(Truck)") == "function give(car::Truck)\n    found::Union{Nothing,Truck} = nothing\n    found = car\n    return found\nend"
+    end
+
     @testset "the names in a text" begin
         text = "function use(count::Int)\n    return \"\$LIMIT of \$(slow(count) + LIMIT): \$count\"\nend"
         checked = set(start_program(MOTION), text)
@@ -192,6 +199,15 @@ const MOTION = """
             function Box{Car}(speed::Int)
                 return Box{Car}(Car(speed))
             end
+
+            struct Couple{A, B}
+                first::A
+                second::B
+
+                function Couple(value, car::Car)
+                    return new{typeof(value), Box{Car}}(value, Box{Car}(car))
+                end
+            end
             """
         # A new name of a type is in each place of it, and a type parameter is no thing.
         checked = start_program(text)
@@ -204,6 +220,11 @@ const MOTION = """
         for method in (slot, "Box{#1<:Item}(#1, Car)", "Box{Car}(Int)")
             @test show_thing(renamed, new_text(method)) == new_text(show_thing(checked, method))
         end
+        # A variable hides a thing in the braces of `new`, where `typeof` names it.
+        covered, _ = change(checked, "rename", "find", "value")
+        shown = show_thing(covered, "Couple(Any, Car)")
+        @test shown == show_thing(checked, "Couple(Any, Car)") && contains(shown, "new{typeof(value), Box{Car}}(value, ")
+        @test count_parts(last(change(covered, "set"; input = shown))) == 0
         # A type parameter hides also the name before the braces, and the text leads back.
         covered, _ = change(checked, "rename", "Box", "T")
         shown = show_thing(covered, "T{#1<:Item}(#1, Car)")
@@ -322,6 +343,71 @@ const MOTION = """
         @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
     end
 
+    @testset "a method of an abstract type" begin
+        types = "abstract type Shape end\nstruct Round <: Shape\n size::Int\nend"
+        set_whole(checked, text) = make_checked_program(Giulia.set_whole_text(checked, "# group main.gl\n\n" * text).program, checked)
+        method = "function Shape(size::Int)\n return Round(size)\nend"
+        use = "function use()\n return Shape(3).size\nend"
+        for checked in (set(start_program(types * "\n" * use), method), start_program(method * "\n" * use * "\n" * types))
+            @test isempty(get_errors(checked)) && length(Giulia.find_things(checked, "Shape")) == 1
+            @test show_thing(checked, "Shape") == "abstract type Shape end"
+            @test show_thing(checked, "Shape(Int)") == "function Shape(size::Int)\n    return Round(size)\nend"
+            renamed = first(change(checked, "rename", "Shape", "Form"))
+            @test isempty(get_errors(renamed)) && show_thing(renamed, "Form(Int)") == "function Form(size::Int)\n    return Round(size)\nend"
+            @test contains(show_thing(renamed, "use()"), "Form(3).size") && contains(show_thing(renamed, "Round"), "Round <: Form")
+            # The method goes away alone, and it goes with its type into another group and out of the program.
+            deleted = first(change(checked, "delete", "Shape(Int)"))
+            @test isempty(Giulia.find_things(deleted, "Shape(Int)")) && show_thing(deleted, "Shape") == "abstract type Shape end"
+            moved = first(change(checked, "move", "Shape", "other.gl"))
+            @test last(split(Giulia.write_program(moved), "# group other.gl\n\n")) == "abstract type Shape end\n\nfunction Shape(size::Int)\n    return Round(size)\nend\n"
+            deleted = first(change(checked, "delete", "Shape"))
+            @test isempty(Giulia.find_things(deleted, "Shape(Int)")) && isempty(Giulia.find_things(deleted, "Shape"))
+        end
+        # The type has no value of its own, so it has no default constructor and no `new`.
+        checked = start_program(types * "\n" * use)
+        @test get_errors(checked) == ["Shape has no method"]
+        # A whole text keeps the method, and the next one without it deletes it. A text without the type keeps the method, as the method of a function.
+        checked = start_program(types * "\n" * method)
+        thing, type_thing = only(Giulia.find_things(checked, "Shape(Int)")), only(Giulia.find_things(checked, "Shape"))
+        for text in (types * "\n" * method, method * "\n" * types)
+            whole = set_whole(checked, text)
+            @test only(Giulia.find_things(whole, "Shape(Int)")) == thing && only(Giulia.find_things(whole, "Shape")) == type_thing
+        end
+        whole = set_whole(checked, types)
+        @test isempty(Giulia.find_things(whole, "Shape(Int)")) && only(Giulia.find_things(whole, "Shape")) == type_thing
+        whole = set_whole(checked, "struct Round\n size::Int\nend\n" * method)
+        @test isempty(get_errors(whole)) && !contains(Giulia.write_program(whole), "abstract type") && show_thing(whole, "Shape(Int)") == show_thing(checked, "Shape(Int)")
+    end
+
+    @testset "a constant that has a method in a program of an older version" begin
+        checked = make_constant(start_program("function limit(x::Int)\n return x\nend\nconst OTHER = 1"), "limit", 3)
+        try_save(checked) = try Giulia.get_saved_files(checked); "it is not refused" catch exception; exception isa EditException || rethrow(); hide_numbers(exception.message) end
+        @test try_save(checked) == "no load could read these files, because the file `numbers` has no line for limit(Int); delete this definition, or write it again"
+        deleted = first(change(checked, "delete", "limit(Int)"))
+        @test try_save(deleted) == "it is not refused" && show_thing(deleted, "limit") == "const limit = 3"
+    end
+
+    # A merge of git can do this. The constant can get its content before the struct loses the field, and the compiler must then forget the field.
+    @testset "a constant takes the long number of a field" begin
+        before = start_program("struct Box\n size::Int\n more::Int\nend\nfunction area(x::Any)\n return x.size\nend")
+        after = set(first(change(before, "set"; input = "struct Box\n more::Int\nend")), "const size = 5")
+        field, box, constant = only(Giulia.find_things(before, "Box.size")), only(Giulia.find_things(before, "Box")), only(Giulia.find_things(after, "size"))
+        move(text::String) = replace(text, constant => field)
+        move(content::Giulia.Content) = Giulia.make_content(move(content.text))
+        parts = (Dict(move(thing) => move(value) for (thing, value) in getfield(after.program, part)) for part in fieldnames(Giulia.Program)[2:end])
+        program = Giulia.Program(after.program.definitions, parts...)
+        changed = Giulia.find_changed_things(before.program, program)
+        @test issubset([field, box], changed)
+        for order in ([field, box], [box, field])
+            questions = Giulia.use_program!(Giulia.Questions(), before.program)
+            foreach(thing -> Giulia.set_thing!(questions.bound, program, thing), [order; collect(setdiff(changed, order))])
+            Giulia.set_known!(questions, program, changed)
+            Compiler.update_program!(questions.program)
+            name = Compiler.get_question!(questions.program, Compiler.ASK_FIELD_STRUCTS, Compiler.get_number!(questions.program.names, "size"))
+            @test questions.program.answers.texts[questions.program.questions[name].answer] == ""
+        end
+    end
+
     @testset "a method of a function of the language" begin
         checked = start_program("""
             struct Color
@@ -374,7 +460,7 @@ const MOTION = """
         @test refuse(next, "delete", "==(Paint, Paint)") == "the program has no ==(Paint, Paint)"
         # The name alone means the method of the program, when it has only one.
         next, _ = change(checked, "delete", "length")
-        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array, a gives Stack", "length needs an array, b gives Stack"]
+        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array or a text, a gives Stack", "length needs an array or a text, b gives Stack"]
         for (arguments, message) in (
                 ("rename", "length", "count") => "length is a method; its name is that of the function length",
                 ("rename", "length(Stack)", "count") => "length(Stack) is a method; its name is that of the function length",
@@ -413,6 +499,78 @@ const MOTION = """
             @test startswith(refuse(checked, arguments...), message)
         end
         @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
+    @testset "the types for which a method has a code of its own" begin
+        lines = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},))\n"
+        checked = start_program("mutable struct Cell{T}\n    value::T\nend\n\nfunction peek(cell::Cell{T}) where {T}\n    return cell.value\nend\n\n" * lines)
+        @test isempty(get_errors(checked)) && endswith(show_thing(checked, "main.gl"), "\nend\n\n" * lines)
+        @test show_thing(checked, "precompile(peek, Cell{Any})") == "# The cells of the window.\nprecompile(peek, (Cell{Any},))"
+        # The line names the function and the types, so a new name of one of them changes no line.
+        next, edited = change(checked, "rename", "peek", "read")
+        @test count_parts(edited) == 1 && endswith(show_thing(next, "main.gl"), replace(lines, "peek" => "read"))
+        next, edited = change(next, "rename", "Cell", "Box")
+        @test count_parts(edited) == 1 && isempty(get_errors(next)) && endswith(show_thing(next, "main.gl"), replace(lines, "peek" => "read", "Cell" => "Box"))
+        # A line with another list is another definition, and the same list is the same one.
+        next, edited = change(checked, "set"; input = "precompile(peek, (Cell{String},))")
+        @test count_parts(edited) == 2 && endswith(show_thing(next, "main.gl"), lines * "\nprecompile(peek, (Cell{String},))\n")
+        @test count_parts(last(change(checked, "set"; input = "precompile(peek, (Cell{ Int },))"))) == 0
+        next, _ = change(checked, "delete", "precompile(peek, Cell{Any})")
+        @test isempty(get_errors(next)) && endswith(show_thing(next, "main.gl"), "\nend\n\nprecompile(peek, (Cell{Int},))\n")
+        next, _ = change(checked, "delete", "peek")
+        @test get_errors(next) == ["peekₙ was deleted", "peekₙ was deleted"]
+        next, _ = change(checked, "delete", "Cell")
+        @test count(==("Cellₙ was deleted"), get_errors(next)) == 3
+        for (arguments, message) in (
+                ("rename", "precompile(peek, Cell{Any})", "count") => "precompile(peek, Cell{Any}) is a method; its name is that of the function precompile",
+                ("rename", "peek", "precompile") => "`precompile` can not be a name here",
+                ("delete", "precompile") => "more than one thing has the name precompile: precompile(peek, Cell{Any}), precompile(peek, Cell{Int})")
+            @test startswith(refuse(checked, arguments...), message)
+        end
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
+    @testset "a line `precompile` that names a function" begin
+        line = "precompile(apply, (typeof(increase), Cell{Int}))"
+        checked = start_program("struct Cell{T}\n    value::T\nend\n\nfunction apply(compute::Function, cell::Cell{T}) where {T}\n    return compute(cell.value)\nend\n\n" *
+                                "function increase(value::Int)\n    return value + 1\nend\n\n" * line * "\n\nprecompile(apply, (typeof(length), Cell{Int}))\n")
+        @test isempty(get_errors(checked)) && show_thing(checked, "precompile(apply, typeof(increase), Cell{Int})") == line
+        next, edited = change(checked, "rename", "increase", "grow")
+        @test count_parts(edited) == 1 && isempty(get_errors(next)) && show_thing(next, "precompile(apply, typeof(grow), Cell{Int})") == replace(line, "increase" => "grow")
+        next, _ = change(checked, "delete", "increase")
+        @test get_errors(next) == ["increaseₙ was deleted"]
+        next, _ = change(checked, "delete", "precompile(apply, typeof(increase), Cell{Int})")
+        @test isempty(get_errors(next)) && !contains(show_thing(next, "main.gl"), "typeof(increase)") && contains(show_thing(next, "main.gl"), "typeof(length)")
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
+    @testset "the type of a function names the function" begin
+        text = "function insert(value)\n    return value\nend\n\nfunction change(::typeof(insert), values::Vector{typeof(insert)}, value)\n    return insert(value)\nend\n\n" *
+               "struct Held\n    verb::Union{Nothing,typeof(<),typeof(insert)}\nend\n"
+        checked = start_program(text)
+        slot = "change(typeof(insert), Vector{typeof(insert)}, Any)"
+        @test isempty(get_errors(checked)) && show_thing(checked, "main.gl") == text
+        next, edited = change(checked, "rename", "insert", "add")
+        @test count_parts(edited) == 1 && isempty(get_errors(next))
+        @test show_thing(next, replace(slot, "insert" => "add")) == "function change(::typeof(add), values::Vector{typeof(add)}, value)\n    return add(value)\nend"
+        @test contains(show_thing(next, "Held"), "verb::Union{Nothing,typeof(<),typeof(add)}")
+        @test count_parts(last(change(next, "set"; input = show_thing(next, "Held")))) == 0
+        # An argument with the name of the function hides it only in the body. So the text of the head has the number of the function, as for each name that a variable also has.
+        checked = start_program("function insert(value)\n    return value\nend\n\nfunction change(::typeof(insert), insert)\n    return insert\nend")
+        shown = show_thing(checked, "change(typeof(insert), Any)")
+        @test hide_numbers(shown) == "function change(::typeof(insertₙ), insert)\n    return insert\nend"
+        @test count_parts(last(change(checked, "set"; input = shown))) == 0
+        # A name without a function is open until its function comes.
+        checked = start_program("function change(::typeof(insert), value)\n    return value\nend")
+        @test get_errors(checked) == ["there is no function insert"]
+        checked = set(checked, "function insert(value)\n    return value\nend")
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "change(typeof(insert), Any)"), "::typeof(insert)")
+        # A new method is another one only when the function is another one.
+        @test count_parts(last(change(checked, "set"; input = "function change(::typeof(insert), value)\n    return 1\nend"))) == 1
+        @test count_parts(last(change(checked, "set"; input = "function change(::typeof(+), value)\n    return 1\nend"))) == 2
+        next, _ = change(checked, "delete", "insert")
+        @test get_errors(next) == ["insertₙ was deleted"]
+        @test startswith(refuse(checked, "delete", "change(typeof(remove), Any)"), "the program has no change(typeof(remove), Any)")
     end
 
     @testset "a field of two structs is an error in both" begin
@@ -473,6 +631,16 @@ const MOTION = """
         # The struct goes away, so each use of it is an error.
         deleted, _ = change(checked, "delete", "Row")
         @test !isempty(get_errors(deleted)) && all(message -> contains(message, "Row"), get_errors(deleted))
+    end
+
+    @testset "a type parameter gets a limit that a type in braces does not fit" begin
+        # The own method makes the call select its method in the run, so the program keeps a question about the default constructor of `Cell{Vector{Int}}`.
+        write_cell(limit) = "struct Cell{T$limit}\n    value::Any\nend"
+        checked = start_program(write_cell("") * "\n\nfunction Cell{Vector{Int}}(text::String)\n    return 1\nend\n\nfunction make(value)\n    return Cell{Vector{Int}}(value)\nend")
+        @test isempty(get_errors(checked))
+        limited, _ = change(checked, "set"; input = write_cell("<:Real"))
+        @test get_errors(limited) == fill("T of Cell takes only a type below Real, and not Vector{Int}", 2)
+        @test isempty(get_errors(set(limited, write_cell(""))))
     end
 
     @testset "a name that no thing has" begin
@@ -890,7 +1058,7 @@ end
                     answer = Giulia.answer_request!(server, [arguments[1]; "main"; "--from"; from; arguments[2:end]], "const C = 1")
                     @test !answer.is_good && answer.text == """{"error": "the history of the branch main has no program $from; read the program again"}\n"""
                 end
-                @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.USAGE
+                @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.write_usage(arguments[1])
             end
             @test get_program_number(server.store, "main") == number
         end
@@ -1074,7 +1242,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(513), 460)
+    counts = check_random_edits(MersenneTwister(514), 460)
     # The edits do each thing often enough.
     least = Dict(:made => 180, :refused => 160, :opened => 13, :shown => 30, :valid => 4counts[:made], :other_name => 3)
     @test Dict(name => (counts[name], number) for (name, number) in least if counts[name] <= number) == Dict()

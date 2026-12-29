@@ -344,7 +344,9 @@ stops the plan and asks the owner.
 - [ ] **Step 4: the tasks and the outside.** Sections 3.3 and 3.4, the list of what a process did outside, and `--list`.
   *Done when* the program of section 1 goes back and Bob gets one letter, a request that waits for a held task ends and names it, and each row of the tables
   of sections 3.2, 3.3 and 3.4 has a test.
-  *Needs* step 6 of [plan E](a-program-has-tasks-files-and-processes.md), the instances with tasks.
+  *Needs* step 6 of [plan E](a-program-has-tasks-files-and-processes.md), the instances with tasks. The owner approved its design for one thread on 2026-12-25
+  ([its section 23](a-program-has-tasks-files-and-processes.md#23-tasks-between-the-requests-step-6-on-one-thread)). It brings `giulia tasks` with the list and `--end`, so
+  this step adds `--hold`, `--continue` and the tasks that a copy holds. Until then, a copy of an instance with an open task is refused.
 - [ ] **Step 5: the program of a person.** Sections 3.6 and 3.7.
   *Done when* a program with a window and a background task takes a wrong update, and a command from another terminal brings the state and the window back
   while the first terminal keeps its command. The same occurs without a command when the program ends with a fault and has an automatic copy, also when

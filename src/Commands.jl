@@ -14,120 +14,14 @@ end
 
 const MAXIMUM_PAUSE = 3_600_000
 
-const USAGE = """
-    usage:
-      giulia branch <new branch> <branch>       make a branch from another one
-      giulia delete-branch <branch>             remove a branch; its own edits are lost
-      giulia show <branch> [<thing>...] [--numbers]
-                                                print the program, a group such as motion.gl, or definitions and what
-                                                calls them; with --numbers, each definition and each field has its number
-      giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...]
-                                                give each definition that uses a thing, with the lines of the uses
-      giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...]
-                                                give the groups, the definitions of some groups, or the definitions with
-                                                a text and the lines that contain it; --reached-by takes only what a
-                                                definition uses, what this uses, and so on
-      giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...]
-                                                give each definition that the second branch has in another way than the
-                                                first one, with the lines that changed, or only those of the named
-                                                things; --names gives only the names in each group, and --counts their
-                                                numbers; without them, the answer has the first of the three that fits
-      giulia set <branch> --from <program> [<group>]
-                                                put the definitions of the input into a branch; new ones go to the
-                                                end of the group
-      giulia set <branch> --from <program> [<group>] --whole
-                                                let the input be the whole program, or the whole group, in the form that
-                                                show prints; a definition that is not in it is deleted
-      giulia rename <branch> --from <program> <thing> <name>
-      giulia delete <branch> --from <program> <thing>
-      giulia move <branch> --from <program> <thing> <group> [<thing>]
-                                                put a thing at the end of a group, or behind another thing
-      giulia bind <branch> --from <program> <thing> <thing>
-                                                let each use of the first thing mean the second one
-      giulia test <branch>                      give the result of each test
-      giulia test <branch> --again [<test>...]  run the tests of the branch, or only the named ones, also when there is a
-                                                result; "changed" names each test with another outcome than before
-      giulia explain <branch> <test>            say why a test does not pass: the first call that gives another
-                                                result than in the last program where the test passed
-      giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and
-                                                whether it has no effect outside of the program, each with its cause
-      giulia profile <branch> <function> [--time <seconds>] [--all]
-                                                run a test, or another function without arguments, again and again, and
-                                                give the methods and the calls that need its time; the runs stop after
-                                                1,000 samples of 1 ms, or after 10 s or the seconds of --time
-      giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
-                                                each edit that it takes; the time is the pause between two steps
-      giulia start <branch> <name> [--no-backup]
-                                                start an instance: a process with the program of the branch that keeps
-                                                variables between requests; with --no-backup, a request that fails can
-                                                leave a part of its changes
-      giulia evaluate <name> <code> [--time <seconds>]
-                                                run code in an instance, with - for the input as the code; a request
-                                                that fails changes no variable, and the answer has the value; the code
-                                                stops after 10 s of processor time, or after the seconds of --time
-      giulia copy-instance <name> <new name>    make a copy of an instance with all its variables; the copy is an
-                                                instance with a name of its own, and lives until giulia stop
-      giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]
-                                                let an instance and a copy of it change places, so the copy has the
-                                                name from then on; first the code of --before runs in the instance, and
-                                                then the code of --then in the copy; a fault changes no name
-      giulia update <name> [--branch <branch>]  give an instance the newest program of its branch, or of another
-                                                branch, to which it belongs then; it is refused when a variable holds
-                                                a struct that changed
-      giulia forget <name> <variable>...        remove variables from an instance
-      giulia stop <name>                        end an instance
-      giulia instances                          give the state of each instance: its branch, program, memory and
-                                                variables; an instance that runs a request is busy
-      giulia merge <from> <into> [<thing>...] [-]
-                                                bring the edits of one branch into another one; for a definition
-                                                that both changed, the input after `-` has the one that holds, and
-                                                a thing in the command is removed
-      giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-]
-                                                bring only the edits of these definitions; a function comes with its
-                                                methods, a struct with its fields and methods, and a group with all
-                                                that is in it; a later merge knows what came; --with-used also brings
-                                                what they use and the other branch does not have; with --replace, their
-                                                version holds also where the other branch changed them
-      giulia merge <from> <into> [<thing>...] --known [--with-used] [-]
-                                                bring only the edits of the definitions that both branches have
-      giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
-                                                group, the files `numbers` and `hash`, and the file `origins`
-                                                when a merge brought single definitions
-      giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
-                                                command names none; the folder is the one that `save` wrote into
-      giulia branches                           give the state of each branch: its program, its settings, the kept results
-                                                of its tests, and the commits that wait for git
-      giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]
-                                                show the settings of a branch, or let a git branch follow it: each move of
-                                                the branch then gives one commit; `git=` takes the setting away
-      giulia branch-settings <branch> tests=no-worse|all-pass
-                                                run the tests before each move of the branch, and refuse the move when a
-                                                test that passed before does not pass, or with all-pass when any test does
-                                                not; the same holds for errors; `tests=` takes the setting away
-      giulia collect                            delete each old definition, code and result that no branch and no
-                                                program that runs needs
-      giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
-                                                for each x86-64 processor, as the seed of a clone into a folder
-      giulia build <branch> <function> <file> [--processor x86-64] [--small]
-                                                write a file that runs a function, such as `count_words(Vector{String})`,
-                                                with the arguments of its command line, on the processor of this
-                                                machine; with --processor x86-64, on each x86-64 processor; with
-                                                --small, it is smaller and has no names for a debugger
+const HELP_PATH = joinpath(RUNTIME_FOLDER, "Help.txt")
+include_dependency(HELP_PATH)
 
-    <program> is the number of the program in which you read the names and the text; each answer has this number.
-    When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
-    definition, nothing changes, and the answer has the texts of both under "conflicts".
-    The answers of set, delete, bind and merge also have the results of the tests.
-    With --message <text>, a command that moves a branch gives the text of the commit in the git branch that follows it.
-    With --safety <level>, test, explain, profile, run, start and build run at a safety level: 2 checks each condition of a
-    method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.
-    <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
-    lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
-    also when the name before the number is a new one.
-    In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.
-    An answer of a query, of an edit, of merge and of test has at most 10,000 characters of entries, and says how
-    many entries it left out. With --all, it has each one.
-    """
+"The pages of the help. The line `== <name>` starts the page of a command, and the page `giulia` lists the commands."
+const HELP_PAGES = Dict(Pair(split(page, '\n'; limit = 2)...) for page in split(chopprefix(read(HELP_PATH, String), "== "), "\n== "))
+
+"What an agent reads after a wrong command: the page of the command, or the page that lists the commands."
+write_usage(command::AbstractString) = get(HELP_PAGES, command, HELP_PAGES["giulia"])
 
 """
 Answer one request, with an `Answer` or with a `ProgramRun` for the command `run`. A request that fails changes nothing.
@@ -164,6 +58,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     end
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
+    command == "test" && "--again-outside" in parameters &&
+        throw(RequestException("only the server in the language takes --again-outside"))
     command in ("set", "rename", "delete", "move", "bind", "merge", "load") && "--message" in parameters &&
         throw(RequestException("only the server in the language takes --message"))
     if command == "branch" && length(parameters) == 2
@@ -210,7 +106,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     elseif command in ("branches", "branch-settings")
         throw(RequestException("only the server in the language has $command"))
     end
-    return Answer(false, USAGE)
+    return Answer(false, write_usage(command))
 end
 
 function answer_branch!(server::Server, name::String, source::String)
@@ -349,7 +245,7 @@ function describe_edit_tests!(server::Server, state::BranchState, lost_uses::Vec
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        tests = (; describe_code_fault(report)..., passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        tests = (; describe_code_fault(report)..., passed = count_passed(report), describe_old_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
         return tests, count_use_tests(report, lost_uses)
     catch exception
         exception isa InterruptException && rethrow()
@@ -373,9 +269,10 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
     while true
         source_state, known = get_branch_state!(server, source), get_branch_state!(server, target)
         bases, base_programs = @lock server.store.lock begin
-            bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
+            bases = find_merge_bases(server.store, source_state.number, known.number, true)
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
+        check_decisions(bases, known.number, source, target, resolutions)
         if bases === nothing
             edited = EditedProgram(known.checked.program, [], Set())
             return answer_tested_edit!(server, known, describe_edit(known.checked, known.checked, edited, room), room)
@@ -515,23 +412,24 @@ function describe_part_change(before::CheckedProgram, after::CheckedProgram, (; 
     return (; old_number, number)
 end
 
-"What an edit changed in each thing. The callers matter when the result type changed, because their types can change too."
+"What an edit changed in each thing. A method and a computed constant have a result type. The callers matter when the result type changed, because their types can change too."
 function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     kinds = find_change_kinds(before, after, edited)
-    get_result(checked, slot) = get_result_type(get(checked.checks, slot, nothing))
-    results = Dict(slot => (; old = get_result(before, slot), new = get_result(after, slot)) for (; slot) in kinds)
+    get_check((; checks), slot) = get(checks, get_code_slot(checks, slot), nothing)
+    results = Dict(slot => (; old = get_result_type(get_check(before, slot)), new = get_result_type(get_check(after, slot))) for (; slot) in kinds)
     new_result_slots = String[slot for (slot, result) in results if result.old != result.new]
-    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
+    list_callers((; checks)) = find_callers(checks, [get_code_slot(checks, slot) for slot in new_result_slots])
+    old_callers, new_callers = list_callers(before), list_callers(after)
     return map(kinds) do kind
         (; slot, change) = kind
         change in ("renamed", "moved", "renumbered") && return (; slot, change, describe_part_change(before, after, kind)...)
-        get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
+        any(checked -> get_check(checked, slot) isa FunctionCheck, (before, after)) || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
         # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
         # The code of a closure is a part of its method, which is the caller.
         is_shown(caller) = haskey(after.checks, caller) && !is_selection_slot(caller) && !is_closure_slot(caller)
-        callers = filter(is_shown, union(old_callers[slot], new_callers[slot]))
+        callers = filter(is_shown, union(old_callers[get_code_slot(before.checks, slot)], new_callers[get_code_slot(after.checks, slot)]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end
@@ -619,9 +517,12 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     made_slots = filter(other -> is_made_slot(other) && checks[other].definition == definition_slot, keys(checks))
     made_errors = sort!([error for other in made_slots for error in describe_errors(checked, other)]; by = Tuple)
     errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
-    check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
-    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
+    code_slot = is_function_line ? slot : get_code_slot(checks, slot)
+    code_check = get(checks, code_slot, nothing)
+    blocked_by = get_shown_slot(check.blocked_by)
+    code_check isa FunctionCheck || return show_names(checked, (; line..., errors, blocked_by))
+    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [code_slot])))))
+    return show_names(checked, (; slot, group, text, result = code_check.result_type, callers, errors, blocked_by))
 end
 
 "The result of each test of a branch. The entries of the answer have at most `limit` characters together."
@@ -633,7 +534,7 @@ function answer_tests!(server::Server, branch::String, limit::Int)
     compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
     ran, _ = describe_names_or_count(:ran, show(report.ran), room)
     is_good = isempty(report.obstacles) && passed_count == length(report.results)
-    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
+    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_old_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
 
 "Why the server could not make some machine code. An answer has this field only then."
@@ -641,10 +542,13 @@ describe_code_fault(report::TestReport) = isempty(report.faults) ? (;) : (; erro
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
 
-"How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran. An answer has the number when it is not 0."
-function describe_outside_tests(report::TestReport)
-    outside_count = count(test -> declares_outside_effect(report.checked, test), report.ran)
-    return outside_count == 0 ? (;) : (; outside_count)
+"Whether a result of a report comes from an earlier run and can be old."
+is_old(report::TestReport, result::TestResult) = result.validity == result_can_be_old && !(result.test in report.ran)
+
+"How many results of a report can be old. An answer has the number when it is not 0."
+function describe_old_tests(report::TestReport)
+    can_be_old_count = count(result -> is_old(report, result), report.results)
+    return can_be_old_count == 0 ? (;) : (; can_be_old_count)
 end
 
 "The tests that did not pass, and the tests that can not run, in the order of the names."
@@ -652,18 +556,19 @@ function list_test_faults(report::TestReport)
     (; checked) = report
     show(values) = show_names(checked, values)
     results = filter(result -> result.outcome != passed, report.results)
-    problems = show([describe_problem(checked, result) for result in results])
+    problems = show([describe_problem(checked, result, is_old(report, result)) for result in results])
     order = sortperm(problems; by = problem -> problem.test)
     short_problems = map(shorten_problem, problems)
     blocked = sort!(show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
     return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
 end
 
-function describe_problem(checked::CheckedProgram, result::TestResult)
-    outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
+function describe_problem(checked::CheckedProgram, result::TestResult, is_old::Bool)
+    outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))
     calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
-    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
-    return (; result.test, outcome, result.signal, calls..., used)
+    age = is_old ? (; can_be_old = true) : (;)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., age..., calls..., tasks..., used)
+    return (; result.test, outcome, result.signal, age..., calls..., used)
 end
 
 "The short form of a problem. It has the numbers of the functions that the test used, of the calls that waited and of the tasks, and not their names."

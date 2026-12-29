@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,8 +111,9 @@ void grow_table(Program *program, int64_t slot_count) {
     if (slot_count > program->slot_count) set_slot_count(program, slot_count);
 }
 
-// Reads a slot and an offset for each entry, and writes them into the table.
+// Reads a slot and an offset for each entry, and writes them into the table. A slot can get another method or another description of a type.
 void read_entries(Program *program, int file, int64_t entry_count) {
+    clear_near_rows();
     int64_t *entries = allocate(entry_count, 2 * sizeof(int64_t));
     if (!read_bytes(file, entries, entry_count * 2 * sizeof(int64_t))) fail("the request is not complete");
     for (int64_t index = 0; index < entry_count; index++) {
@@ -136,19 +138,64 @@ void set_name(Program *program, int64_t place, Text *name) {
     names[slot] = name;
 }
 
-// Reads the names after the entries: their count, and the place and the text of each one. The text of a name ends with a zero byte.
+// Gives the bytes of a file in small parts from larger pieces, because a program has two small parts for each name, and an editor has 100,000 names.
+// A pipe can not take bytes back, so the reader takes no piece from it. A piece is small, because its pages on the stack stay in the process.
+typedef struct {
+    int file;
+    bool takes_pieces;
+    size_t place, end;                  // the bytes of the piece that the reader did not give yet
+    char bytes[1 << 13];
+} PieceReader;
+
+// Gives false when the file ends before.
+static bool take_bytes(PieceReader *reader, void *bytes, size_t size) {
+    if (!reader->takes_pieces) return read_bytes(reader->file, bytes, size);
+    while (size > 0) {
+        if (reader->place == reader->end) {
+            ssize_t count = read(reader->file, reader->bytes, sizeof reader->bytes);
+            if (count < 0 && errno == EINTR) continue;
+            if (count < 0) fail("cannot read");
+            if (count == 0) {
+                errno = 0;
+                return false;
+            }
+            reader->place = 0;
+            reader->end = count;
+        }
+        size_t part = reader->end - reader->place < size ? reader->end - reader->place : size;
+        memcpy(bytes, reader->bytes + reader->place, part);
+        reader->place += part;
+        bytes = (char *)bytes + part;
+        size -= part;
+    }
+    return true;
+}
+
+// Puts the place of the file behind the last byte that the reader gave.
+static void end_pieces(PieceReader *reader) {
+    if (reader->place < reader->end && lseek(reader->file, (off_t)reader->place - (off_t)reader->end, SEEK_CUR) < 0) fail("cannot go back in the file of the names");
+}
+
+// Reads the names after the entries: their count, and the place and the text of each one. The text of a name ends with a zero byte. The place of the
+// file is then behind the last name.
 void read_names(Program *program, int file) {
+    PieceReader reader;
+    reader.file = file;
+    reader.takes_pieces = lseek(file, 0, SEEK_CUR) >= 0;
+    if (!reader.takes_pieces) errno = 0;        // a pipe is no error of the system
+    reader.place = reader.end = 0;
     int64_t count;
-    if (!read_bytes(file, &count, sizeof count) || count < 0) fail("the request is not complete");
+    if (!take_bytes(&reader, &count, sizeof count) || count < 0) fail("the request is not complete");
     for (int64_t index = 0; index < count; index++) {
         int64_t words[2];
-        if (!read_bytes(file, words, sizeof words) || words[1] < 0) fail("the request is not complete");
+        if (!take_bytes(&reader, words, sizeof words) || words[1] < 0) fail("the request is not complete");
         if (!has_name_place(words[0], program->slot_count)) fail("a name is outside the table");
         Text *name = allocate(1, sizeof *name + words[1] + 1);
         name->count = words[1];
-        if (!read_bytes(file, name->bytes, words[1])) fail("the request is not complete");
+        if (!take_bytes(&reader, name->bytes, words[1])) fail("the request is not complete");
         set_name(program, words[0], name);
     }
+    end_pieces(&reader);
 }
 
 // Whether an address lies in the code of the program, and not in a C function.

@@ -620,7 +620,7 @@ end
 # Say in the store that a try starts from the newest commit of the git branch, and which files the programs have. The log of the store is on the disk at the end, with
 # each move before it, so git never has a commit that the store lost.
 function write_start!(store::Store, entries::Vector{WaitingCommit}, files::CommitTexts, tip::String)
-    run_commands!(store.database, "COMMIT; PRAGMA synchronous = FULL; BEGIN IMMEDIATE")
+    start_synced_writing!(store)
     for index in 1:length(entries)
         statement = prepare_query!(store, QUERY_SET_WAITING_START, "UPDATE waiting_commits SET start = ? WHERE number = ?")
         bind_text!(statement, 1, tip)
@@ -628,7 +628,7 @@ function write_start!(store::Store, entries::Vector{WaitingCommit}, files::Commi
         run_statement!(statement)
         add_save!(store, files.hashes[index], entries[index].program, files.origins[index])
     end
-    run_commands!(store.database, "COMMIT; PRAGMA synchronous = NORMAL; BEGIN")
+    end_synced_writing!(store)
 end
 
 # Write the name of the file of the git branch to the disk, which git does not do.

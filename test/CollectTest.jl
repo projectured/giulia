@@ -1,9 +1,6 @@
 using Giulia: run_query!
 
-load_helpers("Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
-
-# The numbers of the signals that stop a process and let it go on.
-const STOP_SIGNAL, CONTINUE_SIGNAL = 19, 18
+load_helpers("CollectUse", "Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
 
 count_rows(store, table) = @lock store.lock only(only(run_query!(store.database, "SELECT COUNT(*) FROM $table")))
 
@@ -17,41 +14,8 @@ function replace_old_code(send)
     @test first(send("test", "other")) == 0
 end
 
-has_open_store(process) = any(name -> endswith(try readlink("/proc/$(process.id)/fd/$name") catch; "" end, "store.sqlite"), try readdir("/proc/$(process.id)/fd") catch; String[] end)
-
 write_one(value) = "function get_one()\n    return $value\nend"
 write_functions(value) = write_one(value) * "\n\nfunction use_one()\n    return get_one() + 1\nend\n\nfunction test_one()\n    return use_one() == 2\nend"
-
-"""
-Send a command, and call `action` after the request read the store and before it writes. The request waits for this test, which writes. Then it stands still until the
-end of `action`. Return the text of its answer.
-"""
-function act_before_write(action, folder, arguments...; options...)
-    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-    foreach(command -> run_query!(database, command), ("PRAGMA busy_timeout = 60000", "BEGIN IMMEDIATE"))
-    answer = @async send_command(folder, arguments...; options...)
-    sleep(0.3)
-    # The server and a request that waits for its copy have the store open too, and they are older.
-    server = only(process.id for process in list_process_tree(getpid()) if process.depth == 1 && endswith(rstrip(process.command), " start $folder"))
-    writer = last(filter(has_open_store, list_process_tree(server))).id
-    ccall(:kill, Cint, (Cint, Cint), writer, STOP_SIGNAL)
-    run_query!(database, "COMMIT"), Giulia.close_database!(database)
-    try
-        action()
-    finally
-        ccall(:kill, Cint, (Cint, Cint), writer, CONTINUE_SIGNAL)
-    end
-    return last(fetch(answer))
-end
-
-"The same with a `collect`, which deletes a program. `action` runs before the `collect`."
-function collect_before_write(folder, arguments...; action = () -> nothing, options...)
-    return act_before_write(folder, arguments...; options...) do
-        action()
-        code, answer = send_command(folder, "collect")
-        @test code == 0 && !contains(answer, "{\"deleted\": {\"programs\": 0,")
-    end
-end
 
 "Call a function while this process has a shared lock of a folder, as a request has it."
 function with_shared_lock(action, folder)
@@ -62,6 +26,14 @@ function with_shared_lock(action, folder)
     finally
         ccall(:close, Cint, (Cint,), file)
     end
+end
+
+"Does no request about an instance run? The process of such a request has a shared lock of the folder `instances` until it ends, and its answer comes before its end."
+function has_no_instance_request(folder)
+    file = ccall(:open, Cint, (Cstring, Cint), joinpath(folder, "instances"), 0)
+    is_free = file >= 0 && ccall(:flock, Cint, (Cint, Cint), file, 2 | 4) == 0                             # alone, and do not wait
+    ccall(:close, Cint, (Cint,), file)
+    return is_free
 end
 
 @testset "collect" begin
@@ -191,7 +163,7 @@ end
             @test length(get_program(store, "main").definitions) == 8
             run_query!(store.database, "PRAGMA user_version = 1")
             close_store!(store)
-            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 7; use the version that made it, or a new folder") open_store(folder)
+            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 8; use the version that made it, or a new folder") open_store(folder)
         end
     end
 
@@ -261,6 +233,25 @@ end
             with_new_server(folder; seed = 1, settings = "copy limit=0") do send
                 send("show", "old", "use_one"), send("delete-branch", "old")
                 @test contains(collect_before_write(folder, "show", "loaded", "use_one"), "\"result\": \"Float64\"") && is_sound(send, "loaded", "Float64")
+            end
+        end
+    end
+
+    @testset "a check writes a row of `readers` for each question that a record read" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                read_readers() = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM readers")))
+                # The third program has so many rows that the check sorts them before it writes them.
+                many = join("function work_$index(x::Int)\n    return wrap(x) + $index\nend\n" for index in 1:3200)
+                for (input, least) in (EXAMPLE => 100, "function wrap(x::Int)\n    return x - 40\nend" => 0, many => 50_000)
+                    before = read_readers()
+                    @test first(send("set", "main"; input)) == 0
+                    written = read_readers()
+                    @test length(setdiff(written, before)) >= least
+                    # `collect` makes the table again from the reads of each record that stays.
+                    @test first(send("collect")) == 0
+                    @test length(read_readers()) > 100 && issubset(read_readers(), written)
+                end
             end
         end
     end
@@ -356,6 +347,58 @@ end
         end
     end
 
+    # No code of the program names these types as values, so a `collect` deletes the rows of their descriptions, and the next request makes the blocks again.
+    @testset "a type that an instance holds as a value stays the same type after a collect" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_program(change; small = "struct Small") = ask_json(send, "set", "main"; input = """
+                    abstract type Item end
+                    $small
+                        size::Int
+                    end
+                    struct Box{T}
+                        value::T
+                    end
+                    mutable struct Cell
+                        cell_type::Type
+                    end
+                    function open_it(value)::Any
+                        return value
+                    end
+                    function has_type(cell::Cell, value)::Bool
+                        return typeof(value) === cell.cell_type
+                    end
+                    function get_change()
+                        return $change
+                    end""")
+                set_program(1)
+                @test ask_json(send, "start", "main", "a")["code"] == 0
+                @test ask_json(send, "evaluate", "a", "kind = open_it(Small); kinds = Any[Small, Box{Int}, Tuple{Int,Int}]; value = open_it(Small(1)); cell = Cell(Box{Int})")["outcome"] == "passed"
+                questions = ["kind === Small", "kind == Small", "kinds[2] === Box{Int}", "kinds[3] === Tuple{Int,Int}", "typeof(value) === Small", "typeof(value) === kind",
+                             "value isa Small", "cell.cell_type === Box{Int}", "has_type(cell, open_it(Box(3)))", "kinds == Any[Small, Box{Int}, Tuple{Int,Int}]"]
+                find_wrong(name) = [question for question in questions if get(ask_json(send, "evaluate", name, question), "value", "none") != "true"]
+                collect_unused() = ask_json(send, "collect")["unused_code"]["bytes"]
+                @test find_wrong("a") == []
+                for _ in 1:2
+                    @test collect_unused() > 0 && find_wrong("a") == []
+                end
+                # A copy has the values and the descriptions of its instance, and an update brings other code beside them.
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && collect_unused() > 0
+                set_program(2)
+                @test ask_json(send, "update", "a")["code"] == 0 && collect_unused() > 0
+                @test find_wrong("a") == [] && find_wrong("b") == []
+                # An update that is refused changes no description. Another supertype gives a new one, and then the old supertype gives the first one again.
+                set_program(2; small = "struct Small\n    weight::Int")
+                @test ask_json(send, "update", "a")["update"] == "refused" && collect_unused() > 0 && find_wrong("a") == []
+                for small in ("struct Small <: Item", "struct Small")
+                    set_program(2; small)
+                    @test ask_json(send, "update", "a")["code"] == 0 && find_wrong("a") == [] && collect_unused() > 0 && find_wrong("a") == []
+                end
+                @test find_wrong("b") == [] && isempty(find_block_faults(folder))
+            end
+        end
+    end
+
     # `collect` asked the instance, and then a request starts in it. The rows of the code of this request go away, and other new code must not go to its places.
     @testset "a request that runs in an instance beside a collect keeps its code" begin
         mktempdir() do folder
@@ -394,7 +437,8 @@ end
         mktempdir() do folder
             with_new_server(folder; seed = 1) do send
                 count_requests() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")))
-                collect_again() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"], count_requests()))
+                collect_now() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"], count_requests()))
+                collect_again() = (@test wait_until(() -> has_no_instance_request(folder)); collect_now())
                 send("set", "main"; input = write_one(1)), send("start", "main", "a")
                 # An instance, the backup that takes its place after a request that failed, and a copy have no lock of the request that made them.
                 @test ask_json(send, "evaluate", "a", "error(\"no\")")["outcome"] == "stopped"
@@ -406,7 +450,7 @@ end
 
                 # `collect` does not wait for a request about an instance. It keeps the program of the row, and a later `collect` deletes it.
                 send("start", "main", "a"), send("stop", "a")
-                with_shared_lock(() -> (@test collect_again() == (0, 3, 1)), joinpath(folder, "instances"))
+                with_shared_lock(() -> (@test collect_now() == (0, 3, 1)), joinpath(folder, "instances"))
                 @test collect_again() == (0, 2, 0)
 
                 # A request that dies after its row and before its answer.

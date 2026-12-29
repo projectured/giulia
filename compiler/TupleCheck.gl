@@ -31,12 +31,22 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
         value = get_argument(part)
         type = get_checked_type(checker, value, find_value_type!(checker, value))
         parts = TupleParts([type], 0)
-        if type != 0 && part.kind == NODE_SPLAT
-            if !can_be_collection(names, type)
-                add_check_error!(checker, value, combine_texts(["`...` in a tuple needs a tuple or an array, ", describe_value(checker, value), " gives ", get_text(names, type)]))
+        if type != 0 && gives_elements(part)
+            if !holds_tuples(names, type) && !is_pair_type(checker.program, type) && find_open_element_type(checker.program, type) == 0
+                place = "`...`"
+                if node.name == NAME_NAMED_TUPLE
+                    place = "the list of `NamedTuple{names}`"
+                end
+                add_check_error!(checker, value, combine_texts([place, " needs a tuple, a pair, an array, a text, a character or a number, ", describe_value(checker, value), " gives ",
+                    get_text(names, type)]))
                 type = 0
             end
-            parts = read_list_parts(names, type)
+            # Julia also needs the `length` of the values for `NamedTuple{names}(values)`, so an own `iterate` is not enough there.
+            if node.name != NAME_NAMED_TUPLE
+                put_elements_call!(checker, part, type, 0)
+            end
+            parts = read_list_parts(checker.program, type)
+            parts.types = copy_last_types(parts.types, part.name)
         end
         has_error = has_error || type == 0
         has_count = has_count && parts.repeated == 0
@@ -53,10 +63,111 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
     end
     if has_error
         return 0
+    elseif node.name == NAME_NAMED_TUPLE
+        return find_named_values_type!(checker, node)
     elseif !has_count
         push!(types, make_repeated_part(names, find_upper_type(checker, repeated)))
     end
     return make_tuple_type(names, types)
+end
+
+# The type of `NamedTuple{names}(values)`, whose names only the run knows.
+function find_named_values_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    value = node.children[1]
+    can_be_names = can_meet(program, value.type, NAME_TUPLE)
+    if can_be_names && holds_tuples(program.names, value.type)
+        for type in read_list_parts(program, value.type).types
+            can_be_names = can_be_names && can_meet(program, type, NAME_SYMBOL)
+        end
+    end
+    if !can_be_names
+        add_check_error!(checker, value, combine_texts(["`NamedTuple{names}` needs a tuple of symbols, ", describe_value(checker, value), " gives ", get_text(program.names, value.type)]))
+        return 0
+    end
+    return NAME_NAMED_TUPLE
+end
+
+# The type of `(; width = 3, options...)`. A name keeps its first place, and the last value with it wins, as in Julia. When only the run knows the names of a list, or when some parts
+# have an open type that the text has written and only the run knows the types of others, the type is `NamedTuple`.
+function find_splat_named_tuple_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    part_names = Int[]
+    types = Int[]
+    has_error = false
+    knows_names = true
+    has_unknown = false                      # only the run knows the type of a part
+    has_written = false                      # a part has a written open type
+    for part in node.children
+        value = get_argument(part.children[1])
+        type = get_checked_type(checker, value, find_value_type!(checker, value))
+        if type == 0
+            has_error = true
+        elseif part.name != 0
+            put_part_type!(part_names, types, part.name, type)
+            has_unknown = has_unknown || !is_exact_type(program, type)
+        elseif is_named_tuple_type(names, type)
+            list_names = get_part_names(names, type)
+            list_types = get_part_types(names, type)
+            for index in 1:length(list_names)
+                put_part_type!(part_names, types, list_names[index], list_types[index])
+            end
+            if has_parts_limit(names, type)
+                has_unknown = true
+            elseif !is_exact_type(program, get_parts_tuple(names, type))
+                has_written = true
+            end
+        elseif is_open_type(program, type) && can_meet(program, type, NAME_NAMED_TUPLE)
+            knows_names = false
+        else
+            add_check_error!(checker, value, combine_texts(["`...` behind a `;` needs a tuple with names, ", describe_value(checker, value), " gives ", get_text(names, type)]))
+            has_error = true
+        end
+    end
+    if has_error
+        return 0
+    elseif !knows_names || has_unknown && has_written
+        return NAME_NAMED_TUPLE
+    elseif has_written
+        return make_named_tuple_type(names, part_names, make_tuple_type(names, types))
+    end
+    return make_type_of_values(program, part_names, types)
+end
+
+# Give a name its type in the lists of the names and of the types. A new name comes behind the others.
+function put_part_type!(part_names::Vector{Int}, types::Vector{Int}, name::Int, type::Int)
+    place = find_number_place(part_names, name)
+    if place != 0
+        types[place] = type
+        return
+    end
+    push!(part_names, name)
+    push!(types, type)
+end
+
+# The values and the lists of `(; width = 3, options...)`, as the children of a `NODE_SPLAT_TUPLE` have them.
+function list_named_sources(node::Node)
+    sources = Node[]
+    for part in node.children
+        push!(sources, part.children[1])
+    end
+    return sources
+end
+
+# The types behind the first `count` ones, or none.
+function copy_last_types(types::Vector{Int}, count::Int)
+    last = Int[]
+    for index in (count + 1):length(types)
+        push!(last, types[index])
+    end
+    return last
+end
+
+# Whether a part of a tuple such as `(steps..., step)` gives the elements of its value. A number and a character have one element, which is the value itself, so `5...` is the
+# part `5`.
+function gives_elements(part::Node)
+    return part.kind == NODE_SPLAT && part.children[1].type != NAME_CHAR && !is_real_type(part.children[1].type)
 end
 
 # The type of some types that has the values of all others. Without one it is `Any`.
@@ -80,13 +191,16 @@ function has_lower_types(program::Program, above::Int, types::Vector{Int})
 end
 
 # The types of the parts that a list of a type gives to a tuple.
-function read_list_parts(names::TextTable, type::Int)
-    if type != 0 && is_tuple_type(names, type)
-        return TupleParts(get_part_types(names, type), 0)
+function read_list_parts(program::Program, type::Int)
+    names = program.names
+    if type != 0 && (is_tuple_type(names, type) || is_pair_type(program, type))
+        return TupleParts(list_known_parts(names, type), 0)
     elseif type != 0 && is_open_tuple_type(names, type)
         return read_tuple_parts(names, type)
     elseif type != 0 && is_vector_type(names, type)
         return TupleParts(Int[], get_element_type(names, type))
+    elseif type == NAME_STRING
+        return TupleParts(Int[], NAME_CHAR)
     end
     return TupleParts(Int[], NAME_ANY)
 end
@@ -105,7 +219,7 @@ function add_checked_types!(checker::FunctionChecker, layout::Layout)
         push!(types, get_llvm_type!(checker, type))
         layout.has_data = layout.has_data || has_data(checker, type)
     end
-    layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+    set_fields_type!(layout, types)
 end
 
 # ------------------------------------------------------------------------------------------------------------------- the parts of a tuple
@@ -122,8 +236,7 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
     if !is_named_tuple_type(names, types[1])
         check_whole_type!(checker, index, types[2], "an index")
     elseif types[2] == NAME_SYMBOL
-        add_check_error!(checker, node, "write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value")
-        return 0
+        return find_symbol_part_type!(checker, node, types[1])
     elseif types[2] != 0
         check_found_type!(checker, index, types[2], NAME_INT, "the index of a tuple with names")
     end
@@ -142,6 +255,18 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         return 0
     end
     return parts[index.name]
+end
+
+# The type of `size[name]`, where `name` is a symbol. As in Julia, it is `getfield(size, name)`, and the node becomes this call. A symbol in the text gives the part `size.width`.
+function find_symbol_part_type!(checker::FunctionChecker, node::Node, type::Int)
+    name = node.children[2]
+    node.kind = NODE_CALL
+    node.name = NAME_GETFIELD
+    if name.kind != NODE_SYMBOL
+        return find_named_part_type!(checker, node, type)
+    end
+    name.kind = NODE_FIELD_NAME
+    return find_symbol_field_type!(checker, node, type)
 end
 
 # The same for a tuple whose count of parts only the run knows, so the run throws a `BoundsError` for an index outside of it.
@@ -178,8 +303,8 @@ function find_common_type(parts::Vector{Int})
     return parts[1]
 end
 
-# The type of the variable of a `for` over the values of a node, which have the type `type`.
-function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
+# The type of the elements that a `for` over the values of a node gets one after the other. The values have the type `type`. An error names the value `shown`.
+function find_loop_type!(checker::FunctionChecker, values::Node, shown::Node, type::Int)
     names = checker.program.names
     if lists_open_names(values)
         return NAME_SYMBOL
@@ -190,14 +315,14 @@ function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
     elseif gives_open_elements(checker.program, type)
         return find_open_element_type(checker.program, type)
     elseif type == 0 || !is_tuple_type(names, type)
-        return find_element_of_type!(checker, values, type, "`for`", true)
+        return find_element_of_type!(checker, shown, type, "`for`", true)
     end
-    parts = get_part_types(names, type)
-    if length(parts) == 0
-        add_check_error!(checker, values, "`()` has no part, so this loop never runs")
-        return 0
-    end
-    return find_chosen_type(checker, parts)
+    return find_chosen_type(checker, get_part_types(names, type))
+end
+
+# Whether a type is that of the tuple without a part. A loop over it never runs.
+function is_empty_tuple_type(names::TextTable, type::Int)
+    return type != 0 && is_tuple_type(names, type) && length(get_part_types(names, type)) == 0
 end
 
 # Whether only the run knows which elements a value of a type gives one after the other, in a loop or in `a, b = value`.
@@ -205,8 +330,18 @@ function gives_open_elements(program::Program, type::Int)
     return type != 0 && is_open_type(program, type) && find_open_element_type(program, type) != 0
 end
 
+# Whether a value of an open type can be one without elements, such as `nothing`, for which the run throws the `MethodError` of `iterate`.
+function can_miss_elements(program::Program, type::Int)
+    for member in get_member_types(program.names, type)
+        if !gives_elements(program.names, member) && member != NAME_CHAR && !is_real_type(member)
+            return true
+        end
+    end
+    return false
+end
+
 # The type of the elements of a value of an open type, or 0 when no value of the type gives elements. An array and a tuple give their parts, a text gives its characters, and a
-# number and a character give themselves, as in Julia.
+# number and a character give themselves, as in Julia. A value of the program with an own `iterate` can give each value.
 function find_open_element_type(program::Program, type::Int)
     names = program.names
     types = Int[]
@@ -221,23 +356,55 @@ function find_open_element_type(program::Program, type::Int)
             push!(types, NAME_CHAR)
         elseif member == NAME_CHAR || is_real_type(member)
             push!(types, member)
+        elseif is_pair_type(program, member)
+            push!(types, find_common_type(get_type_arguments(names, member)))
+        elseif is_open_pair_type(program, member)
+            return NAME_ANY
         elseif is_open_type(program, member) && !is_own_type(names, member) && member != NAME_FUNCTION_TYPE
             return NAME_ANY
         end
+    end
+    if length(types) > 0 && can_have_own_elements(program, type)
+        return NAME_ANY
     end
     return find_widest_type(program, types)
 end
 
 # ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
 
-# The types of the first `count` parts of a value of a type, or a 0 for each part after an error. A tuple needs so many parts. The run throws for an array and for a
+# Whether a type is a `Pair{A,B}` of the library with both types: a struct that can not change, with this name, two type parameters, and two fields of these types.
+# `a, b = pair` and `for (a, b) in pairs` take its two fields, as in Julia.
+function is_pair_type(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_shown_name(program, get_type_family(names, type)) != "Pair"
+        return false
+    end
+    tree = ask_tree(program, get_type_family(names, type))
+    if tree.kind != NODE_STRUCT
+        return false
+    end
+    parameters = get_type_parameters(tree)
+    fields = get_fields(tree)
+    return length(parameters) == 2 && length(fields) == 2 && fields[1].children[1].name == parameters[1].name && fields[2].children[1].name == parameters[2].name
+end
+
+# Whether a type is `Pair` without all its types, such as `Pair` or `Pair{String}`. Only the run knows the types of the two parts of such a value.
+function is_open_pair_type(program::Program, type::Int)
+    if !is_open_type(program, type) || !is_own_type(program.names, type) || is_union_type(program.names, type)
+        return false
+    end
+    family = get_type_name(program.names, type)
+    return ask_shown_name(program, family) == "Pair" && ask_tree(program, family).kind == NODE_STRUCT
+end
+
+# The types of the first `count` parts of a value of a type, or a 0 for each part after an error. A tuple and a pair need so many parts. The run throws for an array and for a
 # tuple with too few parts when only the run knows their count. `user` names the value in the errors.
 function find_taken_types!(checker::FunctionChecker, node::Node, user::String, type::Int, count::Int)
     program = checker.program
     names = program.names
     types = Int[]
-    if type != 0 && is_tuple_type(names, type)
-        types = get_part_types(names, type)
+    if type != 0 && (is_tuple_type(names, type) || is_pair_type(program, type))
+        types = list_known_parts(names, type)
         if length(types) < count
             add_check_error!(checker, node, combine_texts([user, " gives ", get_text(names, type), ", which has fewer than ", make_number_text(count),
                 " parts"]))
@@ -256,12 +423,20 @@ function find_taken_types!(checker::FunctionChecker, node::Node, user::String, t
             push!(types, find_open_element_type(program, type))
         end
     elseif type != 0
-        add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type)]))
+        add_check_error!(checker, node, combine_texts(["only a tuple, a pair or an array gives its parts, ", user, " gives ", get_text(names, type)]))
     end
     while length(types) < count
         push!(types, 0)
     end
     return types
+end
+
+# The types of the parts of a tuple type or of a pair type.
+function list_known_parts(names::TextTable, type::Int)
+    if is_tuple_type(names, type)
+        return get_part_types(names, type)
+    end
+    return get_type_arguments(names, type)
 end
 
 # `a, b = value`. With the values in the text, as in `x[i], i = 2, 9`, each place gets its value from left to right. Else each variable gets its part when the
@@ -271,6 +446,7 @@ function check_taken_apart!(checker::FunctionChecker, node::Node)
     source = node.children[2]
     type = get_checked_type(checker, source, find_value_type!(checker, source))
     types = find_taken_types!(checker, node, describe_value(checker, source), type, length(places))
+    put_elements_call!(checker, node, type, length(places))
     has_values = source.kind == NODE_TUPLE
     for index in 1:length(places)
         place = places[index]
@@ -303,65 +479,12 @@ end
 function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
     places = list_given_places(loop)
     types = find_taken_types!(checker, loop, "each pass of the loop", type, length(places))
+    put_elements_call!(checker, loop, type, length(places))
     for index in 1:length(places)
         if !is_unused_name(checker.program.names, places[index].name)
             places[index].target = add_given_variable!(checker, places[index].name, types[index], loop.number)
         end
     end
-end
-
-# ------------------------------------------------------------------------------------------------------------------------------- comparison
-
-# `===` compares two tuples part by part. Two parts of different exact types are never the same. Return whether there is no error.
-function check_identical_tuples!(checker::FunctionChecker, node::Node, left::Int, right::Int)::Bool
-    program = checker.program
-    names = program.names
-    left_parts = get_part_types(names, left)
-    right_parts = get_part_types(names, right)
-    if !can_tuples_be_same(program, left, right)
-        return true
-    end
-    for index in 1:length(left_parts)
-        type = left_parts[index]
-        other = right_parts[index]
-        if is_tuple_type(names, type) && is_tuple_type(names, other)
-            if !check_identical_tuples!(checker, node, type, other)
-                return false
-            end
-        elseif (type == other || is_open_type(program, type) || is_open_type(program, other)) && !check_comparable!(checker, node, [type, other])
-            return false
-        end
-    end
-    return true
-end
-
-# Whether `===` can compare values of some types. Else it adds an error.
-function check_comparable!(checker::FunctionChecker, node::Node, types::Vector{Int})
-    for type in types
-        wrong = find_incomparable_type!(checker, type)
-        if wrong != 0
-            add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " compares no struct with a field of an open type, and ",
-                get_text(checker.program.names, wrong), " has one"]))
-            return false
-        end
-    end
-    return true
-end
-
-# The first struct in a type and in the parts of a tuple whose values the code can not compare, or 0.
-function find_incomparable_type!(checker::FunctionChecker, type::Int)::Int
-    if is_tuple_type(checker.program.names, type)
-        for part in get_part_types(checker.program.names, type)
-            wrong = find_incomparable_type!(checker, part)
-            if wrong != 0
-                return wrong
-            end
-        end
-        return 0
-    elseif is_open_type(checker.program, type) || can_compare_identity(checker, type)
-        return 0
-    end
-    return type
 end
 
 # The parts of an argument of a closure, such as `((a, b)::Tuple{Int,Int}, c) -> a + b`, are variables that an assignment gives their values at the start of the
@@ -381,6 +504,11 @@ function has_run_tuple(program::Program, types::Vector{Int})
         end
     end
     return false
+end
+
+# Whether a type is that of a tuple with a part of an open type, so that only the run knows the type of the value.
+function is_run_tuple(program::Program, type::Int)
+    return is_tuple_type(program.names, type) && !is_exact_type(program, type)
 end
 
 # Whether a value of a type can be a tuple, with names or without them.
@@ -409,7 +537,7 @@ function names_tuple(names::TextTable, type::Int)
     return false
 end
 
-# Whether a value of a type can be a tuple whose type only the run knows. `typeof` gives no type for it.
+# Whether a value of a type can be a tuple whose type only the run knows.
 function can_be_open_tuple(program::Program, type::Int)
     return is_open_type(program, type) && can_hold_tuple(program.names, type)
 end
@@ -454,15 +582,64 @@ function needs_tuple_type(program::Program, method::Int, place::Int)
     return false
 end
 
+# The types of the values of a call. A tuple with a part of an open type becomes a value of the type `Any` when a method uses the type of the tuple, as in `make_box((x, 1))` for
+# `make_box(value::T) where {T} = Box{T}(value)`. The run then selects the method, and its general code asks the run process for the type.
+function open_run_tuples!(program::Program, node::Node, types::Vector{Int})
+    count = 0
+    for type in types
+        if is_run_tuple(program, type)
+            count = count + 1
+        end
+    end
+    if count == 0
+        return types
+    end
+    opened = copy(types)
+    methods = find_possible_methods(program, get_slot!(program.names, node.name, types))
+    for place in 1:length(types)
+        if is_run_tuple(program, types[place]) && opens_tuple(program, methods, place)
+            value = node.children[place]
+            node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, NAME_ANY, Node[])])
+            node.children[place].type = NAME_ANY
+            opened[place] = NAME_ANY
+        end
+    end
+    return opened
+end
+
+# Whether one of the methods needs the whole type of a tuple at a place. A value of the type `Any` can not select a method that has a tuple type there, such as `Tuple{T,Int}`.
+function opens_tuple(program::Program, methods::Vector{Int}, place::Int)
+    needs_type = false
+    for method in methods
+        positional = get_positional_slot(program.names, method)
+        if names_tuple(program.names, get_method_types(program, positional)[place])
+            return false
+        end
+        needs_type = needs_type || needs_tuple_type(program, positional, place)
+    end
+    return needs_type
+end
+
 # Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type
-# parameters. A written type of an `invoke` selects itself. Return whether the call is not one.
+# parameters. Return whether the call is not one.
 function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
-    names = program.names
-    types = get_selecting_types(names, call)
-    if !has_run_tuple(program, types)
+    if !has_run_tuple(program, get_selecting_types(program.names, call))
         return true
     end
+    obstacle = ask(program, ASK_TUPLE_OBSTACLE, call)
+    if obstacle != ""
+        add_check_error!(checker, node, obstacle)
+        return false
+    end
+    return true
+end
+
+# The error of `check_tuple_selection!` for the slot of a call, or "". It compares the call with each method that can fit it, and many bodies of a program have the same call, such as
+# `getproperty(Any, Symbol)`. So it is a question of its own. A written type of an `invoke` selects itself.
+function compute_tuple_obstacle(program::Program, call::Int)
+    names = program.names
+    types = get_selecting_types(names, call)
     written = list_written_places(names, call)
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
@@ -471,18 +648,15 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
             needs_type = names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) && needs_tuple_type(program, method, place)
             needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
             if needs_type || needs_test && has_slot_mark(names, [method_types[place]])
-                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ",
-                    get_text(names, types[place]), NOT_IN_RUN_YET]))
-                return false
+                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET])
             elseif needs_test
-                add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
+                return combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
                     " fits ", get_text(names, get_shown_method(names, method)), ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place),
-                    " with `isa ", get_text(names, method_types[place]), "` first"]))
-                return false
+                    " with `isa ", get_text(names, method_types[place]), "` first"])
             end
         end
     end
-    return true
+    return ""
 end
 
 # Whether the call of a function as a value would select a method by the types in a tuple: two methods take the same count of values, and one of them takes a tuple.
@@ -523,19 +697,15 @@ function find_tuple_method(program::Program, name::Int)::Int
     return 0
 end
 
-# `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows. In the question of a `hasmethod` and
-# in an `invoke`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does, and gives no type.
-function check_known_type!(checker::FunctionChecker, node::Node, user::String)
+# The type of `value` in a `typeof(value)` of a `hasmethod` or of an `invoke`, which selects as a call with this value does. The run process selects no method by the types in a
+# tuple, so a tuple with a part of an open type is an error. For `options::NamedTuple`, it selects by the type `NamedTuple`.
+function find_questioned_type!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node)
     names = checker.program.names
     if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
-        add_unknown_type_error!(checker, node, user, type)
+        add_check_error!(checker, node, combine_texts(["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
+            get_text(names, type), "; a call selects no method by the types in a tuple yet"]))
         return 0
     end
     return type
-end
-
-function add_unknown_type_error!(checker::FunctionChecker, node::Node, user::String, type::Int)
-    add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
-        get_text(checker.program.names, type), "; the type of such a tuple is not in the language yet"]))
 end

@@ -8,7 +8,9 @@ function is_abstract_type(program::Program, type::Int)
         return true
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
         return false
-    elseif get_type_name(names, type) == NAME_VECTOR || is_open_tuple_type(names, type) || is_unknown_type(names, type)
+    elseif is_selecting_type(names, type)
+        return get_stored_type(program, type) == NAME_TYPE_TYPE
+    elseif is_array_type(names, type) || is_abstract_array_type(names, type) || is_open_tuple_type(names, type) || is_unknown_type(names, type)
         return true
     end
     return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE || !has_braces(names, type) && takes_type_parts(program, type)
@@ -26,7 +28,8 @@ end
 
 # The abstract types above a type, from the next one up to `Any`, which is not in the list. The list ends before a name that is no abstract
 # type, and before a type that it already holds. After a type with braces comes its name, which is above it: `Box`, `AbstractBox{Int}` and `AbstractBox` for `Box{Int}`.
-# A type that leaves a part open has an empty list, because no value has this type itself.
+# A type that leaves a part open has an empty list, because no value has this type itself. An array has an empty list too, and `find_type_above` gives the `AbstractVector`
+# above it: the run process finds this type from the type of the elements, so no description needs it.
 function find_supertypes(program::Program, type::Int)
     names = program.names
     found = Int[]
@@ -87,8 +90,10 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return holds_tuples(names, other) && is_tuple_subtype(program, type, other) || other == NAME_NAMED_TUPLE && is_named_tuple_type(names, type)
     elseif is_function_type(names, type)
         return other == NAME_FUNCTION_TYPE
-    elseif is_plain_type(type) && !is_language_supertype(other)
+    elseif is_plain_type(type) && !is_language_supertype(other) || is_type_value(names, type)
         return false
+    elseif type == NAME_ANY_TYPE
+        return other == NAME_TYPE_TYPE           # In Julia, each of the two is below the other one.
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))
     return above != 0 && fits_type_parts(program, above, other)
@@ -113,6 +118,15 @@ function find_placed_type(program::Program, found::Int, type::Int)
         return needed
     end
     return 0
+end
+
+# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself.
+function get_needed_type(names::TextTable, type::Int)
+    members = get_member_types(names, type)
+    if length(members) < 2 || !has_number(members, NAME_NOTHING_TYPE)
+        return type
+    end
+    return make_union_type(names, remove_member(members, NAME_NOTHING_TYPE))
 end
 
 # Whether a place of a type takes a value of the type `found`, which can change there.
@@ -142,7 +156,7 @@ function fits_places(program::Program, types::Vector{Int}, field_types::Vector{I
         return false
     end
     for index in 1:length(types)
-        if !fits_place(program, types[index], field_types[index])
+        if !fits_place(program, types[index], field_types[index]) && !converts_by_method(program, types[index], field_types[index])
             return false
         end
     end
@@ -159,16 +173,22 @@ function join_types(program::Program, type::Int, other::Int)::Int
         return type
     elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
         return make_union_type(program.names, [type, other])
+    end
+    # `Nothing` stays beside the type of the other parts: `Vector` and `Union{Nothing,Vector{Int}}` give `Union{Nothing,Vector}`.
+    needed = get_needed_type(program.names, type)
+    other_needed = get_needed_type(program.names, other)
+    if needed != type || other_needed != other
+        joined = join_types(program, needed, other_needed)
+        if joined == 0
+            return 0
+        end
+        return make_union_type(program.names, [joined, NAME_NOTHING_TYPE])
     elseif holds_tuples(program.names, type) && holds_tuples(program.names, other)
         return join_tuple_types(program, type, other)
     end
     for above in [NAME_FUNCTION_TYPE, NAME_NAMED_TUPLE, NAME_TUPLE]
         if holds_only(program, type, above) && holds_only(program, other, above)
-            joined = [above]
-            if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
-                push!(joined, NAME_NOTHING_TYPE)
-            end
-            return make_union_type(program.names, joined)
+            return above
         end
     end
     return 0

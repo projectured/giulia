@@ -1,0 +1,306 @@
+# Calls with a list, `f(items...)` and `draw(text; options...)`, in the store: the programs that a server takes, the errors of an edit, and the edits of a function that such a call
+# uses.
+
+const LIST_PROGRAM = """
+    function pair(first, second)
+        return first * 10 + second
+    end
+
+    function draw(text::String; size::Int = 12)
+        return string(text, size)
+    end
+
+    """
+
+# The answer of an edit that gives the branch `main` this program and one text more.
+function set_list_program(server::TestServer, text::String)::String
+    return change_main(server, "set", ["main.gl", "--whole", "--all"], combine_texts([LIST_PROGRAM, text]))
+end
+
+# The first of some programs with one test each that has an error or whose test does not pass, with the answer, or "".
+function find_wrong_list_program(texts::Vector{String})::String
+    server = make_test_server()
+    problem = ""
+    for text in texts
+        answer = set_list_program(server, text)
+        if problem == "" && (show_errors(answer) != "" || !has_text_part(answer, "\"passed\": 1"))
+            problem = combine_texts([text, "\n", answer])
+        end
+    end
+    end_test_server(server)
+    return problem
+end
+
+function test_call_of_value_with_list()
+    declares(outside_effect)
+    return find_wrong_list_program([
+        "function call(f, items::Tuple{Int,Int})\n    return f(items...)\nend\n\nfunction test_call()\n    return call(pair, (1, 2)) == 12\nend\n",
+        "function call(f)\n    return f((1, 2)...)\nend\n\nfunction test_call()\n    return call(pair) == 12\nend\n",
+        "function test_call()\n    add = (a, b) -> a * 10 + b\n    return add((1, 2)...) == 12\nend\n",
+        "function call(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n\nfunction test_call()\n    return call([1, 2], (size = 3,)) == \"12a3\"\nend\n"]) == ""
+end
+
+# A call for which the code throws a `MethodError` needs no code of a method that fits it. The second program removes `own(String)`, whose code of default values does not
+# call it, and keeps its caller `test_call()`.
+function test_list_for_own_method()
+    declares(outside_effect)
+    own = "function own(x::Int, others...; size = 1)\n    return size + length(others)\nend\n\n"
+    test = "function test_call()\n    return own([1, 2]...; size = 7) == 8\nend\n"
+    return find_wrong_list_program([
+        combine_texts([own, "function own(text::String = \"a\")\n    return 0\nend\n\n", test]),
+        combine_texts([own, "function own(texts::String...)\n    return 0\nend\n\n", test]),
+        "struct Crate{T}\n    value::T\n    count::Int\nend\n\nfunction Crate{T}(items...; more::T = 1) where {T}\n    return Crate(more, length(items) + 10)\nend\n\nfunction get_open(value)::Any\n    return value\nend\n\nfunction test_call()\n    return Crate{Int}(get_open(1)).count == 11\nend\n"]) == ""
+end
+
+# A closure with keywords, and its calls in two other functions: one knows it, and for the other one only the run does.
+const KEYWORD_CLOSURE_TEXT = """
+    function make_draw(kept::Int)
+        return (x::Int; size::Int = kept, scale::Int = 1) -> x * 100 + size * 10 + scale
+    end
+
+    function call_known()
+        return make_draw(3)(1; scale = 2)
+    end
+
+    function call_open(draws::Vector{Any})
+        return draws[1](1; scale = 2)
+    end
+
+    function test_known()
+        return call_known() == 132
+    end
+
+    function test_open()
+        return call_open(Any[make_draw(3)]) == 132 && call_open(Any[(x; scale, rest...) -> x + scale]) == 3
+    end
+    """
+
+# An edit of a closure with keywords reaches the calls of the closure.
+function test_edit_of_closure_with_keywords()
+    declares(outside_effect)
+    server = make_test_server()
+    good = [set_list_program(server, KEYWORD_CLOSURE_TEXT), set_list_program(server, replace_text(replace_text(KEYWORD_CLOSURE_TEXT, "= kept,", "= kept + 1,"), "132", "142"))]
+    no_default = set_list_program(server, replace_text(KEYWORD_CLOSURE_TEXT, "size::Int = kept", "size::Int"))
+    other_type = set_list_program(server, replace_text(KEYWORD_CLOSURE_TEXT, "scale::Int = 1) ->", "scale::Float64 = 1.0) ->"))
+    no_keyword = set_list_program(server, replace_text(KEYWORD_CLOSURE_TEXT, ", scale::Int = 1) -> x * 100 + size * 10 + scale", ") -> x * 100 + size * 10 + 2"))
+    push!(good, set_list_program(server, KEYWORD_CLOSURE_TEXT))
+    end_test_server(server)
+    for answer in good
+        check_text(show_errors(answer), "")
+        check_parts(answer, ["\"passed\": 2", "\"problems\": []"])
+    end
+    return check_parts(show_errors(no_default), ["call_known(): ", "needs the keyword size"]) && check_parts(show_errors(other_type), ["call_known(): ", "needs Float64, the call gives Int"]) &&
+        check_parts(show_errors(no_keyword), ["call_known(): ", "has no keyword scale"])
+end
+
+# The code of a wrong call with a list, and the message of the edit.
+struct WrongListCall
+    code::String
+    message::String
+end
+
+# The first wrong call whose message is another one, with this message, or "".
+function find_other_message(calls::Vector{WrongListCall})::String
+    server = make_test_server()
+    problem = ""
+    for call in calls
+        errors = show_errors(set_list_program(server, combine_texts(["function show_it(items::Vector{Int}, options::NamedTuple)\n    return ", call.code, "\nend\n"])))
+        if problem == "" && errors != combine_texts(["show_it(Vector{Int}, NamedTuple): ", call.message])
+            problem = combine_texts([call.code, ": ", errors])
+        end
+    end
+    end_test_server(server)
+    return problem
+end
+
+function test_messages_of_wrong_list_calls()
+    declares(outside_effect)
+    return find_other_message([
+        WrongListCall("draw(\"a\"; (width = 5,)...)", "draw(String) has no keyword width"),
+        WrongListCall("draw(\"a\"; (size = \"b\",)...)", "the keyword size of draw(String) needs Int, the call gives String"),
+        WrongListCall("draw(1; options...)", "there is no draw(Int); draw exists as draw(String)"),
+        WrongListCall("pair((1,)...)", "there is no pair(Int); pair exists as pair(Any, Any)"),
+        WrongListCall("(a -> a)(items...)", "the call of a value with a list whose count only the run knows is not in the language yet")]) == ""
+end
+
+function test_messages_of_missing_list_function()
+    declares(outside_effect)
+    message = "there is no function or struct no_such"
+    return find_other_message([
+        WrongListCall("no_such(items...)", message), WrongListCall("no_such(1, items...)", message), WrongListCall("no_such((1, 2)...)", message), WrongListCall("no_such(items...; width = 1)", message),
+        WrongListCall("no_such(1; options...)", message), WrongListCall("no_such(; (width = 1,)...)", message), WrongListCall("no_such(items...; options...)", message)]) == ""
+end
+
+# A function that calls itself with a list of keywords needs a written result type.
+function test_message_of_recursion_with_list()
+    declares(outside_effect)
+    server = make_test_server()
+    errors = show_errors(set_list_program(server, "function count_down(number::Int; options...)\n    if number == 0\n        return 0\n    end\n    return count_down(number - 1; options...)\nend\n"))
+    end_test_server(server)
+    return check_parts(errors, ["count_down(Int): ", "written result type"]) && find_text_place(errors, "\n", 1) == 0
+end
+
+# A method with a type parameter that a call with a list names in braces, and the same also in a condition.
+const MAKE_CRATE = """
+    function make_crate(value::T, others...) where {T}
+        return Crate{T}(value, others...)
+    end
+
+    function make_slip(value::T, others::Int...) where {T}
+        requires(Slip{T}(value, others...).size > 0)
+        return Slip{T}(value, others...)
+    end
+    """
+
+const CRATE_TEXT = """
+    struct Crate{T}
+        value::T
+        count::Int
+    end
+
+    struct Slip{T}
+        value::T
+        size::Int
+    end
+
+    function get_open(value)::Any
+        return value
+    end
+
+    function Crate{Int}(items...)
+        return Crate(0, length(items))
+    end
+
+    function make_text(items::Vector{Int})
+        return Crate{String}(items...)
+    end
+
+    function throws_method_error(items::Vector{Int})
+        try
+            make_text(items)
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_written_type()
+        return Crate{Int}(get_open((1, 2, 3))...).count == 3 && Crate{Int}([1, 2, 3]...).value == 0
+    end
+
+    function test_other_type()
+        return throws_method_error([1, 2, 3])
+    end
+
+    function test_type_parameter()
+        return make_crate("a", 2).value == "a" && make_slip("b", 3).size == 3
+    end
+
+    """
+
+# A call with a list of a type in braces calls only the constructor of this type. Without the constructor, the call has no method for three values.
+function test_list_for_type_in_braces()
+    declares(outside_effect)
+    server = make_test_server()
+    first = set_list_program(server, combine_texts([CRATE_TEXT, MAKE_CRATE]))
+    uses = ask_server(server, ["uses", "main", "Crate"])
+    constructor = ask_server(server, ["show", "main", "Crate{Int}(Vararg{Any})"])
+    renamed = set_main(server, replace_text(MAKE_CRATE, "T", "S"))
+    deleted = change_main(server, "delete", ["Crate{Int}(Vararg{Any})", "--all"], "")
+    end_test_server(server)
+    return check_text(combine_texts([show_errors(first), show_errors(renamed), show_errors(deleted)]), "") && check_parts(first, ["\"passed\": 3, \"problems\": []"]) &&
+        check_parts(uses, ["\"slot\": \"test_written_type()\"", "\"slot\": \"make_text(Vector{Int})\"", "\"slot\": \"make_crate(Any, Vararg{Any})\""]) &&
+        check_parts(constructor, ["\"callers\": [\"test_written_type()\"]"]) && check_parts(renamed, ["\"passed\": 3, \"problems\": []"]) &&
+        check_text(list_field_values(deleted, "test"), "test_written_type()")
+end
+
+function test_delete_of_function_of_list_call()
+    declares(outside_effect)
+    server = make_test_server()
+    first = set_list_program(server, "function show_it(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n")
+    deleted = change_main(server, "delete", ["pair(Any, Any)", "--all"], "")
+    end_test_server(server)
+    return check_text(show_errors(first), "") && check_text(show_errors(deleted), "show_it(Vector{Int}, NamedTuple): pair has no method")
+end
+
+# `wrap()` selects a method for `"a"`, which is not in the text of `wrap(String)`. The code before the body of the method called the body.
+function test_callers_of_method_with_default_values()
+    declares(outside_effect)
+    server = make_test_server()
+    first = set_list_program(server, "function wrap(text::String = \"a\")\n    return 0\nend\n\nfunction wrap_all(items)\n    return wrap(items...; size = 7)\nend\n")
+    added = set_main(server, "function wrap(x, y = 3; size = 4)\n    return size\nend\n")
+    changed = set_main(server, "function wrap(x, y = 3)\n    return \"b\"\nend\n")
+    end_test_server(server)
+    return check_text(show_errors(first), "wrap_all(Any): wrap() has no keyword size") && check_parts(added, ["\"slot\": \"wrap(Any, Any)\"", "\"callers\": []"]) &&
+        check_parts(changed, ["\"slot\": \"wrap(Any, Any)\"", "\"callers\": []"])
+end
+
+# `map(f, size)` of a tuple with names whose type only the run knows. Each test passes when the call throws a `MethodError`.
+const MAP_TEXT = """
+    function map(change, items::Tuple)
+        return change(items[1])
+    end
+
+    function add_one(number)
+        return number + 1
+    end
+
+    function get_open(value)::Any
+        return value
+    end
+
+    function test_names()
+        try
+            map(add_one, get_open((width = 1, height = 2)))
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_list()
+        items = Any[add_one, (width = 1, height = 2)]
+        try
+            map(items...)
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_plain()
+        return map(add_one, get_open((1, 2))) == 2
+    end
+    """
+
+# Julia makes a tuple with the same names. Only the name of the function says so, and the tests run again after another name.
+function is_map_stopped(text::String)::Bool
+    limit = "`map` needs a tuple whose names the compiler knows"
+    server = make_test_server()
+    errors = show_errors(set_list_program(server, text))
+    first = ask_server(server, ["test", "main", "--all"])
+    change_main(server, "rename", ["map", "change_first", "--all"], "")
+    renamed = ask_server(server, ["test", "main", "--all"])
+    change_main(server, "rename", ["change_first", "map", "--all"], "")
+    back = ask_server(server, ["test", "main", "--all"])
+    end_test_server(server)
+    check_text(errors, "")
+    for answer in [first, back]
+        check_parts(list_field_values(answer, "test"), ["test_list()", "test_names()"])
+        check_text(list_field_values(answer, "reason"), combine_texts([limit, "\n", limit]))
+    end
+    return check_parts(renamed, ["\"passed\": 3,", "\"problems\": []"])
+end
+
+function test_map_of_open_names()
+    declares(outside_effect)
+    return is_map_stopped(MAP_TEXT)
+end
+
+# No method takes two values, so the call with a list finds no code for its count.
+function test_map_of_open_names_with_other_count()
+    declares(outside_effect)
+    text = replace_text(MAP_TEXT, "map(change, items::Tuple)", "map(change, items::Tuple, rest)")
+    text = replace_text(text, "map(add_one, get_open((1, 2)))", "map(add_one, (1, 2), 3)")
+    return is_map_stopped(replace_text(text, "map(add_one, get_open((width = 1, height = 2)))", "map(Any[add_one, (width = 1, height = 2)]...)"))
+end

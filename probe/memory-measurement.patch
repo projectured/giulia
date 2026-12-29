@@ -1,0 +1,1497 @@
+diff --git a/compiler/CFunction.gl b/compiler/CFunction.gl
+index 81664590d..81ff9081b 100644
+--- a/compiler/CFunction.gl
++++ b/compiler/CFunction.gl
+@@ -285,7 +285,7 @@ function write_c_call!(writer::LlvmWriter, node::Node)
+         if is_vector_type(names, object_types[index])
+             place = "-1"
+         end
+-        note_write!(writer, object_types[index], objects[index], place)
++        note_write!(writer, node.number, object_types[index], objects[index], place)
+     end
+     return result
+ end
+diff --git a/compiler/FieldName.gl b/compiler/FieldName.gl
+index 0b0f8501d..55a0038fe 100644
+--- a/compiler/FieldName.gl
++++ b/compiler/FieldName.gl
+@@ -625,7 +625,7 @@ function write_setfield!(writer::LlvmWriter, node::Node)
+         write_field_touch!(writer, use, object, 0)
+         placed = write_converted!(writer, value, new_type, use.type)
+         add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address, FIELD_KIND])
+-        note_write!(writer, struct_type, object, make_number_text(use.target))
++        note_write!(writer, use.number, struct_type, object, make_number_text(use.target))
+         return value
+     end
+     name = write_called_name!(writer, node)
+diff --git a/compiler/File.gl b/compiler/File.gl
+index ebf0d84ed..9f8e140db 100644
+--- a/compiler/File.gl
++++ b/compiler/File.gl
+@@ -191,7 +191,7 @@ function write_system_call!(writer::LlvmWriter, node::Node)::String
+     result = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_CALL_SYSTEM), "(ptr %table, i64 ", make_number_text(find_system_call(names, node, types)),
+         ", ptr ", addresses[1], ", ptr ", addresses[2], ", i64 ", numbers[1], ", i64 ", numbers[2], ")"])
+     if array_type != 0
+-        note_write!(writer, array_type, array, "-1")
++        note_write!(writer, node.number, array_type, array, "-1")
+     end
+     return result
+ end
+diff --git a/compiler/LlvmOperation.gl b/compiler/LlvmOperation.gl
+index 4a197240c..5fa299a13 100644
+--- a/compiler/LlvmOperation.gl
++++ b/compiler/LlvmOperation.gl
+@@ -1210,9 +1210,7 @@ function write_push!(writer::LlvmWriter, node::Node)
+     elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
+     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
+     add_line!(writer, ["store ", type, " ", value, ", ptr ", address, ELEMENT_KIND])
+-    if writer.is_traced
+-        note_write!(writer, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
+-    end
++    note_write!(writer, node.number, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
+     return "zeroinitializer"
+ end
+ 
+@@ -1228,7 +1226,7 @@ function write_pop!(writer::LlvmWriter, node::Node)
+     element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
+     write_defined_check!(writer, element, node.type)
+     write_count!(writer, array, place)
+-    note_write!(writer, node.children[1].type, array, "0")
++    note_write!(writer, node.number, node.children[1].type, array, "0")
+     if has_pointer(writer.checker.program, node.type)
+         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address, ELEMENT_KIND])
+     end
+@@ -1256,7 +1254,7 @@ function write_popfirst!(writer::LlvmWriter, node::Node)
+         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first, ELEMENT_KIND])
+     end
+     add_line!(writer, ["call void ", use_helper!(writer, HELPER_DROP_FIRST), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
+-    note_write!(writer, node.children[1].type, array, "-1")
++    note_write!(writer, node.number, node.children[1].type, array, "-1")
+     return value
+ end
+ 
+@@ -1287,7 +1285,7 @@ function write_new_text!(writer::LlvmWriter, node::Node)
+         get_type_number!(writer, NAME_STRING), ")"])
+     if !is_copy
+         write_count!(writer, array, "0")
+-        note_write!(writer, bytes.type, array, "0")
++        note_write!(writer, node.number, bytes.type, array, "0")
+     end
+     return text
+ end
+@@ -1297,7 +1295,7 @@ function write_append_text!(writer::LlvmWriter, node::Node)
+     array = write_value!(writer, node.children[1])
+     text = write_value!(writer, node.children[2])
+     add_line!(writer, ["call void ", use_helper!(writer, HELPER_APPEND_TEXT), "(ptr %table, ptr ", array, ", ptr ", text, ")"])
+-    note_write!(writer, node.children[1].type, array, "-1")
++    note_write!(writer, node.number, node.children[1].type, array, "-1")
+     return "zeroinitializer"
+ end
+ 
+diff --git a/compiler/LlvmText.gl b/compiler/LlvmText.gl
+index e9d8a512d..b1a2ec7cc 100644
+--- a/compiler/LlvmText.gl
++++ b/compiler/LlvmText.gl
+@@ -155,6 +155,7 @@ function write_function_code!(writer::LlvmWriter)
+         write_store_argument!(writer, index, combine_texts(["%a", make_number_text(index)]))
+     end
+     write_memory_marks!(writer)
++    write_block_note!(writer, true, 0, "null")
+     write_start_check!(writer, checker.tree.children[3])
+     write_declaration_start!(writer)
+     write_clock_line!(writer)
+@@ -450,6 +451,7 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
+         add_line!(writer, ["store ptr ", writer.outer_throws, ", ptr ", writer.throws_address])
+     end
+     has_value = has_data(writer.checker, type)
++    write_block_note!(writer, false, type, value)
+     if writer.is_traced
+         if has_value
+             add_line!(writer, ["store ", get_llvm_type!(writer.checker, type), " ", value, ", ptr %result"])
+@@ -1011,23 +1013,91 @@ end
+ 
+ # Tell the machine about a write into a struct or an array of a type. `index` is the place of the field or of the element, 0 when only the
+ # number of the elements changed, or -1 when each element can have changed.
+-function note_write!(writer::LlvmWriter, type::Int, object::String, index::String)
+-    if writer.is_traced
++function note_write!(writer::LlvmWriter, node::Int, type::Int, object::String, index::String)
++    if !writer.is_traced
++        # The probe of the open arenas.
++        write_arena_note!(writer, node, get_type_number!(writer, type), object, index)
++    else
+         write_note!(writer, get_type_number!(writer, type), object, index)
+     end
+ end
+ 
+ # The same for an object whose type only the run knows.
+-function note_open_write!(writer::LlvmWriter, object::String, index::String)
++function note_open_write!(writer::LlvmWriter, node::Int, object::String, index::String)
++    number = write_value_type_number!(writer, object)
+     if writer.is_traced
+-        write_note!(writer, write_value_type_number!(writer, object), object, index)
++        write_note!(writer, number, object, index)
++    else
++        write_arena_note!(writer, node, number, object, index)
+     end
+ end
+ 
++# The probe of the open arenas: a write into a value, with the slot of the method and the number of the node.
++function write_arena_note!(writer::LlvmWriter, node::Int, type_number::String, object::String, index::String)
++    machine = add_value!(writer, ["load ptr, ptr %table"])
++    place = add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 170"])
++    note = add_value!(writer, ["load ptr, ptr ", place])
++    add_line!(writer, ["call void ", note, "(ptr %table, ptr ", object, ", i64 ", index, ", i64 ", type_number, ", i64 \$0, i64 ", make_number_text(node), ")"])
++end
++
+ function write_note!(writer::LlvmWriter, type_number::String, object::String, index::String)
+     add_line!(writer, ["call void ", use_helper!(writer, HELPER_NOTE_WRITE), "(ptr %table, ptr ", object, ", i64 ", index, ", i64 ", type_number, ")"])
+ end
+ 
++# The probe of the open arenas: the functions whose bytes outside of a block it counts. They are no blocks.
++function find_arena_zone(name::String)
++    count = 0
++    while count < ncodeunits(name) && get_byte(name, count + 1) != 40
++        count = count + 1
++    end
++    function_name = get_text_part(name, 1, count)
++    zones = ["compile_text", "read_definitions", "set_definition!", "update_program!", "update_method_groups!", "answer_layer!", "find_answer!", "continue_answer!",
++        "compute_answer!", "compute_record!", "set_answer!", "get_question!", "load_records!", "find_marked_parts!", "get_answer_number!", "get_number!", "load_readers!",
++        "answer_waiting!", "answer_circle!", "make_text", "store_program!", "write_states!", "store_record!", "store_answer!", "store_names!", "store_things!",
++        "write_changes!", "write_content!", "load_question!", "answer_connection", "read_request", "write_program!", "compute_text_hash", "write_reader!", "write_state!",
++        "store_name!", "add_to_line!", "run_statement!", "make_answer_bytes", "list_changes", "write_user!", "keep_written_parts!"]
++    for index in 1:42
++        if zones[index] == function_name
++            return index
++        end
++    end
++    return 0
++end
++
++# The probe of the open arenas: the start or the end of a block, which is a call of the function that computes the answer of a question, or of a zone.
++function write_block_note!(writer::LlvmWriter, is_start::Bool, type::Int, value::String)
++    checker = writer.checker
++    name = get_text(checker.program.names, checker.slot)
++    kind = "0"
++    result = value
++    if name == "compute_text(Program, Int, Int)"
++        if is_start
++            kind = "%a2"
++        end
++    else
++        zone = find_arena_zone(name)
++        if zone == 0
++            return
++        end
++        result = "null"
++        kind = combine_texts(["-", make_number_text(zone)])
++        if !is_start
++            kind = "-1000"
++            if has_data(checker, type) && has_pointer(checker.program, type)
++                if get_llvm_type!(checker, type) == "ptr"
++                    result = value
++                else
++                    kind = "-1001"
++                end
++            end
++        end
++    end
++    machine = add_value!(writer, ["load ptr, ptr %table"])
++    place = add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 171"])
++    note = add_value!(writer, ["load ptr, ptr ", place])
++    add_line!(writer, ["call void ", note, "(ptr %table, i64 ", kind, ", ptr ", result, ")"])
++end
++
+ # The number of a type in the text.
+ function get_type_number!(writer::LlvmWriter, type::Int)
+     return combine_texts(["\$", make_number_text(add_slot!(writer.checker, get_type_slot(writer.checker.program.names, type)))])
+@@ -1524,7 +1594,7 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
+     placed = write_placed!(writer, place, value, type, place.type)
+     address = write_element_address!(writer, place, owner, number)
+     add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, ELEMENT_KIND])
+-    note_write!(writer, place.children[1].type, owner, number)
++    note_write!(writer, place.number, place.children[1].type, owner, number)
+ end
+ 
+ # Give the field of an object a value of a type, where a number changes into the type of the field. As in Julia, the search for the field comes before this
+@@ -1538,7 +1608,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
+         write_field_touch!(writer, place, object, 0)
+         address = write_place_address!(writer, object, get_filled_type(program, place), fixed_place.place)
+         add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+-        note_open_write!(writer, object, make_number_text(fixed_place.place))
++        note_open_write!(writer, place.number, object, make_number_text(fixed_place.place))
+         return placed
+     elseif struct_type == 0
+         if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type)
+@@ -1557,7 +1627,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
+     placed = write_placed!(writer, node, value, type, place.type)
+     write_field_touch!(writer, place, object, 0)
+     add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+-    note_write!(writer, struct_type, object, make_number_text(place.target))
++    note_write!(writer, place.number, struct_type, object, make_number_text(place.target))
+     return placed
+ end
+ 
+@@ -2487,8 +2557,8 @@ function write_given_value!(writer::LlvmWriter, variable::Int, value::String, ty
+     variable_type = checker.variable_types[variable]
+     write_store_variable!(writer, variable, write_converted!(writer, value, type, variable_type))
+     set_request_flag!(writer, variable)
+-    if writer.is_traced && is_shared(checker, variable)
+-        note_write!(writer, make_shared_type(checker.program.names, variable_type), write_load_box!(writer, variable), "1")
++    if is_shared(checker, variable)
++        note_write!(writer, 0, make_shared_type(checker.program.names, variable_type), write_load_box!(writer, variable), "1")
+     end
+ end
+ 
+diff --git a/runtime/InstanceRun.c b/runtime/InstanceRun.c
+index 22f4ff822..4380af376 100644
+--- a/runtime/InstanceRun.c
++++ b/runtime/InstanceRun.c
+@@ -1251,12 +1251,16 @@ _Noreturn void run_instance(const char *code_path) {
+     write_bytes(STDOUT_FILENO, "r", 1);
+     empty_file(STDIN_FILENO);           // the instance answers only on its connections
+     empty_file(STDOUT_FILENO);
++    void report_request_counts(void);
++    report_request_counts();
+     while (wait_for(listener)) {
+         int connection = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+         if (connection < 0 && (errno == EINTR || errno == ECONNABORTED)) continue;
+         if (connection < 0) fail("cannot take a connection");
+         forget_ended_copies();
+-        if (!serve_connection(connection)) break;
++        bool goes_on = serve_connection(connection);
++        report_request_counts();
++        if (!goes_on) break;
+     }
+     _exit(0);
+ }
+diff --git a/runtime/Machine.c b/runtime/Machine.c
+index ab40e0766..d855f21f5 100644
+--- a/runtime/Machine.c
++++ b/runtime/Machine.c
+@@ -7,8 +7,12 @@
+ 
+ #include "Runtime.h"
+ #include <ctype.h>
++#include <sys/resource.h>
+ #include <dlfcn.h>
+ #include <errno.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdatomic.h>
+ #include <inttypes.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -16,9 +20,11 @@
+ #include <string.h>
+ #include <fcntl.h>
+ #include <linux/fs.h>
++#include <linux/perf_event.h>
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <sys/prctl.h>
++#include <sys/syscall.h>
+ #include <time.h>
+ #include <unistd.h>
+ 
+@@ -71,6 +77,16 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
+ static size_t get_memory_size(const Machine *run);
+ static char *allocate_in_region(char **table, int64_t size);
+ static char *allocate_in_pages(char **table, int64_t size);
++static void note_site(char **table, char *owner, int64_t index, int64_t type, int64_t slot, int64_t node);
++static void note_open_write(char **table, char *object, int64_t index, int64_t type);
++static void note_arena_block(char **table, int64_t kind, char *result);
++static void note_grown_array(char **table, Array *array);
++static bool is_older_than_block(const Array *array);
++static void clear_arena(void);
++static void report_write_counts(void);
++static void clear_arena_after_search(void);
++static void search_between_blocks(char **table);
++static void keep_arena_addresses(void);
+ static int64_t count_memory(char **table);
+ 
+ // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
+@@ -1162,6 +1178,7 @@ static void move_elements(char **table, Array *array, int64_t room, int64_t size
+     if (array->count > 0) memcpy(elements, array->elements, array->count * size);
+     array->elements = elements;
+     array->room = room;
++    note_grown_array(table, array);
+ }
+ 
+ // Whether a full array dropped as many elements as it has. Then the places of the dropped ones are its new room.
+@@ -1208,7 +1225,7 @@ static void grow_array(char **table, Array *array, int64_t size) {
+     }
+     Machine *machine = get_machine(table);
+     int64_t room = get_larger_room(array), old = round_size(array->room * size), added = round_size(room * size) - old;
+-    if (array->room == 0 || array->elements + old != machine->next || added > machine->end - machine->next) {
++    if (array->room == 0 || is_older_than_block(array) || array->elements + old != machine->next || added > machine->end - machine->next) {
+         move_elements(table, array, room, size);
+         return;
+     }
+@@ -1509,6 +1526,7 @@ void *find_c_function(char **table, int64_t slot, const char *library, const cha
+     if (slot < c_function_count && c_functions[slot].library == library) return c_functions[slot].address;
+     void *handle = dlopen(library, RTLD_LAZY);
+     void *address = handle ? dlsym(handle, name) : NULL;
++    if (strcmp(name, "_exit") == 0) address = (void *)_exit;     // the one of the probe of the open arenas
+     if (!address) {
+         snprintf(fault_text, sizeof fault_text, handle ? "could not load symbol \"%s\":\n%s" : "could not load library \"%s\"\n%s", handle ? name : library, dlerror());
+         stop(table, FAULT_C_FUNCTION, 0, 0);
+@@ -4202,6 +4220,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
+                      .collect_values = enter_collect_values, .iterate_value = enter_iterate_value,
+                      .parse_number = enter_parse_number,
+                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,
++                     .more_empty_entries = {(void *)note_site, (void *)note_arena_block}, .note_write = note_open_write,
+                      .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple, .refuse_call = enter_refuse_call,
+                      .collect_list = enter_collect_list, .collect_names = enter_collect_names, .name_values = enter_name_values,
+                      .append_text = enter_append_text,
+@@ -4284,6 +4303,7 @@ typedef struct {
+     int64_t moved_page;
+     const char *report_path;            // the setting `GIULIA_SEARCH_REPORT`: the file of the report about the searches, or NULL
+     int64_t search_count;               // with a report: the searches since the start of the process that did not give up
++    int64_t search_time;                // the time of all of them, for the probe of the open arenas
+     int64_t longest_search;             // and the time of the longest one in ns
+     const char *const *held_words;      // words outside of the stack that count as those of the stack: the variables of an instance
+     int64_t held_word_count;
+@@ -4446,8 +4466,127 @@ static char *find_block(const Array *array, const TypeDescription *description)
+     return is_value_in_pages(array->elements - 8) ? get_block(array, description->size) : NULL;
+ }
+ 
++
++// ------------------------------------------------------------------------------------------------------------------------ the steps of a search
++//
++// The setting `GIULIA_SEARCH_STEPS` names a file. Each search of each process adds one line with the time of its steps, and with the marks for values that are older
++// than the last search and for newer ones. With `GIULIA_SEARCH_BY_AGE`, the search marks first what it reaches through old values only, and then the rest, so each part has a
++// time of its own. With the hooks in the code, the line also has the old values that got a reference to a new one: what a quick search must read again.
++
++enum { SEARCH_ROOTS, SEARCH_SHARED, SEARCH_OLD_MARKS, SEARCH_MARKS, SEARCH_FREE, SEARCH_MOVES, SEARCH_CORRECTIONS, SEARCH_END, SEARCH_STEPS };
++enum { CARD_SIZE = 512 };
++static struct {
++    bool is_read;                       // the settings are read
++    const char *path;
++    bool is_by_age;
++    char **later;                       // in the first part of the marks: the marked new values, which wait for the second part. Else NULL
++    char **later_room;
++    int64_t later_count;
++    int64_t times[SEARCH_STEPS], start;
++    int64_t old_count;                  // the values that the first part marked
++    uint64_t *touched, *touched_cards;  // one bit for each 8 bytes, and for each card: an old value with a reference to a new one
++    int64_t touched_count, touched_size, touched_card_count, old_size;
++    int64_t trial_size;                 // the setting `GIULIA_MARK_TRIAL`: the trial of the marks comes at the first search with this many live bytes
++} steps;
++
++static void read_step_settings(void) {
++    if (steps.is_read) return;
++    steps.is_read = true;
++    steps.path = getenv("GIULIA_SEARCH_STEPS");
++    if (!steps.path) return;
++    steps.is_by_age = getenv("GIULIA_SEARCH_BY_AGE") != NULL;
++    steps.trial_size = read_count(getenv("GIULIA_MARK_TRIAL"));
++    steps.later_room = map_memory(memory.size / 2 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    steps.touched = map_memory(memory.size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    steps.touched_cards = map_memory(memory.size / CARD_SIZE / 8 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++}
++
++// The time since the last call goes to a step.
++static void end_step(int step) {
++    if (!steps.path) return;
++    int64_t now = read_steady_time();
++    steps.times[step] = now - steps.start;
++    steps.start = now;
++}
++
++static bool set_touched_bit(uint64_t *bits, int64_t bit) {
++    uint64_t mask = (uint64_t)1 << (bit % 64);
++    bool is_new = !(bits[bit / 64] & mask);
++    bits[bit / 64] |= mask;
++    return is_new;
++}
++
++static bool is_new_value(const char *value) { return is_value_in_pages(value) && memory.pages[find_page(value - HEADER_SIZE)].is_new; }
++
++static void touch_old_value(char **table, const char *value, const char *place) {
++    if (set_touched_bit(steps.touched, get_mark_bit(value))) {
++        steps.touched_count++;
++        steps.touched_size += get_value_size(table, value);
++    }
++    steps.touched_card_count += set_touched_bit(steps.touched_cards, (place - memory.region) / CARD_SIZE);
++}
++
++// The places of the pointers in the written field or element of a value, from `first` up to `last`. A write of a number into an object that has other fields with references
++// has none.
++static bool find_written_bytes(const TypeDescription *description, int64_t index, int64_t *first, int64_t *last) {
++    *first = 0;
++    *last = description->size;
++    if (index > 0 && description->kind != DESCRIPTION_ARRAY) {
++        const JuliaPart *part = find_julia_part(description);
++        if (index <= part->count) *first = part->fields[2 * (index - 1)];
++        if (index < part->count) *last = part->fields[2 * index];
++    }
++    for (int64_t place = 0; index > 0 && place < description->place_count; place++)
++        if (description->places[place] >= *first && description->places[place] < *last) return true;
++    return false;
++}
++
++// After a write into a value: whether an old value now has a reference to a new one.
++static void note_old_write(char **table, char *owner, int64_t index, int64_t type) {
++    const TypeDescription *description = (const TypeDescription *)table[type];
++    int64_t first, last;
++    if (!is_value_in_pages(owner)) return;
++    const char *holder = owner, *data = owner;
++    if (description->kind == DESCRIPTION_ARRAY) {
++        const Array *array = (const Array *)owner;
++        holder = find_block(array, description);
++        if (!holder) return;
++        if (!is_new_value(owner) && is_new_value(holder)) touch_old_value(table, owner, owner);
++        data = array->elements + (index - 1) * description->size;
++    }
++    if (is_new_value(holder) || !find_written_bytes(description, index, &first, &last)) return;
++    for (int64_t place = 0; place < description->place_count; place++) {
++        if (description->places[place] < first || description->places[place] >= last) continue;
++        const char *address = data + description->places[place];
++        if (is_new_value(*(char *const *)address)) touch_old_value(table, holder, address);
++    }
++}
++
++static void write_steps(bool is_done, int64_t taken, int64_t page_count, int64_t old_size, int64_t new_size) {
++    char line[1000];
++    int size = snprintf(line, sizeof line, "search process=%d number=%" PRId64 " done=%d taken=%" PRId64 " pages=%" PRId64 " roots=%" PRId64 " values=%" PRId64 " old_values=%" PRId64
++                        " old_bytes=%" PRId64 " new_bytes=%" PRId64 " old_before=%" PRId64 " touched=%" PRId64 " touched_bytes=%" PRId64 " touched_cards=%" PRId64,
++                        getpid(), memory.search_count + 1, is_done, taken, page_count, memory.root_count, memory.live_values, steps.old_count, old_size, new_size, steps.old_size,
++                        steps.touched_count, steps.touched_size, steps.touched_card_count);
++    static const char *const names[SEARCH_STEPS] = {"roots", "shared", "old_marks", "marks", "free", "moves", "corrections", "end"};
++    for (int step = 0; step < SEARCH_STEPS; step++) size += snprintf(line + size, sizeof line - size, " %s_ns=%" PRId64, names[step], steps.times[step]);
++    line[size++] = '\n';
++    int error = errno, file = open(steps.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
++    if (file < 0 || write(file, line, size) != size) fail("the steps of the searches have no file");
++    close(file);
++    errno = error;
++}
++
++static void clear_touched(void) {
++    madvise(steps.touched, memory.size / 64 + 8, MADV_DONTNEED);
++    madvise(steps.touched_cards, memory.size / CARD_SIZE / 8 + 8, MADV_DONTNEED);
++    steps.touched_count = steps.touched_size = steps.touched_card_count = 0;
++}
++
+ static void add_work(char *value) {
+-    if (mark_value(value)) memory.work[memory.work_count++] = value;
++    if (!mark_value(value)) return;
++    if (steps.later && memory.pages[find_page(value - HEADER_SIZE)].is_new) steps.later[steps.later_count++] = value;
++    else memory.work[memory.work_count++] = value;
+ }
+ 
+ // The page of a value whose address C has does not move. C has the address of the elements of an array, so the page of its block does not move
+@@ -4956,6 +5095,254 @@ static void clear_marks(void) {
+     }
+ }
+ 
++
++// ------------------------------------------------------------------------------------------------------------------------ the trial of the marks on many threads
++//
++// At one search, the process marks the same values again: with the walk of today, and with 1, 2, 4 and 8 threads that share the work, each one 5 times. The threads
++// mark into bits of their own, which must be equal to those of the search at the end. So the trial changes no value and no result. It is a trial, and not the build.
++
++enum { TRIAL_THREADS = 8, TRIAL_ROUNDS = 5, TRIAL_CHUNK = 128, TRIAL_ELEMENTS = 1024, TRIAL_AHEAD = 16 };
++typedef struct { char *value; int64_t first; } TrialWork;       // `first` is the first element of a block that the work starts at
++typedef struct {
++    _Alignas(128) pthread_mutex_t lock;
++    TrialWork shared[2 * TRIAL_CHUNK];
++    _Atomic int64_t shared_count;
++    _Alignas(128) TrialWork *work;      // the own list: the thread works at its end, and gives the oldest entries to the others
++    int64_t first, last;
++    char *ahead[TRIAL_AHEAD];
++    int64_t ahead_place, number, values, steals, *live;
++    char **table;
++    pthread_t thread;
++} TrialThread;
++static struct {
++    TrialThread threads[TRIAL_THREADS];
++    _Atomic uint64_t *marks;
++    int64_t count;                      // of the threads
++    bool has_prefetch;
++    _Atomic int64_t ready, idle;
++    _Atomic bool is_open;
++} trial;
++
++static inline void push_trial_work(TrialThread *thread, char *value, int64_t first) {
++    thread->work[thread->last++] = (TrialWork){value, first};
++    if (trial.count == 1 || thread->last - thread->first < 2 * TRIAL_CHUNK || atomic_load_explicit(&thread->shared_count, memory_order_relaxed) > 0) return;
++    pthread_mutex_lock(&thread->lock);
++    if (thread->shared_count == 0) {
++        memcpy(thread->shared, thread->work + thread->first, TRIAL_CHUNK * sizeof(TrialWork));
++        thread->first += TRIAL_CHUNK;
++        atomic_store_explicit(&thread->shared_count, TRIAL_CHUNK, memory_order_release);
++    }
++    pthread_mutex_unlock(&thread->lock);
++}
++
++static inline void mark_trial_value(TrialThread *thread, char *value) {
++    int64_t bit = get_mark_bit(value);
++    uint64_t mask = (uint64_t)1 << (bit % 64);
++    _Atomic uint64_t *word = &trial.marks[bit / 64];
++    if (atomic_load_explicit(word, memory_order_relaxed) & mask) return;
++    if (atomic_fetch_or_explicit(word, mask, memory_order_relaxed) & mask) return;
++    push_trial_work(thread, value, 0);
++}
++
++static inline void add_trial_value(TrialThread *thread, char *value) {
++    if (!is_value_in_pages(value)) return;
++    if (trial.has_prefetch) {
++        __builtin_prefetch(&trial.marks[get_mark_bit(value) / 64]);
++        __builtin_prefetch(value - HEADER_SIZE);
++        char *before = thread->ahead[thread->ahead_place];
++        thread->ahead[thread->ahead_place] = value;
++        thread->ahead_place = (thread->ahead_place + 1) % TRIAL_AHEAD;
++        if (!before) return;
++        value = before;
++    }
++    mark_trial_value(thread, value);
++}
++
++static void follow_trial_value(TrialThread *thread, TrialWork entry) {
++    char **table = thread->table, *value = entry.value;
++    int32_t type = get_type(value);
++    const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
++    int64_t page = find_page(value - HEADER_SIZE);
++    if (entry.first == 0) {
++        thread->live[page] += get_value_size(table, value);
++        thread->values++;
++    }
++    const char *data = value;
++    int64_t count = 0, step = 0;
++    if (type < 0) {
++        count = description->place_count > 0 ? *(const int64_t *)value : 0;
++        data = value + 8;
++        step = description->size;
++        if (count - entry.first > TRIAL_ELEMENTS) {
++            count = entry.first + TRIAL_ELEMENTS;
++            push_trial_work(thread, value, count);
++        }
++    } else if (description->kind == DESCRIPTION_STRUCT) {
++        count = 1;
++    } else if (description->kind == DESCRIPTION_TASK) {
++        count = 1;
++        const TaskRecord *record = ((const Task *)value)->record;
++        for (int64_t index = 0; record && index < record->held_count; index++) add_trial_value(thread, memory.held[record->first_held + index]);
++    } else if (description->kind == DESCRIPTION_ARRAY) {
++        char *block = find_block((const Array *)value, description);
++        if (block) add_trial_value(thread, block);
++    } else if (description->kind == DESCRIPTION_TUPLE) {
++        TuplePart part = {.tuple = (const Tuple *)value};
++        for (char **place; (place = find_next_pointer(table, &part));) add_trial_value(thread, *place);
++    }
++    for (int64_t element = entry.first; element < count; element++)
++        for (int64_t index = 0; index < description->place_count; index++) add_trial_value(thread, *(char *const *)(data + element * step + description->places[index]));
++}
++
++// Takes the shared work of a thread, and gives whether there was some.
++static bool take_shared_work(TrialThread *thread, TrialThread *owner) {
++    if (atomic_load_explicit(&owner->shared_count, memory_order_relaxed) == 0) return false;
++    pthread_mutex_lock(&owner->lock);
++    int64_t count = owner->shared_count;
++    if (count > 0) {
++        thread->first = 0;
++        thread->last = count;
++        memcpy(thread->work, owner->shared, count * sizeof(TrialWork));
++        atomic_store_explicit(&owner->shared_count, 0, memory_order_release);
++    }
++    pthread_mutex_unlock(&owner->lock);
++    return count > 0;
++}
++
++// Waits for work of another thread. The marks are complete when each thread waits, because a thread takes its own shared work back before it waits.
++static bool find_trial_work(TrialThread *thread) {
++    if (take_shared_work(thread, thread)) return true;
++    atomic_fetch_add(&trial.idle, 1);
++    while (atomic_load(&trial.idle) < trial.count) {
++        for (int64_t step = 1; step < trial.count; step++) {
++            TrialThread *owner = &trial.threads[(thread->number + step) % trial.count];
++            if (atomic_load_explicit(&owner->shared_count, memory_order_relaxed) == 0) continue;
++            atomic_fetch_sub(&trial.idle, 1);
++            if (take_shared_work(thread, owner)) {
++                thread->steals++;
++                return true;
++            }
++            atomic_fetch_add(&trial.idle, 1);
++        }
++        __builtin_ia32_pause();
++    }
++    return false;
++}
++
++static void run_trial_marks(TrialThread *thread) {
++    while (true) {
++        while (thread->last > thread->first) follow_trial_value(thread, thread->work[--thread->last]);
++        thread->first = thread->last = 0;
++        for (int64_t place = 0; place < TRIAL_AHEAD; place++) {
++            char *value = thread->ahead[place];
++            thread->ahead[place] = NULL;
++            if (value) mark_trial_value(thread, value);
++        }
++        if (thread->last == 0 && !find_trial_work(thread)) return;
++    }
++}
++
++static void *run_trial_thread(void *argument) {
++    atomic_fetch_add(&trial.ready, 1);
++    while (!atomic_load(&trial.is_open)) __builtin_ia32_pause();
++    run_trial_marks(argument);
++    return NULL;
++}
++
++// Marks the values one time with some threads, and gives the time in ns. `live` gets the live bytes of each page.
++static int64_t mark_with_threads(char **table, int64_t count, bool has_prefetch, int64_t *live) {
++    memset((void *)trial.marks, 0, memory.page_count * (PAGE_SIZE / 64));
++    trial.count = count;
++    trial.has_prefetch = has_prefetch;
++    trial.ready = trial.idle = 0;
++    trial.is_open = false;
++    for (int64_t number = 0; number < count; number++) {
++        TrialThread *thread = &trial.threads[number];
++        thread->first = thread->last = thread->values = thread->steals = thread->shared_count = thread->ahead_place = 0;
++        thread->number = number;
++        thread->table = table;
++        memset(thread->live, 0, memory.page_count * sizeof *thread->live);
++        memset(thread->ahead, 0, sizeof thread->ahead);
++        if (number > 0 && pthread_create(&thread->thread, NULL, run_trial_thread, thread) != 0) fail("the trial of the marks has no thread");
++    }
++    while (atomic_load(&trial.ready) < count - 1) __builtin_ia32_pause();
++    int64_t start = read_steady_time();
++    atomic_store(&trial.is_open, true);
++    for (int64_t index = 0; index < memory.root_count; index++) mark_trial_value(&trial.threads[0], memory.held[index]);
++    for (int64_t index = 0; index < fixed_count; index++)
++        if (is_value_in_pages(fixed_values[index].value)) mark_trial_value(&trial.threads[0], fixed_values[index].value);
++    run_trial_marks(&trial.threads[0]);
++    int64_t time = read_steady_time() - start;
++    for (int64_t number = 1; number < count; number++) pthread_join(trial.threads[number].thread, NULL);
++    memset(live, 0, memory.page_count * sizeof *live);
++    for (int64_t number = 0; number < count; number++)
++        for (int64_t page = 0; page < memory.page_count; page++) live[page] += trial.threads[number].live[page];
++    return time;
++}
++
++// Marks the values one time as the search of today does, and leaves the state of the search as it was.
++static int64_t mark_as_today(char **table) {
++    for (int64_t page = 0; page < memory.page_count; page++) {
++        if (memory.pages[page].state != PAGE_UNUSED) memset(&memory.marks[page * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
++        memory.pages[page].live = 0;
++    }
++    memory.live_values = memory.work_count = 0;
++    int64_t start = read_steady_time();
++    for (int64_t index = 0; index < memory.root_count; index++) add_work(memory.held[index]);
++    add_fixed_values(table);
++    follow_values(table, INT64_MAX);
++    return read_steady_time() - start;
++}
++
++static void try_marks(char **table) {
++    int64_t size = 0, *live = calloc(memory.page_count + 1, sizeof *live);
++    for (int64_t page = 0; page < memory.page_count; page++) size += memory.pages[page].live;
++    if (size < steps.trial_size) return free(live);
++    steps.trial_size = 0;
++    FILE *file = fopen(steps.path, "a");
++    if (!file || !live) fail("the trial of the marks has no file");
++    trial.marks = map_memory(memory.size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    for (int64_t number = 0; number < TRIAL_THREADS; number++) {
++        TrialThread *thread = &trial.threads[number];
++        pthread_mutex_init(&thread->lock, NULL);
++        thread->work = map_memory(memory.size + 2 * TRIAL_CHUNK * sizeof(TrialWork), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++        thread->live = calloc(memory.page_count + 1, sizeof *thread->live);
++    }
++    // The signals of the process stay with its own thread.
++    sigset_t all, before;
++    sigfillset(&all);
++    pthread_sigmask(SIG_SETMASK, &all, &before);
++    for (int64_t round = 0; round <= TRIAL_ROUNDS; round++) {           // the round 0 only takes the memory from the system
++        int64_t time = mark_as_today(table);
++        fprintf(file, "trial form=today threads=1 round=%" PRId64 " time_ns=%" PRId64 " values=%" PRId64 " bytes=%" PRId64 "\n", round, time, memory.live_values, size);
++        for (int has_prefetch = 0; has_prefetch < 2; has_prefetch++)
++            for (int64_t count = 1; count <= TRIAL_THREADS; count *= 2) {
++                time = mark_with_threads(table, count, has_prefetch, live);
++                int64_t values = 0, most = 0, steals = 0;
++                bool is_equal = true;
++                for (int64_t number = 0; number < count; number++) {
++                    values += trial.threads[number].values;
++                    steals += trial.threads[number].steals;
++                    if (trial.threads[number].values > most) most = trial.threads[number].values;
++                }
++                for (int64_t page = 0; page < memory.page_count; page++)
++                    is_equal &= live[page] == memory.pages[page].live && (memory.pages[page].state == PAGE_UNUSED ||
++                        memcmp((void *)&trial.marks[page * (PAGE_SIZE / 512)], &memory.marks[page * (PAGE_SIZE / 512)], PAGE_SIZE / 64) == 0);
++                fprintf(file, "trial form=%s threads=%" PRId64 " round=%" PRId64 " time_ns=%" PRId64 " values=%" PRId64 " most=%" PRId64 " steals=%" PRId64 " equal=%d\n",
++                        has_prefetch ? "prefetch" : "plain", count, round, time, values, most, steals, is_equal && values == memory.live_values);
++            }
++        fflush(file);
++    }
++    pthread_sigmask(SIG_SETMASK, &before, NULL);
++    fclose(file);
++    for (int64_t number = 0; number < TRIAL_THREADS; number++) {
++        munmap(trial.threads[number].work, memory.size + 2 * TRIAL_CHUNK * sizeof(TrialWork));
++        free(trial.threads[number].live);
++    }
++    munmap((void *)trial.marks, memory.size / 64 + 8);
++    free(live);
++}
++
+ // Marks each value that the run can reach, empties the weak references to the others, frees each page without a marked value, moves the values of
+ // the nearly empty pages, and frees these pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
+ // When more than `most_live` bytes live, it changes no value and no page, the next search starts when the run took the largest size, and the result
+@@ -4963,6 +5350,9 @@ static void clear_marks(void) {
+ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_live) {
+     __builtin_unwind_init();
+     memory.limit = 0;
++    read_step_settings();
++    memset(steps.times, 0, sizeof steps.times);
++    steps.start = steps.path ? read_steady_time() : 0;
+     close_room(get_machine(table));
+     find_held_values(table);
+     clear_marks();
+@@ -4971,11 +5361,28 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
+         memory.pages[page].has_weak_reference = false;
+     }
+     memory.live_values = memory.work_count = 0;
+-    for (int64_t index = 0; index < memory.root_count; index++) add_work(memory.held[index]);
++    end_step(SEARCH_ROOTS);
+     find_shared_pages();
++    end_step(SEARCH_SHARED);
++    steps.old_count = steps.later_count = 0;
++    if (steps.is_by_age) steps.later = steps.later_room;
++    for (int64_t index = 0; index < memory.root_count; index++) add_work(memory.held[index]);
+     add_fixed_values(table);
+     follow_values(table, most_live);
++    if (steps.is_by_age) {
++        steps.later = NULL;
++        steps.old_count = memory.live_values;
++        for (int64_t index = 0; index < steps.later_count; index++) memory.work[memory.work_count++] = steps.later_room[index];
++        end_step(SEARCH_OLD_MARKS);
++        follow_values(table, most_live);
++    }
++    end_step(SEARCH_MARKS);
++    int64_t old_size = 0, new_size = 0, page_count = memory.page_count;
++    for (int64_t page = 0; steps.path && page < memory.page_count; page++) *(memory.pages[page].is_new ? &new_size : &old_size) += memory.pages[page].live;
++    if (steps.trial_size > 0 && memory.work_count == 0 && !steps.is_by_age) try_marks(table);
++    if (steps.path) steps.start = read_steady_time();
+     if (memory.work_count > 0) {
++        if (steps.path) write_steps(false, memory.taken, page_count, old_size, new_size);
+         for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = false;
+         memory.limit = compute_search_size(LARGEST_SEARCH_SIZE / SEARCH_FACTOR);
+         return false;
+@@ -4984,8 +5391,12 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
+     free_lost_tasks(table);
+     empty_references(table);
+     free_pages();
+-    if (empty_pages(table)) {
++    end_step(SEARCH_FREE);
++    bool has_moved = empty_pages(table);
++    end_step(SEARCH_MOVES);
++    if (has_moved) {
+         correct_pointers(table);
++        end_step(SEARCH_CORRECTIONS);
+         for (int64_t page = 0; page < memory.page_count; page++)
+             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
+     }
+@@ -4995,6 +5406,13 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
+     memory.since = memory.kept_limit = 0;
+     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
+     else memory.limit = size;
++    clear_arena_after_search();
++    if (steps.path) {
++        end_step(SEARCH_END);
++        write_steps(true, memory.taken, page_count, old_size, new_size);
++        clear_touched();
++        steps.old_size = get_used_memory();
++    }
+     return true;
+ }
+ 
+@@ -5009,12 +5427,13 @@ static __attribute__((noinline)) void clear_stack(void) {
+ // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
+ // keep a dead value alive.
+ static __attribute__((noinline)) void search_memory(char **table, int64_t most_live) {
+-    int64_t start = memory.report_path ? read_steady_time() : 0;
++    int64_t start = read_steady_time();
+     clear_stack();
+     bool is_done = search_pages(table, most_live);
+-    if (memory.report_path) {
++    {
+         int64_t time = read_steady_time() - start;
+         memory.search_count += is_done;
++        memory.search_time += time;
+         if (time > memory.longest_search) memory.longest_search = time;
+     }
+ }
+@@ -5091,6 +5510,7 @@ static int64_t find_free_pages(int64_t count) {
+ 
+ // Gives the first of `count` free pages in a row, cleared, for values from now on. A search can start first.
+ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
++    search_between_blocks(table);
+     if (!memory.values_between_searches && memory.since >= memory.limit && !delay_search()) search_memory(table, get_most_live());
+     int64_t first = find_free_pages(count);
+     bool has_memory = first < 0 || has_system_memory(first, count);
+@@ -5114,6 +5534,7 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
+     }
+     if (first + count > memory.page_count) memory.page_count = first + count;
+     if (memory.page_count > memory.dirty_count) memory.dirty_count = memory.page_count;
++    keep_arena_addresses();
+     if (!memory.values_between_searches) memory.since += count * PAGE_SIZE;
+     return first;
+ }
+@@ -5150,6 +5571,627 @@ static int64_t count_memory(char **table) {
+     return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) : 0) - uncounted;
+ }
+ 
++// ------------------------------------------------------------------------------------------------------------------------ the probe of the open arenas
++//
++// A block is one call of the function that computes the answer of a question, and its values are those that the run makes in it. No search runs, so new values
++// lie at later pages, or later in the page that was the room at the start of the block. The code calls `note_site` after each write into a value. A write that puts
++// a value of a block into a value from before this block stays in a list. At the end of a block, the values of the block that these writes and the result reach
++// stay, and all other ones become free: their pages go back to the system, and with `GIULIA_ARENA_CHECK` the rest gets a pattern.
++
++enum { ARENA_DEPTH = 1000, ARENA_KINDS = 128, ARENA_SIZES = 9, ARENA_SITES = 1 << 14, ARENA_ZONES = 64 };
++typedef struct { int64_t kind, room_page, first_page, taken, freed, first_note; const char *next; int64_t waiting; bool has_joined; } ArenaBlock;     // `waiting`: free bytes of joined blocks in it
++typedef struct { char *owner; int64_t index, type, site; bool is_new; } ArenaNote;
++typedef struct { int64_t slot, node, type, outside, writes, in_block, broken, notes, bytes, moved_bytes, joins, copies; bool is_beside; } ArenaSite;
++typedef struct { int64_t count, made, kept_by_writes, kept_by_result, counts[ARENA_SIZES], sizes[ARENA_SIZES], joined, joined_size; } ArenaKind;     // `joined_size`: the free bytes of the joined blocks
++static struct {
++    ArenaBlock blocks[ARENA_DEPTH];
++    ArenaSite sites[ARENA_SITES];
++    ArenaKind kinds[ARENA_KINDS];
++    ArenaNote *notes;
++    char **kept;                        // the values of the block at its end that stay
++    uint8_t *is_released;               // for each page: a part of it went back to the system, so nobody can go through its values
++    uint8_t *levels;                    // for each 8 bytes of the region: 1 more than the level of a value that a write put into an older one, or 0
++    uint64_t *kept_parts;               // one bit for each 4 KB of the region: a value that stays lies there
++    int64_t zones[ARENA_DEPTH], zone_depth, zone_start, inside_all, zone_bytes[ARENA_ZONES];
++    int64_t live, search_size;          // the bytes that lived after the last search, and the bytes until the next one; 0 when no search comes
++    int64_t run_start;                  // the bytes that the runs before this one took and did not free
++    int64_t depth, deepest, note_count, note_room, kept_count, kept_room, freed, inside, most, most_with_dead;
++    bool is_started, is_checked, is_off;
++    int64_t given_up, given_up_count, given_up_size;     // the open blocks that a search gave up, their count since the start, and the bytes of them that were not free
++    int64_t freed_later, lost;          // the free bytes of joined blocks that a block around them frees, and those that no block frees
++    bool is_zone_block[ARENA_ZONES];    // the zones that the setting `GIULIA_ARENA_ZONES` names: each call of the function is a block
++    bool open_zones[4 * ARENA_DEPTH];   // for each open zone: it is a block
++    int64_t open_zone_count;
++} arena;
++
++static int64_t get_arena_taken(const Machine *run) { return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) : 0); }
++
++// Whether a value was made after the start of a block.
++static bool is_made_in(const ArenaBlock *block, const char *value) {
++    if (!is_value_in_pages(value)) return false;
++    int64_t page = find_page(value - HEADER_SIZE);
++    return page == block->room_page ? value - HEADER_SIZE >= block->next : page >= block->first_page;
++}
++
++// The number of the open blocks that a value lies in. A value that a write put into an older one lies where the older one lies from then on.
++static int64_t find_arena_level(const char *value) {
++    if (!is_value_in_pages(value)) return 0;
++    int64_t level = arena.depth, moved = arena.levels[(value - HEADER_SIZE - memory.region) / 8];
++    if (moved > 0 && moved - 1 < level) level = moved - 1;
++    while (level > 0 && !is_made_in(&arena.blocks[level - 1], value)) level--;
++    return level;
++}
++
++static void note_arena_memory(const Machine *run) {
++    int64_t taken = get_arena_taken(run);
++    if (taken - arena.freed - arena.run_start > arena.most) arena.most = taken - arena.freed - arena.run_start;
++}
++
++// The name of a slot, which `open-arenas-report.py` reads when it has no list of the slots.
++static void write_arena_slot(FILE *file, int64_t slot) {
++    const Text *name = machine.names && slot >= 0 && slot <= machine.name_count ? machine.names[slot] : NULL;
++    if (name) fprintf(file, "S %" PRId64 "\t%.*s\n", slot, (int)name->count, name->bytes);
++}
++
++static void write_arena_report(void) {
++    char path[1000];
++    snprintf(path, sizeof path, "%s%s%d", getenv("GIULIA_ARENA_REPORT"), getenv("GIULIA_ARENA_PROCESSES") ? "." : "", getenv("GIULIA_ARENA_PROCESSES") ? getpid() : 0);
++    if (!getenv("GIULIA_ARENA_PROCESSES")) path[strlen(path) - 1] = 0;
++    FILE *file = fopen(path, "w");
++    if (!file) fail("the report of the arenas has no file");
++    note_arena_memory(&machine);
++    fprintf(file, "Z %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", get_arena_taken(&machine), arena.freed, arena.inside, arena.most,
++            arena.deepest, memory.search_count, memory.search_time, arena.freed_later, arena.lost, arena.given_up_count, arena.given_up_size);
++    for (int64_t kind = 0; kind < ARENA_KINDS; kind++) {
++        const ArenaKind *entry = &arena.kinds[kind];
++        if (entry->count == 0) continue;
++        fprintf(file, "K %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64, kind, entry->count, entry->made, entry->kept_by_writes, entry->kept_by_result);
++        for (int size = 0; size < ARENA_SIZES; size++) fprintf(file, " %" PRId64 ":%" PRId64, entry->counts[size], entry->sizes[size]);
++        fprintf(file, " %" PRId64 ":%" PRId64, entry->joined, entry->joined_size);
++        fputc('\n', file);
++    }
++    for (int64_t index = 0; index < ARENA_SITES; index++) {
++        const ArenaSite *site = &arena.sites[index];
++        if (site->type == 0) continue;
++        fprintf(file, "W %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", site->slot, site->node, site->type,
++                site->outside, site->writes, site->in_block, site->broken, site->notes, site->bytes, site->moved_bytes, site->joins, site->copies);
++        write_arena_slot(file, site->slot);
++        write_arena_slot(file, site->type);
++    }
++    for (int64_t zone = 1; zone < ARENA_ZONES; zone++)
++        if (arena.zone_bytes[zone]) fprintf(file, "O %" PRId64 " %" PRId64 "\n", zone, arena.zone_bytes[zone]);
++    fclose(file);
++}
++
++// A process of the server ends with `_exit`, which finds this function and not that of the C library.
++void _exit(int code) {
++    if (arena.is_started && !arena.is_off && arena.inside > 0) write_arena_report();
++    report_write_counts();
++    if (memory.report_path) {
++        // What the process costs without the arenas: its taken bytes, its searches, their time, its time and its largest memory.
++        struct timespec time;
++        struct rusage usage;
++        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &time);
++        getrusage(RUSAGE_SELF, &usage);
++        FILE *file = fopen(memory.report_path, "a");
++        if (file) fprintf(file, "process %d taken_MB %.1f searches %" PRId64 " their_ms %.1f longest_ms %.1f processor_ms %.1f largest_MB %.1f\n", getpid(), get_arena_taken(&machine) / 1e6,
++                          memory.search_count, memory.search_time / 1e6, memory.longest_search / 1e6, time.tv_sec * 1e3 + time.tv_nsec / 1e6, usage.ru_maxrss * 1024 / 1e6);
++        if (file) fclose(file);
++    }
++    syscall(SYS_exit_group, code);
++    __builtin_unreachable();
++}
++
++// No search starts by itself in the machine. With `GIULIA_ARENA_SEARCH`, one starts between two blocks. The value of the setting is a percentage: 100 is as many
++// new bytes that are not free as today, and with 15 a search comes after 15 % of them.
++static void set_arena_limit(int64_t live) {
++    const char *part = getenv("GIULIA_ARENA_SEARCH");
++    memory.limit = INT64_MAX;
++    arena.live = live;
++    arena.search_size = part ? compute_search_size(live) / 100 * atoi(part) : 0;
++    // As a search that waits (`delay_searches`).
++    if (part && getenv("GIULIA_ARENA_LATE") && arena.search_size < LARGEST_DELAY) arena.search_size = LARGEST_DELAY;
++}
++
++// The probe takes no address two times between two searches.
++static void keep_arena_addresses(void) {
++    if (arena.search_size > 0) memory.free_page = memory.page_count;
++}
++
++// A search that is due in open blocks gives them up: their values lie in the common memory from now on, and their ends free nothing. The model would keep them open, so the probe
++// counts too few free bytes, and never too many.
++static void give_up_blocks(const Machine *run) {
++    int64_t taken = get_arena_taken(run);
++    arena.inside += taken - arena.blocks[0].taken;
++    arena.inside_all = arena.inside;
++    arena.given_up_size += taken - arena.blocks[0].taken - (arena.freed - arena.blocks[0].freed);
++    for (int64_t index = 0; index < arena.depth; index++) arena.lost += arena.blocks[index].waiting;
++    arena.given_up += arena.depth;
++    arena.given_up_count += arena.depth;
++    arena.depth = arena.note_count = 0;
++}
++
++static void search_between_blocks(char **table) {
++    if (arena.search_size == 0) return;
++    const Machine *run = get_machine(table);
++    if (memory.page_count >= memory.page_room / 4 * 3) fail("the region of the probe is full");
++    if (get_arena_taken(run) - arena.freed - arena.run_start - arena.live < arena.search_size) return;
++    note_arena_memory(run);
++    if (arena.depth > 0) give_up_blocks(run);
++    search_memory(table, INT64_MAX);
++    give_back_pages(0);
++}
++
++static void start_arena(void) {
++    arena.is_started = true;
++    if (!getenv("GIULIA_ARENA_REPORT")) {
++        arena.is_off = true;
++        return;
++    }
++    arena.is_checked = getenv("GIULIA_ARENA_CHECK") != NULL;
++    for (const char *zones = getenv("GIULIA_ARENA_ZONES"); zones && *zones; zones += strcspn(zones, ","), zones += *zones == ',')
++        if (atoi(zones) > 0 && atoi(zones) < ARENA_ZONES) arena.is_zone_block[atoi(zones)] = true;
++    arena.is_released = map_memory(memory.page_room + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    arena.levels = map_memory(memory.size / 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    arena.kept_parts = map_memory(memory.size / SYSTEM_PAGE / 8 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    set_arena_limit(0);
++}
++
++// The next run uses the region again, so what the probe knows about its addresses goes away.
++static void clear_arena(void) {
++    if (!arena.is_started || arena.is_off) return;
++    madvise(arena.is_released, memory.page_room + 1, MADV_DONTNEED);
++    madvise(arena.levels, memory.size / 8, MADV_DONTNEED);
++    madvise(arena.kept_parts, memory.size / SYSTEM_PAGE / 8 + 8, MADV_DONTNEED);
++    arena.depth = arena.zone_depth = arena.open_zone_count = arena.note_count = arena.kept_count = arena.given_up = 0;
++    arena.run_start = memory.taken - arena.freed;
++    arena.zone_start = memory.taken - arena.inside_all;
++    set_arena_limit(0);
++}
++
++// A program can ask for a search between two blocks. It moves values, so what the probe knows about the addresses goes away, and new values lie after all old ones.
++static void clear_arena_after_search(void) {
++    if (!arena.is_started || arena.is_off) return;
++    if (arena.depth > 0) fail("a search in a block of the probe");
++    int64_t zone_depth = arena.zone_depth, open_zone_count = arena.open_zone_count, zone_start = arena.zone_start, given_up = arena.given_up;
++    clear_arena();
++    arena.given_up = given_up;
++    arena.zone_depth = zone_depth;
++    arena.open_zone_count = open_zone_count;
++    arena.zone_start = zone_start;
++    arena.run_start -= get_used_memory();
++    set_arena_limit(get_used_memory());
++    memory.free_page = memory.page_count;
++}
++
++// Whether the function of a slot uses `make_beside` for the values that it puts into an older one: the setting `GIULIA_ARENA_BESIDE` has the numbers of the slots.
++static bool is_beside_slot(int64_t slot) {
++    for (const char *slots = getenv("GIULIA_ARENA_BESIDE"); slots && *slots; slots += strcspn(slots, ","), slots += *slots == ',')
++        if (strtoll(slots, NULL, 10) == slot) return true;
++    return false;
++}
++
++// The setting `GIULIA_WRITE_COUNTS` names a file, and each process that writes into a value adds a line: its writes, and those that can put a reference into the value. A check at each
++// write of a reference would run that often. Nothing else of the probe works then.
++static struct { bool is_read; const char *path; int64_t writes, references; int events; } write_counts;
++
++// A copy of a process counts its own writes and instructions.
++static void restart_write_counts(void) {
++    if (write_counts.path) close(write_counts.events);
++    memset(&write_counts, 0, sizeof write_counts);
++}
++
++static int open_instruction_count(void) {
++    struct perf_event_attr event = {.type = PERF_TYPE_HARDWARE, .size = sizeof event, .config = PERF_COUNT_HW_INSTRUCTIONS, .exclude_kernel = 1, .exclude_hv = 1, .inherit = 1};
++    return (int)syscall(SYS_perf_event_open, &event, 0, -1, -1, PERF_FLAG_FD_CLOEXEC);
++}
++
++static bool count_write(char **table, int64_t index, int64_t type) {
++    if (!write_counts.is_read) {
++        write_counts.is_read = true;
++        write_counts.path = getenv("GIULIA_WRITE_NO_COUNT") ? NULL : getenv("GIULIA_WRITE_COUNTS");
++        if (write_counts.path) {
++            pthread_atfork(NULL, NULL, restart_write_counts);
++            write_counts.events = open_instruction_count();
++        }
++    }
++    if (!write_counts.path) return false;
++    int64_t first, last;
++    write_counts.writes++;
++    write_counts.references += find_written_bytes((const TypeDescription *)table[type], index, &first, &last);
++    return true;
++}
++
++// The probe of the writes in an instance: after each request, a line with the counts of the process until then and its instructions. With `GIULIA_WRITE_NO_COUNT`, the
++// writes are not counted, so the instructions have only the call of the hook.
++void report_request_counts(void) {
++    static int events = -1;
++    const char *path = getenv("GIULIA_WRITE_COUNTS");
++    if (!path) return;
++    if (events < 0) {
++        events = open_instruction_count();
++        return;
++    }
++    int64_t instructions = -1;
++    if (read(events, &instructions, sizeof instructions) < 0) instructions = -1;
++    FILE *file = fopen(path, "a");
++    if (file) fprintf(file, "request process %d writes %" PRId64 " references %" PRId64 " instructions %" PRId64 "\n", getpid(), write_counts.writes, write_counts.references, instructions);
++    if (file) fclose(file);
++}
++
++static __attribute__((destructor)) void report_write_counts(void) {
++    if (!write_counts.path || write_counts.writes == 0) return;
++    int64_t instructions = -1;
++    if (read(write_counts.events, &instructions, sizeof instructions) < 0) instructions = -1;
++    FILE *file = fopen(write_counts.path, "a");
++    if (file) fprintf(file, "process %d writes %" PRId64 " references %" PRId64 " instructions %" PRId64 "\n", getpid(), write_counts.writes, write_counts.references, instructions);
++    if (file) fclose(file);
++    write_counts.writes = 0;
++}
++
++static ArenaSite *find_arena_site(int64_t slot, int64_t node, int64_t type) {
++    uint64_t place = ((uint64_t)slot * 1000003 + (uint64_t)node * 7919 + (uint64_t)type) % ARENA_SITES;
++    for (int64_t tries = 0; tries < ARENA_SITES; tries++, place = (place + 1) % ARENA_SITES) {
++        ArenaSite *site = &arena.sites[place];
++        if (site->type == 0) *site = (ArenaSite){.slot = slot, .node = node, .type = type, .is_beside = is_beside_slot(slot)};
++        if (site->slot == slot && site->node == node && site->type == type) return site;
++        if (site->type == 0) fail("a type of the probe has the number 0");
++    }
++    fail("the probe has no room for the places of the writes");
++}
++
++static void add_arena_note(char *owner, int64_t index, int64_t type, ArenaSite *site) {
++    int64_t first = arena.blocks[arena.depth - 1].first_note;
++    // A loop often writes the same place again.
++    for (int64_t place = arena.note_count - 1; place >= first && place >= arena.note_count - 16; place--)
++        if (arena.notes[place].owner == owner && arena.notes[place].index == index) return;
++    if (arena.note_count == arena.note_room) {
++        arena.note_room = arena.note_room ? 2 * arena.note_room : 1024;
++        arena.notes = realloc(arena.notes, arena.note_room * sizeof *arena.notes);
++    }
++    arena.notes[arena.note_count++] = (ArenaNote){owner, index, type, site - arena.sites, true};
++    site->notes++;
++}
++
++static bool take_kept(char *value, const ArenaBlock *block, int64_t level) {
++    (void)level;
++    return is_made_in(block, value) && mark_value(value);
++}
++
++static bool take_moved(char *value, const ArenaBlock *block, int64_t level) {
++    (void)block;
++    if (find_arena_level(value) <= level) return false;
++    arena.levels[(value - HEADER_SIZE - memory.region) / 8] = (uint8_t)(level + 1);
++    return true;
++}
++
++// Whether the model copies a value into the memory of an older one: a text, or a value that can not change, with at most 64 bytes of structs, whose references lead only out of the
++// arenas above `level` or to such values.
++static bool is_copied_value(char **table, const char *value, int64_t level, int64_t *size) {
++    if (!is_value_in_pages(value) || find_arena_level(value) <= level) return true;
++    int32_t type = get_type(value);
++    if (type <= 0 || (*get_flags((char *)value) & C_ADDRESS_BIT)) return false;
++    const TypeDescription *description = find_description(table, type, value);
++    if (description->kind == DESCRIPTION_TEXT) return true;
++    if (description->kind == DESCRIPTION_TUPLE) {
++        *size += get_tuple_size(table, value);
++        TuplePart part = {.tuple = (const Tuple *)value};
++        for (char **place; *size <= 64 && (place = find_next_pointer(table, &part));)
++            if (!is_copied_value(table, *place, level, size)) return false;
++        return *size <= 64;
++    }
++    if (description->kind != DESCRIPTION_STRUCT || find_julia_part(description)->kind == VALUE_MUTABLE_STRUCT) return false;
++    *size += description->size;
++    for (int64_t index = 0; *size <= 64 && index < description->place_count; index++)
++        if (!is_copied_value(table, *(char *const *)(value + description->places[index]), level, size)) return false;
++    return *size <= 64;
++}
++
++static void add_arena_work(char *value) {
++    if (arena.kept_count == arena.kept_room) arena.kept = realloc(arena.kept, (arena.kept_room = arena.kept_room ? 2 * arena.kept_room : 1024) * sizeof *arena.kept);
++    arena.kept[arena.kept_count++] = value;
++}
++
++// Takes a value and all values that it holds, as long as `take` says yes, adds them to `kept`, and gives their bytes.
++static int64_t follow_in_arena(char **table, char *value, bool (*take)(char *, const ArenaBlock *, int64_t), const ArenaBlock *block, int64_t level) {
++    if (!value || !take(value, block, level)) return 0;
++    int64_t next = arena.kept_count, size = 0;
++    add_arena_work(value);
++    for (; next < arena.kept_count; next++) {
++        value = arena.kept[next];
++        size += get_value_size(table, value);
++        int32_t type = get_type(value);
++        const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
++        if (type > 0 && description->kind == DESCRIPTION_ARRAY) {
++            char *elements = find_block((const Array *)value, description);
++            if (elements && take(elements, block, level)) add_arena_work(elements);
++        } else if (type > 0 && description->kind == DESCRIPTION_TUPLE) {
++            TuplePart part = {.tuple = (const Tuple *)value};
++            for (char **place; (place = find_next_pointer(table, &part));)
++                if (is_value_in_pages(*place) && take(*place, block, level)) add_arena_work(*place);
++        } else if (type < 0 || has_fields(description)) {
++            const char *data = type < 0 ? value + 8 : value;
++            int64_t count = type < 0 ? *(const int64_t *)value : 1;
++            for (int64_t element = 0; element < count; element++)
++                for (int64_t index = 0; index < description->place_count; index++) {
++                    char *pointer = *(char *const *)(data + element * description->size + description->places[index]);
++                    if (is_value_in_pages(pointer) && take(pointer, block, level)) add_arena_work(pointer);
++                }
++        }
++    }
++    return size;
++}
++
++// Keeps a value of a block, and gives the bytes of it and of all values of the block that it holds.
++static int64_t keep_in_arena(char **table, const ArenaBlock *block, char *value) { return follow_in_arena(table, value, take_kept, block, 0); }
++
++// After a write into the field or the element `index` of a value, or into all of its elements when `index` is not above 0.
++static void note_site(char **table, char *owner, int64_t index, int64_t type, int64_t slot, int64_t node) {
++    if (!has_pages(get_machine(table)) || count_write(table, index, type)) return;
++    if (!arena.is_started) start_arena();
++    if (arena.is_off) {
++        read_step_settings();
++        if (steps.path) note_old_write(table, owner, index, type);
++        return;
++    }
++    const TypeDescription *description = (const TypeDescription *)table[type];
++    ArenaSite *site = find_arena_site(slot, node, type);
++    // The bytes of the written field or element, and whether they can hold a reference. A write of a number into an object that has other fields with references can not.
++    int64_t first = 0, last = description->size;
++    if (index > 0 && description->kind != DESCRIPTION_ARRAY) {
++        const JuliaPart *part = find_julia_part(description);
++        if (index <= part->count) first = part->fields[2 * (index - 1)];
++        if (index < part->count) last = part->fields[2 * index];
++    }
++    bool can_hold = false;
++    for (int64_t place = 0; index > 0 && place < description->place_count; place++) can_hold |= description->places[place] >= first && description->places[place] < last;
++    if (arena.depth == 0) {
++        site->outside += can_hold;
++        return;
++    }
++    site->writes += can_hold;
++    int64_t level = find_arena_level(owner);
++    if (level == arena.depth) {
++        site->in_block += can_hold;
++        return;
++    }
++    if (description->kind == DESCRIPTION_ARRAY) {
++        const Array *array = (const Array *)owner;
++        const char *block = find_block(array, description);
++        if (block && find_arena_level(block) > level) {
++            add_arena_note(owner, 0, type, site);
++            arena.levels[(block - HEADER_SIZE - memory.region) / 8] = (uint8_t)(level + 1);
++        }
++    }
++    if (!can_hold) return;
++    const char *data = description->kind == DESCRIPTION_ARRAY ? ((const Array *)owner)->elements + (index - 1) * description->size : owner;
++    bool is_broken = false;
++    for (int64_t place = 0; place < description->place_count; place++) {
++        if (description->places[place] < first || description->places[place] >= last) continue;
++        char *value = *(char *const *)(data + description->places[place]);
++        int64_t value_level = find_arena_level(value), copied = 0;
++        if (value_level > level && !site->is_beside) {
++            if (is_copied_value(table, value, level, &copied)) {
++                site->copies++;
++            } else {
++                site->joins++;
++                for (int64_t open = level; open < value_level; open++) arena.blocks[open].has_joined = true;
++            }
++        }
++        arena.kept_count = 0;
++        int64_t moved = follow_in_arena(table, value, take_moved, NULL, level);
++        site->moved_bytes += moved;
++        if (moved > 0) is_broken = true;
++    }
++    if (is_broken) {
++        site->broken++;
++        add_arena_note(owner, index, type, site);
++    }
++}
++
++// An array got a new block of elements.
++static void note_grown_array(char **table, Array *array) {
++    if (arena.depth > 0 || (arena.is_off && steps.path)) note_site(table, (char *)array, 0, get_type(array), 0, -1);
++}
++
++// Whether the block of an array was made before the open block, so it can not grow at its place.
++static bool is_older_than_block(const Array *array) { return arena.depth > 0 && !is_made_in(&arena.blocks[arena.depth - 1], array->elements - 8); }
++
++static void note_open_write(char **table, char *object, int64_t index, int64_t type) { note_site(table, object, index, type, 0, 0); }
++
++// Keeps what a noted place holds now.
++static int64_t keep_noted_place(char **table, const ArenaBlock *block, const ArenaNote *note) {
++    const TypeDescription *description = (const TypeDescription *)table[note->type];
++    int64_t size = 0, first = 0, last = 1;
++    const char *data = note->owner;
++    if (description->kind == DESCRIPTION_ARRAY) {
++        const Array *array = (const Array *)note->owner;
++        char *elements = find_block(array, description);
++        // A new block, or a block that dropped elements, is read as a whole, because its elements lie at other places.
++        bool is_whole = !elements || is_made_in(block, elements) || get_dropped(array) > 0 || note->index <= 0;
++        if (elements) size += keep_in_arena(table, block, elements);
++        data = array->elements;
++        first = is_whole ? 0 : note->index - 1;
++        last = is_whole || note->index > array->count ? array->count : note->index;
++    }
++    for (int64_t element = first; element < last; element++)
++        for (int64_t place = 0; place < description->place_count; place++)
++            size += keep_in_arena(table, block, *(char *const *)(data + element * description->size + description->places[place]));
++    return size;
++}
++
++// Fills the values of a page that do not stay. The first 8 bytes of each one stay, because the size of a value can need them.
++static void fill_arena_page(char **table, int64_t page, const char *start) {
++    const char *end = page == memory.room_page ? get_machine(table)->next : get_page_start(page) + memory.pages[page].used;
++    for (char *place = (char *)start; place < end;) {
++        char *value = place + HEADER_SIZE;
++        int64_t size = get_value_size(table, value);
++        int32_t type = get_type(value);
++        bool is_tuple = type > 0 && find_description(table, type, value)->kind == DESCRIPTION_TUPLE;
++        if (!is_tuple && size > HEADER_SIZE + 8 && !has_bit(memory.marks, get_mark_bit(value))) memset(value + 8, FREE_PATTERN, size - HEADER_SIZE - 8);
++        place += size;
++    }
++}
++
++// Gives the parts of 4 KB from `first` to `last` back to the system that hold no value that stays.
++static void release_arena_parts(char *first, char *last) {
++    int64_t part = (first - memory.region + SYSTEM_PAGE - 1) / SYSTEM_PAGE, end = (last - memory.region) / SYSTEM_PAGE;
++    while (part < end) {
++        int64_t start = part;
++        while (part < end && !has_bit(arena.kept_parts, part)) part++;
++        if (part > start) madvise(memory.region + start * SYSTEM_PAGE, (part - start) * SYSTEM_PAGE, MADV_DONTNEED);
++        part++;
++    }
++}
++
++static void mark_kept_parts(char **table, bool is_kept) {
++    for (int64_t index = 0; index < arena.kept_count; index++) {
++        const char *start = arena.kept[index] - HEADER_SIZE;
++        int64_t last = (start + get_value_size(table, arena.kept[index]) - 1 - memory.region) / SYSTEM_PAGE;
++        for (int64_t part = (start - memory.region) / SYSTEM_PAGE; part <= last; part++) {
++            uint64_t bit = (uint64_t)1 << (part % 64);
++            if (is_kept) arena.kept_parts[part / 64] |= bit; else arena.kept_parts[part / 64] &= ~bit;
++        }
++    }
++}
++
++static void free_arena_pages(char **table, const ArenaBlock *block) {
++    if (arena.search_size > 0) {
++        // A search goes through the values of a page, so the dead ones keep their headers. A page without a value that stays goes back.
++        if (block->room_page >= 0) fill_arena_page(table, block->room_page, block->next);
++        for (int64_t page = block->first_page; page < memory.page_count; page++) {
++            Page *entry = &memory.pages[page];
++            if (entry->state != PAGE_SMALL && entry->state != PAGE_LARGE_FIRST) continue;
++            int64_t count = entry->state == PAGE_LARGE_FIRST ? (entry->used + PAGE_SIZE - 1) / PAGE_SIZE : 1;
++            int64_t first = page * (PAGE_SIZE / 8), last = first + PAGE_SIZE / 8;
++            if (page != memory.room_page && find_mark(first, last) == last) {
++                madvise(get_page_start(page), count * PAGE_SIZE, MADV_DONTNEED);
++                for (int64_t part = page; part < page + count; part++) memory.pages[part] = (Page){.state = PAGE_UNUSED};
++            } else if (entry->state == PAGE_SMALL) {
++                fill_arena_page(table, page, get_page_start(page));
++            }
++            page += count - 1;
++        }
++        return;
++    }
++    mark_kept_parts(table, true);
++    if (block->room_page >= 0) {
++        if (arena.is_checked && !arena.is_released[block->room_page]) fill_arena_page(table, block->room_page, block->next);
++        if (block->room_page != memory.room_page) {
++            release_arena_parts((char *)block->next, get_page_start(block->room_page + 1));
++            arena.is_released[block->room_page] = true;
++        }
++    }
++    for (int64_t page = block->first_page; page < memory.page_count; page++) {
++        int64_t count = memory.pages[page].state == PAGE_LARGE_FIRST ? (memory.pages[page].used + PAGE_SIZE - 1) / PAGE_SIZE : 1;
++        if (page == memory.room_page) {
++            if (arena.is_checked) fill_arena_page(table, page, get_page_start(page));
++        } else if (arena.is_released[page] != 2) {
++            if (arena.is_checked && !arena.is_released[page] && memory.pages[page].state == PAGE_SMALL) fill_arena_page(table, page, get_page_start(page));
++            int64_t first = page * (PAGE_SIZE / 8), last = first + PAGE_SIZE / 8;
++            release_arena_parts(get_page_start(page), get_page_start(page + count));
++            arena.is_released[page] = find_mark(first, last) < last ? 1 : 2;        // 2: nothing of it is left
++        }
++        page += count - 1;
++    }
++    mark_kept_parts(table, false);
++}
++
++// A zone counts the bytes of a function outside of each block, without those of the zones in it.
++static void note_arena_zone(const Machine *run, int64_t zone) {
++    if (arena.depth > 0 || arena.given_up > 0) return;
++    int64_t taken = get_arena_taken(run) - arena.inside_all;
++    if (arena.zone_depth > 0) arena.zone_bytes[arena.zones[arena.zone_depth - 1]] += taken - arena.zone_start;
++    arena.zone_start = taken;
++    if (zone < 1000) arena.zones[arena.zone_depth++] = zone; else arena.zone_depth--;
++}
++
++// The start of a block with the kind of the question, or its end with 0 and the result.
++static void note_arena_block(char **table, int64_t kind, char *result) {
++    Machine *run = get_machine(table);
++    if (!has_pages(run)) return;
++    if (!arena.is_started) start_arena();
++    if (arena.is_off) return;
++    if (kind < 0) {
++        const bool is_start = kind > -1000;
++        if (is_start && arena.open_zone_count == 4 * ARENA_DEPTH) fail("the probe has no room for a zone");
++        const bool is_block = is_start ? arena.is_zone_block[-kind] : arena.open_zones[--arena.open_zone_count];
++        if (is_start) arena.open_zones[arena.open_zone_count++] = is_block;
++        if (!is_block) {
++            note_arena_zone(run, -kind);
++            return;
++        }
++    }
++    // A block whose result is no single value frees nothing.
++    if (kind == -1001) {
++        int64_t count = arena.blocks[--arena.depth].first_note;
++        for (int64_t index = count; index < arena.note_count; index++)
++            if (find_arena_level(arena.notes[index].owner) < arena.depth) arena.notes[count++] = arena.notes[index];
++        arena.note_count = count;
++        if (arena.depth == 0) {
++            arena.inside += get_arena_taken(run) - arena.blocks[0].taken;
++            arena.inside_all = arena.inside;
++        }
++        return;
++    }
++    if (kind < 0) kind = kind == -1000 ? 0 : ARENA_KINDS / 2 - kind;
++    if (kind == 0 && arena.depth == 0 && arena.given_up > 0) {
++        arena.given_up--;
++        return;
++    }
++    if (kind > 0) {
++        search_between_blocks(table);
++        if (arena.depth == 250 || kind >= ARENA_KINDS) fail("the probe has no room for a block");
++        arena.blocks[arena.depth++] = (ArenaBlock){.kind = kind, .room_page = run->next ? memory.room_page : -1, .first_page = memory.page_count,
++                                                   .taken = get_arena_taken(run), .freed = arena.freed, .first_note = arena.note_count, .next = run->next};
++        if (arena.depth > arena.deepest) arena.deepest = arena.depth;
++        return;
++    }
++    note_arena_memory(run);
++    const ArenaBlock block = arena.blocks[arena.depth - 1];
++    const int64_t made = get_arena_taken(run) - block.taken - (arena.freed - block.freed);
++    int64_t kept = 0, count = block.first_note;
++    arena.kept_count = 0;
++    for (int64_t index = block.first_note; index < arena.note_count; index++) {
++        ArenaNote note = arena.notes[index];
++        int64_t size = keep_noted_place(table, &block, &note);
++        if (note.is_new) arena.sites[note.site].bytes += size;
++        kept += size;
++        note.is_new = false;
++        if (find_arena_level(note.owner) < arena.depth - 1) arena.notes[count++] = note;
++    }
++    arena.note_count = count;
++    const int64_t kept_by_result = keep_in_arena(table, &block, result);
++    free_arena_pages(table, &block);
++    for (int64_t index = 0; index < arena.kept_count; index++) {
++        int64_t bit = get_mark_bit(arena.kept[index]);
++        memory.marks[bit / 64] &= ~((uint64_t)1 << (bit % 64));
++    }
++    const int64_t freed = made - kept - kept_by_result;
++    if (freed < 0) fail("a block of the probe keeps more than it made");
++    ArenaKind *entry = &arena.kinds[block.kind];
++    int size = 0;
++    while (size < ARENA_SIZES - 1 && freed >= (int64_t)1024 << (2 * size)) size++;      // 1 KB, 4 KB, 16 KB and so on to 16 MB
++    entry->count++;
++    entry->made += made;
++    entry->kept_by_writes += kept;
++    entry->kept_by_result += kept_by_result;
++    entry->counts[size]++;
++    entry->sizes[size] += freed;
++    arena.freed += freed;
++    if (block.has_joined) {
++        entry->joined++;
++        entry->joined_size += freed;
++        *(arena.depth > 1 ? &arena.blocks[arena.depth - 2].waiting : &arena.lost) += freed + block.waiting;
++    } else {
++        arena.freed_later += block.waiting;
++    }
++    if (--arena.depth == 0) {
++        arena.inside += get_arena_taken(run) - block.taken;
++        arena.inside_all = arena.inside;
++    }
++}
++
+ // ------------------------------------------------------------------------------------------------------------------------ the check
+ 
+ // Calls `visit` for each value that can live: each value of a page that got values after the last search, and each marked value of
+@@ -5215,6 +6257,7 @@ static void check_value(char **table, char *value, uint64_t *starts) {
+ 
+ // With the setting `GIULIA_CHECK_MEMORY`, it checks each value that can live after a call. It is for the tests of the search for free memory.
+ void check_memory(char **table) {
++    if (arena.is_started && !arena.is_off) write_arena_report();
+     if (!memory.is_checked) return;
+     close_room(get_machine(table));
+     uint64_t *starts = calloc(memory.page_count * (PAGE_SIZE / 512) + 1, sizeof *starts);         // one bit for each 8 bytes
+@@ -5306,6 +6349,7 @@ void start_run(Program *program, const CallStack *stack) {
+         memory.limit = memory.values_between_searches ? memory.values_between_searches : compute_search_size(0);
+         memory.is_searched = false;
+         machine.next = machine.end = memory.room_end = NULL;
++        clear_arena();
+     }
+     fixed_count = 0;
+ }
+diff --git a/runtime/Server.c b/runtime/Server.c
+index cb6185c5c..d9f5c0e45 100644
+--- a/runtime/Server.c
++++ b/runtime/Server.c
+@@ -89,8 +89,9 @@ _Noreturn void start_server(const char *folder) {
+     signal(SIGPIPE, SIG_IGN);           // a connection that an agent closed is no fault
+     signal(SIGCHLD, SIG_DFL);
+     has_log = true;
+-    prepare_calls(SERVER_MEMORY_LIMIT);
+-    watch_free_memory(MEMORY_LIMIT, SYSTEM_RESERVE);
++    // With the blocks of the probe, no address comes two times between two searches, so the region is larger.
++    prepare_calls(getenv("GIULIA_ARENA_REPORT") ? (size_t)512 << 30 : SERVER_MEMORY_LIMIT);
++    if (!getenv("GIULIA_ARENA_REPORT")) watch_free_memory(MEMORY_LIMIT, SYSTEM_RESERVE);
+     pid_t server = getpid();
+     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
+     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, 0);

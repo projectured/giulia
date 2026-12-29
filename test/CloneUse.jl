@@ -9,26 +9,35 @@ const SEED_FILES = ["code", "table", "source"]
 const CLONE_START_LIMIT = 600
 
 """
-Make a clone in a folder as a person does: the folders of the source, and a seed. Compile its run process with the command that the documents give. Return
-the path of the program `giulia`.
+Make a clone in a folder as a person does: the folders of the source, a seed, and the program `giulia`, whose path it returns. The program is a copy of that of the
+build, because a compile costs 43 G instructions. `compile_as_documented!` compiles it in the clone.
 """
 function make_clone(folder, seed)
     mkpath(folder)
-    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime", "example"))
+    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime", "example", "tools", "parser"))
     mkpath(joinpath(folder, "seed"))
     foreach(name -> cp(joinpath(seed, name), joinpath(folder, "seed", name)), SEED_FILES)
-    run(Cmd(`sh runtime/compile.sh giulia`; dir = folder))
-    return joinpath(folder, "giulia")
+    return cp(Giulia.build_runtime(joinpath(ROOT_FOLDER, "build", "giulia")), joinpath(folder, "giulia"))
+end
+
+"Compile the program `giulia` of a clone with the command that the documents give, in place of its copy."
+function compile_as_documented!(clone)
+    rm(joinpath(clone, "giulia"))
+    run(Cmd(`sh runtime/compile.sh giulia`; dir = clone))
 end
 
 """
 Start the server of a clone on the store `store` of the clone. Call a function with the folder of the store and the round in which the server got ready, or
 return the error of a server that did not start.
+
+The server searches for free memory as often as that of a person, because the setting `GIULIA_SEARCH_EACH` of the tests makes the compile of the whole server 15 %
+more expensive. With `GIULIA_SEARCH_IN_CLONE=1`, as in the run of each night, it searches as often as the servers of the other tests.
 """
 function with_clone_server(action, clone)
     store = joinpath(clone, "store")
     errors = joinpath(clone, "errors")
-    process = open(pipeline(`$(joinpath(clone, "giulia")) start $store`; stderr = errors))
+    search_each = get(ENV, "GIULIA_SEARCH_IN_CLONE", "") == "1" ? ENV["GIULIA_SEARCH_EACH"] : nothing
+    process = open(pipeline(addenv(`$(joinpath(clone, "giulia")) start $store`, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
     limit = Timer(_ -> kill(process, Base.SIGKILL), CLONE_START_LIMIT)
     line = try
         readline(process)

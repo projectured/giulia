@@ -56,6 +56,8 @@ const FOLDER_TEXT = """
         numbers = Vector{Int}(undef, 14)
         call_system(:fstat, 4, numbers)
         push!(results, string(numbers[2]))
+        call_system(:pwrite, 4, "abcdef", -1)
+        push!(results, string(call_system(:lseek, 4, -1), " ", call_system(:lseek, 4, 2), " ", call_system(:pread, 4, Vector{UInt8}(undef, 9), -1), " ", call_system(:lseek, 99, 0)))
         rm(second)
         write(second, text)
         push!(results, string(call_system(:fstat, 4, numbers), " ", numbers[2], " ", numbers[4]))
@@ -228,7 +230,7 @@ end
         @test second.text == first.text
         @test read_names_after(folder) == []
     end
-    @test run_with_files("use_open_files", "text").text == "3,4,0,3,0,-9,-9,-9,-9,-9,-9,1,0 1 0,0 2"
+    @test run_with_files("use_open_files", "text").text == "3,4,0,3,0,-9,-9,-9,-9,-9,-9,1,6 2 4 -9,0 1 0,0 2"
     for (target, expected) in (("/tmp/giulia-test/x", "false false"), ("x", "false false"), (".", "true true"), ("..", "true true"), ("/", "true true"),
                                ("link", "IOError(\"stat(\\\"/tmp/giulia-test/link\\\"): too many symbolic links encountered (ELOOP)\", -40)"))
         @test (target, run_with_files("follow_link", target).text) == (target, expected)
@@ -465,7 +467,7 @@ find_run_process(process) = first(found.id for found in list_process_tree(getpid
                 text = "function test_real()\n declares(outside_effect)\n return save_names(\"$real\", [\"Ann\"]) == 3 && tempdir() == \"$temporary\"\nend\n"
                 @test contains(send("set", "main"; input = text), "\"errors\": []")
                 @test contains(send("test", "main"), "\"passed\": ") && read(joinpath(real, "names.txt"), String) == "Ann"
-                @test contains(send("test", "main"), "\"outside_count\": 1")
+                @test contains(send("test", "main"), "\"can_be_old_count\": 1") && contains(send("test", "main", "--again-outside"), "\"ran\": [\"test_real()\"]")
                 @test read_names_after(temporary) == filter(startswith("jl_"), readdir(temporary))
                 # A test that never ends has its folder until someone kills its run process.
                 text = "function test_loop()\n folder = mktempdir()\n while isdir(folder)\n end\n return true\nend\n"

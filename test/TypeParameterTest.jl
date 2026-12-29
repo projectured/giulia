@@ -537,6 +537,32 @@ end
     @test find_differences(METHOD_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
 
+# The check of a method with a type parameter does not know the type of a value that never comes. The run stops at the call, as in stock Julia.
+@testset "a use of the value of a call that never comes back" begin
+    uses = ["count = stop_here(size).size", "stop_here(size).size = 2", "count = stop_here(size)[1]", "count = getfield(stop_here(size), :size)", "first, count = stop_here(size)",
+            "for item in stop_here(size)\n            count = item\n        end", "count = stop_here(size)", "get_size = () -> stop_here(size).size\n        count = get_size()",
+            "return stop_here(size)"]
+    program = TEXT_FUNCTIONS * """
+        function stop_here(size::Int)
+            size > 0 || error("no size")
+            size isa Int && throw(ErrorException("no item"))
+            return size
+        end
+        """ * join("""
+        function use_$index(size::Int, value::T) where {T}
+            count = size
+            if size > 3
+                $use
+            end
+            return count
+        end
+        function run_$index(text::String)
+            return make_number_text(use_$index(ncodeunits(text), text))
+        end
+        """ for (index, use) in enumerate(uses))
+    @test find_differences(program, [("run_$index", text) for index in eachindex(uses) for text in ("a", "text")]) == []
+end
+
 @testset "methods of types in braces" begin
     names = [found[1] for found in eachmatch(r"function (show_\w+)", MADE_PROGRAM)]
     @test length(names) == 8
@@ -564,9 +590,51 @@ end
     @test sure_count > 1000 && winner_count > 100
 end
 
+# The names of the types say for most pairs of methods that no call fits both, so the compiler looks at the other pairs only.
+@testset "two methods that are apart have no common call" begin
+    differences, pair_count, apart_count, separate_count = compare_apart_methods(Xoshiro(3), 200)
+    @test differences == []
+    @test 1000 < apart_count < separate_count < pair_count
+end
+
+# Such a method takes calls with different numbers of values, so the names of its types say nothing about another method.
+@testset "a method with a part that repeats stands beside methods with other numbers of arguments" begin
+    text = TYPE_DEFINITIONS * """
+        function hide(value)::Any
+            return value
+        end
+        function name_method(a::Int, b::String...)
+            return "a number and texts"
+        end
+        function name_method(a::Label, b::Item)
+            return "a label and an item"
+        end
+        function name_method(a::Image...)
+            return "images"
+        end
+        function name_method(a::String)
+            return "a text"
+        end
+        function name_method(a::Label)
+            return "a label"
+        end
+        function name_method(a::Item, b::Image)
+            return "an item and an image"
+        end
+        function name_all(text::String)
+            label = Label(1)
+            image = Image(text)
+            return string(name_method(hide(1)), ", ", name_method(hide(1), hide("a")), ", ", name_method(hide(label), hide(label)), ", ", name_method(hide(image), hide(image)), ", ", name_method(hide("a")),
+                          ", ", name_method(hide(label)), ", ", name_method(hide(image)))
+        end
+        """
+    answer = only(run_calls(compile_program(text), ["name_all" => "a"]))
+    @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :name_all), "a")
+end
+
 # A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
 @testset "the method that wins in the compiler wins in Julia" begin
-    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10))
+    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500))
         differences, order_count = compare_winners(Xoshiro(seed), count, make_head)
         @test differences == []
         @test order_count > least_count
@@ -602,5 +670,21 @@ end
         bytes = UInt8[]
         CompilerInJulia.append_tree!(bytes, program.names, definition.tree)
         @test (text, CompilerInJulia.has_call_of_new(String(bytes)), CompilerInJulia.calls_new(program.names, definition.tree)) == (text, has_call, has_call)
+    end
+end
+
+# Each comparison of two types can ask for the type parameters of a struct, so the compiler reads them from the end of the text of the tree and reads no field.
+@testset "the text of a tree has the type parameters of a struct at its end" begin
+    fields = " first::Vector{Box{T,Int}}\n second::Union{Nothing,T}\n"
+    texts = ["struct Box{T}\nend", "mutable struct Box{T,S}\n$(fields)end", "struct Box{T<:Union{Int,Vector{<:Item}},S<:Box{T}} <: Item{T}\n$(fields)end", "abstract type Box{T<:Tuple{Int,Vararg{Item}}} end",
+             "abstract type Box{Key,Value} <: Item{Key} end"]
+    for text in texts
+        names = CompilerInJulia.make_names()
+        definition = only(CompilerInJulia.read_definitions(text, names).definitions)
+        write_tree(node) = (bytes = UInt8[]; CompilerInJulia.append_tree!(bytes, names, node); String(bytes))
+        tree = write_tree(definition.tree)
+        @test (text, CompilerInJulia.ends_with_type_parameters(tree)) == (text, true)
+        list = CompilerInJulia.read_tree!(CompilerInJulia.TextReader(tree, CompilerInJulia.find_type_parameter_list(tree)), names)
+        @test (text, write_tree.(list.children)) == (text, write_tree.(CompilerInJulia.get_type_parameters(definition.tree)))
     end
 end

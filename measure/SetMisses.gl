@@ -1,0 +1,37 @@
+# A set of objects by identity, with keys that are not there. The program puts 10,000 objects into one `IdSet`, and a round searches 10,000 other
+# objects in it. In Giulia the numbers of the objects are 1, 2, 3 and so on, so the numbers of the others follow those of the keys.
+
+mutable struct SearchedItem
+    value::Int
+end
+
+function make_searched_items(count::Int)::Vector{SearchedItem}
+    items = SearchedItem[]
+    for index in 1:count
+        push!(items, SearchedItem(index))
+    end
+    return items
+end
+
+function run_set_misses(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    items = make_searched_items(10000)
+    others = make_searched_items(10000)
+    found = IdSet{SearchedItem}()
+    for item in items
+        push!(found, item)
+    end
+    total = 0
+    for turn in 1:rounds
+        for item in others
+            if item in found
+                total = total + item.value
+            else
+                total = total + 1
+            end
+        end
+        total = rem(total * 31 + turn, 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end

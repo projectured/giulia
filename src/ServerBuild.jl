@@ -3,23 +3,24 @@
 
 const ROOT_FOLDER = dirname(@__DIR__)
 # The files that make a block of machine code from a text for LLVM. A block holds only for their version.
-const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl"]
+const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl", "server/FrameSizes.gl"]
 const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
-const FIRST_SERVER_SLOT = 4097
+const FIRST_SERVER_SLOT = 8193
 
 # The server keeps no text, array or struct between two events, so its state holds only numbers.
 const SERVER_STATE = "ServerState"
 
-"Put the files of the tools of an agent, which `tools/groups` names, beside the executable, where the server reads them."
-function write_tools(folder::String)
-    groups = joinpath(ROOT_FOLDER, "tools", "groups")
-    mkpath(joinpath(folder, "tools"))
-    for line in readlines(groups)
-        isempty(line) || cp(joinpath(ROOT_FOLDER, line), joinpath(folder, line); force = true)
+"""
+Put the files that the server reads beside the executable: the tools of an agent, which `tools/groups` names, and the parser as a function for a program, which
+`parser/groups` names.
+"""
+function write_program_files(folder::String)
+    for groups in ("tools/groups", "parser/groups"), path in [groups; filter(!isempty, readlines(joinpath(ROOT_FOLDER, groups)))]
+        mkpath(dirname(joinpath(folder, path)))
+        cp(joinpath(ROOT_FOLDER, path), joinpath(folder, path); force = true)
     end
-    cp(groups, joinpath(folder, "tools", "groups"); force = true)
 end
 
 "The files of the server, which `server/groups` names in their order."
@@ -59,7 +60,7 @@ function write_server(folder::String)
     mkpath(joinpath(folder, "seed"))
     mkpath(joinpath(folder, "blocks"))
     build_runtime(joinpath(folder, "giulia"))
-    write_tools(folder)
+    write_program_files(folder)
     source, starts = read_server_source()
     program = check_server(source, starts)
     slots = [program.names.texts[slot] for slot in list_server_slots(program)]
@@ -123,8 +124,9 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     program = answer_program!(program)
     errors = String[]
     for (slot, first_byte) in checked
-        is_function = Compiler.find_function_name(program, slot) != 0
-        answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, slot)) : Compiler.ask_layout(program, slot)
+        code_slot = Compiler.find_code_slot(program, slot)
+        is_function = Compiler.find_function_name(program, code_slot) != 0
+        answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, code_slot)) : Compiler.ask_layout(program, slot)
         for (line, message) in zip(Compiler.find_lines(program, slot, answer.error_nodes), answer.error_messages)
             path, first_line = split(find_source_line(source, starts, Int(first_byte)), ':')
             push!(errors, string(path, ':', parse(Int, first_line) + line - 1, ": ", message))
@@ -134,8 +136,8 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     return program
 end
 
-"Whether a tree is a constant without an answer, which is no name for a type, no scoped value and no set of restrictions."
-is_plain_constant(tree) = tree.kind == Compiler.NODE_CONSTANT && !Compiler.is_type_name(tree) && !Compiler.is_scoped_value(tree) && !Compiler.is_restriction_set(tree)
+"Whether a tree is a constant without an answer, which has a literal as its value."
+is_plain_constant(tree) = tree.kind == Compiler.NODE_CONSTANT && Compiler.is_literal(tree.children[1])
 
 # The compiler frees no memory while it works. So the build asks it about this many definitions at a time. When the program uses more than this much memory after them, and more than
 # three times what it holds, it moves to other memory.

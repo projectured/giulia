@@ -63,6 +63,7 @@ The field `output` of the answer has the text of each `print` and `println` of t
 {"outcome": "passed", "output": "line 1\nline 2\n", "value": "2", …}
 ```
 
+- **The field `error_output`** has the text for the standard error output in the same way. The answer does not say in which order the two texts came.
 - **A request that prints nothing** has no field `output`.
 - **A request that stops, crashes or runs too long** has the field too. The instance keeps the text in memory that it shares with its backup, so the backup sends it
   when the process of the request ended.
@@ -168,10 +169,17 @@ branch, and the instance belongs to this branch from then on. An update changes 
 4. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
    example because a struct has another supertype. The next request uses the new code. An `isa` reads the supertypes in the description, also when
    the request does not name the struct of the value. A type as a value, such as `type = Point`, names the new struct from then on.
+   The server compares the place of the description that the instance has with the place of the one in the newer program. The one of the instance can be older than its program: a type whose call has an
+   error keeps its description until an update in which the call can run.
 5. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
    new branch on its control socket, so the next requests go to the holder of this branch.
 
 Steps 3 and 4 are one request, so no other one makes a value between them.
+
+**The value of a computed constant** goes away at an update when its computation can reach changed code: a function, another constant, a method that a call of the run can select now, or the shown name of a
+type. The next use computes it again. The instance says in step 1 which constants have a value, and the server names those to forget in step 3
+(`list_old_constants` of [InstanceUpdate.gl](../../../server/InstanceUpdate.gl)). An object of the old value that a variable holds stays as it is, so `names === NAMES` can be `false` after an update. A type inside of
+such an object counts as each other value of a variable, also in the answer of a refused update.
 
 **These values can not stay:**
 
@@ -217,6 +225,7 @@ request. A request is refused when one of these functions has an error: `a varia
 
 **A function with an error** stops each request whose code reaches it, also through other functions, or through a struct whose call has the error. The answer names
 the definition: `the request can not run, because compute_total(Vector{Item}) has an error`. The variables stay as they are, and other requests run.
+This also holds for a method with type parameters when only the values of the request need its code: the program can call `weigh(box::Box{T})` with a `Box{Int}` only, and the request with a `Box{String}`.
 
 **A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
 calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a

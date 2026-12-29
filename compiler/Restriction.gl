@@ -48,18 +48,20 @@ function get_function_set_slot(names::TextTable, name::Int)
     return get_number!(names, combine_texts([FUNCTION_SET_SLOT_START, get_text(names, name)]))
 end
 
-# The slot that a person sees: `area` for the slot of the line of `area`, and each other slot as it is.
+# The slot that a person sees: `area` for the slot of the line of `area`, `WHITE` for `value WHITE()`, and each other slot as it is.
 function get_shown_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     if starts_with(text, FUNCTION_SET_SLOT_START)
         return get_number!(names, get_text_part(text, ncodeunits(FUNCTION_SET_SLOT_START) + 1, ncodeunits(text)))
+    elseif starts_with(text, CONSTANT_SLOT_START)
+        return get_number!(names, get_text_part(text, ncodeunits(CONSTANT_SLOT_START) + 1, ncodeunits(text) - ncodeunits("()")))
     end
     return slot
 end
 
 # Whether a definition is the line of a function with its set.
 function has_function_set(tree::Node)
-    return tree.kind == NODE_FUNCTION_NAME && length(tree.children) > 0
+    return tree.kind == NODE_FUNCTION_NAME && length(tree.children) > 0 && tree.children[1].kind == NODE_KEEPS
 end
 
 # Whether a definition is a constant with a set of restrictions.
@@ -242,11 +244,11 @@ function check_kept_facts!(checker::FunctionChecker)
     broken = find_broken_facts(program, checker.slot, facts)
     for fact in broken
         problem = describe_restriction_break(checker, fact)
-        if program.needed == 0
+        if program.worker.needed == 0
             add_restriction_error!(checker, problem.node, fact, problem.text)
         end
     end
-    if program.needed == 0 && length(facts) > length(broken)
+    if program.worker.needed == 0 && length(facts) > length(broken)
         check_default_values!(checker, facts, broken)
     end
 end
@@ -259,7 +261,7 @@ function find_broken_facts(program::Program, slot::Int, facts::Vector{Int})
     end
     broken = Int[]
     for index in 1:length(facts)
-        if program.needed == 0 && !is_shown_fact(texts[index])
+        if program.worker.needed == 0 && !is_shown_fact(texts[index])
             push!(broken, facts[index])
         end
     end
@@ -285,7 +287,7 @@ function list_default_codes(program::Program, slot::Int, tree::Node)
         if length(given[last].children) == 2
             others = Node[]
             for index in 1:length(given)
-                if index < last || length(given[index].children) == 1
+                if index < last || length(given[index].children) == 1 && given[index].name != NAME_DOTS
                     push!(others, given[index])
                 end
             end
@@ -294,7 +296,7 @@ function list_default_codes(program::Program, slot::Int, tree::Node)
     end
     types = get_slot_types(names, method)
     exact_types = get_method_types(program, method)
-    count = length(types)
+    count = count_fixed_arguments(names, types)
     while count > 0
         argument = tree.children[1].children[count]
         if length(argument.children) != 2
@@ -325,14 +327,14 @@ function check_default_values!(checker::FunctionChecker, facts::Vector{Int}, bro
         for fact in find_broken_facts(program, code.slot, asked)
             made = check_function(program, code.slot, get_code_tree(program, code.slot, ask_tree(program, code.slot)))
             problem = describe_restriction_break(made, fact)
-            if program.needed != 0
+            if program.worker.needed != 0
                 return
             end
             push!(broken, fact)
             place = combine_texts(["in the default value of `", get_text(names, code.name), "`, "])
             add_restriction_error!(checker, code.value, fact, combine_texts([place, problem.text]))
         end
-        if program.needed != 0
+        if program.worker.needed != 0
             return
         end
     end
@@ -378,12 +380,12 @@ function describe_restriction_break(checker::FunctionChecker, fact::Int)
     names = checker.program.names
     tree = checker.tree
     text = ask(checker.program, ASK_SUMMARY, checker.slot)
-    if checker.program.needed != 0
+    if checker.program.worker.needed != 0
         return RestrictionBreak(tree, "")
     end
     summary = read_summary(text)
     parts = list_cause_parts(checker.program, checker.slot, fact)
-    if checker.program.needed != 0
+    if checker.program.worker.needed != 0
         return RestrictionBreak(tree, "")
     end
     value = summary.values[fact]
@@ -549,7 +551,7 @@ function describe_changed_objects(checker::FunctionChecker, step::Int)
     set_argument_objects!(facts, program, checker.argument_types)
     add_all_steps!(facts, checker)
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0 || step < 1 || step > length(facts.kinds)
+    if program.worker.needed != 0 || step < 1 || step > length(facts.kinds)
         return ""
     end
     solution = make_fact_solution(facts)
@@ -617,7 +619,7 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
     set_argument_objects!(facts, program, types)
     add_value_steps!(facts, checker, expression)
     summaries = read_called_summaries!(facts, program)
-    if program.needed != 0
+    if program.worker.needed != 0
         return
     end
     solution = make_fact_solution(facts)
@@ -644,7 +646,7 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
                 end
                 parts = list_expression_parts(checker, statement, facts, step, fact, value)
                 problem = describe_step_break(checker, statement, value, parts, fact, changed, true)
-                if program.needed != 0
+                if program.worker.needed != 0
                     return
                 end
                 insert_check_error!(checker, problem.node, combine_texts([user, " keeps ", describe_language_word(fact, CONDITION_SET), ", and ", problem.text]))
@@ -671,11 +673,11 @@ function check_test_effect!(checker::FunctionChecker)
         return
     end
     text = ask(program, get_fact_question(fact), checker.slot)
-    if program.needed != 0 || read_fact_value(text) != FACT_NO
+    if program.worker.needed != 0 || read_fact_value(text) != FACT_NO
         return
     end
     problem = describe_restriction_break(checker, fact)
-    if program.needed == 0
+    if program.worker.needed == 0
         insert_check_error!(checker, problem.node, combine_texts(["a test keeps ", describe_language_word(fact, TEST_SET), " unless it declares `", OUTSIDE_EFFECT_WORD, "`, and ", problem.text]))
     end
 end
@@ -696,7 +698,7 @@ function list_expression_parts(checker::FunctionChecker, statement::Node, facts:
     part = make_cause_part(program, checker.slot, fact, cause, false, false)
     push!(parts, part)
     next = find_next_method(program, checker.slot, fact, part)
-    if next != 0 && program.needed == 0
+    if next != 0 && program.worker.needed == 0
         add_cause_parts!(parts, program, next, fact, value)
     end
     return parts
@@ -715,8 +717,36 @@ end
 
 const WAY_LIMIT = 4                          # the most methods that an error names one after the other on the way to the cause
 
+# The way to a cause without the calls that nobody writes: the one around the value of a place, whose next part is the `convert` in it, and the one of `a, b = items`, whose next part is `iterate`.
+function drop_hidden_parts(names::TextTable, parts::Vector{CausePart})
+    kept = CausePart[]
+    for index in 1:length(parts)
+        if index == 1 || index == length(parts) || !is_placed_slot(names, parts[index].method) && !is_elements_slot(names, parts[index].method)
+            push!(kept, parts[index])
+        end
+    end
+    return kept
+end
+
+# The end of a sentence about a call that takes the elements of a value for `a, b = items` or `f(items...)`, when this call or the selection of its `iterate` is the cause. It is "" for a cause in a method of `iterate`.
+function describe_elements_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
+    if length(parts) == 2 && fact == FACT_MAKES_NOTHING
+        return ": it makes an array for the elements"
+    elseif length(parts) == 2 || length(parts) == 3 && has_slot_start(names, parts[3].method, SELECT_SLOT_START)
+        return ": it takes the elements with `iterate`, which selects its method when the program runs"
+    end
+    return ""
+end
+
 # The way from the method that a call calls to the cause, as the end of a sentence about the call.
 function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
+    if length(parts) > 1 && is_elements_slot(names, parts[2].method)
+        way = describe_elements_way(names, parts, fact)
+        if way != ""
+            return way
+        end
+    end
+    parts = drop_hidden_parts(names, parts)
     count = length(parts)
     if count == 1 && is_open_call(names, parts[1].step)
         return ": it is the call of a value, whose code the run finds"
@@ -747,7 +777,7 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
             joint = ""
         end
         if index == count && is_selection
-            call = get_text(names, get_inner_slot(names, last.method))
+            call = get_text(names, get_general_slot(names, get_inner_slot(names, last.method)))
             return combine_texts([way, joint, " has the call ", call, ", which selects its method when the program runs"])
         elseif index == count && count > WAY_LIMIT + 1
             way = combine_texts([way, joint, " calls more methods down to ", describe_method(names, last.method)])

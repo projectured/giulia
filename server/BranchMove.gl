@@ -136,7 +136,7 @@ function take_move_lock!(store::Store, branch::Int)
     move.lock = check_call(open_file(combine_texts([MOVE_LOCKS, "/", make_number_text(branch)]), OPEN_READ_WRITE | OPEN_CREATE), "open the lock of a branch")
     move.branch = branch
     lock_file(move.lock, LOCK_ALONE)
-    run_commands!(store.database, "COMMIT; BEGIN")
+    take_newest_state!(store)
 end
 
 # A copy of this process has the open file too, so a close alone does not end the lock.
@@ -191,7 +191,7 @@ function add_waiting_commit!(store::Store, state::BranchState, program::Int)
     bind_number!(statement, 4, get_time_of_day())
     bind_text!(statement, 5, make_commit_message(move))
     run_statement!(statement)
-    move.entry = get_last_row(store)
+    move.entry = get_last_row(statement)
     keep_program!(store, program, make_waiting_reason(move.entry))
 end
 

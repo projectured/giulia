@@ -19,10 +19,11 @@ const SIGN_BODIES = [
     "x = [a @b]" => "x = [a @ b]", "x = [a, b @c]" => "x = [a, b @ c]", "x = y -> y @ 2", "x = @(a)" => "x = NAME(a)", "x = @(a, b, a)" => "x = NAME(a, b, a)", "x = @(a, b = 1)" => "x = NAME(a; b = 1)", "x = NAME(a; b)",
     "x = @" => "x = NAME", "x = f(@, a)" => "x = f(NAME, a)", "x = [@, +]" => "x = [NAME, +]", "x = (@) === f" => "x = NAME === f", "x = a @@" => "x = a @ NAME", "x = f(; b = @)" => "x = f(; b = NAME)",
     "a @ b", "NAME(a, b)" => "a @ b", "a == b && a @ b", "a == b || NAME(a, b)" => "a == b || a @ b", "x = a @ b isa Int", "for i in 1:(a @ b)\n end" => "for i in 1:(a @ b)\n    end", "NAME = a @ b\n x = NAME @ 2" => "NAME = a @ b\n    x = NAME @ 2",
-    "x = map(NAME -> NAME @ 2, a)", "g(y) = y @ 2", "x = \"@\"", "x = '@'"]
+    "x = map(NAME -> NAME @ 2, a)", "g(y) = y @ 2", "x = \"@\"", "x = '@'",
+    "a @= b", "a @=b" => "a @= b", "a[1] @= b @ 2"]
 
 "The bodies in which both readers refuse the sign."
-const WRONG_BODIES = ["x = a\n @ b", "a @= b", "x = a .@ b", "x = @.a", "x = a @ * b", "x = a @+ b * ", "@(a, b) = a", "a @ b = a", "@(y) = y", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y", "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function"]
+const WRONG_BODIES = ["x = a\n @ b", "x = a .@ b", "x = @.a", "x = a @ * b", "x = a @+ b * ", "@(a, b) = a", "a @ b = a", "@(y) = y", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y", "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function"]
 
 "The definitions with an own method of the sign, and those in which it is a name."
 const SIGN_METHODS = ["function Base.:@(a::Row, b::Int)\n return 1\nend", "function Base.:(@)(a::Row, b::Int)\n return 1\nend", "function Base. :( @ )(a::Row, b::Int)\n return 1\nend"]
@@ -59,7 +60,7 @@ const PIPE_BODIES = [
 
 "The bodies in which both readers refuse the two signs."
 const WRONG_OPEN_BODIES = ["x = a\n @ b", "x = @ a", "@= b", "a @= b", "x = a .@ b", "x = @.a", "x = a @ * b", "@(a, b) = a", "a @ b = a", "@(y) = y", "@ = a", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y",
-    "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function", "x = !@b", "x = a:b @ a", "x = @[1]"]
+    "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function", "x = !@b", "x = @[1]"]
 
 @testset "both readers have `$sign`" for (sign, bodies, letters) in (("∘", COMPOSE_BODIES, 1), ("|>", PIPE_BODIES, 2))
     fill_sign(text) = replace(text, "@" => sign)
@@ -159,19 +160,8 @@ const SIGN_CALLS = [name => text for name in ("run_variables", "run_values", "ru
     end
 end
 
-"The methods of the two signs: the one of the library for `|>`, and one for `∘` with the struct of its result."
-const OPEN_SIGN_METHODS = replace(read(joinpath(dirname(@__DIR__), "library", "library", "function.gl"), String), r"[₀-₉]+" => "") * """
-    struct Composed <: Function
-        outer
-        inner
-    end
-    function (composed::Composed)(value)
-        return composed.outer(composed.inner(value))
-    end
-    function Base.:(∘)(outer, inner)
-        return Composed(outer, inner)
-    end
-    """
+"The groups of the library with the methods of the two signs."
+const OPEN_SIGN_METHODS = read_library_group("number.gl") * "\n" * read_library_group("array.gl") * "\n" * read_library_group("function.gl") * "\n"
 
 "A program that needs the methods. Stock Julia gets only this text, because it has the methods in `Base`."
 const OPEN_SIGN_TEXT = """
@@ -286,11 +276,16 @@ const OPEN_SIGN_TEXT = """
         return string(composed(ncodeunits(text))::Int)
     end
     """
-const OPEN_SIGN_CALLS = [name => text for name in ("run_turns", "run_functions", "run_pipes", "run_statements", "run_order", "run_no_function", "run_one_value", "run_wrong_value", "run_wrong_function") for text in ("", "a", "ab")]
+const OPEN_SIGN_CALLS = [name => text for name in ("run_turns", "run_functions", "run_pipes", "run_statements", "run_order", "run_no_function", "run_one_value", "run_wrong_value") for text in ("", "a", "ab")]
 
 @testset "a program with `∘` and `|>` gives the results of stock Julia" begin
     for is_direct in (false, true)
-        @test find_differences(compile_program(OPEN_SIGN_METHODS * OPEN_SIGN_TEXT; is_direct), OPEN_SIGN_TEXT, OPEN_SIGN_CALLS) == []
+        program = compile_program(OPEN_SIGN_METHODS * OPEN_SIGN_TEXT; is_direct)
+        @test find_differences(program, OPEN_SIGN_TEXT, OPEN_SIGN_CALLS) == []
+        # A text in place of a function: both throw a `MethodError`, and Giulia says what is wrong.
+        wrong = find_differences(program, OPEN_SIGN_TEXT, ["run_wrong_function" => "ab"])
+        @test [(expected, result.exception, result.text) for (_, expected, result) in wrong] ==
+              [((Giulia.stopped, "no method fits", "MethodError"), "MethodError", "a call needs a function, the value gives String")]
     end
 end
 

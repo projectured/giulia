@@ -185,7 +185,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
         function measure(shape::Union{Box, Nothing})
             return 1
         end
-        function measure(shape::Shape)
+        function measure(shape::Union{Box, Int})
             return 2
         end
         function run_other_question(text::String)
@@ -205,7 +205,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
     results = run_calls(compile_program(program), ["run_question" => "", "run_other_question" => ""])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "no")
     @test (results[2].outcome, results[2].text) ==
-          (Giulia.stopped, "the call measure(Shape) fits measure(Shape) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
+          (Giulia.stopped, "the call measure(Shape) fits measure(Union{Box,Int}) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
     @test find_differences(program, ["run_question" => ""]) == []
 end
 
@@ -252,13 +252,27 @@ end
         function add_part(first::Union{Box,Nothing}, second)
             return "a union"
         end
+        function get_sign(value::Union{Int,Nothing})
+            return "the smaller union"
+        end
+        function get_sign(value::Union{Integer,String})
+            return "the larger union"
+        end
+        function get_size(shape::Union{Box,Nothing}, count::Int)
+            return "the smaller union"
+        end
+        function get_size(shape::Union{Shape,Int}, count::Int)
+            return "the larger union"
+        end
         """
     calls = ["get_kind(hide(nothing))", "get_kind(hide(true))", "get_form(hide(nothing), 1)", "get_form(hide(Ball(1)), hide(true))", "get_label(hide(Box(1)), hide(\"a\"))",
              "get_label(hide(1), hide(1))", "add_part(hide(1), hide(\"a\"))", "add_part(hide(nothing), hide(\"a\"))",
+             # The union wins against a type that is no union and that has a member of the union below it.
+             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)",
              # Julia has no winner here.
              "get_form(hide(Ball(1)), 1)", "get_label(hide(nothing), hide(1))", "add_part(hide(1), hide(1))", "add_part(hide(\"a\"), hide(\"a\"))",
              # Only Julia has one here.
-             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)"]
+             "get_sign(hide(1))", "get_size(hide(Box(1)), 1)"]
     definitions = join("""
         function run_$index(text::String)
             try
@@ -773,14 +787,14 @@ end
         function find_root(text::String)
             return make_number_text(round(Int, sqrt(Float64(-get_number(text)))))
         end
-        function convert(text::String)
+        function convert_small(text::String)
             return make_number_text(Int(Int8(Float64(get_number(text)) * 100.5)))
         end
         function convert_single(text::String)
             return make_number_text(Int(Int32(Float32(get_number(text)) * 1.0f10)))
         end
         """)
-    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert" => "\x03",
+    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert_small" => "\x03",
              "convert_single" => "\x7f"]
     results = run_calls(program, calls)
     @test [(result.outcome, result.text) for result in results] ==
@@ -953,6 +967,44 @@ end
         """)
     (moved,) = run_calls(program, ["move_empty_block" => ""]; memory_limit = 3 * 2^16)
     @test (moved.outcome, moved.text) == (Giulia.passed, "1")
+end
+
+@testset "the last search before a run stops makes a long row of free pages" begin
+    # The run has 64 pages, and the large array needs 23 in a row. The kept arrays have 1 KB each, and the program drops 64 of each 128, so about each second
+    # page is nearly empty. After a normal search, about 32 pages are free, but they lie between pages that are more than half full. The last search moves these.
+    program = compile_program(TEXT_FUNCTIONS * """
+        function take_large(text::String)
+            small = Int[]
+            for index in 1:120
+                push!(small, 0)
+            end
+            kept = Vector{Int}[]
+            for index in 1:3000
+                values = copy(small)
+                values[1] = index
+                push!(kept, values)
+            end
+            for index in 1:3000
+                if rem(div(index, 64), 2) == 0
+                    kept[index] = small
+                end
+            end
+            large = Vector{Int}(undef, 187500)
+            large[187500] = 1
+            sum = large[187500]
+            for values in kept
+                sum = sum + values[1]
+            end
+            return make_number_text(sum)
+        end
+        """)
+    # The check of the memory fills each free page with a byte, so a pointer to an old place gives a wrong sum.
+    for is_checked in (nothing, "1")
+        (taken,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => is_checked) do
+            run_calls(program, ["take_large" => ""]; memory_limit = 2^22)
+        end
+        @test (taken.outcome, taken.text) == (Giulia.passed, string(1 + sum(index for index in 1:3000 if rem(div(index, 64), 2) == 1)))
+    end
 end
 
 @testset "the checks" begin
@@ -1164,6 +1216,44 @@ end
             end
             return join_texts([make_number_text(grown), make_number_text(count)], ",")
         end
+        # A copy of the process shares the pages of 20,000 links with it. Then this process writes a new link into each of the first 2,000 links, and
+        # makes 64 KB of short-lived boxes for each new link. The pages of 4 KB of the system that it wrote are no longer shared, but others in
+        # the same page of 64 KB are. The run has 64 MB, and each new link lies in a page of its own, so the run ends only when the new links move.
+        function fill_beside_copy(text::String)
+            links = Link[]
+            for index in 1:20000
+                push!(links, Link(index, nothing))
+            end
+            GC.gc()
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            sum = 0
+            for index in 1:2000
+                links[index].next = Link(index, nothing)
+                boxes = Box[]
+                for value in 1:2700
+                    push!(boxes, Box(value))
+                end
+                sum = sum + boxes[2700].value
+            end
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            for index in 1:2000
+                next = links[index].next
+                if next !== nothing
+                    sum = sum + next.value
+                end
+            end
+            return make_number_text(sum)
+        end
         # Makes 48 MB of short-lived boxes, and then one box that C keeps, so free pages lie below a page in use. A copy of the process shares
         # each page with it, and the search writes little memory of its own: it clears only the marks of the pages in use.
         function search_beside_copy_with_free_pages(text::String)
@@ -1256,6 +1346,12 @@ end
     grown, sum_of_boxes = parse.(Int, split(with_free_pages.text, ","))
     @test grown < 384
     @test sum_of_boxes == sum(1:3000000) + 7
+    # The new links take 48 kB. When each link that a page with a shared part points to stays, they hold 125 MB of pages, and the run has 64 MB.
+    (filled,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
+        run_calls(compile_program(program), ["fill_beside_copy" => ""]; memory_limit = 2^26)
+    end
+    @test filled.outcome == Giulia.passed
+    @test filled.text == string(2000 * 2700 + sum(1:2000))
     # The run grows by 2 MB. When the page of zeros counts as shared, the kept boxes do not move, and it grows by 29 MB.
     (few_boxes,) = run_calls(compile_program(program), ["keep_few_boxes" => ""]; memory_limit = 2^28)
     @test few_boxes.outcome == Giulia.passed
@@ -3235,7 +3331,46 @@ end
 end
 
 @testset "the comparison knows a call for which only Julia can find a winner" begin
-    reason = "the call pick(Union{Nothing,Box}) fits pick(Shape) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
+    reason = "the call pick(Union{Nothing,Box}) fits pick(Union{Box,Int}) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
     # Without the second part of the text, the run threw a `MethodError`, and Julia must throw one too.
     @test is_no_winner(reason * HIDDEN_WINNER_TEXT) && !is_no_winner(reason)
+end
+
+# The compile processes of the server count the functions that they took with the place of one file. Two copies must be at this step at the same moment to
+# get the same place, so the test takes many places.
+@testset "processes that move the place of a shared file never get the same place" begin
+    functions = join(read(joinpath(dirname(@__DIR__), path), String) for path in ("compiler/Text.gl", "compiler/TextTable.gl", "server/System.gl"))
+    program = functions * """
+        # Four copies of this process take the places of one file until its place is `count`. Return how many places all of them got.
+        function take_places(count::Int, file::Int)
+            outputs = Int[]
+            processes = Int[]
+            for index in 1:4
+                output = make_memory_file()
+                process = copy_process()
+                if process == 0
+                    taken = 0
+                    while take_file_place!(file, 1) < count
+                        taken = taken + 1
+                    end
+                    write_text(output, make_number_text(taken))
+                    end_process(0)
+                end
+                push!(outputs, output)
+                push!(processes, process)
+            end
+            texts = String[]
+            for index in 1:length(processes)
+                wait_for_process(processes[index])
+                push!(texts, read_memory_file(outputs[index]))
+            end
+            return join_texts(texts, "+")
+        end
+        function take_shared_places(text::String)
+            return take_places(3000000, make_shared_file())
+        end
+        """
+    (result,) = run_calls(compile_program(program), ["take_shared_places" => ""])
+    @test result.outcome == Giulia.passed
+    @test sum(parse.(Int, split(result.text, '+'))) == 3000000
 end

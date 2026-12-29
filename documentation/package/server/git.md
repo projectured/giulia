@@ -39,6 +39,8 @@ end
 - **A method of a type in braces** has these types in its line, such as `51{12}(Int) r4t8m2x6cv` for `function Box₅₁{Point₁₂}(value::Int)`. So it has another line than
   the method `function Box₅₁(value::Int)`.
 
+- **A call of a macro** has its number behind the name of the macro in each file, as in `@wrap_at₆₀ 100 function wrap₄₁₂ end`. Its line in `numbers` ends with the number of the macro, as in
+  `60 m2n6b4v8cx @21`, because more than one macro can have this name. A thing that the call defines has a line as each other one.
 - **The files say all about a program** but the keys of the places, and the programs that it was made from as a whole. The commits say these.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
   order of the files. Otherwise its place is there.
@@ -48,6 +50,8 @@ end
 - **A save writes only files with another text,** and deletes the files of groups that went away. After an edit of one definition these are the file of its group and `hash`.
 - **A save does not destroy the work of a person.** It is refused when the folder has files that no save wrote, or that changed after the save. When `hash` has the marks of a conflict, git
   has both versions, so the save writes over the files.
+- **A save writes only files that a load can read.** When a definition would get no line in `numbers`, the save is refused with the name of the definition, and no file changes. Only a program that an older version of Giulia
+  merged can have such a definition ([decision 274](../../design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none)). A git branch that follows gets the commit, and a load skips it.
 - **The compiler keeps the text of each thing** with the names that are in it. So a save after one edit prints one definition. In a program of 10,000 functions, it needs 27 ms.
 
 ## From git into the store
@@ -66,6 +70,8 @@ git add -A && git commit
 - **A commit can have a program that the store has already,** because it saved it. This is the one with the same hash that was made from the programs of all parents.
 - **Only the files that differ are read.** Then the compiler prints the new program, and compares its files with those of the commit. When another file differs, because a name in it
   means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
+- **A long number can go to another thing.** Two stores can give the same long number to different things, such as a method and a field, and a merge of git then has a file `numbers` with it. The load
+  reads all files of such a commit, and nothing of the old program stays but the places.
 - **A thing that did not move keeps its place.** The files have only the order. The load keeps the keys of the longest list of things in the right order, and the others get new
   ones. A thing that comes back after it was deleted gets the key that it had before.
 - **A branch loses no edit.** It gets the program of the commit only when this has all edits of the branch. Otherwise the load is refused, and the agent loads the commit into another

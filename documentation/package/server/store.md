@@ -15,7 +15,7 @@ database. The server in the language keeps all that somebody made in a store of 
 | `store.sqlite-wal`, `store.sqlite-shm` | in the language | the log of SQLite and its index. The keeper brings the log into the database. |
 | `code` | in Julia | the code file |
 | `code-1`, `code-2`, … | in the language | the code file with its number |
-| `giulia` | both | the command of this store, which is a copy of the program in C. `giulia.new` is the copy before it gets its name. |
+| `giulia` | both | the command of this store, which is a copy of the program in C. `giulia.new` is the copy before it gets its name. A store with a folder `server/` runs its server with this file ([seed.md](seed.md#the-program-giulia-of-a-store)). |
 | `socket` | both | the socket file of the server |
 | `lock` | in the language | the lock file of the server. One server at a time can open a store. |
 | `news` | in the language | a file that gets one byte after each commit that adds or moves a branch. A program that runs waits for it. |
@@ -23,7 +23,9 @@ database. The server in the language keeps all that somebody made in a store of 
 | `moves/` | in the language | a file for each branch that a git branch follows, with the number of the branch as its name. Its lock lets one request at a time move the branch. |
 | `runs/` | in the language | a file for each branch with a program that runs, with the hash of the name of the branch as its name |
 | `instances/` | in the language | the socket file of each instance |
-| `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)) |
+| `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)), and `runtime-version` with the version of `giulia` that it needs |
+| `tools/` | in the language | the tools of an agent from the clone that made the store. The first instance makes the branch `tools` of them. |
+| `parser/` and `compiler/` | in the language | the files of the parser for a program from the clone that made the store, which `parser/groups` names. A merge from the branch `giulia-parser` makes this branch of them. |
 
 ## What both forms share
 
@@ -34,8 +36,9 @@ database. The server in the language keeps all that somebody made in a store of 
   changed between the two.
 - **A branch** is a name and the program that it points to.
 - **A block of machine code** has a key, and a place, a size and a hash in the code file. Before its code lies the size of the code, and behind it the table of its
-  calls ([machine-code.md](../compiler/machine-code.md#the-table-of-the-calls)). The size in the store counts the code and the table, and the hash all three. When a server opens the store, it removes each block
-  whose bytes do not have their hash. The compiler makes such a block again.
+  calls ([machine-code.md](../compiler/machine-code.md#the-table-of-the-calls)). The size in the store counts the code and the table, and the hash all three. When the server in Julia opens the store, it removes each block
+  whose bytes do not have their hash, and the compiler makes such a block again. The server in the language writes a block to the disk before its row, and checks no block at its
+  start. So a copy of a store needs its code file ([operation-guide.md](../../guide/operation-guide.md#back-up-a-running-store)).
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key, and a name `type Box` for each type whose
   abstract types the run read, with the key of its description, and a name `below Item` or `arguments get_extensions(1)` for each list of types that `subtypes` or
@@ -64,11 +67,11 @@ memory, and not in the store.
 | `commits` | a commit of git, a folder in its repository, and the program that it has there |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
 | `test_runs` | the key of a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
+| `results` | one such set, a hash of the keys in these slots and of the run process, the outcome, whether it can be old, and why the test stopped |
 
 ## The store of the server in the language
 
-The database has 29 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The database has 30 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -77,16 +80,17 @@ its text. A thing is the number of its long number. The number of a question is 
 
 ### The two kinds of tables
 
-**Somebody made the data of 13 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
+**Somebody made the data of 14 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
 or removes one.
 
 | Table | What a row is |
 | --- | --- |
 | `texts` | each text, with its number |
-| `programs` | a program; `parent` is the program that its changes count from, and it has a smaller number |
+| `programs` | a program; `parent` is the program that an edit or a merge changed to make it, or 0, and it has a smaller number. `line` is its line ([below](#the-lines-of-programs)). |
+| `lines` | for each line of programs, the program from which it goes on, and the line of this program, or two times 0 |
 | `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). An origin can have a larger number than its program, because a copy from another store can say later what a program was made from. |
 | `branches` | the program of each branch. The number of a branch is never used for another one, also when it goes away. |
-| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
+| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away. The first program of a line can also have the version of its parent. |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `saved_origins` | such a program that has a file `origins` in git: the text of this file, with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)). It also has a row in `kept` with the reason `origins`. |
 | `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the long number of the definition. This program has a row in `saved_origins`. |
@@ -109,20 +113,20 @@ or removes one.
 | Table | What a row is |
 | --- | --- |
 | `slots` | the number in the program table for a slot |
-| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and the names of the fields that it uses without a number |
+| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct or what a call of a macro defines with its fields, the names that no thing had, and the names of the fields that it uses without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `field_users` | which thing used a field by its name, without a number, in any program; the name `getfield` is the mark of a thing that gets a field by a name that is a value |
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
-| `records` | all known answers: what a question read, with the answers, and what it gives |
+| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
 | `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, the codes, and the outcome. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
+| `results` | one such set, the codes, the outcome, whether it [can be old](../runtime/runtime.md#the-run-of-a-test), and the end of a test that an error stopped: the fault, the calls that waited, the tasks and the reason. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
 **The computed tables have a number,** which the store keeps in `user_version` of SQLite. It is 31 bits of the hash of their text in `Store.gl` and of
@@ -138,17 +142,55 @@ each constant whose value is in a row or in the code file, such as the kind of a
 Everything else comes with the requests: a program without a check gets one when a request opens it, and a function gets its machine code when a test reaches it.
 So the first run of the tests after this is slow. A store without the table `kept` is from a version before this rule, and the server refuses it.
 
-**Lines.** A program or a check stands in a line: each one of a line was made from the one before. A row with the number and the line of its
-program holds in another program of the same line, and the newest of these rows holds. So a request finds the version of a part with one query,
-without a walk through the parents ([ProgramStore.gl](../../../server/ProgramStore.gl)).
-
-**A request and the store.** Each request opens the store for itself, reads from one state of it, and writes at its end. The database runs in
+**A request and the store.** Each request opens the store for itself and reads its programs from one state of it. The database runs in
 the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
-one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)).
+one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer is in the state of its question and in the records of its readers. So the write stores the text of the answer one time
+and keeps its number until the write ends (`StateWrite`). It keeps the rows of `readers` too, up to a million at a time, and writes them in the order of
+the table, because in the order of the check SQLite would write the same pages many times. A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results beside its state, and keeps it
+([server.md](server.md#a-request)).
 
-**The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
+**The order of the states.** The numbers of the new names, texts and records come from the order in which a check writes its states. This order depends only on the program and on which questions the request asked itself, and not on the order in
+which the answers came ([StateOrder.gl](../../../server/StateOrder.gl), [decision 290](../../design/architecture-decisions.md#290-the-store-does-not-depend-on-the-order-of-the-work)). The write starts at the questions that the request asked (`asked`), the inputs with a text, and the questions that have a
+state in the store before the edit. They come in the order of the numbers of their names, each one with all that it reads. An answer that nobody asked and that no record names gets no state. The memory
+of a holder keeps this answer, and the question keeps its mark (`Program.order_marks`): a record of a later write can name it, and the store must have a state for each question that a record reads.
+
+Each connection of the server waits up to 10 minutes for a lock that another program holds. So a person can read the store with `sqlite3` at each time, also while a server starts.
+[StoreFormTest.jl](../../../test/StoreFormTest.jl) has a first start beside a program that reads the new file.
+
+**The proof of the store.** The random comparison `work-orders` sends the same commands to two servers. One of them mixes the order in which it finds its answers, and both stores must have the same rows. The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and
 compares the new ones with those before ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+
+## The lines of programs
+
+A program stands in a line: each one of a line was made from the one before. A row of `changes` with the number and the line of its program holds in another program of the same line, and the
+newest of these rows holds. So a request finds the version of a part with one query, without a walk through the parents ([ProgramStore.gl](../../../server/ProgramStore.gl)).
+
+A program goes on with the line of its parent when the parent is the last one there. Otherwise it starts a new line, and the row of this line in `lines` says where the line goes on. This happens
+when two agents work at the same time:
+
+```
+line 1:   1 ─ 2 ─ 3 ─ 4      Alice edits first, so her programs 3 and 4 go on with the line 1
+line 5:       └── 5 ─ 6      Bob also starts from 2, so his program 5 starts a line:   line | start | start_line
+                                                                                       5    | 2     | 1
+```
+
+The program 6 reads the line 5 up to 6, and then the line 1 up to 2. These are its two **pieces**.
+
+- **A new line takes the changes of the small pieces before it,** up to the last piece that has at most 2 times the changes of the pieces after it. Without this, a branch gets one more piece for each
+  merge while others work. So each piece has more than 2 times the changes of the next one when that one starts, and a program has few pieces:
+
+  ```
+  the pieces before:           1,000 changes  ←  12 changes  ←  5 changes  ←  the new program with 3 changes
+  the new line takes           5 changes, because 5 ≤ 2 × 3, and 12 changes, because 12 ≤ 2 × 8
+  the pieces after:            1,000 changes  ←  20 changes
+  ```
+
+- **A row that a new line took is no edit.** It has the version that the parent has. A question about what a program changed must leave it out, as `find_former_place` does
+  ([LoadAnswer.gl](../../../server/LoadAnswer.gl)).
+- **The count of a piece stops above the limit,** so an edit does not count all changes of a large program.
+- **A store of an older version has no table `lines`.** The start of the server makes it from the parents.
+- **A check stands in a line of checks** in the same way. Its line goes on from the parent of its first check, and it takes no rows.
 
 ## The graph of each definition
 

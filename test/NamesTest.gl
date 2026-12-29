@@ -114,10 +114,11 @@ function test_names_have_their_texts()
         NamedText(NAME_POINTER, "Ptr{UInt8}"),
         NamedText(NAME_NOTHING_TYPE, "Nothing"),
         NamedText(NAME_DATA_TYPE, "DataType"),
+        NamedText(NAME_UNION_ALL, "UnionAll"),
+        NamedText(NAME_UNION, "Union"),
         NamedText(NAME_ANY, "Any"),
         NamedText(NAME_VECTOR, "Vector"),
         NamedText(NAME_PTR, "Ptr"),
-        NamedText(NAME_UNION, "Union"),
         NamedText(NAME_TUPLE, "Tuple"),
         NamedText(NAME_NTUPLE, "NTuple"),
         NamedText(NAME_TYPE_TYPE, "Type"),
@@ -130,6 +131,9 @@ function test_names_have_their_texts()
         NamedText(NAME_ABSTRACT_FLOAT, "AbstractFloat"),
         NamedText(NAME_ABSTRACT_STRING, "AbstractString"),
         NamedText(NAME_ABSTRACT_CHAR, "AbstractChar"),
+        NamedText(NAME_ABSTRACT_ARRAY, "AbstractArray"),
+        NamedText(NAME_ABSTRACT_VECTOR, "AbstractVector"),
+        NamedText(NAME_ABSTRACT_MATRIX, "AbstractMatrix"),
         NamedText(NAME_NOTHING, "nothing"),
         NamedText(NAME_CVOID, "Cvoid"),
         NamedText(NAME_FUNCTION_TYPE, "Function"),
@@ -194,6 +198,8 @@ function test_names_have_their_texts()
         NamedText(NAME_ISMUTABLE, "ismutable"),
         NamedText(NAME_ISBITS, "isbits"),
         NamedText(NAME_EACHINDEX, "eachindex"),
+        NamedText(NAME_ENUMERATE, "enumerate"),
+        NamedText(NAME_ZIP, "zip"),
         NamedText(NAME_HASMETHOD, "hasmethod"),
         NamedText(NAME_INVOKE, "invoke"),
         NamedText(NAME_GETFIELD, "getfield"),
@@ -203,12 +209,18 @@ function test_names_have_their_texts()
         NamedText(NAME_FIELDTYPE, "fieldtype"),
         NamedText(NAME_FIELDNAMES, "fieldnames"),
         NamedText(NAME_FIELDCOUNT, "fieldcount"),
+        NamedText(NAME_GETPROPERTY, "getproperty"),
+        NamedText(NAME_SETPROPERTY, "setproperty!"),
+        NamedText(NAME_HASPROPERTY, "hasproperty"),
+        NamedText(NAME_PROPERTYNAMES, "propertynames"),
         NamedText(NAME_NAMEOF, "nameof"),
         NamedText(NAME_SUPERTYPE, "supertype"),
+        NamedText(NAME_GET_TYPE_WITHOUT_BRACES, "get_type_without_braces"),
         NamedText(NAME_ISABSTRACTTYPE, "isabstracttype"),
         NamedText(NAME_ISCONCRETETYPE, "isconcretetype"),
         NamedText(NAME_ISSTRUCTTYPE, "isstructtype"),
         NamedText(NAME_ISMUTABLETYPE, "ismutabletype"),
+        NamedText(NAME_ISBITSTYPE, "isbitstype"),
         NamedText(NAME_SUBTYPES, "subtypes"),
         NamedText(NAME_LIST_ARGUMENT_TYPES, "list_argument_types"),
         NamedText(NAME_REINTERPRET, "reinterpret"),
@@ -272,6 +284,7 @@ function test_names_have_their_texts()
         NamedText(NAME_AMPERSAND, "&"),
         NamedText(NAME_RATIONAL, "//"),
         NamedText(NAME_SHIFT_LEFT, "<<"),
+        NamedText(NAME_SIGNED_SHIFT, ">>"),
         NamedText(NAME_SHIFT_RIGHT, ">>>"),
         NamedText(NAME_POWER, "^"),
         NamedText(NAME_DECLARE, "::"),
@@ -322,6 +335,17 @@ function test_names_that_no_function_can_have_are_in_order()
         has_include = has_include || words[index] == "include"
     end
     return has_eval && has_include && length(words) > 200
+end
+
+# The names that no macro can have are in the order of their bytes too, and `@show` is one of them.
+function test_names_that_no_macro_can_have_are_in_order()
+    words = split_words(JULIA_MACROS)
+    for index in 2:length(words)
+        if !is_text_before(words[index - 1], words[index]) || !is_julia_macro(words[index])
+            return false
+        end
+    end
+    return is_julia_macro("show") && !is_julia_macro("sho") && !is_julia_macro("shows") && !is_julia_name("show") && is_julia_macro("spawn") && is_julia_macro("threads")
 end
 
 # Two operators have the same order as in Julia. `<|` is not in the language, so it is not in this list.

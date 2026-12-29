@@ -1,0 +1,2002 @@
+# The merge of two branches: its conflicts and the decisions about them. A decision is a text with definitions for the standard input of `merge`, and names of
+# definitions that go away behind the two branches.
+
+# A function without arguments that gives a number.
+function make_merge_function(name::String, value::String)::String
+    return combine_texts(["function ", name, "()\n    return ", value, "\nend"])
+end
+
+# A server with the given definitions in `main`, where the branches `a` and `b` start.
+function make_merge_server(text::String)::TestServer
+    server = make_test_server()
+    if text != ""
+        run_merge_edit(server, "main", "set", String[], text)
+    end
+    ask_good(server, ["branch", "a", "main"], "")
+    ask_good(server, ["branch", "b", "main"], "")
+    return server
+end
+
+# The store where `a` and `b` start from `main` with `f`, `g` and `h`.
+function make_merge_number_server()::TestServer
+    return make_merge_server(join_texts([make_merge_function("f", "1"), make_merge_function("g", "1"), make_merge_function("h", "1")], "\n"))
+end
+
+# Give definitions to a branch. The program can have errors after it.
+function set_merge_branch(server::TestServer, branch::String, input::String)::String
+    return run_merge_edit(server, branch, "set", String[], input)
+end
+
+function run_merge_edit(server::TestServer, branch::String, command::String, words::Vector{String}, input::String)::String
+    answer = change_branch(server, branch, command, words, input)
+    if !answer.is_good
+        error(combine_texts([command, " ", branch, ": ", answer.text]))
+    end
+    return answer.text
+end
+
+# Ask to merge the branch `source` into `target`, with a text of definitions and with the names of the definitions that go away.
+function decide_merge(server::TestServer, source::String, target::String, text::String, removed::Vector{String})::Answer
+    words = ["merge", source, target]
+    if text != ""
+        push!(words, "-")
+    end
+    for name in removed
+        push!(words, name)
+    end
+    return send_request(server, words, text)
+end
+
+# A merge that must be a good one, without a decision.
+function merge_good(server::TestServer, source::String, target::String)::String
+    return ask_good(server, ["merge", source, target], "")
+end
+
+# A merge that must be a good one, with a text of definitions.
+function merge_with_text(server::TestServer, source::String, target::String, text::String)::String
+    return check_merged(decide_merge(server, source, target, text, String[]))
+end
+
+function check_merged(answer::Answer)::String
+    if !answer.is_good
+        error(combine_texts(["merge: ", answer.text]))
+    end
+    return answer.text
+end
+
+# The number of the program of a branch.
+function read_merge_number(server::TestServer, branch::String)::Int
+    text = ask_server(server, ["show", branch])
+    start = "# program "
+    place = ncodeunits(start) + 1
+    number = 0
+    while place <= ncodeunits(text) && get_byte(text, place) >= 48 && get_byte(text, place) <= 57
+        number = 10 * number + get_byte(text, place) - 48
+        place = place + 1
+    end
+    return number
+end
+
+# The program of a branch without the line about the program and without the lines of the groups.
+function show_merge_program(server::TestServer, branch::String, words::Vector{String})::String
+    all_words = ["show", branch]
+    for word in words
+        push!(all_words, word)
+    end
+    text = ask_server(server, all_words)
+    start = find_text_place(text, "\n\n", 1) + 2
+    lines = split_lines(get_text_part(text, start, ncodeunits(text)))
+    kept = String[]
+    is_after_group = false
+    for line in lines
+        if starts_with(line, "# group ")
+            is_after_group = true
+        elseif is_after_group && line == ""
+            is_after_group = false
+        else
+            push!(kept, line)
+        end
+    end
+    return join_texts(kept, "\n")
+end
+
+# Check the whole program of a branch: its definitions, with an empty line between two of them.
+function check_merge_program(server::TestServer, branch::String, definitions::Vector{String})::Bool
+    return check_text(show_merge_program(server, branch, String[]), join_texts(definitions, "\n\n"))
+end
+
+# Stop the test when a text holds a part that it must not hold.
+function check_merge_absent(text::String, part::String)::Bool
+    if has_text_part(text, part)
+        error(combine_texts(["not expected: ", part, "\nin: ", text]))
+    end
+    return true
+end
+
+# The errors of the program of a branch, one in a line. A merge of a branch into itself changes nothing, and its answer has each error.
+function find_merge_errors(server::TestServer, branch::String)::String
+    return hide_numbers(show_errors(merge_good(server, branch, branch)))
+end
+
+# The conflicts of an answer as `slot part`, one in a line. A good answer has none.
+function list_merge_conflicts(answer::Answer)::String
+    if answer.is_good
+        return ""
+    end
+    start = "{\"slot\": \""
+    part_start = "\", \"part\": \""
+    conflicts = String[]
+    place = find_text_place(answer.text, start, 1)
+    while place > 0
+        slot = read_value_text(answer.text, place + ncodeunits(start))
+        place = place + ncodeunits(start) + ncodeunits(slot)
+        part = read_value_text(answer.text, place + ncodeunits(part_start))
+        push!(conflicts, combine_texts([hide_numbers(slot), " ", part]))
+        place = find_text_place(answer.text, start, place)
+    end
+    return join_texts(conflicts, "\n")
+end
+
+# A text as a value of JSON. An empty text is no text there.
+function make_merge_value(text::String)::String
+    if text == ""
+        return "null"
+    end
+    escaped = replace_text(replace_text(replace_text(text, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n")
+    return combine_texts(["\"", escaped, "\""])
+end
+
+# One conflict of an answer. A side without the definition has the text "".
+function make_merge_conflict(slot::String, part::String, from::String, into::String)::String
+    return combine_texts(["{\"slot\": \"", slot, "\", \"part\": \"", part, "\", \"from\": ", make_merge_value(from), ", \"into\": ", make_merge_value(into), "}"])
+end
+
+# Check that a merge has exactly some conflicts, with their texts.
+function check_merge_conflicts(answer::Answer, conflicts::Vector{String})::Bool
+    start = find_text_place(answer.text, "\"conflicts\": ", 1)
+    if answer.is_good || start == 0
+        error(combine_texts(["no conflict: ", answer.text]))
+    end
+    return check_text(get_text_part(answer.text, start, ncodeunits(answer.text)), combine_texts(["\"conflicts\": [", join_texts(conflicts, ", "), "]}\n"]))
+end
+
+# A merge gives the target the edits of the source, also a deletion. A second merge changes nothing, and a branch that the other one was made from takes its program.
+function test_merge_of_functions_that_one_branch_changed()
+    declares(outside_effect)
+    server = make_merge_number_server()
+    run_merge_edit(server, "a", "set", String[], join_texts([make_merge_function("f", "2"), make_merge_function("i", "2")], "\n"))
+    run_merge_edit(server, "a", "delete", ["g"], "")
+    set_merge_branch(server, "b", join_texts([make_merge_function("h", "3"), make_merge_function("j", "3")], "\n"))
+    number = read_number_field(merge_good(server, "b", "a"), "program")
+    # The two new functions come to one place, in an order that depends on the random numbers of the things.
+    shown = show_merge_program(server, "a", String[])
+    first_new = join_texts([make_merge_function("f", "2"), make_merge_function("h", "3"), make_merge_function("i", "2"), make_merge_function("j", "3")], "\n\n")
+    other_new = join_texts([make_merge_function("f", "2"), make_merge_function("h", "3"), make_merge_function("j", "3"), make_merge_function("i", "2")], "\n\n")
+    if shown != first_new && shown != other_new
+        check_text(shown, first_new)
+    end
+    check_merge_program(server, "b", [make_merge_function("f", "1"), make_merge_function("g", "1"), make_merge_function("h", "3"), make_merge_function("j", "3")])
+    again = read_number_field(merge_good(server, "b", "a"), "program")
+    moved = read_number_field(merge_good(server, "a", "main"), "program")
+    back = read_number_field(merge_good(server, "main", "a"), "program")
+    numbers = [again, moved, back, read_merge_number(server, "main"), read_merge_number(server, "a")]
+    for other in numbers
+        check_text(make_number_text(other), make_number_text(number))
+    end
+    end_test_server(server)
+    return true
+end
+
+# Both branches change a function, or one of them deletes it. The merge changes nothing until a decision.
+function test_merge_of_functions_that_both_branches_changed()
+    declares(outside_effect)
+    server = make_merge_number_server()
+    set_merge_branch(server, "a", join_texts([make_merge_function("f", "2"), make_merge_function("g", "2")], "\n"))
+    run_merge_edit(server, "a", "delete", ["h"], "")
+    set_merge_branch(server, "b", join_texts([make_merge_function("f", "3"), make_merge_function("g", "2"), make_merge_function("h", "3")], "\n"))
+    number = read_merge_number(server, "a")
+    answer = decide_merge(server, "b", "a", "", String[])
+    check_merge_conflicts(answer, [make_merge_conflict("f()", "content", make_merge_function("f", "3"), make_merge_function("f", "2")),
+                                   make_merge_conflict("h()", "content", make_merge_function("h", "3"), "")])
+    check_text(make_number_text(read_merge_number(server, "a")), make_number_text(number))
+    check_merged(decide_merge(server, "b", "a", make_merge_function("f", "5"), ["h()"]))
+    check_merge_program(server, "a", [make_merge_function("f", "5"), make_merge_function("g", "2")])
+    merge_good(server, "a", "b")
+    check_merge_program(server, "b", [make_merge_function("f", "5"), make_merge_function("g", "2")])
+    end_test_server(server)
+    return true
+end
+
+# A merge refuses a decision when it has no conflict, and changes nothing.
+function test_merge_refuses_decision_without_conflict()
+    declares(outside_effect)
+    server = make_merge_number_server()
+    set_merge_branch(server, "a", make_merge_function("f", "2"))
+    newer = "a has all edits of main already, so there is no conflict to decide; "
+    moving = combine_texts([newer, "send the merge without a text and without things that go away"])
+    editing = combine_texts([newer, "`giulia set` and `giulia delete` change a definition"])
+    main_number = read_merge_number(server, "main")
+    number = read_merge_number(server, "a")
+    check_refusal(decide_merge(server, "a", "main", make_merge_function("f", "5"), String[]), moving)
+    check_refusal(decide_merge(server, "a", "main", "", ["f()"]), moving)
+    check_refusal(decide_merge(server, "main", "a", make_merge_function("f", "5"), String[]), editing)
+    check_refusal(decide_merge(server, "main", "a", "", ["f()"]), editing)
+    check_text(make_number_text(read_merge_number(server, "main")), make_number_text(main_number))
+    check_text(make_number_text(read_merge_number(server, "a")), make_number_text(number))
+    end_test_server(server)
+    return true
+end
+
+# A branch that takes an edit back has no edit.
+function test_merge_of_edit_that_branch_undoes()
+    declares(outside_effect)
+    server = make_merge_number_server()
+    set_merge_branch(server, "a", make_merge_function("f", "2"))
+    set_merge_branch(server, "a", make_merge_function("f", "1"))
+    set_merge_branch(server, "b", make_merge_function("f", "3"))
+    merge_good(server, "b", "a")
+    check_merge_program(server, "a", [make_merge_function("f", "3"), make_merge_function("g", "1"), make_merge_function("h", "1")])
+    end_test_server(server)
+    return true
+end
+
+# Two branches that decided a conflict in two ways have a conflict.
+function test_merge_of_two_resolutions()
+    declares(outside_effect)
+    server = make_merge_number_server()
+    set_merge_branch(server, "a", make_merge_function("f", "2"))
+    set_merge_branch(server, "b", make_merge_function("f", "3"))
+    ask_good(server, ["branch", "c", "a"], "")
+    ask_good(server, ["branch", "d", "b"], "")
+    merge_with_text(server, "b", "c", make_merge_function("f", "2"))
+    merge_with_text(server, "a", "d", make_merge_function("f", "3"))
+    # `c` and `d` share two programs, `a` and `b`, and each one alone hides the conflict.
+    check_merge_conflicts(decide_merge(server, "c", "d", "", String[]), [make_merge_conflict("f()", "content", make_merge_function("f", "2"), make_merge_function("f", "3"))])
+    end_test_server(server)
+    return true
+end
+
+# A new name in one branch reaches a new caller in the other branch, also when the first branch wrote another function with the old name.
+function check_merge_of_new_name_and_caller(writes_another::Bool)::Bool
+    server = make_merge_server(make_example_text())
+    run_merge_edit(server, "a", "rename", ["wrap", "turn"], "")
+    if writes_another
+        set_merge_branch(server, "a", "function wrap(position::Int)\n    return 1\nend")
+    end
+    set_merge_branch(server, "b", "function turn_back(position::Int)\n    return wrap(position) - 1\nend")
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["return turn(position) - 1"])
+    check_text(find_merge_errors(server, "a"), "")
+    merge_good(server, "a", "b")
+    check_text(show_merge_program(server, "a", String[]), show_merge_program(server, "b", String[]))
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_new_name_and_new_caller()
+    declares(outside_effect)
+    return check_merge_of_new_name_and_caller(false)
+end
+
+function test_merge_of_new_name_and_caller_beside_new_function()
+    declares(outside_effect)
+    return check_merge_of_new_name_and_caller(true)
+end
+
+# A new name reaches the uses in closures of the other branch. A new name that is that of a variable in a closure gives each use the number of the function.
+function test_merge_of_new_name_and_closure()
+    declares(outside_effect)
+    server = make_merge_server("function get_size(x::Int)\n    return x\nend")
+    use = "function use(sizes::Vector{Int})\n    limit(x) = get_size(x) + 1\n    each(sizes) do x\n        y = get_size(x)\n        return y < limit(x)\n    end\n    return x -> get_size(x)\nend\n"
+    run_merge_edit(server, "a", "rename", ["get_size", "get_width"], "")
+    set_merge_branch(server, "b", use)
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), [replace_text(replace_text(use, "get_size", "get_width"), "x)\nend\n", "x)\nend")])
+    run_merge_edit(server, "a", "rename", ["get_width", "y"], "")
+    merge_good(server, "a", "b")
+    shown = show_merge_program(server, "b", String[])
+    name = find_numbered_name(shown, "y")
+    check_parts(shown, [replace_text(replace_text(use, "get_size", name), "x)\nend\n", "x)\nend")])
+    check_text(show_merge_program(server, "a", String[]), shown)
+    end_test_server(server)
+    return true
+end
+
+# New names of a struct and of an abstract type reach the braces of the other branch. A new name that a type parameter hides gets the number of the struct.
+function test_merge_of_new_name_and_type_in_braces()
+    declares(outside_effect)
+    server = make_merge_server("abstract type Item end\n\nstruct Car <: Item\n    speed::Int\nend\n")
+    use = "function use(cars::Vector{Box{T}}, ::Type{Car}) where {T<:Item}\n    return Box{Car}(cars) isa Box{<:Car}\nend\n\nstruct Box{T<:Item}\n    value::T\nend\n\nconst Cars = Box{Car}\n"
+    run_merge_edit(server, "a", "rename", ["Car", "Truck"], "")
+    run_merge_edit(server, "a", "rename", ["Item", "Thing"], "")
+    set_merge_branch(server, "b", use)
+    merge_good(server, "b", "a")
+    renamed = replace_text(replace_text(replace_text(use, "{Car}", "{Truck}"), "<:Car", "<:Truck"), "Item", "Thing")
+    check_parts(show_merge_program(server, "a", String[]), [replace_text(renamed, "Box{Truck}\n", "Box{Truck}")])
+    run_merge_edit(server, "a", "rename", ["Truck", "T"], "")
+    merge_good(server, "a", "b")
+    shown = show_merge_program(server, "b", String[])
+    name = find_numbered_name(shown, "T")
+    check_parts(shown, [combine_texts(["Box{", name, "}(cars) isa Box{<:", name, "}"])])
+    check_text(show_merge_program(server, "a", String[]), shown)
+    end_test_server(server)
+    return true
+end
+
+# One branch gives a struct, a type and a type parameter new names, and the other one changes a condition and writes two more methods of the type in braces.
+# Then both branches change one method, and each one names the type parameter in its own way.
+function test_merge_of_method_of_type_in_braces()
+    declares(outside_effect)
+    row = "struct Row{T}\n    items::Vector{T}\n    size::Int\nend\n\n"
+    make = "function Row{T}(size::Int) where {T}\n    requires(size > 0)\n    return Row{T}(T[], size)\nend"
+    server = make_merge_server(combine_texts(["struct Car\n    speed::Int\nend\n\n", row, make, "\n\nfunction use()\n    return Row{Car}(3).size\nend"]))
+    run_merge_edit(server, "a", "rename", ["Row", "List"], "")
+    run_merge_edit(server, "a", "rename", ["Car", "Truck"], "")
+    set_merge_branch(server, "a", "function List{K}(size::Int) where {K}\n    requires(size > 0)\n    return List{K}(K[], size)\nend")
+    set_merge_branch(server, "b", replace_text(make, "size > 0", "size > 1"))
+    set_merge_branch(server, "b", "function Row{Car}(text::String)\n    return Row{Car}(ncodeunits(text))\nend\n\nfunction Row{Vector{T}}(item::T) where {T}\n    return Row{Vector{T}}([[item]], 1)\nend")
+    merge_good(server, "b", "a")
+    shown = show_merge_program(server, "a", String[])
+    check_parts(shown, ["function List{K}(size::Int) where {K}\n    requires(size > 1)\n    return List{K}(K[], size)\nend",
+                        "function List{Truck}(text::String)\n    return List{Truck}(ncodeunits(text))\nend",
+                        "function List{Vector{T}}(item::T) where {T}\n    return List{Vector{T}}([[item]], 1)\nend", "return List{Truck}(3).size"])
+    merge_good(server, "a", "b")
+    check_text(show_merge_program(server, "b", String[]), shown)
+    set_merge_branch(server, "a", "function List{K}(size::Int) where {K}\n    requires(size > 1)\n    return List{K}(K[], size + 1)\nend")
+    set_merge_branch(server, "b", "function List{S}(size::Int) where {S}\n    requires(size > 1)\n    return List{S}(S[], size + 2)\nend")
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "List{#1}(Int) content")
+    end_test_server(server)
+    return true
+end
+
+# One branch gives the type parameters of a method other names, and the other one changes its condition: the merge has both.
+function test_merge_of_type_parameter_in_condition()
+    declares(outside_effect)
+    first_text = "function get_first(list::Vector{T}, other::S) where {T, S<:T}\n    requires(list[1] isa T)\n    return other\nend"
+    server = make_merge_server(first_text)
+    set_merge_branch(server, "a", "function get_first(list::Vector{K}, other::S) where {K, S<:K}\n    requires(list[1] isa K)\n    return other\nend")
+    set_merge_branch(server, "b", replace_text(first_text, "isa T", "isa Union{Nothing,T}"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["function get_first(list::Vector{K}, other::S) where {K, S<:K}\n    requires(list[1] isa Union{Nothing,K})\n"])
+    end_test_server(server)
+    return true
+end
+
+# One branch takes a type parameter or a keyword away, and the other one uses it in a condition. The two do not fit.
+function check_merge_of_taken_part(start::String, taken::String, used::String, conflict::String)::Bool
+    server = make_merge_server(start)
+    set_merge_branch(server, "a", taken)
+    set_merge_branch(server, "b", used)
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), conflict)
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_type_parameter_that_goes_away()
+    declares(outside_effect)
+    return check_merge_of_taken_part("function read(x::Int, y::T) where {T}\n    requires(x > 0)\n    return x\nend",
+                                     "function read(x::Int, y)\n    requires(x > 0)\n    return x\nend",
+                                     "function read(x::Int, y::T) where {T}\n    requires(y isa T)\n    return x\nend", "read(Int, Any) content")
+end
+
+function test_merge_of_keyword_that_goes_away()
+    declares(outside_effect)
+    return check_merge_of_taken_part("function read(x::Int; y::Int = 1)\n    requires(x > 0)\n    return x\nend",
+                                     "function read(x::Int)\n    requires(x > 0)\n    return x\nend",
+                                     "function read(x::Int; y::Int = 1)\n    requires(y > 0)\n    return x\nend", "read(Int) content")
+end
+
+# The text of `show` with the lines of the groups.
+function show_merge_groups(server::TestServer, branch::String, words::Vector{String})::String
+    all_words = ["show", branch]
+    for word in words
+        push!(all_words, word)
+    end
+    text = ask_server(server, all_words)
+    return get_text_part(text, find_text_place(text, ",", 1), ncodeunits(text))
+end
+
+function make_merge_state_text()::String
+    return "struct State\n    speed::Int\nend\n\nfunction wrap(state::State)\n    return state.speed\nend\n"
+end
+
+# The name, the name of a field, the place and the content of a thing have versions of their own.
+function test_merge_of_each_part_of_thing()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_state_text())
+    run_merge_edit(server, "a", "rename", ["wrap", "turn"], "")
+    run_merge_edit(server, "a", "rename", ["State.speed", "velocity"], "")
+    run_merge_edit(server, "a", "move", ["State", "motion.gl"], "")
+    set_merge_branch(server, "b", "function wrap(state::State)\n    return state.speed + state.size\nend\nstruct State\n    speed::Int\n    size::Int\nend")
+    run_merge_edit(server, "b", "rename", ["State", "Body"], "")
+    merge_good(server, "b", "a")
+    check_merge_program(server, "a", ["function turn(state::Body)\n    return state.velocity + state.size\nend", "struct Body\n    velocity::Int\n    size::Int\nend"])
+    end_test_server(server)
+    return true
+end
+
+# Two new names of one thing are a conflict, which a line of a function with the number decides. The place of the target holds.
+function test_merge_of_two_names_and_two_places()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_state_text())
+    run_merge_edit(server, "a", "rename", ["wrap", "turn"], "")
+    run_merge_edit(server, "a", "move", ["State", "a.gl"], "")
+    run_merge_edit(server, "a", "rename", ["State.speed", "pace"], "")
+    run_merge_edit(server, "b", "rename", ["wrap", "spin"], "")
+    run_merge_edit(server, "b", "move", ["State", "b.gl"], "")
+    run_merge_edit(server, "b", "rename", ["State.speed", "pace"], "")
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("turn", "name", "spin", "turn")])
+    name = find_numbered_name(show_merge_program(server, "a", ["--numbers"]), "turn")
+    merge_with_text(server, "b", "a", combine_texts(["function ", replace_text(name, "turn", "spin"), " end"]))
+    check_parts(show_merge_program(server, "a", String[]), ["function spin(state::State)\n    return state.pace"])
+    check_text(show_merge_groups(server, "a", String[]), ", groups: a.gl, b.gl, main.gl\n\n# group a.gl\n\nstruct State\n    pace::Int\nend\n\n# group b.gl\n\n# group main.gl\n\nfunction spin(state::State)\n    return state.pace\nend\n")
+    end_test_server(server)
+    return true
+end
+
+# Both branches make the same edit, and one of them another one too.
+function test_merge_of_same_edit_in_both_branches()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_state_text())
+    set_merge_branch(server, "a", "struct State\n    speed::Bool\nend")
+    set_merge_branch(server, "b", "struct State\n    speed::Bool\nend")
+    run_merge_edit(server, "b", "rename", ["State", "Body"], "")
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["struct Body\n    speed::Bool\n"])
+    end_test_server(server)
+    return true
+end
+
+# A store where `a` and `b` have the same struct and functions, and then each one of them gives a field, a function and a method other names and results.
+function make_merge_decision_server()::TestServer
+    server = make_merge_server("const A = 1")
+    set_merge_branch(server, "main", "struct State\n    speed::Int\nend\nfunction f()\n    return 1\nend\nfunction g()\n    return 1\nend")
+    merge_good(server, "main", "a")
+    merge_good(server, "main", "b")
+    run_merge_edit(server, "a", "rename", ["State.speed", "speed2"], "")
+    run_merge_edit(server, "a", "rename", ["g", "g2"], "")
+    set_merge_branch(server, "a", make_merge_function("f", "2"))
+    run_merge_edit(server, "b", "rename", ["State.speed", "speed3"], "")
+    run_merge_edit(server, "b", "rename", ["g", "g3"], "")
+    set_merge_branch(server, "b", make_merge_function("f", "3"))
+    return server
+end
+
+# The conflicts that are left after a merge with a text of decisions.
+function list_merge_rest(server::TestServer, text::String)::String
+    return list_merge_conflicts(decide_merge(server, "b", "a", text, String[]))
+end
+
+# A decision is about one conflict. A conflict without a decision stays, and a method decides about the name of its function.
+function test_merge_of_decisions_about_some_conflicts()
+    declares(outside_effect)
+    server = make_merge_decision_server()
+    struct_text = "struct State\n    speed3::Int\nend"
+    check_text(list_merge_rest(server, ""), "State.speed2 name\nf() content\ng2 name")
+    check_text(list_merge_rest(server, make_merge_function("f", "4")), "State.speed2 name\ng2 name")
+    check_text(list_merge_rest(server, struct_text), "f() content\ng2 name")
+    check_text(list_merge_rest(server, make_merge_function("g2", "4")), "State.speed2 name\nf() content")
+    end_test_server(server)
+    return true
+end
+
+# A decision that does not read, or that defines what it takes away, is refused. A text with a decision for each conflict merges.
+function test_merge_of_decisions_about_all_conflicts()
+    declares(outside_effect)
+    server = make_merge_decision_server()
+    struct_text = "struct State\n    speed3::Int\nend"
+    unread = decide_merge(server, "b", "a", "function f(", String[])
+    check_text(unread.text, "{\"errors\": [{\"line\": 1, \"message\": \"a value is missing\"}]}\n")
+    removed = decide_merge(server, "b", "a", make_merge_function("f", "4"), ["f()"])
+    check_refusal(removed, "the text defines f(), and the command removes it")
+    check_merged(decide_merge(server, "b", "a", join_texts([struct_text, make_merge_function("f", "4"), make_merge_function("g2", "4")], "\n"), String[]))
+    check_parts(show_merge_program(server, "a", String[]), [struct_text, "function f()\n    return 4\n", "function g2()\n    return 4\n"])
+    end_test_server(server)
+    return true
+end
+
+# The comment of a group is no conflict between two branches: the one of the target holds.
+function test_merge_of_comment_of_group()
+    declares(outside_effect)
+    server = make_merge_server("const A = 1")
+    run_merge_edit(server, "a", "set", ["main.gl"], "# one\n\nconst A = 1")
+    run_merge_edit(server, "b", "set", ["main.gl"], "# two\n\nconst A = 1")
+    merge_good(server, "b", "a")
+    check_text(show_merge_program(server, "a", ["main.gl"]), "# one\n\nconst A = 1")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_share()::String
+    return "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    provides(share -> 0 <= share && share <= 100)\n    return div(part * 100, whole)\nend"
+end
+
+# One branch changes the body of a method, and the other one a condition: the merge has both.
+function test_merge_of_body_and_condition()
+    declares(outside_effect)
+    share = make_merge_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "part * 100", "100 * part"))
+    set_merge_branch(server, "b", replace_text(share, "share <= 100", "share < 101"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["    provides(share -> 0 <= share && share < 101)\n    return 100 * part ÷ whole\n"])
+    end_test_server(server)
+    return true
+end
+
+# Two new versions of one condition are a conflict of this part, which a text decides.
+function test_merge_of_two_conditions()
+    declares(outside_effect)
+    share = make_merge_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "0 <= part && ", ""))
+    set_merge_branch(server, "b", replace_text(share, "part <= whole", "part < whole"))
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share(Int, Int) requires")
+    merge_with_text(server, "b", "a", replace_text(share, "0 <= part && part <= whole", "0 < part"))
+    check_parts(show_merge_program(server, "a", String[]), ["    requires(0 < part)\n"])
+    end_test_server(server)
+    return true
+end
+
+# One branch deletes a method, and the other one changes a condition: a conflict of the content, with no text on the side without the method.
+function test_merge_of_deleted_method_and_condition()
+    declares(outside_effect)
+    share = make_merge_share()
+    server = make_merge_server(share)
+    run_merge_edit(server, "a", "delete", ["get_share"], "")
+    changed = replace_text(share, "share <= 100", "share < 101")
+    set_merge_branch(server, "b", changed)
+    kept = show_merge_program(server, "b", String[])
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("get_share(Int, Int)", "content", kept, "")])
+    check_merge_conflicts(decide_merge(server, "a", "b", "", String[]), [make_merge_conflict("get_share(Int, Int)", "content", "", kept)])
+    end_test_server(server)
+    return true
+end
+
+# The name of the result in one branch is a variable of the body in the other one: the definitions conflict, and each one reads.
+function test_merge_of_result_name_and_variable()
+    declares(outside_effect)
+    share = make_merge_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "    return div(part * 100, whole)", "    rate = div(part * 100, whole)\n    return rate"))
+    set_merge_branch(server, "b", replace_text(share, "share -> 0 <= share && share <= 100", "rate -> 0 <= rate && rate <= 100"))
+    from = show_merge_program(server, "b", String[])
+    into = show_merge_program(server, "a", String[])
+    check_parts(from, ["provides(rate ->"])
+    check_parts(into, ["rate = part * 100 ÷ whole"])
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("get_share(Int, Int)", "content", from, into)])
+    end_test_server(server)
+    return true
+end
+
+# A name of a condition that gets its thing in one branch is no edit of the condition.
+function test_merge_of_name_in_condition_that_gets_thing()
+    declares(outside_effect)
+    server = make_merge_server("function f(x::Int)\n    requires(x == k)\n    return x\nend")
+    set_merge_branch(server, "a", "const k = 1")
+    set_merge_branch(server, "b", "function f(x::Int)\n    requires(x == k + 1)\n    return x\nend")
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["    requires(x == k + 1)\n"])
+    end_test_server(server)
+    return true
+end
+
+function make_merge_list_text()::String
+    return "mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n"
+end
+
+function make_merge_keep(condition::String)::String
+    return combine_texts(["maintains(List, list -> ", condition, ")\n"])
+end
+
+# Two new conditions of one struct are a conflict, because a struct has one.
+function test_merge_of_two_conditions_of_struct()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_list_text())
+    set_merge_branch(server, "a", make_merge_keep("list.count <= length(list.items)"))
+    set_merge_branch(server, "b", make_merge_keep("0 <= list.count"))
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "maintains(List) content")
+    both = make_merge_keep("0 <= list.count && list.count <= length(list.items)")
+    merge_with_text(server, "b", "a", both)
+    check_parts(show_merge_program(server, "a", String[]), [replace_text(both, ")\n", ")")])
+    end_test_server(server)
+    return true
+end
+
+# A new name of a field changes no condition of the struct.
+function test_merge_of_new_field_name_and_condition()
+    declares(outside_effect)
+    server = make_merge_server(combine_texts([make_merge_list_text(), make_merge_keep("0 <= list.count")]))
+    run_merge_edit(server, "a", "rename", ["List.count", "size"], "")
+    set_merge_branch(server, "b", make_merge_keep("1 <= list.count"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["maintains(List, list -> 1 <= list.size)"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_deleted_condition_of_struct()
+    declares(outside_effect)
+    server = make_merge_server(combine_texts([make_merge_list_text(), make_merge_keep("0 <= list.count")]))
+    run_merge_edit(server, "a", "delete", ["maintains(List)"], "")
+    set_merge_branch(server, "b", make_merge_keep("1 <= list.count"))
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "maintains(List) content")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_box_condition(name::String, limit::String)::String
+    return combine_texts(["maintains(Box, box -> box.", name, " > ", limit, ")\n"])
+end
+
+# The agent reads the condition of the target with the new name of the field from the source. The compiler does not check a condition of a struct with a type
+# parameter, so the name in a decision gets no number. The decision with a field of the struct holds, and the merged program has the text.
+function test_merge_of_condition_of_struct_with_type_parameter()
+    declares(outside_effect)
+    server = make_merge_server("struct Box\n    size::Int\n    count::Int\nend\nmaintains(Box, box -> box.size > 0)\n")
+    box = "struct Box{T}\n    width::T\n    count::Int\nend\n"
+    run_merge_edit(server, "b", "rename", ["Box.size", "width"], "")
+    set_merge_branch(server, "b", combine_texts([box, make_merge_box_condition("width", "1")]))
+    set_merge_branch(server, "a", combine_texts(["struct Box\n    size::Int\n    count::Int\n    other::Int\nend\n", make_merge_box_condition("size", "2")]))
+    answer = decide_merge(server, "b", "a", "", String[])
+    check_parts(answer.text, [combine_texts(["\"into\": ", make_merge_value(replace_text(make_merge_box_condition("width", "2"), ")\n", ")"))])])
+    merge_with_text(server, "b", "a", combine_texts([box, make_merge_box_condition("width", "2")]))
+    check_parts(show_merge_program(server, "a", String[]), ["struct Box{T}\n    width::T\n    count::Int\nend", "maintains(Box, box -> box.width > 2)"])
+    end_test_server(server)
+    return true
+end
+
+function make_merge_type_lines(types::Vector{String}, name::String)::String
+    lines = String[]
+    for type in types
+        push!(lines, combine_texts(["precompile(", name, ", (Cell{", type, "},))\n"]))
+    end
+    return join_texts(lines, "")
+end
+
+# Two branches add lines of types for one function, both the line for `String`, and one of them gives the function another name.
+function test_merge_of_lines_of_types()
+    declares(outside_effect)
+    start = "mutable struct Cell{T}\n    value::T\nend\nfunction peek(cell::Cell{T}) where {T}\n    return cell.value\nend\n"
+    server = make_merge_server(combine_texts([start, make_merge_type_lines(["Any"], "peek")]))
+    set_merge_branch(server, "a", make_merge_type_lines(["Int", "String"], "peek"))
+    run_merge_edit(server, "a", "rename", ["peek", "read"], "")
+    set_merge_branch(server, "b", make_merge_type_lines(["Bool", "String"], "peek"))
+    merge_good(server, "b", "a")
+    shown = show_merge_program(server, "a", String[])
+    for type in ["Any", "Int", "String", "Bool"]
+        line = combine_texts(["precompile(read, (Cell{", type, "},))"])
+        first = find_text_place(shown, line, 1)
+        if first == 0 || find_text_place(shown, line, first + 1) > 0
+            error(combine_texts(["not one line: ", line, "\nin: ", shown]))
+        end
+    end
+    check_merge_absent(shown, "peek")
+    end_test_server(server)
+    return true
+end
+
+# One branch deletes a line of types, and the other one adds one.
+function test_merge_of_deleted_and_new_line_of_types()
+    declares(outside_effect)
+    server = make_merge_server("struct Dot\nend\nstruct Line\nend\nfunction draw(shape)\n    return 1\nend\nprecompile(draw, (Dot,))\n")
+    run_merge_edit(server, "a", "delete", ["precompile(draw, Dot)"], "")
+    set_merge_branch(server, "b", "precompile(draw, (Line,))")
+    merge_good(server, "b", "a")
+    shown = show_merge_program(server, "a", String[])
+    check_parts(shown, ["precompile(draw, (Line,))"])
+    check_merge_absent(shown, "precompile(draw, (Dot,))")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_compare(type::String, result::String)::String
+    return combine_texts(["function Base.:(==)(a::", type, ", b::", type, ")\n    return ", result, "\nend"])
+end
+
+function make_merge_colors()::String
+    return "struct Color\n    red::Int\nend\nstruct Order\n    count::Int\nend\n"
+end
+
+# The function `==` is no thing of the program, so two new methods of it are no conflict, also when `main` has none.
+function test_merge_of_own_methods_of_comparison()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_colors())
+    set_merge_branch(server, "a", make_merge_compare("Color", "a.red == b.red"))
+    set_merge_branch(server, "b", make_merge_compare("Order", "a.count == b.count"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["(a::Color, b::Color)", "(a::Order, b::Order)"])
+    end_test_server(server)
+    return true
+end
+
+# The methods of the call of two structs are no conflict, and a new name of a struct reaches the method of the other branch.
+function test_merge_of_own_methods_of_call()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_colors())
+    set_merge_branch(server, "a", "function (color::Color)(factor::Int)\n    return color.red * factor\nend\n")
+    run_merge_edit(server, "a", "rename", ["Order", "Request"], "")
+    set_merge_branch(server, "b", "function (order::Order)(factor::Int)\n    return order.count * factor\nend\n")
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["function (color::Color)(factor::Int)", "function (order::Request)(factor::Int)"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_deleted_and_changed_own_method()
+    declares(outside_effect)
+    server = make_merge_server(combine_texts([make_merge_colors(), make_merge_compare("Color", "a.red == b.red")]))
+    set_merge_branch(server, "a", make_merge_compare("Color", "b.red == a.red"))
+    run_merge_edit(server, "b", "delete", ["==(Color, Color)"], "")
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "==(Color, Color) content")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_declaring_share()::String
+    return "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates, decreases = part)\n    return div(part * 100, whole)\nend"
+end
+
+# One branch changes the body, and the other one the `declares`: the merge has both.
+function test_merge_of_body_and_declaration()
+    declares(outside_effect)
+    share = make_merge_declaring_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "part * 100", "100 * part"))
+    set_merge_branch(server, "b", replace_text(share, "decreases = part", "decreases = whole"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["    declares(terminates, decreases = whole)\n    return 100 * part ÷ whole\n"])
+    end_test_server(server)
+    return true
+end
+
+# Two new versions of one `declares` are a conflict of this part, which a text decides.
+function test_merge_of_two_declarations()
+    declares(outside_effect)
+    share = make_merge_declaring_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "decreases = part", "decreases = whole"))
+    set_merge_branch(server, "b", replace_text(share, "    declares(terminates, decreases = part)\n", ""))
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share(Int, Int) declares")
+    merge_with_text(server, "b", "a", replace_text(share, "decreases = part", "decreases = part + whole"))
+    check_parts(show_merge_program(server, "a", String[]), ["    declares(terminates, decreases = part + whole)\n"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_deleted_method_and_declaration()
+    declares(outside_effect)
+    share = make_merge_declaring_share()
+    server = make_merge_server(share)
+    run_merge_edit(server, "a", "delete", ["get_share"], "")
+    set_merge_branch(server, "b", replace_text(share, "decreases = part", "decreases = whole"))
+    kept = show_merge_program(server, "b", String[])
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("get_share(Int, Int)", "content", kept, "")])
+    end_test_server(server)
+    return true
+end
+
+function make_merge_keeping_share()::String
+    return "const Algorithm = restrictions(no_outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
+end
+
+# One branch changes the body, and the other one the `keeps`: the merge has both.
+function test_merge_of_body_and_kept_set()
+    declares(outside_effect)
+    share = make_merge_keeping_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "part * 100", "100 * part"))
+    set_merge_branch(server, "b", replace_text(share, "keeps(Algorithm)", "keeps(Algorithm, ends)"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["    keeps(Algorithm, ends)\n    return 100 * part ÷ whole\n"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_two_kept_sets()
+    declares(outside_effect)
+    share = make_merge_keeping_share()
+    server = make_merge_server(share)
+    set_merge_branch(server, "a", replace_text(share, "keeps(Algorithm)", "keeps(Algorithm, reads_only)"))
+    set_merge_branch(server, "b", replace_text(share, "    keeps(Algorithm)\n", ""))
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share(Int, Int) keeps")
+    merge_with_text(server, "b", "a", replace_text(share, "keeps(Algorithm)", "keeps(ends)"))
+    check_parts(show_merge_program(server, "a", String[]), ["    keeps(ends)\n"])
+    end_test_server(server)
+    return true
+end
+
+function make_merge_function_share()::String
+    return "# The share in percent.\nkeeps(get_share, ends)\n\nfunction get_share(part::Int, whole::Int)\n    return div(part * 100, whole)\nend"
+end
+
+# The set of a function merges apart from its comment and from its methods.
+function test_merge_of_set_of_function_apart()
+    declares(outside_effect)
+    method = "function get_share(part::Int, whole::Int)\n    return div(part * 100, whole)\nend"
+    server = make_merge_server(make_merge_function_share())
+    set_merge_branch(server, "a", "# The share.\nkeeps(get_share, ends)")
+    set_merge_branch(server, "a", replace_text(method, "part * 100", "100 * part"))
+    set_merge_branch(server, "b", "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+    set_merge_branch(server, "b", replace_text(replace_text(method, "::Int", "::Bool"), "part * 100", "1"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["# The share.\nkeeps(get_share, ends, reads_only)\n", "100 * part", "part::Bool"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_two_sets_of_function()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_function_share())
+    set_merge_branch(server, "a", "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+    set_merge_branch(server, "b", "# The share in percent.\nfunction get_share end")
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share keeps")
+    merge_with_text(server, "b", "a", "# The share in percent.\nkeeps(get_share, reads_only)")
+    check_parts(show_merge_program(server, "a", String[]), ["\nkeeps(get_share, reads_only)\n"])
+    end_test_server(server)
+    return true
+end
+
+# One branch deletes a function, and the other one gives it another set. The conflict shows the set, so the text of the agent can bring it back.
+function test_merge_of_deleted_function_with_set()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_function_share())
+    run_merge_edit(server, "a", "delete", ["get_share"], "")
+    set_merge_branch(server, "b", "# The share in percent.\nkeeps(get_share, reads_only)")
+    line = "# The share in percent.\nkeeps(get_share, reads_only)"
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("get_share", "content", line, "")])
+    merge_with_text(server, "b", "a", line)
+    check_parts(show_merge_program(server, "a", String[]), [line])
+    end_test_server(server)
+    return true
+end
+
+# The number of times that a text holds a part.
+function count_merge_parts(text::String, part::String)::Int
+    found = 0
+    place = find_text_place(text, part, 1)
+    while place > 0
+        found = found + 1
+        place = find_text_place(text, part, place + 1)
+    end
+    return found
+end
+
+function check_merge_count(text::String, part::String, expected::Int)::Bool
+    found = count_merge_parts(text, part)
+    if found != expected
+        error(combine_texts([make_number_text(found), " times and not ", make_number_text(expected), ": ", part, "\nin: ", text]))
+    end
+    return true
+end
+
+# A method that selects by a function follows its new name and its deletion, also the uses that the other branch adds.
+function test_merge_of_method_selected_by_function()
+    declares(outside_effect)
+    server = make_merge_server("function insert(value)\n    return value\nend\nfunction change(::typeof(insert), value)\n    return insert(value)\nend\n")
+    run_merge_edit(server, "a", "rename", ["insert", "add"], "")
+    set_merge_branch(server, "b", "struct Held\n    verb::Union{Nothing,typeof(insert)}\nend\nfunction change(::typeof(insert), value::Int, count::Int)\n    return value\nend")
+    merge_good(server, "b", "a")
+    check_text(find_merge_errors(server, "a"), "")
+    shown = show_merge_program(server, "a", String[])
+    check_merge_count(shown, "typeof(add)", 3)
+    check_merge_absent(shown, "insert")
+    run_merge_edit(server, "a", "delete", ["add"], "")
+    set_merge_branch(server, "b", "function change(::typeof(insert), value::String)\n    return value\nend")
+    merge_good(server, "b", "a")
+    deleted = "change(typeof(addₙ), Any): addₙ was deleted"
+    errors = ["Held: addₙ was deleted", deleted, deleted, "change(typeof(addₙ), Int, Int): addₙ was deleted", "change(typeof(addₙ), String): addₙ was deleted"]
+    check_text(find_merge_errors(server, "a"), join_texts(errors, "\n"))
+    check_merge_count(show_merge_program(server, "a", String[]), "::typeof(add", 3)
+    merge_good(server, "a", "b")
+    check_text(show_merge_program(server, "a", String[]), show_merge_program(server, "b", String[]))
+    end_test_server(server)
+    return true
+end
+
+# One branch deletes a function that the other one uses: the callers have errors, and both ways give the same program.
+function test_merge_of_deleted_thing_that_other_branch_uses()
+    declares(outside_effect)
+    server = make_merge_server(make_example_text())
+    run_merge_edit(server, "a", "delete", ["wrap"], "")
+    set_merge_branch(server, "b", "function use()\n    return wrap(1)\nend")
+    merge_good(server, "b", "a")
+    errors = join_texts(["advance(State): wrapₙ was deleted", "test_wrap(): wrapₙ was deleted", "use(): wrapₙ was deleted"], "\n")
+    check_text(find_merge_errors(server, "a"), errors)
+    merge_good(server, "a", "b")
+    check_text(show_merge_program(server, "a", String[]), show_merge_program(server, "b", String[]))
+    end_test_server(server)
+    return true
+end
+
+# A group goes only when nothing is in it.
+function test_merge_of_deleted_group()
+    declares(outside_effect)
+    server = make_merge_server("const A = 1")
+    run_merge_edit(server, "a", "move", ["A", "other.gl"], "")
+    run_merge_edit(server, "a", "delete", ["main.gl"], "")
+    set_merge_branch(server, "b", "const B = 2")
+    merge_good(server, "a", "b")
+    check_text(show_merge_program(server, "b", ["main.gl"]), "const B = 2")
+    merge_good(server, "main", "a")
+    merge_good(server, "b", "a")
+    check_text(show_merge_program(server, "a", String[]), show_merge_program(server, "b", String[]))
+    end_test_server(server)
+    return true
+end
+
+# A new method needs its function, and a new content of a deleted thing is a conflict.
+function test_merge_of_new_method_of_deleted_function()
+    declares(outside_effect)
+    server = make_merge_server(make_example_text())
+    run_merge_edit(server, "a", "delete", ["wrap"], "")
+    set_merge_branch(server, "b", "function wrap(position::Bool)\n    return 1\nend")
+    merge_good(server, "b", "a")
+    shown = show_merge_program(server, "a", String[])
+    check_parts(shown, ["function wrap(position::Bool)"])
+    check_merge_absent(shown, "function wrap(position::Int)")
+    run_merge_edit(server, "main", "delete", ["State"], "")
+    set_merge_branch(server, "b", "struct State\n    position::Int\nend")
+    check_merge_conflicts(decide_merge(server, "main", "b", "", String[]), [make_merge_conflict("State", "content", "", "struct State\n    position::Int\nend")])
+    check_merged(decide_merge(server, "main", "b", "", ["State"]))
+    check_merge_absent(show_merge_program(server, "b", String[]), "struct State")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_call(name::String)::String
+    return combine_texts(["function f(x::Int)\n    return ", name, "()\nend"])
+end
+
+# Each branch gives a call of an open name a function of its own. One of them then gets the open name in the target, and the edit of the source stays an edit.
+function test_merge_of_open_name_and_other_name_of_target()
+    declares(outside_effect)
+    server = make_merge_server(combine_texts([make_merge_call("g"), "\nfunction u()\n    return 1\nend\nfunction v()\n    return 2\nend"]))
+    set_merge_branch(server, "a", make_merge_call("u"))
+    set_merge_branch(server, "b", make_merge_call("v"))
+    run_merge_edit(server, "b", "rename", ["u", "g"], "")
+    check_merge_conflicts(decide_merge(server, "a", "b", "", String[]), [make_merge_conflict("f(Int)", "content", make_merge_call("g"), make_merge_call("v"))])
+    end_test_server(server)
+    return true
+end
+
+# A deleted struct stays for a new method of the other branch, when an open name in the struct got its thing.
+function test_merge_of_deleted_struct_with_new_method()
+    declares(outside_effect)
+    server = make_merge_server("struct Box\n    side::Edge\nend")
+    run_merge_edit(server, "a", "delete", ["Box"], "")
+    set_merge_branch(server, "b", "struct Edge\n    size::Int\nend\nfunction Box(x::Int)\n    return Box(Edge(x))\nend")
+    merge_good(server, "a", "b")
+    check_parts(show_merge_program(server, "b", String[]), ["struct Box\n    side::Edge\nend"])
+    check_text(find_merge_errors(server, "b"), "")
+    end_test_server(server)
+    return true
+end
+
+# A function with a set, and a constant in the place of the same deleted thing.
+function test_merge_of_set_and_constant_in_place_of_deleted_thing()
+    declares(outside_effect)
+    server = make_merge_server("const g = 1\nfunction f()\n    return g\nend")
+    run_merge_edit(server, "main", "delete", ["g"], "")
+    merge_good(server, "main", "a")
+    merge_good(server, "main", "b")
+    name = find_numbered_name(show_merge_program(server, "a", String[]), "g")
+    set_merge_branch(server, "a", combine_texts(["keeps(", name, ", ends)"]))
+    set_merge_branch(server, "b", combine_texts(["const ", name, " = 3"]))
+    check_merge_conflicts(decide_merge(server, "a", "b", "", String[]), [make_merge_conflict("g", "content", "keeps(g, ends)", "const g = 3")])
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("g", "content", "const g = 3", "keeps(g, ends)")])
+    end_test_server(server)
+    return true
+end
+
+# Two branches give a type the same type as an open name already has.
+function test_merge_of_open_name_that_gets_type_of_its_type()
+    declares(outside_effect)
+    server = make_merge_server("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend")
+    set_merge_branch(server, "a", "struct Y\nend")
+    run_merge_edit(server, "b", "rename", ["X", "Y"], "")
+    answer = decide_merge(server, "a", "b", "", String[])
+    check_text(list_merge_conflicts(answer), "f(Two{Yₙ,Yₙ}) content\ng(Int) declares")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_method(type::String, value::String)::String
+    return combine_texts(["function f(x::", type, ")\n    return ", value, "\nend"])
+end
+
+# Two methods of one function with the same types are a conflict, and two equal ones are not.
+function test_merge_of_two_methods_with_same_types()
+    declares(outside_effect)
+    server = make_merge_server("function f(x::Int)\n    return x\nend")
+    set_merge_branch(server, "a", make_merge_method("Bool", "1"))
+    set_merge_branch(server, "b", make_merge_method("Bool", "2"))
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("f(Bool)", "content", make_merge_method("Bool", "2"), make_merge_method("Bool", "1"))])
+    merge_with_text(server, "b", "a", make_merge_method("Bool", "3"))
+    shown = show_merge_program(server, "a", String[])
+    check_parts(shown, [make_merge_method("Bool", "3")])
+    check_merge_count(shown, "function f(x::Bool)", 1)
+    set_merge_branch(server, "main", make_merge_method("Int32", "4"))
+    set_merge_branch(server, "a", make_merge_method("Int32", "4"))
+    merge_good(server, "main", "a")
+    check_merge_count(show_merge_program(server, "a", String[]), "function f(x::Int32)", 1)
+    end_test_server(server)
+    return true
+end
+
+# The name with its number that follows the start of a definition in a program.
+function find_merge_called_name(text::String, start::String, name::String)::String
+    place = find_text_place(text, start, 1)
+    return find_numbered_name(get_text_part(text, place, ncodeunits(text)), name)
+end
+
+# Two functions with one name both stay, and each caller means its own one. `bind` and `delete` take one of them away, and two groups with one name are one.
+function test_merge_of_two_functions_with_one_name()
+    declares(outside_effect)
+    server = make_merge_server("const A = 1")
+    set_merge_branch(server, "a", "function help()\n    return 1\nend\nfunction use_a()\n    return help()\nend")
+    set_merge_branch(server, "b", "function help()\n    return 2\nend\nfunction use_b()\n    return help()\nend")
+    merge_good(server, "b", "a")
+    text = show_merge_program(server, "a", String[])
+    name = find_merge_called_name(text, "function use_b()\n    return ", "help")
+    other = find_merge_called_name(text, "function use_a()\n    return ", "help")
+    if name == other
+        error(combine_texts(["one name for two functions: ", text]))
+    end
+    check_merge_count(text, combine_texts(["function ", name, "()"]), 1)
+    check_merge_count(text, combine_texts(["function ", other, "()"]), 1)
+    check_text(find_merge_errors(server, "a"), "")
+    check_parts(text, [combine_texts(["function ", name, "()\n    return 2\n"])])
+    run_merge_edit(server, "a", "bind", [name, other], "")
+    run_merge_edit(server, "a", "delete", [name], "")
+    shown = show_merge_program(server, "a", String[])
+    check_parts(shown, ["function use_b()\n    return help()\nend"])
+    check_text(shown, hide_numbers(shown))
+    run_merge_edit(server, "a", "set", ["new.gl"], "const C = 1")
+    run_merge_edit(server, "b", "set", ["new.gl"], "const D = 1")
+    merge_good(server, "b", "a")
+    check_merge_count(show_merge_groups(server, "a", String[]), "# group new.gl", 1)
+    end_test_server(server)
+    return true
+end
+
+# Both branches put a constant behind the same one. The two stay between their neighbours, in the same order in both branches.
+function test_merge_of_two_things_at_one_position()
+    declares(outside_effect)
+    server = make_merge_server("const A = 1\nconst B = 2\nconst C = 3\nconst D = 4")
+    run_merge_edit(server, "a", "move", ["C", "main.gl", "A"], "")
+    run_merge_edit(server, "b", "move", ["D", "main.gl", "A"], "")
+    merge_good(server, "b", "a")
+    merge_good(server, "a", "b")
+    shown = show_merge_program(server, "a", String[])
+    check_text(show_merge_program(server, "b", String[]), shown)
+    first = "const A = 1\nconst C = 3\nconst D = 4\nconst B = 2"
+    second = "const A = 1\nconst D = 4\nconst C = 3\nconst B = 2"
+    if shown != first && shown != second
+        error(combine_texts(["wrong order: ", shown]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# A function that comes back with a new method brings its group back.
+function check_merge_of_function_that_comes_back()::Bool
+    server = make_merge_server("const A = 1")
+    run_merge_edit(server, "main", "set", ["other.gl"], "function f(x::Int)\n return x\nend")
+    merge_good(server, "main", "a")
+    merge_good(server, "main", "b")
+    run_merge_edit(server, "a", "delete", ["f"], "")
+    run_merge_edit(server, "a", "delete", ["other.gl"], "")
+    set_merge_branch(server, "b", "function f(x::Bool)\n return 1\nend")
+    run_merge_edit(server, "b", "move", ["f(Bool)", "main.gl"], "")
+    merge_good(server, "b", "a")
+    check_text(show_merge_program(server, "a", ["main.gl"]), "const A = 1\n\nfunction f(x::Bool)\n    return 1\nend")
+    check_text(hide_numbers(show_merge_program(server, "a", ["other.gl", "--numbers"])), "function fₙ end")
+    end_test_server(server)
+    return true
+end
+
+# The numbers of the things are random, and so is their order, so the test takes some stores.
+function test_merge_of_function_that_brings_group_back()
+    declares(outside_effect)
+    check_merge_of_function_that_comes_back()
+    return check_merge_of_function_that_comes_back()
+end
+
+# A number that is a function in one branch and a struct in the other one reads as each branch has it, one after the other.
+function test_merge_of_number_that_is_function_and_struct()
+    declares(outside_effect)
+    server = make_merge_server("function f(x::Int)\n    return x\nend\nfunction use()\n    return f(1)\nend")
+    name = find_numbered_name(show_merge_program(server, "main", ["--numbers"]), "f")
+    run_merge_edit(server, "a", "delete", ["f"], "")
+    set_merge_branch(server, "a", combine_texts(["struct ", name, "\n    x::Int\nend"]))
+    before_a = show_merge_program(server, "a", String[])
+    before_b = show_merge_program(server, "b", String[])
+    check_parts(before_a, ["struct f"])
+    check_text(show_merge_program(server, "a", String[]), before_a)
+    check_text(show_merge_program(server, "b", String[]), before_b)
+    check_text(show_merge_program(server, "a", String[]), before_a)
+    end_test_server(server)
+    return true
+end
+
+# A struct that is an abstract type in one branch and gets a method in the other one.
+function test_merge_of_abstract_type_with_method()
+    declares(outside_effect)
+    method = "function Shape(good::Bool)\n    return 1\nend"
+    server = make_merge_server("struct Shape\n    size::Int\nend\n\nfunction get_shape(shape::Shape)\n    return shape\nend")
+    name = find_numbered_name(show_merge_program(server, "a", ["--numbers"]), "Shape")
+    run_merge_edit(server, "a", "delete", ["Shape"], "")
+    set_merge_branch(server, "a", combine_texts(["abstract type ", name, " end"]))
+    set_merge_branch(server, "b", method)
+    merge_good(server, "a", "b")
+    check_text(find_merge_errors(server, "b"), "")
+    check_parts(show_merge_program(server, "b", String[]), ["abstract type Shape end", method])
+    merge_good(server, "b", "a")
+    check_text(show_merge_program(server, "a", String[]), show_merge_program(server, "b", String[]))
+    end_test_server(server)
+    return true
+end
+
+# Julia has no method of a constant, so a function that is a constant in one branch and gets a method in the other one is a conflict.
+function make_merge_constant_server()::TestServer
+    server = make_merge_server("function limit(size::Int)\n    return size\nend\nfunction use()\n    return limit(1)\nend")
+    name = find_numbered_name(show_merge_program(server, "a", ["--numbers"]), "limit")
+    run_merge_edit(server, "a", "delete", ["limit"], "")
+    set_merge_branch(server, "a", combine_texts(["const ", name, " = 3"]))
+    set_merge_branch(server, "b", "function limit(good::Bool)\n    return 1\nend")
+    return server
+end
+
+function test_merge_of_constant_and_new_method()
+    declares(outside_effect)
+    method = "function limit(good::Bool)\n    return 1\nend"
+    server = make_merge_constant_server()
+    check_merge_conflicts(decide_merge(server, "a", "b", "", String[]), [make_merge_conflict("limit(Bool)", "content", "", method)])
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("limit(Bool)", "content", method, "")])
+    set_merge_branch(server, "b", "function limit(size::Int)\n    return size + 1\nend")
+    check_text(list_merge_conflicts(decide_merge(server, "a", "b", "", String[])), "limit(Bool) content\nlimit(Int) content")
+    end_test_server(server)
+    return true
+end
+
+# The method that does not fit a constant goes away with a decision.
+function check_merge_of_removed_method(source::String, target::String)::Bool
+    server = make_merge_constant_server()
+    merged = combine_texts([source, "-", target])
+    ask_good(server, ["branch", merged, target], "")
+    check_merged(decide_merge(server, source, merged, "", ["limit(Bool)"]))
+    shown = show_merge_program(server, merged, String[])
+    check_parts(shown, ["const limit = 3"])
+    check_merge_absent(shown, "function limit")
+    check_text(find_merge_errors(server, merged), "use(): limit is no function")
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_removed_method_of_constant_into_method_branch()
+    declares(outside_effect)
+    return check_merge_of_removed_method("a", "b")
+end
+
+function test_merge_of_removed_method_of_constant_into_constant_branch()
+    declares(outside_effect)
+    return check_merge_of_removed_method("b", "a")
+end
+
+function make_merge_caller(body::String)::String
+    return combine_texts(["function use()\n    return ", body, "\nend"])
+end
+
+# A name that had no thing gets the function that the other branch writes.
+function test_merge_of_new_function_and_caller_of_open_name()
+    declares(outside_effect)
+    server = make_merge_server("const A = 1")
+    set_merge_branch(server, "a", make_merge_function("help", "1"))
+    set_merge_branch(server, "b", make_merge_caller("help()"))
+    merge_good(server, "b", "a")
+    check_text(find_merge_errors(server, "a"), "")
+    check_parts(show_merge_program(server, "a", String[]), [make_merge_caller("help()")])
+    end_test_server(server)
+    return true
+end
+
+# A name that gets its thing by itself is no edit.
+function test_merge_of_name_that_gets_thing_by_itself()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_caller("help() + other()"))
+    set_merge_branch(server, "a", make_merge_function("help", "1"))
+    set_merge_branch(server, "b", make_merge_caller("help() + other() + 1"))
+    ask_good(server, ["branch", "c", "b"], "")
+    merge_good(server, "b", "a")
+    merge_good(server, "main", "b")
+    set_merge_branch(server, "c", make_merge_function("other", "2"))
+    merge_good(server, "a", "c")
+    check_parts(show_merge_program(server, "c", String[]), [make_merge_caller("help() + other() + 1")])
+    check_text(find_merge_errors(server, "c"), "")
+    end_test_server(server)
+    return true
+end
+
+# Both branches have a thing for one of the names.
+function test_merge_of_two_names_that_get_things()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_caller("help() + other()"))
+    set_merge_branch(server, "a", make_merge_function("help", "1"))
+    set_merge_branch(server, "b", make_merge_function("other", "2"))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), [make_merge_caller("help() + other()")])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+# The text of a value of an answer.
+function read_merge_value(text::String, name::String)::String
+    start = combine_texts(["\"", name, "\": \""])
+    place = find_text_place(text, start, 1)
+    if place == 0
+        error(combine_texts(["no field ", name, " in: ", text]))
+    end
+    return replace_text(read_value_text(text, place + ncodeunits(start)), "\\n", "\n")
+end
+
+# Both branches have another thing for the same name, so an agent must choose.
+function test_merge_of_two_things_for_one_name()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_caller("help()"))
+    set_merge_branch(server, "a", make_merge_function("help", "1"))
+    set_merge_branch(server, "b", make_merge_function("help", "2"))
+    answer = decide_merge(server, "b", "a", "", String[])
+    check_text(list_merge_conflicts(answer), "use() content")
+    from = read_merge_value(answer.text, "from")
+    into = read_merge_value(answer.text, "into")
+    find_merge_called_name(from, "return ", "help")
+    find_merge_called_name(into, "return ", "help")
+    if from == into
+        error(combine_texts(["one text on both sides: ", answer.text]))
+    end
+    check_parts(hide_numbers(from), ["helpₙ"])
+    check_parts(hide_numbers(into), ["helpₙ"])
+    merge_with_text(server, "b", "a", from)
+    check_parts(show_merge_program(server, "a", String[]), [from])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+# Another name in the place of an open one is an edit.
+function test_merge_of_other_open_name()
+    declares(outside_effect)
+    server = make_merge_server(make_merge_caller("helpr()"))
+    set_merge_branch(server, "a", combine_texts([make_merge_function("help", "1"), "\n", make_merge_caller("help()")]))
+    set_merge_branch(server, "b", make_merge_caller("helpr() + 1"))
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "use() content")
+    end_test_server(server)
+    return true
+end
+
+# A name gets a thing that has another name in the other branch.
+function test_merge_of_open_name_that_gets_other_name()
+    declares(outside_effect)
+    server = make_merge_server(combine_texts(["const LIMITS = 1\n", make_merge_caller("LIMIT")]))
+    run_merge_edit(server, "a", "rename", ["LIMITS", "LIMIT"], "")
+    set_merge_branch(server, "b", combine_texts(["const LIMITS = 2\n", make_merge_caller("LIMIT + 1")]))
+    merge_good(server, "b", "a")
+    check_merge_program(server, "a", ["const LIMIT = 2", make_merge_caller("LIMIT + 1")])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+function check_merge_of_names_beside_new_body()::Bool
+    server = make_merge_server(make_merge_caller("help() + other()"))
+    set_merge_branch(server, "a", make_merge_caller("help() + other() + 1"))
+    set_merge_branch(server, "b", combine_texts([make_merge_function("help", "1"), "\n", make_merge_function("other", "2")]))
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), [make_merge_caller("help() + other() + 1")])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+# The numbers of the things are random, and so is their order, so the test takes some stores.
+function test_merge_of_new_body_and_functions_for_open_names()
+    declares(outside_effect)
+    check_merge_of_names_beside_new_body()
+    return check_merge_of_names_beside_new_body()
+end
+
+# A field gets its thing by itself too.
+function test_merge_of_field_that_gets_thing_by_itself()
+    declares(outside_effect)
+    server = make_merge_server("struct Car\n    size::Int\nend\nfunction use(car::Car)\n    return car.speed\nend")
+    set_merge_branch(server, "a", "struct Car\n    size::Int\n    speed::Int\nend")
+    set_merge_branch(server, "b", "function use(car::Car)\n    return car.speed + 1\nend")
+    merge_good(server, "b", "a")
+    check_parts(show_merge_program(server, "a", String[]), ["return car.speed + 1"])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_limit_function(value::String)::String
+    return combine_texts(["function f()\n    return MAXIMUM + ", value, "\nend"])
+end
+
+# The texts of a conflict have the names of the merged program.
+function test_merge_of_conflict_with_names_of_merged_program()
+    declares(outside_effect)
+    server = make_merge_server("const LIMIT = 1\nfunction f()\n    return LIMIT\nend")
+    set_merge_branch(server, "a", "function f()\n    return LIMIT + 1\nend")
+    set_merge_branch(server, "b", "function f()\n    return LIMIT + 2\nend")
+    run_merge_edit(server, "b", "rename", ["LIMIT", "MAXIMUM"], "")
+    into = make_merge_limit_function("1")
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("f()", "content", make_merge_limit_function("2"), into)])
+    merge_with_text(server, "b", "a", into)
+    check_parts(show_merge_program(server, "a", String[]), [into])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+# The text of a struct decides about the names of its fields.
+function test_merge_of_two_names_of_field()
+    declares(outside_effect)
+    server = make_merge_server("struct Car\n    speed::Int\nend")
+    run_merge_edit(server, "a", "rename", ["Car.speed", "pace"], "")
+    run_merge_edit(server, "b", "rename", ["Car.speed", "velocity"], "")
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("Car.pace", "name", "velocity", "pace")])
+    merge_with_text(server, "b", "a", "struct Car\n    pace::Int\nend")
+    check_text(show_merge_program(server, "a", String[]), "struct Car\n    pace::Int\nend")
+    end_test_server(server)
+    return true
+end
+
+function make_merge_struct(name::String, field::String)::String
+    return combine_texts(["mutable struct ", name, "\n    ", field, "::Int\nend"])
+end
+
+function make_merge_field_reader(name::String, field::String)::String
+    return combine_texts(["function read_size(value::", name, ")\n    return value.", field, "\nend"])
+end
+
+# Branch `a` deletes `Box` and gives its field to `Bag`. With `is_box_used`, `b` keeps `Box` for a new method.
+function make_merge_moved_field_server(is_box_used::Bool)::TestServer
+    server = make_merge_server(combine_texts([make_merge_struct("Box", "size"), "\n", make_merge_field_reader("Box", "size")]))
+    run_merge_edit(server, "a", "delete", ["Box"], "")
+    field = find_numbered_name(show_merge_program(server, "a", String[]), "size")
+    set_merge_branch(server, "a", combine_texts([make_merge_struct("Bag", field), "\n", make_merge_field_reader("Bag", field)]))
+    if is_box_used
+        set_merge_branch(server, "b", combine_texts([make_merge_struct("Box", "size"), "\nfunction Box()\n    return Box(1)\nend"]))
+    end
+    return server
+end
+
+# `Box` stays for its new method, and the merge asks which struct has the field.
+function test_merge_asks_which_struct_has_field()
+    declares(outside_effect)
+    server = make_merge_moved_field_server(true)
+    bag = make_merge_struct("Bag", "size")
+    box = make_merge_struct("Box", "size")
+    check_merge_conflicts(decide_merge(server, "a", "b", "", String[]), [make_merge_conflict("Bag.size", "struct", bag, box)])
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("Box.size", "struct", box, bag)])
+    end_test_server(server)
+    return true
+end
+
+# The text of one of the structs gives it a field of its own. A use of the old field has an error until an agent writes it again, also in the same text.
+function check_merge_of_field_text(text::String, errors::String, is_read::Bool)::Bool
+    server = make_merge_moved_field_server(true)
+    bag = make_merge_struct("Bag", "size")
+    box = make_merge_struct("Box", "size")
+    read_bag = make_merge_field_reader("Bag", "size")
+    read_box = make_merge_field_reader("Box", "size")
+    merge_with_text(server, "a", "b", text)
+    check_text(find_merge_errors(server, "b"), errors)
+    check_parts(show_merge_program(server, "b", String[]), [bag, box, read_box])
+    if errors != ""
+        set_merge_branch(server, "b", read_bag)
+    end
+    check_text(find_merge_errors(server, "b"), "")
+    check_parts(show_merge_program(server, "b", String[]), [read_bag])
+    merge_good(server, "b", "a")
+    check_text(show_merge_program(server, "a", String[]), show_merge_program(server, "b", String[]))
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_field_with_text_of_first_struct()
+    declares(outside_effect)
+    return check_merge_of_field_text(make_merge_struct("Bag", "size"), "read_size(Bag): Bag has no field sizeₙ", false)
+end
+
+function test_merge_of_field_with_text_of_second_struct()
+    declares(outside_effect)
+    return check_merge_of_field_text(make_merge_struct("Box", "size"), "read_size(Bag): Bag has no field sizeₙ", false)
+end
+
+function test_merge_of_field_with_struct_and_its_use()
+    declares(outside_effect)
+    return check_merge_of_field_text(combine_texts([make_merge_struct("Bag", "size"), "\n", make_merge_field_reader("Bag", "size")]), "", true)
+end
+
+# One of the two structs goes away, and the other one has the field.
+function check_merge_without_one_struct(removed::String, kept::String, error_text::String)::Bool
+    server = make_merge_moved_field_server(true)
+    check_merged(decide_merge(server, "a", "b", "", [removed]))
+    shown = show_merge_program(server, "b", String[])
+    check_parts(shown, [kept])
+    check_merge_absent(shown, combine_texts(["struct ", removed]))
+    check_text(find_merge_errors(server, "b"), error_text)
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_field_without_new_struct()
+    declares(outside_effect)
+    return check_merge_without_one_struct("Bag", make_merge_struct("Box", "size"), "read_size(Bagₙ): Bagₙ was deleted")
+end
+
+function test_merge_of_field_without_old_struct()
+    declares(outside_effect)
+    return check_merge_without_one_struct("Box", make_merge_struct("Bag", "size"), "read_size(Boxₙ): Boxₙ was deleted")
+end
+
+# `Bag` gets the field too when the text gives `Box` other fields.
+function test_merge_of_field_with_other_fields_of_old_struct()
+    declares(outside_effect)
+    server = make_merge_moved_field_server(true)
+    merge_with_text(server, "a", "b", make_merge_struct("Box", "width"))
+    check_parts(show_merge_program(server, "b", String[]), [make_merge_field_reader("Bag", "size")])
+    check_text(find_merge_errors(server, "b"), "read_size(Box): Box has no field sizeₙ")
+    end_test_server(server)
+    return true
+end
+
+# Nothing holds `Box` in the target, so it goes away as in each merge.
+function test_merge_of_field_of_struct_that_nothing_holds()
+    declares(outside_effect)
+    server = make_merge_moved_field_server(false)
+    merge_good(server, "a", "b")
+    check_text(show_merge_program(server, "b", String[]), show_merge_program(server, "a", String[]))
+    end_test_server(server)
+    return true
+end
+
+# Both branches change `Bag`, and `Box` goes away. The conflict shows the field with its number, and its text can be the decision. A `Box` in this text is there
+# again, and it has no field of `Bag`.
+function check_merge_of_changed_new_struct(kept::String, error_text::String)::Bool
+    bag = make_merge_struct("Bag", "size")
+    box = make_merge_struct("Box", "size")
+    server = make_merge_server(join_texts([box, make_merge_field_reader("Box", "size"), make_merge_struct("Bag", "count")], "\n"))
+    run_merge_edit(server, "a", "delete", ["Box"], "")
+    field = find_numbered_name(show_merge_program(server, "a", String[]), "size")
+    set_merge_branch(server, "a", combine_texts([make_merge_struct("Bag", field), "\n", make_merge_field_reader("Bag", field)]))
+    set_merge_branch(server, "b", make_merge_struct("Bag", "weight"))
+    check_text(list_merge_conflicts(decide_merge(server, "a", "b", "", String[])), "Bag content")
+    text = make_merge_struct("Bag", field)
+    parts = [bag, make_merge_field_reader("Bag", "size")]
+    if kept != ""
+        text = combine_texts([text, "\n", kept])
+        push!(parts, kept)
+    end
+    merge_with_text(server, "a", "b", text)
+    check_text(find_merge_errors(server, "b"), error_text)
+    shown = show_merge_program(server, "b", String[])
+    check_parts(shown, parts)
+    if kept == ""
+        check_merge_absent(shown, "struct Box")
+    else
+        check_parts(shown, ["struct Box"])
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_changed_struct_that_takes_field()
+    declares(outside_effect)
+    return check_merge_of_changed_new_struct("", "read_size(Boxₙ): Boxₙ was deleted")
+end
+
+function test_merge_of_changed_struct_beside_old_struct()
+    declares(outside_effect)
+    return check_merge_of_changed_new_struct(make_merge_struct("Box", "size"), "read_size(Box): Box has no field sizeₙ")
+end
+
+function test_merge_of_changed_struct_beside_new_old_struct()
+    declares(outside_effect)
+    return check_merge_of_changed_new_struct(make_merge_struct("Box", "width"), "read_size(Box): Box has no field sizeₙ")
+end
+
+# Each branch gives the field another name. The new field has the name of the source, and no question is about the name.
+function test_merge_of_field_with_two_names()
+    declares(outside_effect)
+    server = make_merge_moved_field_server(true)
+    run_merge_edit(server, "a", "rename", ["Bag.size", "weight"], "")
+    run_merge_edit(server, "b", "rename", ["Box.size", "width"], "")
+    source = make_merge_struct("Bag", "weight")
+    target = make_merge_struct("Box", "width")
+    check_merge_conflicts(decide_merge(server, "a", "b", "", String[]), [make_merge_conflict("Bag.weight", "struct", source, target)])
+    ask_good(server, ["branch", "c", "b"], "")
+    merge_with_text(server, "a", "b", combine_texts([source, "\n", make_merge_field_reader("Bag", "weight")]))
+    check_text(find_merge_errors(server, "b"), "")
+    check_parts(show_merge_program(server, "b", String[]), [source, target, make_merge_field_reader("Box", "width")])
+    check_merged(decide_merge(server, "a", "c", "", ["Box"]))
+    check_parts(show_merge_program(server, "c", String[]), [source, make_merge_field_reader("Bag", "weight")])
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------- an edit of an older program
+
+# Two agents read the same program. The first one makes some edits, and then the request of the second one comes, with the number of the program that it read.
+
+function make_merge_wrap(limit::String)::String
+    return combine_texts(["function wrap(position::Int)\n    return position % ", limit, "\nend"])
+end
+
+function make_merge_state(speed::String)::String
+    return combine_texts(["struct State\n    position::Int\n    ", speed, "::Int\nend"])
+end
+
+# The text of most tests of an edit of an older program.
+function make_merge_late_text()::String
+    advance = "function advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)\nend\n"
+    return combine_texts([make_merge_state("speed"), "\n\n", make_merge_wrap("100"), "\n\n", advance])
+end
+
+function make_merge_late_server(text::String)::TestServer
+    server = make_test_server()
+    set_main(server, text)
+    return server
+end
+
+function edit_merge_main(server::TestServer, command::String, words::Vector{String})::String
+    return run_merge_edit(server, "main", command, words, "")
+end
+
+function set_merge_main(server::TestServer, text::String)::String
+    return run_merge_edit(server, "main", "set", String[], text)
+end
+
+# The request of the second agent: a command, the words behind the number of the program that the agent read, and its input. A request that is refused changes
+# nothing.
+function ask_merge_late(server::TestServer, number::Int, words::Vector{String}, input::String)::Answer
+    before = read_merge_number(server, "main")
+    all_words = [words[1], "main", "--from", make_number_text(number)]
+    for place in 2:length(words)
+        push!(all_words, words[place])
+    end
+    answer = send_request(server, all_words, input)
+    after = read_merge_number(server, "main")
+    if !answer.is_good && !has_text_part(answer.text, "{\"error\": ") && !has_text_part(answer.text, combine_texts(["{\"program\": ", make_number_text(before), ", "]))
+        error(combine_texts(["a refusal without the number of the program: ", answer.text]))
+    end
+    if !answer.is_good && after != before
+        error(combine_texts(["a refused request changed the program: ", answer.text]))
+    end
+    if answer.is_good && after == before && !has_text_part(answer.text, "\"changes\": []")
+        error(combine_texts(["a good request made no program: ", answer.text]))
+    end
+    return answer
+end
+
+# An answer without the number of the program and without the tests.
+function trim_merge_answer(text::String)::String
+    start = "{\"program\": "
+    if starts_with(text, start)
+        place = find_text_place(text, ", ", 1)
+        text = combine_texts(["{", get_text_part(text, place + 2, ncodeunits(text))])
+    end
+    tests = find_text_place(text, ", \"tests\": ", 1)
+    if tests > 0
+        return combine_texts([get_text_part(text, 1, tests - 1), "}"])
+    end
+    return replace_text(text, "}\n", "}")
+end
+
+# The program of `main`.
+function show_merge_main(server::TestServer)::String
+    return show_merge_program(server, "main", String[])
+end
+
+# A request of an older program means with each name what it meant in the program of the agent.
+function test_merge_of_late_text_with_new_names()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["wrap", "turn"])
+    set_merge_main(server, make_merge_wrap("50"))
+    edit_merge_main(server, "rename", ["State.speed", "velocity"])
+    answer = ask_merge_late(server, number, ["set"], "function slow(state::State)\n    return wrap(state.speed)\nend")
+    check_text(trim_merge_answer(answer.text), "{\"changes\": [{\"slot\": \"slow(State)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0}")
+    check_parts(show_merge_main(server), ["return turn(state.velocity)"])
+    end_test_server(server)
+    return true
+end
+
+# The other commands find their things in the program of the agent too.
+function test_merge_of_late_rename_after_new_names()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["State", "Body"])
+    edit_merge_main(server, "rename", ["advance", "move"])
+    set_merge_main(server, "function advance()\n    return 1\nend")
+    answer = ask_merge_late(server, number, ["rename", "State.speed", "velocity"], "")
+    check_text(trim_merge_answer(answer.text), "{\"changes\": [{\"slot\": \"Body.velocity\", \"change\": \"renamed\", \"old_name\": \"speed\"}], \"errors\": [], \"blocked_count\": 0}")
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_deletion_after_new_names()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["State", "Body"])
+    edit_merge_main(server, "rename", ["advance", "move"])
+    set_merge_main(server, "function advance()\n    return 1\nend")
+    ask_merge_late(server, number, ["delete", "advance"], "")
+    shown = show_merge_main(server)
+    check_merge_absent(shown, "function move")
+    check_parts(shown, ["function advance()"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_move_after_new_names()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["State", "Body"])
+    edit_merge_main(server, "rename", ["advance", "move"])
+    set_merge_main(server, "function advance()\n    return 1\nend")
+    answer = ask_merge_late(server, number, ["move", "advance", "motion.gl"], "")
+    check_parts(answer.text, ["{\"slot\": \"move(Body)\", \"change\": \"moved\", \"group\": \"motion.gl\"}"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_binding_after_new_name()
+    declares(outside_effect)
+    server = make_merge_late_server(combine_texts([make_merge_late_text(), "function turn(x::Int)\n    return x\nend"]))
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["turn", "wrap"])
+    answer = ask_merge_late(server, number, ["bind", "wrap", "turn"], "")
+    check_merged(answer)
+    check_parts(hide_numbers(show_merge_main(server)), ["State(wrapₙ(state.position"])
+    end_test_server(server)
+    return true
+end
+
+# Check the conflicts of a refused request. The small numbers of the things are left out.
+function check_merge_late_conflicts(answer::Answer, conflicts::Vector{String})::Bool
+    return check_merge_conflicts(Answer(answer.is_good, hide_numbers(answer.text)), conflicts)
+end
+
+# Two different parts of a thing both hold.
+function test_merge_of_late_text_beside_new_name_and_group()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["wrap", "turn"])
+    edit_merge_main(server, "move", ["turn", "motion.gl"])
+    check_merged(ask_merge_late(server, number, ["set"], make_merge_wrap("50")))
+    check_parts(show_merge_main(server), [replace_text(make_merge_wrap("50"), "wrap", "turn")])
+    end_test_server(server)
+    return true
+end
+
+# The same part does not: the content, the name, the name of a field, the place and the comment of a group.
+function test_merge_of_late_changes_of_same_part()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, make_merge_wrap("60"))
+    check_merge_late_conflicts(ask_merge_late(server, number, ["set"], make_merge_wrap("50")), [make_merge_conflict("wrap(Int)", "content", make_merge_wrap("50"), make_merge_wrap("60"))])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_name_of_function()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["wrap", "turn"])
+    check_merge_late_conflicts(ask_merge_late(server, number, ["rename", "wrap", "spin"], ""), [make_merge_conflict("turn", "name", "spin", "turn")])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_name_of_field()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "rename", ["State.speed", "pace"])
+    check_merge_late_conflicts(ask_merge_late(server, number, ["rename", "State.speed", "velocity"], ""), [make_merge_conflict("State.pace", "name", "velocity", "pace")])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_place()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "move", ["State", "a.gl"])
+    check_merge_late_conflicts(ask_merge_late(server, number, ["move", "State", "b.gl"], ""), [make_merge_conflict("State", "place", "b.gl", "a.gl")])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_comment_of_group()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    run_merge_edit(server, "main", "set", ["main.gl"], "# one\n\nconst ONE = 1")
+    answer = ask_merge_late(server, number, ["set", "main.gl"], "# two\n\nconst TWO = 1")
+    check_merge_late_conflicts(answer, [make_merge_conflict("main.gl", "content", "two", "one")])
+    end_test_server(server)
+    return true
+end
+
+# One of the two agents deleted the thing.
+function check_merge_of_late_deleted_thing(delete::String, request::Vector{String}, input::String, conflict::String)::Bool
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    edit_merge_main(server, "delete", [delete])
+    check_merge_late_conflicts(ask_merge_late(server, number, request, input), [conflict])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_text_of_deleted_method()
+    declares(outside_effect)
+    return check_merge_of_late_deleted_thing("wrap(Int)", ["set"], make_merge_wrap("50"), make_merge_conflict("wrap(Int)", "content", make_merge_wrap("50"), ""))
+end
+
+function test_merge_of_late_move_of_deleted_struct()
+    declares(outside_effect)
+    return check_merge_of_late_deleted_thing("State", ["move", "State", "b.gl"], "", make_merge_conflict("State", "content", make_merge_state("speed"), ""))
+end
+
+function test_merge_of_late_name_of_deleted_struct()
+    declares(outside_effect)
+    return check_merge_of_late_deleted_thing("State", ["rename", "State", "Body"], "", make_merge_conflict("Body", "content", replace_text(make_merge_state("speed"), "State", "Body"), ""))
+end
+
+function test_merge_of_late_name_of_deleted_field()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, "struct State\n    position::Int\nend")
+    answer = ask_merge_late(server, number, ["rename", "State.speed", "velocity"], "")
+    check_merge_late_conflicts(answer, [make_merge_conflict("speedₙ", "name", "velocity", "")])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_deletion_of_changed_method()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, make_merge_wrap("60"))
+    check_merge_late_conflicts(ask_merge_late(server, number, ["delete", "wrap"], ""), [make_merge_conflict("wrap(Int)", "content", "", make_merge_wrap("60"))])
+    end_test_server(server)
+    return true
+end
+
+function make_merge_other_wrap(value::String)::String
+    return combine_texts(["function wrap(position::Bool)\n    return ", value, "\nend"])
+end
+
+function test_merge_of_late_deletion_of_function_with_new_method()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, make_merge_other_wrap("1"))
+    check_merge_late_conflicts(ask_merge_late(server, number, ["delete", "wrap"], ""), [make_merge_conflict("wrap(Bool)", "content", "", make_merge_other_wrap("1"))])
+    set_merge_main(server, make_merge_wrap("60"))
+    check_text(list_merge_conflicts(ask_merge_late(server, number, ["delete", "wrap"], "")), "wrap(Bool) content\nwrap(Int) content")
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_text_of_new_method()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, make_merge_other_wrap("1"))
+    answer = ask_merge_late(server, number, ["set"], make_merge_other_wrap("2"))
+    check_merge_late_conflicts(answer, [make_merge_conflict("wrap(Bool)", "content", make_merge_other_wrap("2"), make_merge_other_wrap("1"))])
+    end_test_server(server)
+    return true
+end
+
+# The other agent deleted a method and wrote it again. The two methods with the same types are one conflict.
+function test_merge_of_late_text_of_method_written_again()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, make_merge_state("pace"))
+    edit_merge_main(server, "delete", ["wrap(Int)"])
+    set_merge_main(server, make_merge_wrap("60"))
+    answer = ask_merge_late(server, number, ["set"], combine_texts([make_merge_state("velocity"), "\n", make_merge_wrap("50")]))
+    check_text(list_merge_conflicts(answer), "State content\nwrap(Int) content")
+    end_test_server(server)
+    return true
+end
+
+# A group that was empty when the agent read it.
+function test_merge_of_late_deletion_of_filled_group()
+    declares(outside_effect)
+    server = make_merge_late_server("const A = 1")
+    edit_merge_main(server, "move", ["A", "a.gl"])
+    number = read_merge_number(server, "main")
+    run_merge_edit(server, "main", "set", ["main.gl"], "const B = 1")
+    answer = ask_merge_late(server, number, ["delete", "main.gl"], "")
+    check_refusal(answer, "the group main.gl is not empty now")
+    end_test_server(server)
+    return true
+end
+
+# Both made the same edit, or the text has a definition as the agent read it.
+function check_merge_of_late_text_without_change(limit::String)::Bool
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, make_merge_wrap("60"))
+    answer = ask_merge_late(server, number, ["set"], make_merge_wrap(limit))
+    check_text(trim_merge_answer(answer.text), "{\"changes\": [], \"errors\": [], \"blocked_count\": 0}")
+    check_parts(show_merge_main(server), [make_merge_wrap("60")])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_same_edit()
+    declares(outside_effect)
+    return check_merge_of_late_text_without_change("60")
+end
+
+function test_merge_of_late_text_as_read()
+    declares(outside_effect)
+    return check_merge_of_late_text_without_change("100")
+end
+
+# Both made the same group, and only one of them wrote a comment.
+function check_merge_of_late_group(first_comment::String, second_comment::String)::Bool
+    server = make_merge_late_server("const A = 1")
+    number = read_merge_number(server, "main")
+    run_merge_edit(server, "main", "set", ["new.gl"], combine_texts([first_comment, "const B = 1"]))
+    check_merged(ask_merge_late(server, number, ["set", "new.gl"], combine_texts([second_comment, "const C = 1"])))
+    shown = show_merge_program(server, "main", ["new.gl"])
+    if !starts_with(shown, "# one\n\nconst ")
+        error(shown)
+    end
+    check_parts(shown, ["const B = 1", "const C = 1"])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_group_after_comment()
+    declares(outside_effect)
+    return check_merge_of_late_group("# one\n\n", "")
+end
+
+function test_merge_of_late_group_with_comment()
+    declares(outside_effect)
+    return check_merge_of_late_group("", "# one\n\n")
+end
+
+# A new use of a thing that the request deletes has an error.
+function check_merge_of_late_deletion_of_used(name::String, part::String)::Bool
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, "function other()\n    return wrap(1)\nend")
+    answer = ask_merge_late(server, number, ["delete", name], "")
+    check_parts(hide_numbers(answer.text), [part])
+    end_test_server(server)
+    return true
+end
+
+function test_merge_of_late_deletion_of_thing_without_user()
+    declares(outside_effect)
+    return check_merge_of_late_deletion_of_used("advance", "\"errors\": []")
+end
+
+function test_merge_of_late_deletion_of_thing_with_new_user()
+    declares(outside_effect)
+    return check_merge_of_late_deletion_of_used("wrap", "{\"slot\": \"other()\", \"line\": 2, \"message\": \"wrapₙ was deleted\"}")
+end
+
+# Two things with one name both stay.
+function test_merge_of_late_text_with_name_of_new_function()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    number = read_merge_number(server, "main")
+    set_merge_main(server, "function help()\n    return 1\nend")
+    answer = ask_merge_late(server, number, ["set"], "function help()\n    return 2\nend\nfunction use()\n    return help()\nend")
+    check_parts(hide_numbers(answer.text), ["\"same_names\": [[\"helpₙ\", \"helpₙ\"]]"])
+    name = find_merge_called_name(show_merge_main(server), "function use()\n    return ", "help")
+    check_parts(answer.text, [combine_texts(["\"", name, "\""])])
+    end_test_server(server)
+    return true
+end
+
+# A new user of the first function keeps it.
+function test_merge_of_late_binding_beside_new_user()
+    declares(outside_effect)
+    server = make_merge_late_server("function f()\n    return 1\nend\nfunction g()\n    return 2\nend\nfunction use()\n    return f()\nend")
+    number = read_merge_number(server, "main")
+    set_merge_main(server, "function other()\n    return f()\nend")
+    check_merged(ask_merge_late(server, number, ["bind", "f", "g"], ""))
+    check_parts(show_merge_main(server), ["function use()\n    return g()", "function other()\n    return f()"])
+    end_test_server(server)
+    return true
+end
+
+# New definitions of two agents both go to the end, and the ones of a text stay together.
+function test_merge_of_late_new_definitions()
+    declares(outside_effect)
+    server = make_merge_late_server("const A = 1")
+    number = read_merge_number(server, "main")
+    set_merge_main(server, "const B = 1\nconst C = 1")
+    check_merged(ask_merge_late(server, number, ["set"], "const D = 1\nconst E = 1"))
+    shown = show_merge_main(server)
+    first = "const A = 1\nconst B = 1\nconst C = 1\nconst D = 1\nconst E = 1"
+    second = "const A = 1\nconst D = 1\nconst E = 1\nconst B = 1\nconst C = 1"
+    if shown != first && shown != second
+        error(combine_texts(["wrong order: ", shown]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# An edit can name a program of the history of its branch: a program that came with a merge too, but not one of another branch.
+function set_merge_late(server::TestServer, number::Int, name::String)::Answer
+    return ask_merge_late(server, number, ["set"], combine_texts(["const ", name, " = 1"]))
+end
+
+function test_merge_of_programs_that_edit_can_name()
+    declares(outside_effect)
+    server = make_merge_late_server(make_merge_late_text())
+    ask_good(server, ["branch", "other", "main"], "")
+    run_merge_edit(server, "other", "set", String[], "const A = 1")
+    number = read_merge_number(server, "other")
+    set_merge_main(server, "const B = 1")
+    refusal = combine_texts(["the history of the branch main has no program ", make_number_text(number), "; read the program again"])
+    check_refusal(set_merge_late(server, number, "C"), refusal)
+    merge_good(server, "other", "main")
+    check_parts(set_merge_late(server, number, "C").text, ["\"slot\": \"C\", \"change\": \"added\""])
+    ask_good(server, ["delete-branch", "other"], "")
+    ask_good(server, ["collect"], "")
+    check_refusal(set_merge_late(server, number, "D"), refusal)
+    check_parts(set_merge_late(server, read_merge_number(server, "main"), "D").text, ["\"added\""])
+    end_test_server(server)
+    return true
+end
+
+# The answer to a merge lists the things with one name too.
+function test_merge_lists_things_with_one_name()
+    declares(outside_effect)
+    server = make_merge_late_server("const A = 1")
+    ask_good(server, ["branch", "other", "main"], "")
+    set_merge_main(server, make_merge_function("help", "1"))
+    run_merge_edit(server, "other", "set", String[], make_merge_function("help", "1"))
+    answer = merge_good(server, "other", "main")
+    check_parts(hide_numbers(answer), ["\"same_names\": [[\"helpₙ\", \"helpₙ\"]]"])
+    end_test_server(server)
+    return true
+end
+
+# A method that only the source has comes with its conditions, its declaration and its set.
+function test_merge_of_new_method_with_its_parts()
+    declares(outside_effect)
+    server = make_merge_server("const Algorithm = restrictions(no_outside_effect)")
+    method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    provides(share -> 0 <= share)\n    declares(terminates, decreases = part)\n    keeps(Algorithm)\n    return part\nend"
+    set_merge_branch(server, "a", method)
+    set_merge_branch(server, "b", "const B = 2")
+    merge_good(server, "a", "b")
+    check_parts(show_merge_program(server, "b", String[]), [method])
+    end_test_server(server)
+    return true
+end

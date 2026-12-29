@@ -1,0 +1,88 @@
+# `String(value)` of a symbol and of characters. `String(copy(bytes))` and the `String` of a text are parts of the language.
+
+# The characters of a symbol.
+function Base.String(name::Symbol)::String
+    return string(name)
+end
+
+function Base.String(characters::Vector{Char})::String
+    bytes = UInt8[]
+    for character in characters
+        append_character!(bytes, character)
+    end
+    return String(copy(bytes))
+end
+
+# The parts of a tuple change in their order. The method takes each tuple and looks at the count itself, because a call selects no method by the parts of a tuple that only the run knows.
+# No method changes a value into the union, so a tuple with another count throws the `MethodError` of Julia there. An own method that gives a value of another type ends with a `TypeError`.
+function Base.convert(::Type{Tuple{A,B}}, parts::Tuple)::Tuple{A,B} where {A, B}
+    if length(parts) != 2
+        convert(Union{Symbol,Tuple{A,B}}, parts)
+    end
+    return (convert(A, parts[1])::A, convert(B, parts[2])::B)
+end
+
+function Base.convert(::Type{Tuple{A,B,C}}, parts::Tuple)::Tuple{A,B,C} where {A, B, C}
+    if length(parts) != 3
+        convert(Union{Symbol,Tuple{A,B,C}}, parts)
+    end
+    return (convert(A, parts[1])::A, convert(B, parts[2])::B, convert(C, parts[3])::C)
+end
+
+# The second value in the type of the first one. A value that has this type already stays the same value.
+function oftype₉₄₄₃(value::T, other::S)::T where {T, S}
+    if other isa T
+        return other
+    end
+    return convert(T, other)::T
+end
+
+# A whole number with the same bits in the type without a sign. A `Bool` gives a `UInt64`, as in Julia.
+function unsigned₉₄₄₄(number::Int)::UInt64
+    return reinterpret(UInt64, number)
+end
+
+function unsigned₉₄₄₄(number::Int32)::UInt32
+    return reinterpret(UInt32, number)
+end
+
+function unsigned₉₄₄₄(number::Int16)::UInt16
+    return reinterpret(UInt16, number)
+end
+
+function unsigned₉₄₄₄(number::Int8)::UInt8
+    return reinterpret(UInt8, number)
+end
+
+function unsigned₉₄₄₄(number::Bool)::UInt64
+    return UInt64(number)
+end
+
+function unsigned₉₄₄₄(number::N)::N where {N<:Unsigned}
+    return number
+end
+
+# The type without a sign of each type of whole numbers.
+function unsigned₉₄₄₄(::Type{Int})
+    return UInt64
+end
+
+function unsigned₉₄₄₄(::Type{Int32})
+    return UInt32
+end
+
+function unsigned₉₄₄₄(::Type{Int16})
+    return UInt16
+end
+
+function unsigned₉₄₄₄(::Type{Int8})
+    return UInt8
+end
+
+function unsigned₉₄₄₄(::Type{Bool})
+    return UInt64
+end
+
+function unsigned₉₄₄₄(::Type{N}) where {N<:Unsigned}
+    return N
+end

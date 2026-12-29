@@ -21,7 +21,7 @@ end
 Define a program in a new module of Julia. A definition comes after the types that it names, and a constructor after its struct, because Julia drops the
 methods of a function when a struct takes its name. Julia can not define a field whose type comes later, as in two structs that name each other, or whose type
 has no definition, so such a field takes each value. To interpret saves the time of the compiler. Each function calls `start_call` with its slot when it starts.
-`get_shown_name` gives the name of a struct that a text of the program shows.
+`get_shown_name` gives the name of a struct that a text of the program shows. A field that a `new` can leave empty follows the rule of the language, by `keep_empty_fields!`.
 """
 function load_in_julia(program; is_interpreted = false, start_call = nothing, get_shown_name = identity)
     julia_module = add_language_functions!(Module(:Program))
@@ -53,6 +53,7 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing, ge
             block = only(filter(part -> Meta.isexpr(part, :struct), expression.args)).args[3]
             append!(block.args, filter(part -> Meta.isexpr(part, :function), read_expression(method).args))
         end
+        isempty(methods) || keep_empty_fields!(type -> has_type(type, definition) && !(definition.name in find_type_names(type)), julia_module, expression, definition, methods)
         Core.eval(julia_module, expression)
     end
     foreach(load, values(program.definitions))
@@ -93,6 +94,34 @@ function hide_types!(is_hidden, expression, definition)
     definition isa StructDefinition || return
     hidden = [Symbol(field.name) for field in definition.fields if is_hidden(field.type)]
     foreach(field -> Meta.isexpr(field, :(::)) && field.args[1] in hidden && (field.args[2] = :Any), part.args[3].args)
+end
+
+"A type that has no value. A union with it is an address in Julia, and takes the same values as without it."
+mutable struct NoValue
+    NoValue() = throw(ArgumentError("no value of this type exists"))
+end
+
+"""
+Let Julia keep each field as an address that a `new` can leave empty and that is in the last row of the table in "A field without a value" of `language.md`: its type is a union of
+numbers without `Nothing`, or a struct or a tuple that holds a union of numbers and no address. The language throws an `UndefRefError` for a read of the empty field, and Julia
+gives a value with any bits. For an address, Julia throws too. `is_known` says whether the module has each type that a text names.
+"""
+function keep_empty_fields!(is_known, julia_module, expression, definition, methods)
+    has_other_rule(type::DataType) = Base.allocatedinline(type) && !isbitstype(type) && Base.datatype_pointerfree(type)
+    has_other_rule(type) = Base.isbitsunion(type) && !(Nothing <: type)
+    value_count = minimum(method -> count_new_values(Meta.parseall(method.text)), methods)
+    places = Dict(Symbol(field.name) => place for (place, field) in enumerate(definition.fields) if place > value_count && is_known(field.type))
+    for field in only(filter(part -> Meta.isexpr(part, :struct), expression.args)).args[3].args
+        Meta.isexpr(field, :(::)) && haskey(places, field.args[1]) || continue
+        has_other_rule(Core.eval(julia_module, field.args[2])) && (field.args[2] = Expr(:curly, Union, field.args[2], NoValue))
+    end
+end
+
+"The smallest number of values that a `new` in an expression gives. A list of values, as in `new(values...)`, counts as no value."
+function count_new_values(expression)
+    expression isa Expr || return typemax(Int)
+    is_new = Meta.isexpr(expression, :call) && (expression.args[1] === :new || Meta.isexpr(expression.args[1], :curly) && expression.args[1].args[1] === :new)
+    return min(is_new ? count(value -> !Meta.isexpr(value, :...), expression.args[2:end]) : typemax(Int), minimum(count_new_values, expression.args; init = typemax(Int)))
 end
 
 "The types that the head of a definition names."

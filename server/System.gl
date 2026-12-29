@@ -9,6 +9,8 @@ const WAIT_FOR_WRITE = 4                     # `POLLOUT`
 const ERROR_NO_CHILD = 10
 const ERROR_TRY_AGAIN = 11
 const ERROR_EXISTS = 17
+const ERROR_SYSTEM_FILE_COUNT = 23           # the system has too many open files
+const ERROR_FILE_COUNT = 24                  # this process has too many
 
 const OPEN_READ = 0
 const OPEN_WRITE = 1
@@ -80,6 +82,11 @@ end
 
 function close_file(file::Int)
     ccall((:close, LIBC), Int32, (Int32,), Int32(file))
+end
+
+# Another number for an open file.
+function copy_file(file::Int)
+    return check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(file), Int32(1030), Int32(3))), "copy a file")
 end
 
 # Read some bytes into an array, from the place `first` on. Return their number, which is smaller only at the end of the file.
@@ -189,7 +196,8 @@ function set_file_place(file::Int, place::Int)
     check_call(ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), place, Int32(0)), "go to a place in a file")
 end
 
-# Move the place of a file that some processes share, and return the one before. The system does this in one step, so no two processes get the same place.
+# Move the place of a file that some processes share, and return the one before. The file must be one of `make_shared_file`: then the system does this in
+# one step, so no two processes get the same place.
 function take_file_place!(file::Int, size::Int)
     return check_call(ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), size, Int32(1)), "take a place in a file") - size
 end
@@ -228,6 +236,15 @@ end
 # A file that has no name and that lies in memory. Copies of this process have it too.
 function make_memory_file()
     return check_call(Int(ccall((:memfd_create, LIBC), Int32, (Ptr{UInt8}, UInt32), "giulia", UInt32(1))), "make a file in memory")
+end
+
+# A file in memory whose place some processes can move at the same time. The system locks the place only of a file that a process opened by a path. A file of
+# `make_memory_file` has no path, so two processes can get the same place of it. This function opens such a file again, by the path that `/proc` gives it.
+function make_shared_file()
+    file = make_memory_file()
+    shared = check_call(open_file(combine_texts(["/proc/self/fd/", make_number_text(file)]), OPEN_READ_WRITE), "open a file in memory by its path in /proc")
+    close_file(file)
+    return shared
 end
 
 # The whole text of a file in memory.

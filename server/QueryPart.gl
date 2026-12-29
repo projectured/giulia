@@ -74,13 +74,11 @@ function list_own_methods(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     if thing.kind == NODE_FUNCTION_NAME
         return load_members!(bound, index)
-    elseif !is_struct_thing(thing) && thing.kind != NODE_ABSTRACT_TYPE
+    elseif !is_type_thing(thing)
         return Int[]
     end
-    methods = Int[]
-    if is_struct_thing(thing)
-        methods = list_thing_methods(bound, index)
-    end
+    # The list of an abstract type is that of the program itself, so the other methods go into a copy.
+    methods = copy(list_thing_methods(bound, index))
     for method in load_members!(bound, get_thing!(bound, NAME_DECLARE))
         if find_called_type(bound, load_thing!(bound, method).slot) == index
             push!(methods, method)

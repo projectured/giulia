@@ -19,11 +19,12 @@ const MACHINE_SOURCE = joinpath(@__DIR__, "CompilerMachine.c")
 const TASK_SOURCE = joinpath(RUNTIME_FOLDER, "Task.c")
 const RANDOM_SOURCE = joinpath(RUNTIME_FOLDER, "Random.c")
 const FILE_SOURCE = joinpath(RUNTIME_FOLDER, "File.c")
-foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE,
+const COMMAND_SOURCE = joinpath(RUNTIME_FOLDER, "Command.c")
+foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE,
                              joinpath.(RUNTIME_FOLDER, ("Machine.c", "MadeType.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h"))...))
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
-    run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE $FILE_SOURCE`)
+    run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE $FILE_SOURCE $COMMAND_SOURCE`)
     read(path)
 end
 
@@ -190,7 +191,7 @@ Make the questions about an empty program, with the functions of this compiler a
 """
 function make_marked_program()
     program = make_program()
-    program.part_marks = get_part_marks()          # one set of marks, so one task at a time can use the compiler
+    program.worker.part_marks = get_part_marks()          # one set of marks, so one task at a time can use the compiler
     for (name, version) in zip(PART_NAMES, PART_VERSIONS)
         number = get_number!(program.names, name)
         push!(program.part_names, number)

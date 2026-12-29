@@ -21,9 +21,10 @@ function list_exact_ways(bound::BoundProgram, slot::Int)
     definitions = Int[]
     slots = [slot]
     steps = [""]
+    reached = make_reached_lists(program)
     place = 1
     while place <= length(slots)
-        for caller in list_callers(bound, slots[place])
+        for caller in list_callers!(reached, slots[place])
             definition = find_code_definition(program, caller)
             if has_number(slots, caller) || has_number(definitions, definition)
                 continue
@@ -45,16 +46,101 @@ function list_exact_ways(bound::BoundProgram, slot::Int)
     return ways
 end
 
-# The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition.
-function list_reached_codes(bound::BoundProgram, slot::Int)
+# Whether a slot is that of a general code that a definition of now needs: the kept reads lead from the answers about the code to the function or to the code of a definition. An edit can
+# leave a general code in the store with its errors, and then no definition read its answers. The types of a call do not say it: a new program asks for no general code of a method that has
+# an error. An exact code has its callers in their answers, and its errors wait while another definition blocks them.
+function is_needed_general_code(program::Program, slot::Int)
+    if !is_general_code(program.names, slot)
+        return false
+    end
+    waiting = [get_question!(program, ASK_RESULT_TYPE, slot), get_question!(program, ASK_FUNCTION, slot)]
+    place = 1
+    while place <= length(waiting)
+        for reader in load_readers!(program, waiting[place])
+            if get_question_state(program, reader) == STATE_VALID && !has_number(waiting, reader)
+                question = program.questions[reader]
+                if (question.kind == ASK_FUNCTION || question.kind == ASK_CODE) && !is_made_slot(program.names, question.name)
+                    return true
+                end
+                push!(waiting, reader)
+            end
+        end
+        place = place + 1
+    end
+    return false
+end
+
+# Whether a run can come to a code although no call names it or a code before it: a call selects a general code when the program runs, and an open use such as `item.title` selects the code of an
+# own method for this name.
+function is_selected_in_run(bound::BoundProgram, slot::Int)
+    program = bound.program
+    slots = [slot]
+    reached = make_reached_lists(program)
+    place = 1
+    while place <= length(slots)
+        if is_needed_general_code(program, slots[place])
+            return true
+        end
+        callers = list_callers!(reached, slots[place])
+        add_numbers!(callers, list_property_users(program, slots[place]))
+        for caller in callers
+            if !is_made_slot(program.names, caller)
+                return true
+            end
+            add_number!(slots, caller)
+        end
+        place = place + 1
+    end
+    return false
+end
+
+# The functions with an open use of a property that can select the code of an own method for one name.
+function list_property_users(program::Program, code::Int)
+    users = Int[]
+    if find_slot_name(program.names, code) == 0
+        return users
+    end
+    for read in list_call_questions!(program, get_general_slot(program.names, code))
+        for reader in load_readers!(program, read)
+            question = program.questions[reader]
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && !has_number(users, question.name) &&
+               is_program_function(program.names, question.name) && has_number(list_used_codes(program, question.answer), code)
+                push!(users, question.name)
+            end
+        end
+    end
+    return users
+end
+
+# The codes of own methods that the open uses of properties in a function can select: those for one name, and those of `propertynames`. The result type of such a use is `Any` without a
+# question about these codes. `answer` is the answer about the body of the function.
+function list_used_codes(program::Program, answer::Int)
+    codes = Int[]
+    for slot in read_reached_slots(program, get_answer_text!(program, answer))
+        if has_slot_start(program.names, slot, SELECT_SLOT_START)
+            call = get_inner_slot(program.names, slot)
+            if is_property_call(program, call)
+                add_numbers!(codes, list_property_codes(program, call))
+            elseif find_function_name(program, call) == NAME_PROPERTYNAMES
+                add_numbers!(codes, find_possible_codes(program, call))
+            end
+        end
+    end
+    return codes
+end
+
+# The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition. With `takes_selected`, it has
+# the general code also when only a run selects it.
+function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool)
     program = bound.program
     codes = Int[]
     if ask(program, ASK_SIGNATURE, slot) == ""
         return codes
     end
     texts = String[]
-    for code in list_code_slots(program, slot)
-        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && length(list_exact_ways(bound, code)) > 0
+    for code in list_code_slots!(make_reached_lists(program), slot)
+        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 &&
+           (length(list_exact_ways(bound, code)) > 0 || (takes_selected || !is_general_code(program.names, code)) && is_selected_in_run(bound, code))
             push!(texts, get_text(program.names, code))
         end
     end
@@ -99,7 +185,7 @@ function describe_run_method(program::Program, slot::Int)
     return get_text(names, get_shown_method(names, get_positional_slot(names, slot)))
 end
 
-# The types of an exact code: `with T = Label`. A general code runs for each type.
+# The types of an exact code: `with T = Label`. A general code runs for each type. The code of an own `getproperty` for one name has this name: `with .title of Label`.
 function describe_exact_types(program::Program, slot::Int)
     names = program.names
     if is_general_code(names, slot)
@@ -115,14 +201,21 @@ function describe_exact_types(program::Program, slot::Int)
             push!(texts, combine_texts([get_text(names, parameters[index].name), " without a type"]))
         end
     end
+    name = find_slot_name(names, slot)
+    if name != 0
+        push!(texts, combine_texts([NAME_ENTRY_START, ask_shown_name(program, name), " of ", get_text(names, get_slot_struct(names, slot))]))
+    end
     return combine_texts(["with ", join_texts(texts, ", ")])
 end
 
 # Whether a slot that the compiler makes has errors that no definition has: those that its types bring to an exact code, and that of the call at the end of
-# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method.
+# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method, also when
+# the types of a call or the general code gave this small code an exact slot.
 function has_own_errors(program::Program, slot::Int)
     if is_exact_slot(program.names, slot)
-        return true
+        if find_code_definition(program, slot) != 0
+            return true
+        end
     elseif !has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return false
     end
@@ -200,26 +293,27 @@ end
 function list_exact_warnings(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
-    answer = find_function_answer!(program, slot)
-    if !is_function_valid(answer) || length(answer.warning_nodes) == 0
+    find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+    warnings = read_function_warnings(ask(program, ASK_FUNCTION, slot))
+    if !warnings.is_valid || length(warnings.nodes) == 0
         return messages
     end
-    lines = find_message_lines(bound, slot, answer.warning_nodes)
+    lines = find_message_lines(bound, slot, warnings.nodes)
     shown = describe_exact_slot(program, slot)
     for way in list_exact_ways(bound, slot)
         for index in 1:length(lines)
-            push!(messages, ExactMessage(way.slot, way.line, combine_texts([way.steps, shown, ", line ", make_number_text(lines[index]), ": ", answer.warning_messages[index]])))
+            push!(messages, ExactMessage(way.slot, way.line, combine_texts([way.steps, shown, ", line ", make_number_text(lines[index]), ": ", warnings.messages[index]])))
         end
     end
     return messages
 end
 
-# The errors of a slot for which `has_own_errors` holds, in the text of its method. The list is empty when no definition leads to the slot.
+# The errors of a slot for which `has_own_errors` holds, in the text of its method. The caller knows that a definition needs the slot.
 function list_made_errors(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
     answer = find_function_answer!(program, slot)
-    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0
+    if length(answer.error_nodes) == 0
         return messages
     end
     definition = find_message_definition(program, slot)

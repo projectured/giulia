@@ -13,6 +13,12 @@ struct LineCase
     line::String
 end
 
+# A text with a short form, as the printer writes it, and a text that has the long form in its place.
+struct FormPair
+    short::String
+    long::String
+end
+
 # How many texts of a place the reader accepts, and the first fault of the printer with one of them.
 mutable struct PlaceCheck
     accepted::Int
@@ -27,6 +33,24 @@ function print_text(text::String)::String
     return print_definitions(read_text(text))
 end
 
+# The text with `new` in the place of each `old`, as `replace` of Julia gives it.
+function replace_text(text::String, old::String, new::String)::String
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(text)
+        if has_text_at(text, index, old)
+            for place in 1:ncodeunits(new)
+                push!(bytes, codeunit(new, place))
+            end
+            index = index + ncodeunits(old)
+        else
+            push!(bytes, codeunit(text, index))
+            index = index + 1
+        end
+    end
+    return make_text(bytes)
+end
+
 # The first case whose print in a function is not the expected one, with this print, or "".
 function find_wrong_expression(cases::Vector{PrintedText})::String
     start = "function f()\n    return "
@@ -38,6 +62,42 @@ function find_wrong_expression(cases::Vector{PrintedText})::String
         end
     end
     return ""
+end
+
+# A method with one statement, as the printer writes it.
+function wrap_statement(statement::String)
+    return combine_texts(["function f(x, y)\n    ", statement, "\nend"])
+end
+
+# The first pair whose texts do not have the same trees, or whose short text is not the same after its print, with the reason, or "".
+function find_wrong_pair(pairs::Vector{FormPair})::String
+    for pair in pairs
+        short = describe_trees(pair.short)
+        long = describe_trees(pair.long)
+        if short != long
+            return combine_texts([pair.short, " gives ", short, " and not ", long])
+        end
+        fault = find_printer_fault(pair.short)
+        if fault != ""
+            return combine_texts([pair.short, ": ", fault])
+        elseif print_text(pair.short) != combine_texts([pair.short, "\n"])
+            return combine_texts([pair.short, " is printed as ", print_text(pair.short)])
+        end
+    end
+    return ""
+end
+
+# The tree of each definition of a text, one in each line, or the first error of the reader.
+function describe_trees(text::String)::String
+    reading = read_text(text)
+    if length(reading.error_messages) > 0
+        return reading.error_messages[1]
+    end
+    trees = String[]
+    for definition in reading.definitions
+        push!(trees, describe_tree(reading.names, definition.tree))
+    end
+    return join_texts(trees, "\n")
 end
 
 # Each definition of a text as the printer writes it alone, with an empty line between two definitions.
@@ -70,6 +130,24 @@ function find_printer_fault(text::String)::String
     lines = find_wrong_lines(printed)
     if length(lines) > 0
         return combine_texts(["a line is too long: ", lines[1]])
+    end
+    text = find_unjoined_definition(reading)
+    if text != ""
+        return combine_texts(["the side parts give another text: ", text])
+    end
+    return ""
+end
+
+# The first definition whose side parts, such as a `requires`, do not join to its print, or "".
+function find_unjoined_definition(reading::Reading)::String
+    for definition in reading.definitions
+        parts = split_definition(reading.names, definition.tree, definition.notes)
+        if has_side_text(parts)
+            printed = print_content(reading.names, definition.tree, definition.notes)
+            if join_definition(reading.names, parts) != printed
+                return printed
+            end
+        end
     end
     return ""
 end
@@ -197,7 +275,10 @@ function describe_tree(names::TextTable, node::Node)::String
     elseif kind == NODE_FOR
         return describe_parts(["for", name], parts)
     elseif kind == NODE_BREAK
-        return "(break)"
+        # A loop with two variables or more gives it the count of the loops that it ends.
+        return describe_parts(["break"], parts)
+    elseif kind == NODE_KEPT
+        return describe_parts([name], parts)
     elseif kind == NODE_CONTINUE
         return "(continue)"
     elseif kind == NODE_TRY
@@ -268,7 +349,7 @@ end
 
 # The signs after which the printer can start a new line.
 function is_break_sign(text::String)::Bool
-    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
+    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "->"]
     for sign in signs
         if sign == text
             return true

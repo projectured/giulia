@@ -1,10 +1,10 @@
 # The functions of the library for arrays: `isempty`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!`, and the loop over the places of an
-# array with `eachindex`. `item in items` is an operator of its own. The language gives it no meaning, so each call is a call of a method of the program.
+# array with `eachindex`, which is `RangeLibraryTest.jl` as a value. `item in items` is an operator of its own. The language gives it no meaning, so each call is a call of a method of the program.
 
 load_helpers("GitUse", "LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse")
 
 "The groups of the library with the functions for arrays."
-const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl"]), "\n")
+const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl", "number.gl"]), "\n")
 
 "The text of the store for a text of definitions."
 print_text(text) = Compiler.print_definitions(read_text(text))
@@ -18,15 +18,17 @@ const ARRAY_BODIES = [
     "x = in", "x = f(in, a)", "x = [in, +]", "x = (in) === f", "x = f(; b = in)", "x = (a in b) in a", "x = a in (b in a)", "x = (a in b) == a", "x = a == (b in a)",
     "x = a in b |> a", "x = (a in b) |> a", "x = !(a in b)", "x = !in(a, b)" => "x = !(a in b)", "x = !a in b", "x = -a in b", "x = a + b in a", "x = a in b + a", "x = a && b in a",
     "x = (a && b) in a", "x = a in b || a", "x = a in [1, 2]", "x = a in b && a in a", "x = [a in b]", "x = a in y -> y" => "x = a in (y -> y)", "x = y -> y in a", "x = (a in b).c",
+    # A chain of comparisons, as `a < b < c`.
+    "x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int",
     "x = (a in b)::Bool", "x = a in b::Int", "x = f(a in b, a)", "x = \"\$(a in b)\"", "a in b && return a", "a in b || return a", "x = (a isa Int) in b", "x = (a in b) isa Bool",
     "for i in (a in b)\n end" => "for i in (a in b)\n    end", "while a in b\n end" => "while a in b\n    end", "for i in eachindex(a)\n end" => "for i in eachindex(a)\n    end",
     "for i in (eachindex(a))\n end" => "for i in eachindex(a)\n    end", "for i in eachindex(b.c[1])\n end" => "for i in eachindex(b.c[1])\n    end", "x = eachindex", "x = f(eachindex)", "eachindex = 1", "f(; eachindex)"]
 
 "The bodies that both readers refuse."
-const WRONG_ARRAY_BODIES = ["x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int", "x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
+const WRONG_ARRAY_BODIES = ["x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
     "x = a .in b", "x = a not in b", "x = in(a; b = 1)", "x = a\n in b", "x = in a", "(a in b) = 1"]
 
-@testset "both readers have `in` as an operator, and `eachindex(items)` as the values of a loop" begin
+@testset "both readers have `in` as an operator, and `eachindex(items)` as a call" begin
     pairs = [entry isa Pair ? entry : entry => entry for entry in ARRAY_BODIES]
     texts = [in_two_values(text) for (text, _) in pairs]
     @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
@@ -48,30 +50,30 @@ const WRONG_ARRAY_BODIES = ["x = a in b in a", "x = a in b == a", "x = a == b in
     end
 end
 
-@testset "`eachindex` has no other place, and no method of a program" begin
-    for body in ("x = eachindex(a)", "x = f(eachindex(a))", "x = a in eachindex(b)", "x = \"\$(eachindex(a))\"", "for i in eachindex(a, b)\n end", "for i in eachindex()\n end", "for i in eachindex(a):3\n end", "for i in f(eachindex(a))\n end",
-                 "x = [eachindex(a)]", "x = y -> eachindex(y)", "eachindex(a)", "for i in eachindex(eachindex(a))\n end")
-        @test any(contains("`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"), find_messages(in_two_values(body)))
+@testset "a loop over `eachindex(items)` without a method of the program needs an array" begin
+    @test only(find_messages("function eachindex(a::Row)\n return 1\nend")) |> endswith("eachindex is a function of the language; a method of it for a struct has the name `Base.eachindex`")
+    @test find_messages("function Base.eachindex(a::Row)\n return 1\nend") == []
+    # The language computes nothing for a tuple and for a text, so a program can write such a method.
+    @test find_messages("function Base.eachindex(items::Union{Tuple,String})\n return 1\nend") == []
+    for type in ("Vector{Int}", "Vector", "Any")
+        @test only(find_messages("function Base.eachindex(items::$type)\n return 1\nend")) |> contains("the method of `Base.eachindex` needs an argument that takes only structs and abstract types of the program")
     end
-    @test only(find_messages("function Base.eachindex(a::Row)\n return 1\nend")) |> contains("`eachindex` of Julia takes no method of a program here")
-    @test only(find_messages("function eachindex(a::Row)\n return 1\nend")) == "eachindex is a function of the language"
+    @test only(find_messages(in_two_values("x = eachindex()"))) |> contains("`eachindex` needs a value")
     # The compiler must know that the value is an array.
     find_first_errors(text) = unique(last.(find_errors(ask_about(text))))
     make_loop(head, place = "index") = "function f($head)::Int\n for $place in eachindex(items)\n  return index\n end\n return 0\nend"
     @test find_first_errors(make_loop("items")) == ["`eachindex` needs a value of an exact type, items gives Any; test it with `isa` first"]
     @test find_first_errors(make_loop("items::String")) == ["`eachindex` needs an array, items gives String"]
     @test find_first_errors(make_loop("items::Tuple{Int,Int}")) == ["`eachindex` needs an array, items gives Tuple{Int,Int}"]
-    @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple or an array gives its parts, each pass of the loop gives Int"]
+    @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"]
     @test find_first_errors(make_loop("items::Vector{Int}")) == []
-    # `eachindex` is no value either.
-    @test only(find_first_errors("function f(items::Vector{Vector{Int}})\n return map(eachindex, items)\nend")) |> startswith("`eachindex(items)` with one array stands only behind")
 end
 
 @testset "`item in items` without a method of the program is an error" begin
     find_first_errors(text) = unique(last.(find_errors(ask_about(text))))
     hint = "`item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     @test find_first_errors("function f(items::Vector{Int}, item::Int)\n return item in items\nend") == ["there is no method in(Int, Vector{Int}); $hint"]
-    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in (1, 2)\nend") == ["there is no method in(Int, Tuple{Int,Int}); $hint"]
+    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in \"ab\"\nend") == ["there is no method in(Int, String); $hint"]
     # The run selects the method when only it knows the type of the item or of the array.
     for head in ("item, items::Vector{Int}", "item::Int, items")
         @test find_first_errors("$ARRAY_LIBRARY\nfunction f($head)\n return item in items\nend") == []
@@ -309,12 +311,11 @@ const ORDER_PROGRAM = """
             describe_order(numbers, sort!(numbers; by = number -> number % 4, rev = true)), describe_order(numbers, sort!(numbers)), describe_order(numbers, sort!(numbers; rev = true)), describe_order(numbers, sort!(numbers; lt = <))]
         return join_texts(parts, "; ")
     end
-    # The language has no `isless` of two texts yet, so an order of texts needs `by` or `lt`.
     function run_order_of_texts(text::String)
         numbers = read_numbers(text)
         texts = make_items(number -> string(number), numbers, String[])
         names = make_items(number -> Symbol(string("s", number)), numbers, Symbol[])
-        parts = [describe_order(texts, sort!(texts; by = ncodeunits)), describe_order(texts, sort!(texts; by = ncodeunits, rev = true)), describe_order(names, sort!(names; by = name -> ncodeunits(string(name))))]
+        parts = [describe_order(texts, sort!(texts)), describe_order(names, sort!(names; rev = true)), describe_order(texts, sort!(texts; by = ncodeunits)), describe_order(texts, sort!(texts; by = ncodeunits, rev = true)), describe_order(names, sort!(names; by = name -> ncodeunits(string(name))))]
         return join_texts(parts, "; ")
     end
     function run_order_of_structs(text::String)
@@ -526,6 +527,44 @@ const CHANGE_PROGRAM = """
         end
         return string(reads, " ", total)
     end
+    # Julia gives a new place any bits, so the program writes the place before it reads it.
+    function make_longer(items::Vector{T}, item::T)::String where {T}
+        before = copy(items)
+        changed = resize!(items, 2 * length(before) + 5)
+        for place in length(before)+1:length(items)
+            items[place] = item
+        end
+        push!(items, item)
+        place = findfirst(other -> other === item, items)
+        return string(changed === items, " ", length(items), " ", has_same_items(before, items), " ", place, " ", items[length(items)] === item)
+    end
+    function run_longer(text::String)
+        numbers = read_numbers(text)
+        bytes, floats, characters, answers = UInt8[], Float64[], Char[], Bool[]
+        for number in numbers
+            push!(bytes, UInt8(mod(number, 256)))
+            push!(floats, number / 2)
+            push!(characters, Char(UInt8(mod(number, 256))))
+            push!(answers, number > 3)
+        end
+        parts = [make_longer(numbers, 5000), make_longer(bytes, UInt8(255)), make_longer(floats, 0.25), make_longer(characters, 'é'), make_longer(answers, true)]
+        return join_texts(parts, ", ")
+    end
+    function run_places_without_item(text::String)
+        count = length(read_numbers(text))
+        values, words = Vector{Any}(undef, count + 4), Vector{String}(undef, count + 4)
+        values[1] = count
+        words[1] = "first"
+        words[3] = "third"
+        parts = String[]
+        while length(words) > 1
+            resize!(values, length(values) - 1)
+            resize!(words, length(words) - 1)
+            push!(parts, string(length(values), " ", isassigned(values, 1), " ", isassigned(values, 2), " ", length(words), " ", isassigned(words, 1), " ", isassigned(words, 2), " ", isassigned(words, 3)))
+        end
+        values = Vector{Any}(undef, count)
+        return string(join_texts(parts, ", "), " ", words[1], " ", length(empty!(values)))
+    end
     function run_negative_size(text::String)
         numbers = read_numbers(text)
         return string(length(resize!(numbers, -1)))
@@ -546,7 +585,7 @@ const CHANGE_PROGRAM = """
     """
 
 "The groups that the functions for arrays need, and the functions of the programs of the tests that stock Julia needs too."
-const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("number.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
+const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 60))))
@@ -559,7 +598,7 @@ end
         ARRAY_PROGRAM => ["run_numbers", "run_texts", "run_structs", "run_open", "run_unknown", "run_order"],
         ARRAY_PROGRAM * ORDER_PROGRAM => ["run_order_of_numbers", "run_order_of_texts", "run_order_of_structs", "run_wrong_order", "run_no_order"],
         ARRAY_PROGRAM * ORDER_PROGRAM * CELL_PROGRAM => ["run_cells", "run_readers", "run_tasks"],
-        ARRAY_PROGRAM * CHANGE_PROGRAM => ["run_growth", "run_shrink", "run_lost_place", "run_one_read", "run_negative_size", "run_no_test", "run_no_test_in_search", "run_thrown"])
+        ARRAY_PROGRAM * CHANGE_PROGRAM => ["run_growth", "run_shrink", "run_lost_place", "run_one_read", "run_longer", "run_places_without_item", "run_negative_size", "run_no_test", "run_no_test_in_search", "run_thrown"])
     calls = [name => numbers for name in names for numbers in NUMBER_TEXTS]
     for is_direct in (false, true)
         @test find_differences(compile_program(KNOWN_TEXT * text; is_direct), TEXT_FUNCTIONS * text, calls) == []
@@ -580,25 +619,42 @@ end
         """
     find_first_errors(action) = last.(find_errors(ask_about("$ARRAY_LIBRARY\n$(replace(text, "ACTION" => action))")))
     @test find_first_errors("any") == [] && find_first_errors("foreach") == []
-    @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(Function, Vector)"]
+    @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(AbstractVector{Bool}), findfirst(Function, AbstractVector)"]
 end
 
 "What Julia has and the language does not have yet. Each one stops with a reason, and gives no wrong result."
 const LIMIT_PROGRAM = """
-    function run_longer(text::String)
-        return string(length(resize!([1, 2, 3], ncodeunits(text))))
+    function run_longer_texts(text::String)
+        return string(length(resize!(["a", "b", "c"], ncodeunits(text))))
     end
-    function run_order_of_texts(text::String)
-        return sort!([text, "a", "b"])[1]
+    function run_texts_without_item(text::String)
+        return string(length(resize!(Vector{String}(undef, 3), ncodeunits(text))))
     end
     """
 
 @testset "the limits have a reason" begin
     program = compile_program(KNOWN_TEXT * LIMIT_PROGRAM)
-    results = run_calls(program, ["run_longer" => "abc", "run_longer" => "abcd", "run_order_of_texts" => "c"])
+    results = run_calls(program, ["run_longer_texts" => "abc", "run_longer_texts" => "abcd", "run_texts_without_item" => "a"])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "3")
-    @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet; write `push!` for each new item")
-    @test (results[3].outcome, results[3].exception) == (Giulia.stopped, "LimitError") && contains(results[3].text, "no `isless` of `String` and `String` yet")
+    @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet when its items are more than bits; write `push!` for each new item")
+    @test (results[3].outcome, results[3].exception) == (Giulia.stopped, "UndefRefError")
+end
+
+@testset "a new place of a longer array has the value 0" begin
+    program = compile_program(KNOWN_TEXT * """
+        function run_new_places(text::String)
+            count = ncodeunits(text)
+            numbers = [7]
+            for step in 1:100   # the array also uses places again that had other values
+                foreach(number -> push!(numbers, number), [8, 9, 10])
+                resize!(resize!(numbers, 1), count)
+            end
+            floats, bytes, answers = resize!([1.5], count), resize!([UInt8(7)], count), resize!([true], count)
+            return string(numbers[1], numbers[2], numbers[count], " ", floats[2], floats[count], " ", bytes[2], bytes[count], " ", answers[2], answers[count])
+        end
+        """)
+    result = only(run_calls(program, ["run_new_places" => "abcd"]))
+    @test (result.outcome, result.text) == (Giulia.passed, "700 0.00.0 00 falsefalse")
 end
 
 @testset "the compiler knows what the functions do" begin

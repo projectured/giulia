@@ -4,25 +4,31 @@ load_helpers("LanguageRun", "LanguageText", "OpenStep", "RandomEdit", "RandomLan
 
 # The compiler as a program, the place of the machine code of its functions by their texts for LLVM, and for each function the number of
 # the answer that its machine code comes from.
-const COMPILER_PROGRAM = ask_about(CompilerInJulia.SOURCE)
 const PART_CODES = Dict{String,Ptr{UInt8}}()
 const PART_ANSWERS = zeros(Int, length(Compiler.PART_NAMES))
 const PART_NUMBERS = Dict(name => length(Compiler.PART_NAMES) + 1 - index for (index, name) in enumerate(Compiler.PART_NAMES))
 find_part(name) = findfirst(==(name), Compiler.PART_NAMES)
 
 "Give each function of the compiler whose code has another answer now to `action`: its number and its text for LLVM."
-function update_parts!(action)
+function update_parts!(action, program = COMPILER_PROGRAM)
     for (index, slot) in enumerate(Compiler.PART_NAMES)
-        name = Compiler.get_number!(COMPILER_PROGRAM.names, slot)
-        number = Compiler.get_question!(COMPILER_PROGRAM, Compiler.ASK_CODE, name)
-        Compiler.find_answer!(COMPILER_PROGRAM, number)
-        (; answer) = COMPILER_PROGRAM.questions[number]
+        name = Compiler.get_number!(program.names, slot)
+        number = Compiler.get_question!(program, Compiler.ASK_CODE, name)
+        Compiler.find_answer!(program, number)
+        (; answer) = program.questions[number]
         answer == PART_ANSWERS[index] && continue
         PART_ANSWERS[index] = answer
-        action(index, Giulia.compute_llvm_text(Compiler, COMPILER_PROGRAM, name, PART_NUMBERS))
+        action(index, Giulia.compute_llvm_text(Compiler, program, name, PART_NUMBERS))
     end
 end
-update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index))
+
+"The compiler as a program with the code of each function."
+function make_compiler_program()
+    program = ask_about(CompilerInJulia.SOURCE)
+    update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index), program)
+    return move_program!(program)
+end
+const COMPILER_PROGRAM = make_compiler_program()
 
 "Give a function of a program another text."
 function set_function_text!(program, name, text)
@@ -61,7 +67,7 @@ const COMPILER_CHANGES = [
     "write_if!(LlvmWriter, Node)" => ("then" => "yes"),
     "find_equality_type!(FunctionChecker, Node, Int, Int)" => ("it gets" => "but it gets"),
     "add_missing_function!(FunctionChecker, Node, Int)" => ("there is no" => "the program has no"),
-    "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \""),
+    "set_fields_type!(Layout, Vector{String})" => ("\"{ \"" => "\"{  \""),
     "compute_copy(Program, Int)" => ("limit + 1" => "limit + 9"),
     "write_stop_helper()" => ("define " => "define  ")]
 const IS_CHANGED = fill(false, length(COMPILER_CHANGES))
@@ -90,7 +96,7 @@ function collect_answers(questions)
         return kind, join(sort!([program.names.texts[parse(Int, part)] for part in split(name, '\n'; keepempty = false)]), '\n')
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
-    waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
+    waiting = [get_number(Giulia.find_answer_kind(questions, slot)...) for slot in keys(questions.known.definitions)]
     append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING, Compiler.ASK_EXACT_TYPES, Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING, Compiler.ASK_FRESH_RESULT)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
@@ -606,9 +612,9 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
                     if rand(random) < 0.15 && !isempty(definitions)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
-                        # No function calls the condition of a struct.
+                        # No function calls the condition of a struct or a line `precompile`.
                         known = filter(((slot, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition,Giulia.FunctionName} ||
-                                                                  startswith(slot, "maintains(")), definitions)
+                                                                  startswith(slot, r"(maintains|precompile)\(")), definitions)
                         definition = only(read_definitions(make_random_definition(random, Giulia.Program(known); operation_chance = 0.2)))
                         definitions[get_slot(definition)] = definition
                     end
@@ -618,6 +624,9 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
             counts = compare_answers(questions, limit)
             answers += counts.answers
             different += counts.different
+            # A copy of the random numbers, so the edits do not depend on this check.
+            names_random = copy(random)
+            rand(names_random) < 0.2 && (different += compare_other_names(names_random, questions, limit))
             facts = read_facts(questions)
             cycle_edits += facts.cycles != cycles
             cycles = facts.cycles
@@ -712,6 +721,25 @@ end
 
 "Free the memory of the compiler for some questions."
 free_questions!(questions) = free_program!(questions.program)
+
+"""
+Give the functions of the ring and the plain functions other names among themselves, and compare the summary of each function in an empty program. The compiler lists the
+methods of a cycle of calls in the order of their names, and no summary depends on this order. Return 1 when there is a difference.
+"""
+function compare_other_names(random, questions, limit)
+    names = Dict("$start$number" => "$start$other" for (start, count) in ("r" => RING_SIZE, "p" => PLAIN_SIZE) for (number, other) in enumerate(shuffle(random, 1:count)))
+    change_names(text) = replace(text, r"\b[rp]\d\b" => name -> get(names, name, name))
+    renamed = read_definitions(change_names(join((definition.text for definition in values(questions.known.definitions)), "\n")))
+    program = Giulia.Program(Dict(get_slot(definition) => definition for definition in renamed))
+    expected, other = make_new_questions(questions.known, limit), make_new_questions(program, limit)
+    read_summaries(program, slots) = [get_answer(program.program, Compiler.ASK_SUMMARY, slot) for slot in slots]
+    slots = filter(endswith(')'), sort!(collect(keys(questions.known.definitions))))
+    summaries, others = read_summaries(expected, slots), read_summaries(other, map(change_names, slots))
+    foreach(free_questions!, (expected, other))
+    different = [slot => pair for (slot, pair) in zip(slots, zip(summaries, others)) if !allequal(pair)]
+    isempty(different) || println("The summary of a function depends on the names $names: $different")
+    return Int(!isempty(different))
+end
 
 "Compare each answer with the one of an empty program. Return how many answers there are, and 1 when there is a difference."
 function compare_answers(questions, limit)

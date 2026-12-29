@@ -13,6 +13,7 @@ split_tokens(text) = [String(codeunits(text)[token.range]) for token in JuliaSyn
 function mutate(random, tokens; extra_tokens = EXTRA_TOKENS)
     tokens = copy(tokens)
     for _ in 1:rand(random, 1:3)
+        isempty(tokens) && break
         position = rand(random, eachindex(tokens))
         choice = rand(random, 1:4)
         if choice == 1

@@ -26,11 +26,16 @@ and each task has such a list too, with the tasks that wait for it. So a task st
 then, the thread sleeps until the first time in the list (`sleep_in_run` of [Call.c](../../../runtime/Call.c)). The signal of Ctrl-C ends this sleep. The limit of a run is a timer for processor time, which stands still in a
 sleep, so `sleep_in_run` takes the time of the sleep away from it.
 
+**The tasks that wait for an open file** stand in one more list, in the order of their calls (`wait_for_file` of [Task.c](../../../runtime/Task.c)). When the line is empty, the thread waits in `ppoll` for all files of this list and for the first time of
+the tasks that sleep. The kernel gets the whole list at each wait, so no state outside of the list says who waits for what. A copy of the process needs nothing new, and an end of the run leaves nothing behind. When other tasks can run, a wait or a
+`yield` looks at the files after a pause of 1 ms, because a look is a call of the system. A `:close` puts the tasks that wait for its file at the end of the line. A task that calls `:poll` for a file that is ready goes on at once, but only when
+no other task can run.
+
 **A task that waits before its first run.** `Base._wait2(task, waiter)` puts a task that did not start into the list of those that wait for `task`. Its `state` stays `:runnable`, and its first run is the end of this wait. When
 `task` ended already, `waiter` goes to the end of the line at once. `Base._wait2(seconds, waiter)` puts it into the list of the tasks that sleep. So the time of a timer counts from the moment when the program makes the timer, and timers that are late
 start in the order of their times.
 
-When a task must wait, the line is empty and no task sleeps, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`. `list_waiting_tasks` of
+When a task must wait, the line is empty and no task sleeps or waits for a file, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`. `list_waiting_tasks` of
 [Machine.c](../../../runtime/Machine.c) then lists the calls of the first 20 tasks: the walk starts at the stack pointer that each task left at its switch.
 
 **The clock of a test** is a number in the line of the tasks, `test_time`. It starts at 2026-01-01 00:00:00 UTC, and each read moves it by 1 µs. In place of a sleep of the thread, it jumps to the first time in the list of
@@ -80,6 +85,23 @@ first exception.
 
 At the end of a task, each task that waits for it goes to the end of the line. When the function of the first task returns, the run ends, and `start_tasks` of the next run drops the other tasks.
 
+## The functions of `atexit`
+
+`Base._wait2(nothing, waiter)` puts a task that did not start at the start of the list `ending` in the line of the tasks. The task never runs. It only holds its function, so the search for free memory finds what the function uses.
+At the end of a run, the process calls `call_end_functions` of [Call.c](../../../runtime/Call.c). It takes the first task of the list, makes the stack of the first task empty, and calls the function there as a new run with the same memory, tasks and
+random numbers. It does this until the list is empty, so a function that calls `atexit` gives one more. A fault or an `exit` ends only the function that runs.
+
+| The end | The functions of `atexit` |
+| --- | --- |
+| the start function returns, or an error ends it | They run, after the text of the error. |
+| `exit(code)` | They run. The code stays, unless one of them calls `exit` too. |
+| Ctrl-C, when no `catch` takes the `InterruptException` | They run. A second Ctrl-C ends the one that runs, and the next one starts. |
+| the limit of the time, which a test and a function of the server have | None of them runs, or no more of them. All of them together have the time that the run left. |
+| `SIGHUP`, `SIGKILL`, a crash, and `exit` of C | None of them runs. |
+| `SIGTERM`, as the commands `kill` and `timeout` send it | None of them runs. **Julia runs them** and then ends with the same signal. |
+
+In a test and in a step of a program, they run at the end of the test and of the step, because all values go away then. An instance runs them when it stops, and not at the end of a request.
+
 ## The stop by a person
 
 Ctrl-C sends `SIGINT` to the process. The handler in [Call.c](../../../runtime/Call.c) sets `is_stop_asked` and writes 0 into the word of the checks, so the next check calls `arrive_at_check`, and `take_stop` runs:
@@ -106,7 +128,7 @@ processes end at a `SIGINT`.
 
 A word of a stack can keep a value alive ([memory.md](memory.md#the-search)). The stack of a task counts only when the task itself is alive:
 
-- **Always alive** are the task that runs, the first task, the tasks in the line, and the tasks that sleep.
+- **Always alive** are the task that runs, the first task, the tasks in the line, the tasks that sleep, and those that wait for a file.
 - **Each other task** is alive when a value that lives names it: a variable, an array, or the list of a condition that lives.
 
 So the search first lists the values that each stack names. When it marks a task, it also marks the values of its stack. At the end, a task without a mark goes away with its stack. Nobody can wake it, so no part of the

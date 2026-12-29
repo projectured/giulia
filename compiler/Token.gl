@@ -66,16 +66,36 @@ function is_operator_byte(byte::Int)
     return is_byte_in(byte, "+-*/\\^%<>=!&|~?:.\$")
 end
 
-# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, and `∘` has 226,
-# 136 and 152.
+# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, `∘` has 226,
+# 136 and 152, and `≠`, `≤` and `≥` have 226, 137 and 160, 164 or 165.
 function get_operator_size(lexer::Lexer, distance::Int)
     byte = peek(lexer, distance)
-    if byte == 195 && peek(lexer, distance + 1) == 183
-        return 2
-    elseif byte == 226 && peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152
-        return 3
+    if byte == 226
+        if peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152 || get_letter_sign(lexer.text, lexer.place + distance) != 0
+            return 3
+        end
+    elseif byte == 195
+        if peek(lexer, distance + 1) == 183
+            return 2
+        end
     elseif is_operator_byte(byte)
         return 1
+    end
+    return 0
+end
+
+# The comparison whose sign is the letter at a place: `<=` for `≤`, `>=` for `≥` and `!=` for `≠`, or 0 for each other text.
+function get_letter_sign(text::String, place::Int)
+    if peek_byte(text, place) != 226 || peek_byte(text, place + 1) != 137
+        return 0
+    end
+    byte = peek_byte(text, place + 2)
+    if byte == 160
+        return NAME_NOT_EQUAL
+    elseif byte == 164
+        return NAME_LESS_EQUAL
+    elseif byte == 165
+        return NAME_GREATER_EQUAL
     end
     return 0
 end
@@ -97,7 +117,8 @@ function read_token!(lexer::Lexer)
     elseif is_digit(byte) || byte == 46 && is_digit(peek(lexer, 1))
         read_number!(lexer)
     elseif byte == 34 || byte == 96
-        if skip_quoted!(lexer)
+        has_end = byte == 34 && skip_quoted!(lexer) || byte == 96 && skip_command!(lexer)
+        if has_end
             add_token!(lexer, TOKEN_TEXT, 0, first, line)
         else
             add_fault!(lexer, "this text has no end", first, line)
@@ -249,7 +270,8 @@ function read_name!(lexer::Lexer)
         return
     end
     name = get_number!(lexer.names, text)
-    if name <= LAST_KEYWORD
+    # In Julia, `importé` is a name, and no keyword. The error is about its letter. `return÷` is a keyword and an operator.
+    if name <= LAST_KEYWORD && (peek(lexer, 0) < 128 || get_operator_size(lexer, 0) > 0)
         add_token!(lexer, TOKEN_KEYWORD, name, first, lexer.line)
     elseif peek(lexer, 0) == 34 && (name == NAME_IN || is_after_at(lexer, first))
         # Julia reads `in"\$name"` and `@async"\$name"` as a text with the sign `\$`, and not with the value of the name.
@@ -295,7 +317,9 @@ function read_number!(lexer::Lexer)
     if peek(lexer, 0) == 48 && is_byte_in(peek(lexer, 1), "xbo")
         kind = TOKEN_OTHER_NUMBER
         lexer.place = first + 2
-        while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0))
+        # Behind `0x`, Julia has numbers with a point too, such as `0x1.8p3`, which the language does not have.
+        can_have_point = get_byte(lexer.text, first + 1) == 120
+        while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || can_have_point && peek(lexer, 0) == 46 && (is_name_start(peek(lexer, 1)) || is_digit(peek(lexer, 1)))
             lexer.place = lexer.place + 1
         end
     else
@@ -303,7 +327,9 @@ function read_number!(lexer::Lexer)
         if peek(lexer, 0) == 46 && peek(lexer, 1) != 46
             kind = TOKEN_OTHER_NUMBER
             lexer.place = lexer.place + 1
-            skip_digits!(lexer)
+            if is_digit(peek(lexer, 0))
+                skip_digits!(lexer)
+            end
         end
         if is_byte_in(peek(lexer, 0), "eEf")
             distance = 1
@@ -345,7 +371,7 @@ end
 
 # Go over a text in quotes. Return whether it has an end. The code in `\$(…)` can hold other texts.
 function skip_quoted!(lexer::Lexer)::Bool
-    requires(peek(lexer, 0) == 34 || peek(lexer, 0) == 96)
+    requires(peek(lexer, 0) == 34)
     provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
     quote_byte = peek(lexer, 0)
     size = 1
@@ -370,6 +396,54 @@ function skip_quoted!(lexer::Lexer)::Bool
         end
     end
     return false
+end
+
+# Go over a command in backticks. Return whether it has an end, which is the first backtick without a `\` before it, as in Julia: also in the code of a value.
+function skip_command!(lexer::Lexer)::Bool
+    requires(peek(lexer, 0) == 96)
+    provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
+    size = 1
+    if peek(lexer, 1) == 96 && peek(lexer, 2) == 96
+        size = 3
+    end
+    lexer.place = lexer.place + size
+    while peek(lexer, 0) != -1
+        if peek(lexer, 0) == 92 && peek(lexer, 1) != -1
+            lexer.place = lexer.place + 1
+        elseif peek(lexer, 0) == 96 && (size == 1 || peek(lexer, 1) == 96 && peek(lexer, 2) == 96)
+            lexer.place = lexer.place + size
+            return true
+        end
+        skip_byte!(lexer)
+    end
+    return false
+end
+
+# Whether a byte of a command starts a value. `quote_byte` is the quote that is open before it: `'`, `"`, or 0 for none.
+function starts_command_value(byte::Int, quote_byte::Int)
+    return byte == 36 && quote_byte != 39
+end
+
+# Go over a byte of a command, or over a `\` and the byte that it changes. Return the quote that is open behind it.
+function skip_command_sign!(lexer::Lexer, quote_byte::Int)::Int
+    byte = peek(lexer, 0)
+    if byte == 92 && (quote_byte != 39 || peek(lexer, 1) == 96)
+        lexer.place = lexer.place + 1
+        skip_byte!(lexer)
+        return quote_byte
+    end
+    skip_byte!(lexer)
+    return find_open_quote(byte, quote_byte)
+end
+
+# The quote of a command that is open behind a byte, when `quote_byte` is open before it. 0 stands for none.
+function find_open_quote(byte::Int, quote_byte::Int)
+    if byte == quote_byte
+        return 0
+    elseif quote_byte == 0 && (byte == 34 || byte == 39)
+        return byte
+    end
+    return quote_byte
 end
 
 # Read the code in parentheses that starts here, which is a part of a text, with a lexer of its own. Its tokens have both parentheses and an end, as those
@@ -398,12 +472,12 @@ function read_code_tokens!(lexer::Lexer)::Lexer
 end
 
 # Add the names in the code of a text to a list, in the order of the text, with those in the texts in quotes: the `name` of `"$name"`, and each name in
-# the code of `"$(…)"`.
+# the code of `"$(…)"`. A mark of a side part, such as `var"#1"`, is a name here, though the lexer gives a fault for it.
 function list_name_tokens!(found::Vector{Token}, code::Lexer)
     for token in code.tokens
-        if token.kind == TOKEN_NAME
+        if token.kind == TOKEN_NAME || token.kind == TOKEN_FAULT && has_text_at(code.text, token.first, "var\"")
             push!(found, token)
-        elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) == 34
+        elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) != 39
             list_text_name_tokens!(found, code, token)
         end
     end
@@ -411,9 +485,13 @@ end
 
 function list_text_name_tokens!(found::Vector{Token}, code::Lexer, token::Token)
     lexer = Lexer(code.text, code.names, Token[], Token[], token.first + 1, token.line)
+    is_command = get_byte(code.text, token.first) == 96
+    quote_byte = 0
     while lexer.place < token.last
         first = lexer.place + 1
-        if peek(lexer, 0) == 92
+        if is_command && !starts_command_value(peek(lexer, 0), quote_byte)
+            quote_byte = skip_command_sign!(lexer, quote_byte)
+        elseif peek(lexer, 0) == 92
             lexer.place = lexer.place + 2
         elseif peek(lexer, 0) == 36 && peek(lexer, 1) == 40
             lexer.place = first
@@ -479,6 +557,12 @@ function read_operator!(lexer::Lexer)
         lexer.place = first + 1
     end
     start = lexer.place
+    if peek(lexer, 0) == 226 && get_letter_sign(lexer.text, start) != 0
+        letter_sign = get_letter_sign(lexer.text, start)
+        lexer.place = start + 3
+        add_token!(lexer, kind, letter_sign, first, lexer.line)
+        return
+    end
     size = get_operator_size(lexer, 0)
     while size < 4 && is_operator_byte(peek(lexer, size))
         size = size + 1

@@ -316,6 +316,99 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
         end
     end
 
+    # The language finds a pair by its name: it gives its two values to `a, b = value`, to `(value..., 3)` and to a loop, and an array of pairs shows no type.
+    @testset "a new name of the struct Pair repeats the tests where only the run knows that a value is a pair, in both servers" begin
+        text = """
+            struct Pair{A,B}
+                first::A
+                second::B
+            end
+            function Base.show(io::IO, pair::Pair)
+                print(io, "p")
+            end
+            function make()::Any
+                return Pair{Int,Int}(1, 2)
+            end
+            function make_list()::Any
+                return [Pair{Int,Int}(1, 2)]
+            end
+            function test_take_apart()
+                first, second = make()
+                return first === 1 && second === 2
+            end
+            function test_splat()
+                return (make()..., 3)[1] === 1
+            end
+            function test_loop()
+                for part in make()
+                    return part === 1
+                end
+                return false
+            end
+            function test_text()
+                return string(make_list()) == "[p]"
+            end
+            function test_no_name()
+                return make() !== 3
+            end
+            """
+        with_both_servers() do ask
+            @test contains(ask("set"; input = text), "\"errors\": []")
+            @test contains(ask("test"), "\"passed\": 5")
+            ask("rename", "Pair", "Couple")
+            answer = ask("test")
+            @test contains(answer, "\"passed\": 1") && read_list(answer, "ran") == Set(["test_take_apart()", "test_splat()", "test_loop()", "test_text()"])
+            ask("rename", "Couple", "Pair")
+            @test contains(ask("test"), "\"passed\": 5")
+        end
+    end
+
+    # An update asks for the print of `Vector{Item}` again before it checks the function that calls it, and then `Item` can have no definition. The struct `Late` has a field
+    # without a value.
+    @testset "an edit takes away a type whose values a program prints inside other values, in both servers" begin
+        types = ["Vector{Item}", "Vector{Vector{Item}}", "Vector{Tuple{Item,Int}}", "Vector{Union{Nothing,Item}}", "Tuple{Item,Int}", "@NamedTuple{first::Item}", "Union{Int,Item}",
+                 "Union{Int,Vector{Item}}", "Holder{Item}", "Vector{Holder{Item}}", "Outer", "Vector{Outer}", "Late", "Vector{Late}", "Item",
+                 "Vector{Union{Nothing,Tuple{Item,Int}}}", "Vector{Union{Nothing,@NamedTuple{first::Item}}}", "Vector{Union{Nothing,Tuple{Tuple{Item},Int}}}",
+                 "Vector{Union{Nothing,Holder{Tuple{Item,Int}}}}", "Vector{Union{Nothing,Part}}"]
+        uses = ["string(value)", "repr(value)", "string(value, 1)"]
+        definition = "struct Item\n    size::Int\nend"
+        text = """
+            $definition
+            struct Holder{T}
+                value::T
+            end
+            struct Outer
+                item::Item
+            end
+            struct Part
+                part::Tuple{Item,Int}
+            end
+            mutable struct Late
+                count::Int
+                item::Item
+                function Late()
+                    return new(1)
+                end
+            end
+            function get_text()
+                return string([Item(1)])
+            end
+            function test_text()
+                return get_text() == "Item[Item(1)]"
+            end
+            """ * join("function show_$(place)_$number(value::$type)\n    return $use\nend\n" for (place, type) in enumerate(types) for (number, use) in enumerate(uses))
+        with_both_servers() do ask
+            @test contains(ask("set"; input = text), "\"errors\": []")
+            for type in ("MissingType", "Tuple{MissingType,Int}")
+                answer = ask("set"; input = "struct Item\n    size::$type\nend")
+                @test contains(answer, "there is no type MissingType") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
+                @test contains(ask("set"; input = definition), "\"errors\": []") && contains(ask("test"), "\"passed\": 1")
+            end
+            answer = ask("delete", "Item", "--all")
+            @test contains(answer, " was deleted") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
+        end
+    end
+
     @testset "the server in the language keeps the results by the names too" begin
         mktempdir() do folder
             with_new_server(folder) do send

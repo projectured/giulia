@@ -117,7 +117,7 @@ function make_scope_statements(generator, names, depth, can_leave, is_in_loop, i
     lines = String[]
     inside(can_leave = can_leave, is_in_loop = is_in_loop, is_in_catch = is_in_catch; names = names) = make_scope_statements(generator, names, depth + 1, can_leave, is_in_loop, is_in_catch)
     # A closure starts with no loop and no `catch` around it.
-    make_block() = "$(inside(true, false, false))$indent    $(choose(generator, ("return $(make_scope_number(generator, names))", "return total + NUMBER[]")))\n"
+    make_block(names = names) = "$(inside(true, false, false; names))$indent    $(choose(generator, ("return $(make_scope_number(generator, names))", "return total + NUMBER[]")))\n"
     for _ in 1:choose(generator, 1:(depth < 3 ? 4 : 2))
         kind = choose(generator, 1:18)
         if kind <= 3
@@ -131,8 +131,12 @@ function make_scope_statements(generator, names, depth, can_leave, is_in_loop, i
             # A `with` whose function gives no value.
             push!(lines, "with($(make_scope_pairs(generator, names))) do\n$(inside(false, false, false))$(indent)end")
         elseif kind == 10 && depth < 5
-            name = "c$(make_place!(generator))"
-            push!(lines, "$name = () -> begin\n$(make_block())$(indent)end")
+            # Each call gives the closure no value, so its argument has the default value of the call. The argument has a name of its own, because the language refuses a default value that
+            # names the variable around the closure with the name of the argument.
+            place = make_place!(generator)
+            name = "c$place"
+            argument, inner = isodd(place) ? ("extra$place = $(make_scope_number(generator, names))", [names; "extra$place"]) : ("", names)
+            push!(lines, "$name = ($argument) -> begin\n$(make_block(inner))$(indent)end")
             push!(lines, "total = $(choose(generator, ("$name()", "with($name, $(make_scope_pairs(generator, names)))", "$name() + with(() -> $name(), $(make_scope_pairs(generator, names)))")))")
         elseif kind <= 13 && depth < 5
             # A `return`, `break` or `continue` that leaves the block of a `finally` is an error.

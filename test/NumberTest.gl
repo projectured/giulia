@@ -6,7 +6,7 @@ function test_number_run_UInt16()
 end
 
 function test_number_shift_UInt16()
-    return is_long_text(shift_UInt16(""), 1028, UInt64(4125316922) << 32 | UInt64(3014526345))
+    return is_long_text(shift_UInt16(""), 1596, UInt64(355847431) << 32 | UInt64(2408610795))
 end
 
 function test_number_run_Int()
@@ -14,7 +14,7 @@ function test_number_run_Int()
 end
 
 function test_number_shift_Int()
-    return is_long_text(shift_Int(""), 3484, UInt64(1964820369) << 32 | UInt64(2549816952))
+    return is_long_text(shift_Int(""), 5203, UInt64(963269280) << 32 | UInt64(3654894412))
 end
 
 function test_number_run_Int32()
@@ -22,7 +22,7 @@ function test_number_run_Int32()
 end
 
 function test_number_shift_Int32()
-    return is_long_text(shift_Int32(""), 1593, UInt64(3533046747) << 32 | UInt64(1941492823))
+    return is_long_text(shift_Int32(""), 2446, UInt64(333113740) << 32 | UInt64(3947560597))
 end
 
 function test_number_run_UInt64()
@@ -30,7 +30,7 @@ function test_number_run_UInt64()
 end
 
 function test_number_shift_UInt64()
-    return is_long_text(shift_UInt64(""), 5456, UInt64(2531756227) << 32 | UInt64(3321275752))
+    return is_long_text(shift_UInt64(""), 8400, UInt64(3091787902) << 32 | UInt64(2373196178))
 end
 
 function test_number_run_Int8()
@@ -38,7 +38,7 @@ function test_number_run_Int8()
 end
 
 function test_number_shift_Int8()
-    return shift_Int8("") == "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -128 0 2 1 1 2 0 -128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 -128 -1 -2 -1 -1 -2 127 -128 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 4 2 2 4 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 -128 -2 -6 -3 -3 -6 126 -128 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -128 3 14 7 7 14 3 -128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 50 -56 100 100 -56 50 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -128 63 -2 127 127 -2 63 -128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -64 0 -128 -128 0 64 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "
+    return is_long_text(shift_Int8(""), 1468, UInt64(1315503377) << 32 | UInt64(3132356627))
 end
 
 function test_number_run_Int16()
@@ -46,7 +46,7 @@ function test_number_run_Int16()
 end
 
 function test_number_shift_Int16()
-    return is_long_text(shift_Int16(""), 1191, UInt64(898639630) << 32 | UInt64(1004260541))
+    return is_long_text(shift_Int16(""), 1856, UInt64(3801248535) << 32 | UInt64(554491880))
 end
 
 function test_number_run_UInt32()
@@ -54,7 +54,7 @@ function test_number_run_UInt32()
 end
 
 function test_number_shift_UInt32()
-    return is_long_text(shift_UInt32(""), 1400, UInt64(3345343014) << 32 | UInt64(1911938275))
+    return is_long_text(shift_UInt32(""), 2160, UInt64(2168417523) << 32 | UInt64(1167840605))
 end
 
 function test_number_run_UInt8()
@@ -62,7 +62,7 @@ function test_number_run_UInt8()
 end
 
 function test_number_shift_UInt8()
-    return shift_UInt8("") == "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 0 2 1 1 2 0 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 4 2 2 4 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 1 6 3 3 6 1 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 3 14 7 7 14 3 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 50 200 100 100 200 50 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 63 254 127 127 254 63 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 64 0 128 128 0 64 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 128 127 254 255 255 254 127 128 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "
+    return is_long_text(shift_UInt8(""), 1386, UInt64(2825871562) << 32 | UInt64(1847425631))
 end
 
 function test_number_div_UInt16()

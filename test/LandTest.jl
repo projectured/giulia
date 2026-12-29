@@ -1,7 +1,9 @@
-# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
+# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, the known causes of its differences, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
 # other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `first` in the
 # first of two runs, and of the file `answer` in the second one.
+
+load_helpers("KnownDifferences")
 
 const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
 const NIGHT_COMMAND = joinpath(dirname(@__DIR__), ".github", "start-night.sh")
@@ -222,7 +224,9 @@ end
     # Each comparison with stock Julia by commands has a job of its own, and no random comparison has its name.
     command_kinds = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(folder, "comparison", "compare.jl"), String))]
     @test length(command_kinds) >= 8 && isdisjoint(command_kinds, kinds)
-    @test share(["queues"; command_kinds; "numbers"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl numbers queues"]
+    # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
+    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), "comparison/\$WORK --land ")
+    @test share(["queues"; command_kinds; "patterns"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl patterns queues"]
     @test share(command_kinds) == "compare.jl " .* command_kinds
     jobs = share(kinds)
     works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
@@ -236,7 +240,7 @@ end
     seconds = Dict(found[1] => parse(Int, found[2]) for found in eachmatch(r"([a-z-]+) (\d+)", match(r"times='(.*?)'"s, share_command)[1]))
     count_seconds(work) = (parts = split(work, ('/', ':')); get(seconds, parts[1], 100) / (length(parts) == 1 ? 1 : parse(Int, parts[3])))
     @test all(job -> sum(count_seconds, split(job)[2:end]) <= 450, share(kinds[2:end]))
-    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["numbers", "queues"]) == ["run-comparisons.jl numbers queues"]
+    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["patterns", "queues"]) == ["run-comparisons.jl patterns queues"]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
 end
@@ -259,6 +263,55 @@ end
         @test start_night(runs) == start
         @test isempty(start_night(runs, "--find"))
     end
+end
+
+@testset "a round is not red when each of its differences has a known cause" begin
+    known = [KnownDifference("one-number", 1, ["store", "forms"], r"^the answer has (.*) \d+\nand not \1 \d+$"m, Date(2026, 1, 1), "", ""),
+             KnownDifference("lost-line", 2, ["store"], r"^no line for .*$"m, Date(2026, 1, 1), "", "")]
+    find(text, count; kind = "store") = find_known_causes(known, kind, text, count)
+    number, line, other = "the answer has blocked 2\nand not blocked 1\n", "no line for f(Int)\n", "the answer has blocked 2\nand not passed 1\n"
+    @test find(number, 1) == find(number * number, 2) == ["one-number"]
+    @test find(line * number, 2) == ["one-number", "lost-line"]
+    @testset "$name" for (name, causes) in ("one of two differences has no known cause" => find(number * other, 2), "a difference has no known cause" => find(other, 1),
+            "the cause belongs to other kinds" => find(line, 1; kind = "forms"), "the round has no difference" => find(number, 0), "the round printed nothing" => find("", 1))
+        @test isempty(causes)
+    end
+    # A line of the file with a kind that does not exist never fits.
+    folder = dirname(@__DIR__)
+    kinds = [found[1] for file in ("test/run-comparisons.jl", "comparison/compare.jl") for found in eachmatch(r"^    \"?([a-z-]+)\"? (?:=>|=) \(; (?:helper|file)"m, read(joinpath(folder, file), String))]
+    causes = read_known_differences()
+    @test all(difference -> !isempty(difference.kinds) && issubset(difference.kinds, kinds) && difference.fault > 0, causes) && allunique(difference.cause for difference in causes)
+    # Each line has a text that it finds, and a similar text of another cause that stays red.
+    @testset "$(difference.cause)" for difference in causes, kind in difference.kinds
+        @test find_known_causes(causes, kind, difference.example, 1) == [difference.cause]
+        @test isempty(find_known_causes(causes, kind, difference.example, 2)) && isempty(find_known_causes(causes, kind, difference.other, 1))
+    end
+end
+
+@testset "the night run counts the rounds of each known cause, and names a line that nobody needs" begin
+    list = ["old-and-needed", "old-and-lost", "new-and-lost", "old-and-back"]
+    report = mktempdir() do folder
+        write(joinpath(mkpath(joinpath(folder, "test")), "known-differences.tsv"),
+              "# a comment\ncause\tfault\tkinds\tdate\tpattern\n" * join("$cause\t1\tstore\t$(startswith(cause, "new") ? "2999" : "2020")-01-01\tx\n" for cause in list))
+        # This night is the run 7, and two of its jobs gave a file. The run 6 is the night before, and its last job has the counts.
+        for (job, text) in ("store" => "known cause old-and-back: store, seed 1\n", "store 2" => "known cause old-and-back, other: store, seed 2\n", "forms" => "")
+            write(joinpath(mkpath(joinpath(folder, "causes", "causes of $job")), "causes.txt"), text)
+        end
+        write(joinpath(folder, "gh"), raw"""
+            #!/bin/bash
+            time=2026-01-01T02:00:00.1Z
+            case "$*" in
+              "run list"*) echo 7; echo 6 ;;
+              *runs/6/jobs*) echo 61 ;;
+              *jobs/61/logs*) printf "$time old-and-needed: 3 rounds\r\n$time old-and-lost: 0 rounds\n" ;;
+              *) echo "no answer for $*" >&2; exit 1 ;;
+            esac
+            """)
+        chmod(joinpath(folder, "gh"), 0o755)
+        command = joinpath(dirname(@__DIR__), ".github", "report-known-causes.sh")
+        readlines(addenv(Cmd(`$command causes`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "owner/project", "GITHUB_RUN_ID" => "7", "GITHUB_STEP_SUMMARY" => nothing))
+    end
+    @test report == ["old-and-needed: 0 rounds", "old-and-lost: 0 rounds, no round of 30 days needed this line: take it away", "new-and-lost: 0 rounds", "old-and-back: 2 rounds"]
 end
 
 @testset "the check of each day" begin

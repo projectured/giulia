@@ -2,8 +2,34 @@
 # constants and jump tables into sections beside the code. The block holds these sections too, and the distances between them are fixed. A block that needs
 # something outside it, or an address, is refused.
 #
-# The code file of a store has more for each function: before the block a number of 8 bytes, which is the size of the block, and behind it the table of its
-# calls, which `CallTable.gl` describes.
+# The code file of a store has more for each function. Before the block stand two numbers of 4 bytes: the size of the block, and the size of the next part. This
+# part follows the block: the sizes of its frames for an executable, which `FrameSizes.gl` describes. The last part is the table of its calls, which
+# `CallTable.gl` describes.
+
+# The end of each text for LLVM, which the text of the compiler does not have: it is the same for all functions, so only LLVM reads it. The number of a block
+# in a store comes from the text of the compiler and from the bytes of this file, so another end gives other blocks.
+#
+# Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
+# each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
+# gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `CallTable.gl` can
+# not count its frame.
+# The nodes after the attributes are the kinds of the memory: `!1` to `!4` name them, and `!5` to `!8` are what a read or a write gets.
+const LLVM_TEXT_END = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }
+!0 = !{!\"memory\"}
+!1 = !{!\"header\", !0}
+!2 = !{!\"element\", !0}
+!3 = !{!\"field\", !0}
+!4 = !{!\"mark\", !0}
+!5 = !{!1, !1, i64 0}
+!6 = !{!2, !2, i64 0}
+!7 = !{!3, !3, i64 0}
+!8 = !{!4, !4, i64 0}
+"
+
+# The start of the reason why a function can have no block, and the start of the message about such a function. The function is right, and the server too:
+# LLVM needs memory for it that is no part of its code.
+const SECTION_REASON = "LLVM needs the section "
+const NO_BLOCK_START = "Giulia can not make the machine code of "
 
 # A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
 mutable struct ObjectSection
@@ -26,7 +52,7 @@ const SYMBOL_GLOBAL = 1
 const RELOCATION_PC32 = 2                    # both kinds hold a distance from their own place
 const RELOCATION_PLT32 = 4
 const BLOCK_ALIGNMENT = 64
-const BLOCK_START_SIZE = 8                   # the bytes before a block in the code file, which have its size
+const BLOCK_START_SIZE = 8                   # the bytes before a block in the code file
 const FRAME_SECTION = ".eh_frame"
 const LINE_SECTION = ".debug_line"
 
@@ -69,6 +95,18 @@ function read_sections(object::Vector{UInt8})
     return sections
 end
 
+# Tell whether an object file has a section that the code or the system changes, such as one with addresses. A block can not have it.
+function has_changed_section(object::Vector{UInt8})
+    table = read_number(object, 40, 8)
+    for index in 0:read_number(object, 60, 2) - 1
+        flags = read_number(object, table + 64 * index + 8, 8)
+        if (flags & FLAG_MEMORY) != 0 && (flags & FLAG_WRITE) != 0 && read_number(object, table + 64 * index + 32, 8) > 0
+            return true
+        end
+    end
+    return false
+end
+
 # The block of the function that an object file gives to others. This function starts at the first byte, and its helpers come after it.
 function make_code_block(object::Vector{UInt8})
     return join_sections!(object, read_sections(object))
@@ -78,10 +116,14 @@ end
 function make_stored_block(object::Vector{UInt8}, chains::Vector{Int})
     sections = read_sections(object)
     code = join_sections!(object, sections)
+    starts = Int[]
+    frames = drop_pop_rows(drop_equal_rows(read_frame_rows!(starts, object, sections), false))
+    sizes = make_frame_sizes(frames, starts, code)
     block = UInt8[]
-    append_word!(block, length(code))
+    append_word!(block, length(code) | length(sizes) << 32)
     append_bytes!(block, code)
-    append_call_table!(block, object, sections, chains)
+    append_bytes!(block, sizes)
+    append_call_table!(block, object, sections, frames, starts, chains)
     return block
 end
 
@@ -111,7 +153,7 @@ function add_section!(block::Vector{UInt8}, object::Vector{UInt8}, section::Obje
         return
     end
     if section.type != SECTION_PROGRAM || (section.flags & FLAG_WRITE) != 0
-        error(combine_texts(["the machine code needs the section ", section.name]))
+        error(combine_texts([SECTION_REASON, section.name, " for it, which Giulia does not take"]))
     end
     if section.alignment > BLOCK_ALIGNMENT
         error(combine_texts(["the section ", section.name, " of the machine code needs the alignment ", make_number_text(section.alignment)]))

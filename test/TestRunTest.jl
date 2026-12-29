@@ -51,10 +51,33 @@ end
             write(compiler, "#!/bin/sh\nwhile [ \"\$1\" != -o ]; do shift; done\nexec cp $(get_runtime_path()) \"\$2\"\n")
             chmod(compiler, 0o700)
             for other in ("#!/bin/sh\necho another version\n", "#!/bin/sh\nexit 1\n")
-                write(path, other)
+                replace_program(path, other)
                 withenv(() -> build_runtime(path), "PATH" => "$(dirname(compiler)):$(ENV["PATH"])")
                 @test readchomp(`$path runtime-version`) == Giulia.compute_runtime_version()
             end
+        end
+    end
+
+    @testset "the help needs no server and no store" begin
+        mktempdir() do folder
+            # `set` reads its input, and the help of `set` does not.
+            function ask(words...)
+                output, errors = IOBuffer(), IOBuffer()
+                process = run(pipeline(Cmd(`$(get_runtime_path()) $(collect(String, words))`; dir = folder, ignorestatus = true); stdin = devnull, stdout = output, stderr = errors))
+                return process.exitcode, String(take!(output)), String(take!(errors))
+            end
+            general = Giulia.write_usage("giulia")
+            @test ask() == (1, general, "")
+            @test ask("help") == ask("--help") == ask("-h") == ask("help", "help") == ask("help", "giulia") == (0, general, "")
+            for command in setdiff(keys(Giulia.HELP_PAGES), ["giulia"])
+                @test ask("help", command) == ask(command, "--help") == ask(command, "-h") == (0, Giulia.write_usage(command), "")
+            end
+            code, text, errors = ask("help", "--all")
+            @test (code, errors) == (0, "") && startswith(text, general) && all(page -> contains(text, page), values(Giulia.HELP_PAGES))
+            @test ask("help", "tset") == ask("tset", "--help") == (1, "", "giulia: there is no command tset; 'giulia help' lists the commands\n")
+            # At a later place, the word is a text of the command, which needs a server.
+            @test ask("list", "main", "--help") == (100, "", "no server has this store open: No such file or directory\n")
+            @test isempty(readdir(folder))
         end
     end
 
@@ -180,14 +203,23 @@ end
     end
 
     @testset "a busy machine does not use the time of a test" begin
-        # 20 tests share one processor, so each one waits much longer than it runs.
+        # 20 tests share one processor, so each one waits much longer than it runs. The speed of the machine decides how long the work takes, so the limit comes from the machine itself: it is a quarter of the
+        # time that all tests need together, and one test needs a twentieth. The time starts with the run process, so the compile is not in it.
         text = "function add(x::Int)::Int\n if x < 2\n  return x\n end\n return add(x - 1) + add(x - 2)\nend\n" *
                join("function test_$i()\n return add(34) == 5702887\nend\n" for i in 1:20)
         with_store() do store
-            runtime_path = make_changed_runtime(dirname(store.code_path), "taskset -pc 0 \$\$ > /dev/null")
-            time = @elapsed results = run_branch_tests(store, text; runtime_path, time_limit = 0.15, copy_count = 20)
-            @test all(==(Giulia.passed), values(get_outcomes(results)))
-            @test time > 0.2
+            start_path = joinpath(dirname(store.code_path), "start")
+            runtime_path = make_changed_runtime(dirname(store.code_path), "taskset -pc 0 \$\$ > /dev/null\ndate +%s.%N > $start_path")
+            function run_beside(time_limit)
+                results = run_branch_tests(store, text; runtime_path, time_limit, copy_count = 20)
+                return time() - parse(Float64, read(start_path, String)), values(get_outcomes(results))
+            end
+            time_limit = first(run_beside(20.0)) / 4
+            time_beside, outcomes = run_beside(time_limit)
+            late = count(==(Giulia.time_over), outcomes)
+            late == 0 || println("$late of 20 tests were over the limit of $time_limit s; together they needed $(4time_limit) s without it, and $time_beside s with it")
+            @test all(==(Giulia.passed), outcomes)
+            @test time_beside > 2time_limit
         end
     end
 

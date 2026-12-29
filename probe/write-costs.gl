@@ -1,0 +1,57 @@
+# Programs that write many references, for the cost of a check at each write (`early-release-programs.jl`).
+
+function make_texts(count::Int)::Vector{String}
+    texts = String[]
+    state = 12345
+    for index in 1:count
+        state = rem(state * 1103515245 + 12345, 2147483648)
+        push!(texts, string("name ", state))
+    end
+    return texts
+end
+
+# Sort 5,000 texts with `sort!` of the library.
+function run_text_sort(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    texts = make_texts(5000)
+    total = 0
+    for turn in 1:rounds
+        sorted = sort!(copy(texts))
+        total = rem(total + ncodeunits(sorted[turn]), 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end
+
+# Put 5,000 texts into a new dictionary, and then change the value of each one four times.
+function run_text_dictionary(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    texts = make_texts(5000)
+    total = 0
+    for turn in 1:rounds
+        counts = Dict{String,Int}()
+        for again in 1:5
+            for text in texts
+                counts[text] = get(counts, text, 0) + again
+            end
+        end
+        total = rem(total + length(counts), 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end
+
+# The worst case: a loop that only moves references in an array.
+function run_reference_loop(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    texts = make_texts(5000)
+    for turn in 1:rounds
+        first_text = texts[1]
+        for index in 1:(length(texts) - 1)
+            texts[index] = texts[index + 1]
+        end
+        texts[length(texts)] = first_text
+    end
+    write_number(ncodeunits(texts[1]))
+    return 0
+end

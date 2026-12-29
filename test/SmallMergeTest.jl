@@ -457,7 +457,7 @@ end
             # The name of a thing that both have, and that the source deleted, means the thing of the target.
             ask("delete", "alice", "LIMIT")
             @test contains(ask("merge", "alice", "bob", "--only", "LIMIT"), r"\"changes\": \[\{\"slot\": \"LIMIT[₀-₉]+\", \"change\": \"removed\"\}\]")
-            @test ask("merge", "alice", "bob", "--only") == ask("merge", "alice", "bob", "--only", "-") == chomp(Giulia.USAGE)
+            @test ask("merge", "alice", "bob", "--only") == ask("merge", "alice", "bob", "--only", "-") == chomp(Giulia.write_usage("merge"))
         end
     end
 end
@@ -650,6 +650,29 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
         end
     end
 
+    @testset "a merge without a conflict refuses a decision" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = make_function("wrap", "x")), ask("branch", "alice", "main")
+            ask("set", "alice"; input = make_function("wrap", "x + 1")), ask("set", "main"; input = make_function("wrap", "x + 2"))
+            @test find_conflicts(ask("merge", "alice", "main")) == ["wrap(Int)"]
+            # Another agent decides the conflict in the other branch, before the decision of the first one comes.
+            @test is_good(ask("merge", "main", "alice", "-"; input = make_function("wrap", "x + 3")))
+            function check_refusal(reason, remedy, words...)
+                before = show("main")
+                expected = "{\"error\": \"$reason already, so there is no conflict to decide; $remedy\"}"
+                @test ask("merge", "alice", "main", words..., "-"; input = make_function("wrap", "x + 4")) == expected
+                @test ask("merge", "alice", "main", "wrap", words...) == expected && show("main") == before
+            end
+            check_refusal("alice has all edits of main", "send the merge without a text and without things that go away")
+            @test is_good(ask("merge", "alice", "main")) && contains(show("main"), "x + 3")
+            change = "`giulia set` and `giulia delete` change a definition"
+            check_refusal("main has all edits of alice", change)
+            foreach(words -> check_refusal("main has all edits of these definitions", change, words...), (["--only", "wrap"], ["--known"]))
+            # An empty text is no decision.
+            @test is_good(ask("merge", "alice", "main", "-")) && is_good(ask("merge", "alice", "main", "--known", "-"))
+        end
+    end
+
     @testset "the options" begin
         with_commands() do ask, show, _
             ask("set", "main"; input = make_function("wrap", "x")), foreach(name -> ask("branch", name, "main"), ("alice", "bob"))
@@ -665,6 +688,10 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             answer = ask("merge", "alice", "carol", "--only", "total", "--with-used")
             @test is_good(answer) && read_report(answer) == make_report(; only = ["total(Int)" => "carol has a newer version"], still_open = 0)
             @test contains(show("carol"), "function high(") && !contains(show("carol"), "function low(")
+            # A call with a list uses only the methods that it can select, as a call with values.
+            ask("set", "alice"; input = "function pair(x::Int)\n    return 1\nend\nfunction pair(x::Int, y::Int)\n    return 2\nend\nfunction use_list(x::Int)\n    return pair((x, 1)...)\nend")
+            answer = ask("merge", "alice", "carol", "--only", "use_list", "--with-used")
+            @test is_good(answer) && contains(show("carol"), "function pair(x::Int, y::Int)") && !contains(show("carol"), "function pair(x::Int)")
             # A method that comes over a deletion brings its struct with the fields.
             ask("set", "alice"; input = "struct Row\n    width::Int\nend\nfunction Row(x::Bool)\n    return Row(1)\nend"), ask("branch", "dan", "alice"), ask("delete", "dan", "Row")
             @test !contains(show("dan"), "Row") && is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)", "--replace")) && show("dan") == show("alice")
@@ -685,7 +712,7 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             answer = ask("merge", "far-2", "far-3", "far", "--only", "far", "-")
             @test is_good(answer) && read_report(answer) == make_report(; only = ["far(Int)" => "far-2 deleted it"]) && !contains(show("far-3"), "function far(")
             for words in (["--with-used"], ["--replace"], ["--known", "--replace"], ["--known", "--only", "wrap"], ["--only", "--replace"])
-                @test ask("merge", "alice", "bob", words...) == chomp(Giulia.USAGE)
+                @test ask("merge", "alice", "bob", words...) == chomp(Giulia.write_usage("merge"))
             end
             # A long answer says how many entries it left out.
             names = ["name_" * "x"^150 * "_$index" for index in 1:60]

@@ -60,6 +60,56 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of a method for values of the language runs only the tests whose calls it takes" begin
+        program = """
+            function compare_open(a::Any, b::Any)::Bool
+                return a < b
+            end
+            function read_open(items::Any, places::Any)
+                return items[places]
+            end
+            function test_tuples()
+                return compare_open((1, "a"), (2, "a"))
+            end
+            function test_texts()
+                return compare_open("a", "b")
+            end
+            function test_numbers()
+                return compare_open(1, 2)
+            end
+            function test_known()
+                return isless((1, "a"), (2, "a"))
+            end
+            function test_places()
+                return length(read_open([1, 2], [1])) == 1
+            end
+            function test_place()
+                return read_open([1, 2], 1) == 1
+            end
+            """
+        # The input of each edit, with the count of the tests that pass, and the counts of `find_edit_counts`. Each edit runs one test: the one whose call takes the method. The result of a test that
+        # ended because the language lacks an operation stays until then.
+        edits = [("isless(a::Tuple, b::Tuple)\n    return length(a) == 2", 3, (2, 1)), (":<(a::Tuple, b::Tuple)\n    return length(a) == 2", 4, (5, 1)),
+                 (":<(a::Tuple, b::Tuple)\n    return length(a) == 3", 3, (2, 1)), ("isless(a::String, b::String)\n    return ncodeunits(a) == 1", 4, (3, 1)),
+                 ("isless(a::String, b::String)\n    return ncodeunits(a) == 2", 3, (2, 1)), ("getindex(items::Vector{Int}, places::Vector{Int})\n    return [items[places[1]]]", 4, (3, 1)),
+                 ("getindex(items::Vector{Int}, places::Vector{Int})\n    return Int[]", 3, (2, 1))]
+        with_both_servers() do ask
+            is_missing(answer) = contains(answer, "\"slot\": \"test_known()\", \"line\": 2, \"message\": \"`isless` needs two numbers or two characters")
+            answer = ask("set", "--all"; input = program)
+            @test is_missing(answer) && contains(answer, "\"passed\": 2,") && count("Giulia has no", answer) == 3
+            for (method, passed_count, edit_counts) in edits
+                answer = ask("set", "--all"; input = "function Base.$method\nend")
+                @test (method, contains(answer, "\"errors\": []"), contains(answer, "\"passed\": $passed_count,"), find_edit_counts(answer)) == (method, true, true, edit_counts)
+            end
+            # The language computes a call that this method takes too.
+            @test contains(ask("set", "--all"; input = "function Base.isless(a::Union{Tuple,Real}, b::Union{Tuple,Real})\n    return true\nend"), "keeps its meaning")
+            # Without the methods, each call has its first answer again.
+            foreach(method -> ask("delete", method, "--all"), ("getindex(Vector{Int}, Vector{Int})", "isless(String, String)", "<(Tuple, Tuple)"))
+            answer = ask("delete", "isless(Tuple, Tuple)", "--all")
+            @test is_missing(answer) && contains(answer, "\"passed\": 2,") && count("Giulia has no", answer) == 3
+        end
+    end
+
     @testset "an edit of a comparison with one value runs only the tests that call the method" begin
         make_test(body, type) = "function Base.:(==)(value$type)\n    return Waiting($body)\nend\n"
         make_opposite(body) = "function Base.:!(test::Function)\n    return Opposite($body, test)\nend\n"
@@ -348,6 +398,46 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of `lastindex` runs the tests with an `end` in an index of its values" begin
+        program = """
+            struct Steps <: AbstractVector{Int}
+                last::Int
+            end
+            function Base.getindex(steps::Steps, place::Int)
+                return place * 10
+            end
+            function Base.lastindex(steps::Steps)
+                return steps.last
+            end
+            function open_value(value)::Any
+                return value
+            end
+            function test_known()
+                return Steps(3)[end] == 30
+            end
+            function test_before()
+                return Steps(3)[end - 1] == 20
+            end
+            function test_open()
+                return open_value(Steps(3))[end] == 30
+            end
+            function test_array()
+                return [1, 2, 3][end] == 3
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 4")
+            answer = set("function Base.lastindex(steps::Steps)\n    return steps.last + 1\nend")
+            @test find_failed(answer) == Set(["known", "before", "open"]) && last(find_edit_counts(answer)) == 3
+            for test in ("test_known", "test_before")
+                @test contains(ask("uses", "lastindex(Steps)"), test)
+            end
+            @test contains(ask("delete", "lastindex(Steps)"), "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, Steps gives Steps")
+        end
+    end
+
     @testset "an edit of a method of `∘` or `|>` runs only the tests that call it" begin
         make_compose(body, type = "") = "function Base.:∘(first$type, second$type)\n    return $body\nend\n"
         make_pipe(body, type = "") = "function Base.:|>(value$type, f)\n    return $body\nend\n"
@@ -449,6 +539,58 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 answer = ask("set"; input = make_method(name, "a.red == b.red"))
                 @test isempty(list_blocked(answer)) && contains(answer, "\"blocked_count\": 0")
             end
+        end
+    end
+
+    # The run selects the default constructor `new Entry(Any, Any)`, which changes each value into the type of its field.
+    @testset "an error in an own conversion blocks each function that calls a constructor with an open value" begin
+        parts = """
+            struct Shade
+                level::Int
+            end
+            struct Tint
+                level::Int
+            end
+            struct Entry
+                shade::Shade
+                size::Int
+            end
+            struct Couple{T}
+                shade::Shade
+                item::T
+            end
+            function hide(value)::Any
+                return value
+            end
+            function Entry(value::String, size::Int)
+                return Entry(Shade(size), size)
+            end
+            function Entry(value)
+                return Entry(value, 1)
+            end
+            function Entry(; shade)
+                return Entry(shade, 1)
+            end
+            function make_couple(type::Type{T}, value) where {T}
+                return Couple{T}(value, 2)
+            end
+            function test_exact()
+                return Entry(Shade(3), 1).size == 1
+            end
+            """
+        forms = ["method" => "Entry(hide(Shade(3)))", "call" => "Entry(hide(Shade(3)), 2)", "keyword" => "Entry(; shade = hide(Shade(3)))", "list" => "Entry(Any[Shade(3), 2]...)",
+                 "closure" => "(value -> Entry(value, 2))(hide(Shade(3)))", "braces" => "Couple{Int}(hide(Shade(3)), 2)",
+                 "parameter" => "make_couple(Int, hide(Shade(3)))", "open_parameter" => "make_couple(hide(Int), hide(Shade(3)))"]
+        tests = join("function test_$name()\n    return $text.shade.level == 3\nend\n" for (name, text) in forms)
+        make_conversion(level) = "function Base.convert(::Type{Shade}, value::Tint)::Shade\n    return Shade($level)\nend\n"
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\": \"convert\(Type\{Shade\}, Tint\)\"", answer))
+            answer = ask("set"; input = parts * tests * make_conversion("missing_level"))
+            @test list_blocked(answer) == Set(first.(forms))
+            # The server knows the blocked tests before it compiles something.
+            @test contains(answer, "\"tests\": {\"passed\": 1, \"problems\": [], ") && contains(answer, "\"ran_count\": 1}")
+            @test contains(ask("set"; input = make_conversion("value.level")), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": $(length(forms) + 1), \"problems\": []")
+            @test list_blocked(ask("set"; input = make_conversion("missing_level"))) == Set(first.(forms))
         end
     end
 
@@ -697,6 +839,39 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "each command names a method of `:`" begin
+        with_both_servers() do ask
+            answer = ask("set"; input = """
+                struct Mark
+                    place::Int
+                end
+                function Base.:(:)(first::Mark, last::Mark)
+                    return last.place - first.place
+                end
+                function test_distance()
+                    return Mark(1):Mark(4) == 3
+                end
+                function test_loop()
+                    count = 0
+                    for place in 1:3
+                        count = count + place
+                    end
+                    return count == 6
+                end
+                """)
+            @test contains(answer, "\"passed\": 2")
+            for reference in (":", "Base.:(:)", ":(Mark, Mark)", "Base.:(:)(Mark, Mark)")
+                @test contains(ask("show", reference), "function Base.:(:)(first::Mark, last::Mark)")
+            end
+            uses = ask("uses", "Base.:(:)(Mark, Mark)")
+            @test contains(uses, "test_distance()") && !contains(uses, "test_loop()")
+            answer = ask("set"; input = "function Base.:(:)(first::Mark, last::Mark)\n    return last.place + first.place\nend")
+            @test find_edit_counts(answer)[2] == 1 && contains(answer, "\"test\": \"test_distance()\", \"outcome\": \"failed\"")
+            ask("delete", "Base.:(:)(Mark, Mark)")
+            @test contains(ask("show", "test_distance"), "there is no method :(Mark, Mark)")
+        end
+    end
+
     @testset "a method of the call of a struct" begin
         with_both_servers() do ask
             set(input) = ask("set"; input)
@@ -839,9 +1014,9 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 problem = ask("explain", name)
                 @test all(part -> contains(problem, part), parts) && !contains(problem, "::(")
             end
-            # The three tests that ran the method run again, and so do the two that stop, whose results no store keeps. A report names the first difference.
+            # The three tests that ran the method run again, and the results of the two others that stop stay. A report names the first difference.
             answer = set("function (below::Below)(value::Int, factor::Int = 3)\n    return value * factor < below.bound\nend")
-            @test find_edit_counts(answer)[2] == 5
+            @test find_edit_counts(answer)[2] == 3
             @test get_outcome.(answer, ["test_known", "test_above", "test_outside"]) == ["failed", "failed", "failed"]
             @test contains(ask("explain", "test_known"), "Below(5, ")
             # A method with fewer types does not win, so it changes no selection of a test. A test that can meet a value of the struct compiles its new entry.
@@ -941,6 +1116,67 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test isempty(list_blocked(set("function find_bound(limit::AtLeast)\n    return limit.bound\nend")))
             # A method of default values has the errors of its method.
             @test list_blocked(set("function (below::Below)(value::Int, factor::Int = 1)\n    return other\nend")) == Set(["test_below", "test_above"])
+        end
+    end
+
+    # A call of `grow` for such a type has a message, but not behind a call of a function with an error. The function then names the code of `grow` for the type, which has no tree and an
+    # empty answer. Each walk from a function to those that it calls comes to this code.
+    @testset "a call for a type with too many types inside each other behind a call of a function with an error" begin
+        program = """
+            struct Step
+                size::Int
+            end
+            struct Box{T}
+                item::T
+            end
+            function (step::Step)(value::Int)
+                return value + step.size
+            end
+            function find_size()
+                return 1
+            end
+            function test_step()
+                return Step(1)(2) == 3
+            end
+            """
+        growth = """
+            function grow(item::T) where {T}
+                deep = Box(Box(Box(Box(Box(Box(Box(Box(Box(1)))))))))
+                find_size()
+                return grow(deep)
+            end
+            function start_growth(value::Int)
+                deep = Box(Box(Box(Box(Box(Box(Box(Box(Box(value)))))))))
+                find_size()
+                return grow(deep)
+            end
+            """
+        wrong_size = "function find_size()\n    return other\nend"
+        list_errors(answer) = sort([String(found.captures[1]) for found in eachmatch(r"\"slot\": \"([^\"]+)\", \"line\": \d+, \"message\"", answer)])
+        limit = "which has more than 8 types inside each other, is not in the language yet"
+        with_both_servers() do ask
+            set(text) = ask("set"; input = text)
+            answer = set(program * growth)
+            @test list_errors(answer) == ["grow(Any)", "start_growth(Int)"] && contains(answer, limit)
+            answer = set(wrong_size)
+            @test list_errors(answer) == ["find_size()"] && !contains(answer, limit)
+            # The callers of the method of a struct.
+            answer = set("function (step::Step)(value::Int)\n    return value + other\nend")
+            @test list_errors(answer) == ["(::Step)(Int)", "find_size()"] && contains(answer, "\"test\": \"test_step()\"")
+            @test contains(ask("explain", "test_step"), "test_step() can not run, because (::Step)(Int) has an error")
+            @test list_errors(set("function find_size()\n    return 1\nend")) == ["(::Step)(Int)", "grow(Any)", "start_growth(Int)"]
+        end
+        with_new_server(mktempdir(); seed = 7) do send
+            is_good((code, answer)) = code == 0 && !contains(answer, "a fault in the server")
+            @test is_good(send("set", "main"; input = program))
+            @test is_good(send("branch", "growth", "main"))
+            @test is_good(send("set", "growth"; input = wrong_size * "\n" * growth))
+            # The definitions that a merged one uses, and the code that stays in the store.
+            for name in ("grow", "start_growth")
+                @test is_good(send("branch", "with $name", "main"))
+                @test is_good(send("merge", "growth", "with $name", "--only", name))
+            end
+            @test is_good(send("collect"))
         end
     end
 
@@ -1048,6 +1284,94 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             answer = ask("explain", "test_scale")
             @test contains(answer, "{\"call\": \"scale(4, 2)\", \"place\": \"result\", \"before\": \"8\", \"now\": \"6\"")
             @test contains(answer, "[{\"call\": \"scale(4)\", \"expression\": null}, {\"call\": \"test_scale()\", \"expression\": \"scale(4)\"}]")
+        end
+    end
+
+    @testset "an error in a method of `convert` stops each function that has a place for it" begin
+        # The compiler knows the type of the place in the first two functions, and only the run finds it in the others.
+        places = ["known" => "disc.limit = value\n    return disc.limit.size", "result" => "return make_limit(value).size", "field" => "open_disc.limit = value\n    return disc.limit.size",
+                  "name" => "setproperty!(open_disc, name, value)\n    return disc.limit.size", "element" => "limits[1] = value\n    return limits[1].size", "push" => "push!(limits, value)\n    return limits[2].size",
+                  "value" => "write_by(push!, limits, value)\n    return limits[2].size",
+                  "struct" => "return Spot{T}(value).item.size", "array" => "return T[value][1].size", "typed" => "return give(T, value).size"]
+        make_functions(name, body) = """
+            function use_$name(disc::Disc, open_disc::Any, limits::Any, name::Symbol, ::Type{T}, value) where {T}
+                $body
+            end
+            function test_$name()
+                disc = Disc(Radius(1))
+                return use_$name(disc, disc, Radius[Radius(1)], :limit, Radius, 2) == 2
+            end
+            """
+        program = """
+            struct Radius
+                size::Int
+            end
+            mutable struct Disc
+                limit::Radius
+            end
+            struct Spot{T}
+                item::T
+            end
+            function make_limit(value)::Radius
+                return value
+            end
+            function give(::Type{T}, value)::T where {T}
+                return value
+            end
+            function write_by(action, items::Any, value::Any)
+                action(items, value)
+                return nothing
+            end
+            """ * join(make_functions(name, body) for (name, body) in places)
+        good, wrong = ("function Base.convert(::Type{Radius}, value::Int)\n    return Radius($part)\nend" for part in ("value", "value.length"))
+        names = sort(["test_$name" for (name, _) in places])
+        with_both_servers() do ask
+            find_blocked() = sort([String(test[1]) for test in eachmatch(r"\{\"test\": \"(test_\w+)\(\)\", \"error_in\"", ask("test"))])
+            @test contains(ask("set"; input = program * good), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": $(length(places)),")
+            answer = ask("set"; input = wrong)
+            @test count("\"message\"", answer) >= 1 && contains(answer, "convert(Type{Radius}, Int)") && !contains(answer, "fault in the server")
+            @test find_blocked() == names
+            @test contains(ask("set"; input = good), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": $(length(places)),")
+            # The program can also start with the error.
+            ask("delete", "convert(Type{Radius}, Int)"), ask("set"; input = wrong)
+            @test find_blocked() == names
+            @test contains(ask("set"; input = good), "\"passed\": $(length(places)),")
+        end
+    end
+
+    @testset "a `convert` that stops for the type of a place gives a warning at the place" begin
+        program = """
+            abstract type Length end
+            struct Radius <: Length
+                size::Int
+            end
+            function get_radius()::Radius
+                return 1
+            end
+            function make_list()
+                return Radius[1, 2]
+            end
+            function test_result()
+                return get_radius().size == 1
+            end
+            function test_list()
+                return length(make_list()) == 2
+            end
+            function test_nothing()
+                return true
+            end
+            """
+        good, wrong = ("function Base.convert(::Type{T}, value::Int) where {T<:Length}\n    return T($parts)\nend" for parts in ("value", "value, value"))
+        with_both_servers() do ask
+            find_warnings(answer) = [(found[1], found[2]) for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"([^\"]*), so the run stops there\"\}", answer)]
+            reason = "convert(Type{T}, Int) with T = Radius, line 2: Radius has 1 fields, it gets 2 values"
+            answer = ask("set"; input = program * wrong)
+            @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 1")
+            @test find_warnings(answer) == [("get_radius()", reason), ("make_list()", reason)]
+            @test contains(ask("explain", "test_result()"), "MethodError")
+            answer = ask("set"; input = good)
+            @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 3") && find_warnings(answer) == []
+            @test find_warnings(ask("set"; input = wrong)) == [("get_radius()", reason), ("make_list()", reason)]
         end
     end
 end

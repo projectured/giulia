@@ -57,7 +57,9 @@ A result that the system keeps is equal to the result that it would compute now.
 machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
 a system with an empty store and against stock Julia. This is proved for the language of today:
 10,000 random edits gave no difference. Tests with tasks, files and clocks are planned: each test is then
-deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic)).
+deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic)). The one
+exception is a test that uses something outside of the program, such as the clock of the system. Its kept result
+can be old, and each answer says how many such results it has ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 
 ### GR-LIVE-UPDATE
 
@@ -80,7 +82,8 @@ function, or one that calls it.
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
 for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
-results of the tests in the answer of an edit are built as commands. The instances and the functions in code are built in the server in the language, by steps 4, 5 and 6 of
+results of the tests in the answer of an edit are built as commands. The command `giulia` explains each command with `giulia help`, without a server
+([decision 265](../design/architecture-decisions.md#265-the-help-of-the-command-line-is-a-text-in-the-program-giulia)): the owner, 2026-12-26. The instances and the functions in code are built in the server in the language, by steps 4, 5 and 6 of
 [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
@@ -255,6 +258,6 @@ A program can call external C and C++ libraries, as Julia can. The owner named t
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. `giulia build` of the server in the language makes such a file, by steps 2 to 4 of
+have the C libraries that the program uses, or they lie in the folder `lib` beside the folder of the file. The owner approved this folder on 2026-12-26. `giulia build` of the server in the language makes such a file, by steps 2 to 4 of
 [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), with each end of a run, the proof and the measures for
 the language of today. The parts of the language that other plans add are open, in step 5.

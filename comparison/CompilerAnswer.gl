@@ -152,9 +152,10 @@ function answer_comparison_notes(text::String)
     return nothing
 end
 
-# The names that no function can have, and then each fixed name behind its rank as an operator.
+# The names that no function can have, those that no macro can have, and then each fixed name behind its rank as an operator.
 function answer_comparison_names()
     print_comparison_answer(JULIA_NAMES)
+    print_comparison_answer(JULIA_MACROS)
     names = make_names()
     for number in 1:length(names.texts)
         print_comparison_answer(combine_texts([make_number_text(get_rank(number)), " ", get_text(names, number)]))
@@ -233,8 +234,13 @@ end
 function answer_comparison_name(program::Program, question::String, text::String)::Bool
     names = program.names
     if question == "results"
-        # The type of the result.
-        print_comparison_answer(get_text(names, read_function_answer(program, ask_comparison(program, ASK_FUNCTION, text)).result_type))
+        # The type of the result, or an empty text without one. An error in a default value stands at no definition, so the list of the errors does not have it.
+        type = read_function_answer(program, ask_comparison(program, ASK_FUNCTION, text)).result_type
+        type_text = ""
+        if type != 0
+            type_text = get_text(names, type)
+        end
+        print_comparison_answer(type_text)
     elseif question == "types"
         # `open`, or `exact` and the type of each part of a value.
         type = get_number!(names, text)

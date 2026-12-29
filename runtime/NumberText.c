@@ -16,6 +16,9 @@ static const char DIGIT_MESSAGE[] = "invalid base ";
 static const char REST_MESSAGE[] = "extra characters after whitespace in ";
 static const char FLOAT_MESSAGE[] = "cannot parse ";
 static const char OVERFLOW_MESSAGE[] = "overflow parsing ";
+static const char EMPTY_MESSAGE[] = "input string is empty";
+static const char SPACE_MESSAGE[] = "input string only contains whitespace";
+static const char BOOL_MESSAGE[] = "invalid Bool representation: ";
 
 static bool has_start(const Text *text, const char *start) {
     int64_t size = (int64_t)strlen(start);
@@ -25,7 +28,7 @@ static bool has_start(const Text *text, const char *start) {
 // Whether a text is the message of the exception of a `parse` with this end.
 bool is_number_message(const Text *text, enum NumberEnd end) {
     if (end == NUMBER_OVERFLOW) return has_start(text, OVERFLOW_MESSAGE);
-    static const char *const starts[] = {NO_DIGIT_MESSAGE, SHORT_MESSAGE, DIGIT_MESSAGE, REST_MESSAGE, FLOAT_MESSAGE};
+    static const char *const starts[] = {EMPTY_MESSAGE, SHORT_MESSAGE, DIGIT_MESSAGE, REST_MESSAGE, FLOAT_MESSAGE, SPACE_MESSAGE, BOOL_MESSAGE};
     for (size_t index = 0; index < sizeof starts / sizeof starts[0]; index++)
         if (has_start(text, starts[index])) return true;
     return false;
@@ -249,8 +252,28 @@ __attribute__((noinline)) static enum NumberEnd read_float(const Text *text, boo
     return is_found ? NUMBER_FOUND : miss_number(message, FLOAT_MESSAGE, text, is_single ? " as Float32" : " as Float64");
 }
 
+// Reads `true`, `false` or a whole number that is 0 or 1. Spaces can stand around the two words, and only after a number.
+static enum NumberEnd read_bool(const Text *text, int64_t *word, Text **message) {
+    const int64_t place = skip_spaces(text, 0);
+    if (text->count > 0 && get_digit((unsigned char)text->bytes[0]) <= 9) {
+        if (read_whole_number(text, false, 8, word, NULL) == NUMBER_FOUND && (uint64_t)*word <= 1) return NUMBER_FOUND;
+    } else {
+        for (int64_t value = 0; value <= 1; value++) {
+            const char *name = value ? "true" : "false";
+            const int64_t size = (int64_t)strlen(name);
+            if (text->count - place < size || memcmp(text->bytes + place, name, size) != 0 || skip_spaces(text, place + size) != text->count) continue;
+            *word = value;
+            return NUMBER_FOUND;
+        }
+    }
+    if (text->count == 0) return miss_number(message, EMPTY_MESSAGE, NULL, "");
+    if (place == text->count) return miss_number(message, SPACE_MESSAGE, NULL, "");
+    return miss_number(message, BOOL_MESSAGE, text, "");
+}
+
 enum NumberEnd find_text_number(const Text *text, int64_t kind, int64_t bits, int64_t *word, Text **message) {
     if (kind == PART_FLOAT64 || kind == PART_FLOAT32) return read_float(text, kind == PART_FLOAT32, word, message);
+    if (kind == PART_BOOL) return read_bool(text, word, message);
     if (read_short_whole_number(text, kind == PART_SIGNED, bits, word)) return NUMBER_FOUND;
     return read_whole_number(text, kind == PART_SIGNED, bits, word, message);
 }

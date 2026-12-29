@@ -15,8 +15,9 @@ Each function gets the address of the **program table** as a hidden first argume
   `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
-A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
-[the table of its calls](#the-table-of-the-calls) follows the code. Other programs reach a function through a small
+A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code and the size of the next part.
+This part follows the code: the sizes of its frames, which an executable gets ([FrameSizes.gl](../../../server/FrameSizes.gl)). Then
+[the table of its calls](#the-table-of-the-calls) follows. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
 The code holds no address. Each address that it needs comes from the table: of another function, of a description, of a C function, and of the
@@ -97,13 +98,20 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
 - **A place that changes a number.** A value of an open type that goes to a field, an element, a variable or a result of the type `Float64` gets a test of its type. A value of another type
   goes to `convert_value` of the run process, which gives the changed value or the exception of `convert` in Julia.
+- **A place that calls a method of `convert`.** When the compiler knows the type of the place and a method can take the value, the check puts the call `%placed(Radius, 2)` around the value
+  ([PlacedValue.gl](../../../compiler/PlacedValue.gl)). It calls the slot `language %placed(Type{Radius}, Int)`, whose tree tests the type and calls `convert`. The code writes the value first and the call at the place, because Julia
+  computes all values of an array before it changes the first one.
+- **A place whose type only the run knows,** such as the field of `object.name = x` for an open `object`. The run process writes nothing for a value that needs a method. It names the type and the value, and the code calls the slot `language %placed(Type, Any)` and asks the run process again with the result. This is a loop, because
+  a struct can name a type for each of its fields. The run process calls no code itself: the walk of the calls that wait goes only from code to code.
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
   open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
   slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
 - **Closures and functions as values.** The type of a closure is `Closure {1, f(Int)}`: its number in the text of its method, and the slot of the method. The space
   before the brace says that only the compiler makes this type, so no struct of a program has the same text. An answer shows the type as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
   `Closure {1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
-  code. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+  code. A closure whose arguments have default values has one more slot for each shorter call, such as `Closure {1, f(Int)}()`. Its code gives each argument that the call leaves out its
+  default value, and then it has the same statements. A closure with keywords also has one slot for each set of keywords that a known call gives, such as `Closure {1, f(Int)}(Any; size::Int)`, and `Closure {1, f(Int)}(Any; ...::NamedTuple)` for keywords
+  whose names only the run knows. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
@@ -112,7 +120,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   the result type `Any` gives the address 0 too, when it passes on such a call in a `return`. So the code compares the address with 0 at each use of the value of a call with this result type, and stops the run there.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
-  `called length(Any)` of a function of the language calls `select length(Any)`. A new
+  `called length(Any)` of a function of the language calls `select length(Any)`. A function with `...` has the entry `called f(Vararg{Any})` for each other number of arguments. It gets the address of the values and
+  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)). A function
+  or a closure with keywords has one entry for all calls with keywords, `called f(Vararg{Any}; ...::NamedTuple)`. It also gets the tuple with the names and the values of the keywords
+  ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
   as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
@@ -142,7 +153,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **The small code does what the call of Julia does.** It goes over the keywords in the order of the definition. A keyword without a value gets its default
   value or throws an `UndefKeywordError`. A value of an open type stays in a slot such as `draw(String; size::Any)`, whose small code tests it and
-  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them. The last statement calls the slot of the body by
+  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them, with the names of the call in the block
+  `methods refused draw(String; size::Int)`, which has no methods. The last statement calls the slot of the body by
   its name, so it selects nothing.
 - **A call with keywords that selects its method when the program runs** goes to `select area(Shape; scale::Int)`. The run process gets only the types
   of the values before the `;`. Its block `methods area(Shape; scale::Int)` has the small code of each method that can fit, for exactly these
@@ -168,9 +180,20 @@ Texts and other constants lie in the block, after the code.
 A method with type parameters has more than one code. The slot of each code is that of the method with a list behind it:
 
 - **An exact code** holds for one list of types: `describe(Vector) where {Int}` for `describe([1, 2])`. The compiler checks and writes it as a method without type parameters.
+- **The code of an own `getproperty` for one name** is such a code too: `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}` for `object.entries`. The last entry has the number of the field and the struct. A name that the struct does
+  not have stands there itself. The name is a constant in this code, so the call passes no value for it. A caller also copies the small functions that such a code calls.
 - **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
+
+**A call whose types only the run knows can also take an exact code,** when a [line `precompile`](language.md#the-line-precompile) names the types. The block of the methods of the call then has these
+exact codes behind its rows: the place of the method, the entry of the code, and the type of each type parameter. When the selection finds the method, it compares the types that it found with those
+of the block, and keeps the entry of the exact code in the row for the types of the call. So a later call with these types finds the exact code with one look into the table, as it finds the general code.
+
+- **The types are those that the selection sees.** A tuple in a place of an open type has only the type `Tuple` there, or `NamedTuple`. So the lines `precompile(show_all, (Tuple{Int,Int},))` and
+  `precompile(show_all, (Tuple{String},))` give one code for `show_all(value::T) where {T}`, with `T` as `Tuple`.
+- **A result in a box.** All entries of a block have one form. When an exact code gives a more exact type than the general code, such as `Int` in place of `Any`, all entries of the block give their results in boxes.
+- **No code** comes from a line whose type parameter is the value in the braces of a `Val`, and from a line whose exact code has an error for the types that the selection sees.
 
 The body of a general code can use a type parameter as a type. The code holds the form of the type, and the run process gives the number of the type for the types that the selection found
 ([MadeType.gl](../../../compiler/MadeType.gl), [the types that only the run makes](../runtime/runtime.md#the-types-that-only-the-run-makes)):
@@ -179,17 +202,25 @@ The body of a general code can use a type parameter as a type. The code holds th
 | --- | --- |
 | `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
 | `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field; `new` can leave the last fields of a struct that can change [without a value](language.md#a-field-without-a-value) |
+| `Base._new_struct(value, fields)`, only in the library | makes a struct of the type of a value, with the same function of the run process. It gets the elements of the array `fields` as the values, and the last element is `nothing` for the fields without a value |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
 | `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
 | `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
-| `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values |
+| `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values. The last one of these methods is `new Held{#1}(Any)`, the default constructor for each type in the braces. Its general code runs `return new{T}(value)` |
 | `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
 | a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
 
 For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
 
-The general code reads the list of its types from a word of the machine in its first instructions, because the next selection writes this word again. Two other codes get the list too:
+The general code reads the list of its types from a word of the machine in its first instructions, because the next selection writes this word again.
+
+A type parameter can stand for a tuple in the place of an open type. The selection knows only that the value is a tuple, and not its exact type. So it sets the lowest bit of the address of the list. The code tests this bit in the function
+`y$0_types`, which LLVM copies into the start of the code. With the bit, this function gives the values of the call to the run process, and gets
+[the list with the exact types](../runtime/runtime.md#the-exact-type-of-a-tuple). So the rest of the code uses the list as in each other call. A general code that uses no type parameter as a type has no such test, and nobody computes the type
+of the tuple ([decision 283](../../design/architecture-decisions.md#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)).
+
+Two other codes get the list too:
 
 - **The body of a method with keywords.** The code that computes the default values and tests the keywords writes the list into the word again, directly before it calls the body.
 - **A closure that names a type parameter in its body.** Its value has one more field behind its variables, with the address of the list, because the closure can run after the method.
@@ -205,13 +236,14 @@ result.
 
 ## The machine
 
-The machine of a process holds 157 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 194 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
 the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 122nd is the line of the tasks,
-and the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)), and the 192nd is the list of the values of the constants
+([Computed constants](#computed-constants)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -232,10 +264,12 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `fix_address`, `free_address`, `search` | for `fix_address!`, `free_address!` and `GC.gc()` |
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
-| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values or of two fields of open types, and for `hasmethod` with `typeof` of such a value |
 | `refuse_call` | gives the function that throws the `MethodError` of a call and gets its values: for the call of a value that is no function, for a keyword that a method does not have, and for a call that no method takes. The code gives the slot of the name of the function, and the text of `showerror` gets the types from the values |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
-| `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield`, for `setfield!`, for `hasfield`, `isdefined`, `fieldtype` and `fieldcount`, and for `fieldnames` ([A name that is a value](#a-name-that-is-a-value)) |
+| `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield` and `getproperty`, for `setfield!` and `setproperty!`, for `hasfield`, `isdefined`, `hasproperty`, `fieldtype` and `fieldcount`, and for `fieldnames` and `propertynames` ([A name that is a value](#a-name-that-is-a-value)) |
+| `take_property` | for `item.size` and `item.size = value` when only the run knows the own method of the struct ([the properties that a run finds](../runtime/runtime.md#the-properties-that-a-run-finds)) |
+| `take_field_at` | for `getfield` and `isdefined` with a number ([A name that is a value](#a-name-that-is-a-value)) |
 | `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
@@ -245,7 +279,9 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_open_hash` | for `hash` of a value of an open type that is no array and no tuple. For these two it gives the seed with the count and the names, and the tree `language hash(Any, UInt64)` adds the elements |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
-| `collect_tuple` | makes an open tuple from values and from the elements of lists, as in `(steps..., step)` |
+| `collect_names` | makes a tuple with names from values with a symbol for each one and from the parts of other tuples with names, as in `(; width = 3, options...)`. A name keeps its first place, and the last value with it wins |
+| `name_values` | makes the tuple of `NamedTuple{names}(values)`: it checks the names, joins them into one symbol, and gives this symbol and the elements of the list to the code of `collect_tuple` |
+| `collect_tuple`, `collect_list` | make an open tuple and an array from values and from the elements of lists, as in `(steps..., step)` and `Cell[cell, row...]`. A list is a tuple, an array, a text, a character or a number, and a tuple can leave out its first parts. `collect_list` changes each element into the type of the array, or finds this type from the elements |
 | `holds_value` | says whether a value of an open type is one of a type such as `Tuple{Int,Vararg{String}}` |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |
@@ -253,13 +289,14 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `start_constant`, `keep_constant` | starts the computation of a constant; puts its value into read-only memory and into the list of the values |
 | `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 | `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
 | `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
 | `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
-| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
+| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)`, also with `nothing` in the place of the task, and `errormonitor(task)` |
 | `draw_number`, `fill_array`, `seed_numbers` | gives a random number of a range, from which the code makes the float of `rand()`; writes random elements into a new array; for `Random.seed!(number)` |
 | `call_system` | calls a function of Linux for files, and gives its number or that of its error below 0 |
 
@@ -285,6 +322,31 @@ meaning. The run process keeps the name of the field for it ([runtime.md](../run
 For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
 another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
 
+### A field with a fixed place
+
+A struct that can change and that has type parameters is one struct for each list of types: `Cell{Int8}` and `Cell{Any}` have a `value::T` of another size. A code for `cell::Cell` does not know which one it gets. So the fields
+whose size does not depend on a type parameter stand first in memory, in the order of the text, and the others stand behind them ([decision 259](../../design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)):
+
+```julia
+mutable struct Cell{T}
+    value::T                          # last in memory
+    size::Int8                        # at byte 0
+    values::Vector{T}                 # at byte 8: an array is an address for each `T`
+    pair::Tuple{T,Int}                # behind `value`
+end
+```
+
+- **The size is fixed** when the type of the field names no type parameter, and when each value of the type is an address: an array, a struct that can change, and an open type such as `AbstractVector{T}` or
+  `Union{Nothing,Cell{T}}`. `Union{Nothing,T}` can be `Nothing`, so its size is not fixed. The rule takes a tuple and a struct that can not change as not fixed when they name a type parameter.
+- **The code of `cell.size` for `cell::Cell`** is one read at a constant place, with the check for an empty field when a `new` leaves the field empty. It calls no entry. An assignment with a type that names no type parameter is
+  one write. The run process does the assignment to `cell.values`, because only the run knows which arrays fit.
+- **The code of a traced run** reads and writes at the same place, and tells the run process about the write. So `explain` needs the name of a field only where the normal code needs it.
+- **A field of an object with an abstract type** such as `AbstractCell` has no fixed place, also when each struct below the type has the field.
+- **The layout holds `last_fields`,** the numbers of the fields behind the others. `Cell{Int8}` takes the list from `Cell`. The block `forms Cell` has the order for the run process, so only the compiler has the rule.
+- **The order of the text stays everywhere else:** in `fieldnames`, in `getfield(cell, 1)`, in the print, and in the description of the type, which has a place beside each field.
+- **A struct that can not change has the order of the text.** C can get the address of such a struct, and its fields must lie as in Julia.
+- **An update of an instance compares the places too.** After an edit from `value::T` to `value::Int`, a `Cell{Int}` has the same names and types of the fields, and another place for each of them. So no old value of it can stay.
+
 ### A name that is a value
 
 The functions of [FieldName.gl](../../../compiler/FieldName.gl) find a field by a name. With a known struct and a symbol in the text, the code needs no entry: `getfield(label, :size)` is the read of a field, and `hasfield(Label, :size)` is a
@@ -295,10 +357,14 @@ constant. Else the code calls an entry with the number of a slot and with the sy
 | `take_called_field` | the address of the field when all fields that the run can find have one exact type, and else the field as a value of an open type |
 | `write_called_field` | nothing after a write, or the type of the field when the new value does not fit. The code then throws the `TypeError`. |
 | `ask_fields` | the answer to the question that a number names: whether a type or a value has the field, the description of the type of the field, or the count of the fields |
-| `list_field_names` | the open tuple with a symbol for each field |
+| `list_field_names` | the open tuple with a symbol for each field, or for a tuple the one with the number of each part. A loop over the names gives it no type for the numbers, and then the run ends for a tuple with a part. |
+| `take_field_at` | the field with a number, as `take_called_field` gives one with a name. For `isdefined`, it is null when the value has no such field, or a field without a value. |
 
 A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
-A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box.
+A number in the text beside its struct needs no entry either: [FieldNumber.gl](../../../compiler/FieldNumber.gl) gives it the symbol of the field at this place, so `getfield(label, 1)` has the code of `label.size`. `isdefined(label, i)`
+compares `i` with the count of the fields when each field of the struct has a value. Another number has the slot `field ()` too. The text of the names has the order of the fields, so the row of all names in the record of a test is right for it.
+A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box. In `getfield(value, name)` and `isdefined(value, name)` with a name of an open type, the code tests whether the name is a symbol
+or an `Int`, and calls the entry for a name or the entry `take_field_at`.
 
 ### A question about a type
 
@@ -320,7 +386,7 @@ A list of types is the entry of a slot that only the run process reads, as the b
 
 The list starts with the count of its types. Each type has two numbers:
 
-- the slot of the type; below 0 for a type that is no value of the language, such as `Box`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
+- the slot of the type; below 0 for a type that an array of the type `Vector{DataType}` can not hold, such as `Box` or `NamedTuple`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
 - the slot of the list below it, when it is an abstract type without braces or a family of abstract types such as `Holder`, and else 0.
 
 A caller holds only the number of the slot. So a new struct below `Item` compiles the list `below Item` again, and no caller. For a type that only the run knows, the code names the slot `below Any`. The process then goes from list
@@ -398,7 +464,7 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 | a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
 | `print` and `println` | `print_parts` of the machine reads the word after the code computed the values. When it is above 0, the run ends with the same fault, and nothing goes to the output. |
-| `call_system` | reads the word in the run process. When it is above 0, a call that changes files ends the run with the same fault. A call that only reads files ends it when the word has the number of `same_result`, or when a `reads_only` or `writes` is active. |
+| `call_system` | reads the word in the run process. When it is above 0, a call that changes files ends the run with the same fault. A call that reaches the outside, such as `:peekinput`, ends it also when the word is below 0, as in a test without `declares(outside_effect)`. A call that only reads files ends it when the word has the number of `same_result`, or when a `reads_only` or `writes` is active. |
 | `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
 | `unsafe_load` | `@check_read` looks in this word for the number of `same_result` |
 | `objectid` of a value that can change, `unsafe_string` | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
@@ -605,6 +671,36 @@ one comparison and one jump that the processor predicts. It costs 2.1 % more byt
 that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
 content of an argument know the address 0 too.
 
+## The kinds of the memory
+
+A read or a write in the text for LLVM can name the kind of the memory that it touches, as `!tbaa` metadata at the end of its line. Memory of one kind never lies in memory of another kind. So LLVM keeps the length of an
+array and the address of its elements in registers while a loop writes elements:
+
+```julia
+while low < high
+    swapped = work[low]
+    work[low] = work[high]          # these two writes can not change the length of `work`
+    work[high] = swapped
+    low = low + 1
+    high = high - 1
+end
+```
+
+| Kind | What has it |
+|---|---|
+| header | the three numbers of an array: the address of its elements, their count, and the room |
+| element | an element of an array |
+| field | a field of an object, also one with a fixed place in a struct with type parameters, and one that the run finds by its name or by its number |
+| mark | the byte that says that a function ran |
+
+- **A place without a kind can touch each kind.** The variables of a function, the boxes, the parts of a tuple, the words of the machine, the number of the type before a value and the memory of C have none. So a place that the
+  compiler forgets costs speed, and a wrong kind gives wrong results.
+- **A piece of memory changes its kind only behind a call that LLVM does not know.** A function takes new memory with its own code, but only a search gives memory back, and the run process does the search. A way to give memory
+  back in the code of a function needs an instruction that LLVM sees as a write of all of the memory.
+- **`LLVM_TEXT_END`** in `server/CodeBlock.gl` has the names of the kinds and the attributes of the functions. It is the end of each text for LLVM. The server adds it when it gives a text to LLVM, so no answer
+  and no store has it. The constants `HEADER_KIND`, `ELEMENT_KIND`, `FIELD_KIND` and `MARK_KIND` in `compiler/LlvmHelper.gl` are the ends of the lines
+  ([decision 207](../../design/architecture-decisions.md#207-a-read-and-a-write-say-their-kind-of-memory)).
+
 ## Fields without a value
 
 `new` can give fewer values than a `mutable struct` has fields. It writes 0 into each other field, because the memory of a new object can hold old bits. A field of a union of `Nothing` with types that hold only
@@ -742,7 +838,8 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
 place where the code continues, and the third one is the stack pointer. The first word has the number of the newest touched value
 ([The condition of a struct](#the-condition-of-a-struct)), and LLVM does not read it. The sixth word holds the handler that waited before, and the entry `handler` of the
-machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
+machine then points to the new one. In the handler of a `finally` and in that of a task, the sixth word has the address plus 1. So the run process of an executable sees at a throw whether a `catch` waits
+([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)). Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
 A stop by a person waits while `stop_delays` of the machine is not 0. Each copy of a `finally` block writes the number of its `try` plus 1 at its start, and the number of its `try` at its end. A
@@ -819,6 +916,26 @@ value marks this slot, and an edit of the first value gives a program that runs 
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
 [Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
 
+## Computed constants
+
+The machine has a second list with one address for each slot of the program, for the values of the [computed constants](language.md#constants). The constant `WHITE` has the place of its slot `value WHITE()`. The
+address names a value in the form of a value of an open type, and 0 says that the constant has no value yet:
+
+```text
+WHITE                         the address at its place: 0 calls the function `value WHITE()`, and another one gives the value behind it
+value WHITE()                 start_constant(table, record), the computation, keep_constant(table, slot, a box with the result)
+```
+
+The compiler makes the function `value WHITE()` from the definition (`make_value_tree` of [ComputedConstant.gl](../../../compiler/ComputedConstant.gl)). It declares `no_outside_effect` and `same_result`, so
+the word of the [active declaration](#the-declaration-that-is-active) checks it at the safety level 2. `keep_constant` copies the value into the
+[memory of the constants](../runtime/memory.md#the-values-of-the-constants), and gives the copy to the first use too. So each use has the same object.
+
+- **A read marks the slot of the constant,** also when the value is there. So the tests that need a constant are known, and an edit of its computation starts them again.
+- **The record** of `start_constant` lies in the frame of the function and names the slot. A second start of the same constant in one task finds its record, and the run ends because the constant needs itself.
+  An exception takes the records back as it does with a `with`, and the constant has no value.
+- **A small function `value WHITE()`** has no copy in its callers, because each use would then hold the code of the computation.
+- **A literal** without a written type is no computed constant: its value stands in the code of each use.
+
 ## Tasks
 
 The code of a task is the code of a closure, so a task needs no code of its own. The compiler reads `@async value` as `schedule(Task(() -> value))`:
@@ -828,6 +945,7 @@ The code of a task is the code of a closure, so a task needs no code of its own.
 fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
 wait(condition)               wait_for_notice(table, condition)
 Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
+Base._wait2(nothing, waiter)  add_waiter(table, null, waiter, types)
 sleep(seconds)                sleep_task(table, null, seconds, value, types)
 Base._wait2(seconds, waiter)  sleep_task(table, waiter, seconds, value, types)
 Base.isempty(condition)       a load of the first task that waits, and a comparison with 0
@@ -843,7 +961,7 @@ instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md)
 
 ## The table of the calls
 
-Behind the code of a block lies a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
+The last part of a block in the code file is a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
 The code itself does nothing for this. The table answers two questions about a place in the code ([CallTable.gl](../../../server/CallTable.gl) has its form):
 
 - **How many words lie between the stack pointer and the return address of the function.** LLVM writes it into the section `.eh_frame` of the object file.
@@ -874,7 +992,8 @@ has this call. The first call of a function, which looks whether its test must s
 A function with a frame of more than 32 KB touches the pages of its frame one after the other at its start. The distance changes there with each page, so the table says that nobody knows it. No call
 and no fault that has a list lies there, but a full stack does. Then the outcome has no list.
 
-[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
+[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)). An executable has the first answer of each table in a shorter form, and not the second one
+([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)).
 
 A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer. The table then does not know the frame, or the server refuses the block. So each `alloca` of the text
 stands at the start of the function, before the first call. LLVM also needs a frame pointer for a frame with an alignment of its own, which it takes when it keeps a register of 32 or 64 bytes
@@ -887,6 +1006,12 @@ language, a seed and an executable of a build with `--processor x86-64` use the 
 ([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor),
 [decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). LLVM makes both from the same text, and the key of a
 block holds the machine.
+
+## Tables of constants
+
+LLVM makes a table from a chain of comparisons whose branches give constants. A table of numbers or of distances lies behind the code of the block. A table of addresses can not, because a block runs at each address.
+LLVM makes one when a number inside the chain has no constant text of its own. Then the object file has a section that is not only read, and the server compiles the text a second time with the attribute
+`no-jump-tables` ([decision 272](../../design/architecture-decisions.md#272-a-function-whose-table-would-hold-addresses-is-compiled-a-second-time-without-tables)). The chain of this function then runs as comparisons.
 
 ## Copies of small functions
 

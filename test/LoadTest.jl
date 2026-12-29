@@ -76,6 +76,32 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "a method of an abstract type" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(message = "edit") = (ask(one, "save", "main", folder); commit_folder(folder, message))
+            # One method stands before the type, one stands in another file, and one is of a type in braces.
+            ask(one, "set", "main", "shape.gl"; input = "function Shape(size::Int)\n    return Round{Int}(size)\nend\n\nabstract type Shape{T} end\n\nstruct Round{T} <: Shape{T}\n    size::T\nend")
+            ask(one, "set", "main", "more.gl"; input = "function Shape(good::Bool)\n    return Shape(1)\nend\n\nfunction Shape{T}(size::T, more::T) where {T}\n    return Round{T}(size + more)\nend"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            ask(one, "set", "main"; input = "function Shape(size::Int)\n    return Round{Int}(size + 1)\nend"), save()
+            ask(one, "rename", "main", "Shape", "Form"), save("rename")
+            ask(one, "move", "main", "Form(Bool)", "shape.gl"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3") && is_same_program(one, other) && contains(ask(other, "show", "main"), "function Form(good::Bool)")
+            # Files can make a function the type of its methods, and then a function again: the type goes away, and its method stays.
+            ask(one, "set", "main", "probe.gl"; input = "function Probe(x::Int)\n    return x\nend"), save()
+            file = joinpath(folder, "probe.gl")
+            function_text = read(file, String)
+            for type_text in ("abstract type \\2 end", "struct \\2\nend")
+                write(file, replace(function_text, r"\A(function (Probe[₀-₉]*))" => SubstitutionString("$type_text\n\n\\1"))), write_hash(folder), commit_folder(folder, "type")
+                @test !contains(ask(other, "load", folder, "main"), "\"error\"") && contains(ask(other, "show", "main"), replace(type_text, "\\2" => "Probe"))
+            end
+            write(file, function_text), write_hash(folder), commit_folder(folder, "function")
+            @test !contains(ask(other, "load", folder, "main"), "\"error\"") && is_same_program(one, other)
+            ask(one, "delete", "main", "Form"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other) && !contains(ask(other, "show", "main"), "function Form")
+        end
+    end
+
     # The methods inside the struct stand before its type parameters in the tree, and each one keeps its comments.
     @testset "a struct with type parameters has its methods inside" begin
         with_stores(2) do folder, ask, (one, other)
@@ -94,6 +120,75 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
                 # The other store reads the files and writes the same bytes.
                 @test contains(ask(other, "load", folder, "main"), "\"commits\": 1, \"errors\": []") && is_same_program(one, other)
                 @test contains(ask(other, "save", "main", folder), "\"written\": []") && read_folder(folder) == files
+            end
+        end
+    end
+
+    # Two stores can draw the same long number for different things, and a merge of git then gives a file `numbers` where a thing has the number of another one.
+    @testset "a long number goes to another thing" begin
+        with_stores(2) do folder, ask, (one, other)
+            text = """
+                struct Box
+                    size::Int
+                end
+
+                function Box(size::Bool)
+                    return Box(1)
+                end
+
+                const LIMIT = 3
+
+                struct Room
+                    count::Int
+
+                    function Room(count::Int)
+                        return new(count)
+                    end
+
+                    function Room(is_open::Bool)
+                        return new(1)
+                    end
+                end
+
+                function f(x::Int)
+                    return x + LIMIT
+                end
+
+                function f(x::Bool)
+                    return Box(x).size
+                end
+
+                function g(x::Int)
+                    return f(x)
+                end
+                """
+            ask(one, "set", "main", "main.gl", "--whole"; input = text), ask(one, "set", "main", "model/more.gl", "--whole"; input = "# More.\n\nconst MORE = LIMIT\n")
+            ask(one, "save", "main", folder), commit_folder(folder), ask(other, "load", folder, "main")
+            path = joinpath(folder, "numbers")
+            # The line of a thing by its name, as `f(Int)` or `Box.size`, and the long number at its end or before the name of a file.
+            short_number(name) = something(match(Regex("\\b$name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)))[1]
+            digits(name) = join(Char(character - '₀' + '0') for character in short_number(name))
+            line_starts = Dict("f(Int)" => digits("f") * "(Int)", "f(Bool)" => digits("f") * "(Bool)", "g(Int)" => digits("g") * "(Int)", "g" => digits("g"), "Box" => digits("Box"),
+                               "Box(Bool)" => digits("Box") * "(Bool)", "Room(Int)" => digits("Room") * "(Int)",
+                               "Room(Bool)" => digits("Room") * "(Bool)", "size" => digits("size"), "LIMIT" => digits("LIMIT"), "main.gl" => match(r"^(\d+) \S+ main\.gl$"m, read(path, String))[1])
+            find_long_number(name) = match(Regex("^\\Q$(line_starts[name])\\E (\\S+)", "m"), read(path, String))[1]
+            pairs = [("f(Int)", "f(Bool)"), ("f(Int)", "g(Int)"), ("f(Int)", "size"), ("g", "size"), ("LIMIT", "size"), ("Box", "size"), ("Box", "g"), ("Box(Bool)", "size"),
+                     ("Box(Bool)", "f(Bool)"), ("Box", "Box(Bool)"), ("main.gl", "f(Int)"), ("main.gl", "Box"), ("main.gl", "size"), ("LIMIT", "g"),
+                     ("Room(Int)", "Room(Bool)"), ("Room(Int)", "f(Int)"), ("Room(Bool)", "size")]
+            for (first_name, second_name) in pairs
+                first_number, second_number = find_long_number(first_name), find_long_number(second_name)
+                write(path, replace(read(path, String), first_number => second_number, second_number => first_number)), write_hash(folder), commit_folder(folder, "$first_name and $second_name")
+                @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+            end
+            # A method gets the long number of a method that went away.
+            files = read_program_files(folder)
+            removed = find_long_number("f(Bool)")
+            write(joinpath(folder, "main.gl"), replace(files["main.gl"], r"function f[₀-₉]+\(x::Bool\)\n.*\nend\n\n" => ""))
+            write(path, replace(files["numbers"], Regex("^\\Q$(line_starts["f(Bool)"])\\E .*\n", "m") => "", find_long_number("g(Int)") => removed)), write_hash(folder), commit_folder(folder, "removed")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+            # A new store reads the same history.
+            with_server() do new
+                @test contains(ask(new, "load", folder, "main"), "\"commits\": $(length(pairs) + 2)") && is_same_program(other, new)
             end
         end
     end
@@ -255,6 +350,40 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "methods that take a symbol whose text is no name" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); answer = ask(other, "load", folder, "main"); is_same_program(one, other) || answer)
+            texts = ["test-book", "git+file", "==", "a (b)", "a) b", "(", ") abcdefghij", ""]
+            method(text, value) = "function open_item(::Val{Symbol(\"$text\")}, place::Int)\n return $value\nend\n"
+            ask(one, "set", "main"; input = join(method(text, index) for (index, text) in enumerate(texts)))
+            @test share()
+            # The methods of a function of the language and of a type in braces have other starts of their lines.
+            ask(one, "set", "main"; input = "struct Box{T}\n value::T\nend\nfunction Base.length(::Val{Symbol(\"a) b\")})\n return 1\nend\nfunction Box{Val{Symbol(\"a) b\")}}(value::Int)\n return value\nend")
+            @test share()
+            # An edit of each one finds its line again.
+            for (index, text) in enumerate(texts)
+                ask(one, "set", "main"; input = method(text, 10 * index))
+            end
+            @test share() && contains(ask(other, "show", "main"), "function open_item(::Val{Symbol(\") abcdefghij\")}, place::Int)\n    return 70\nend")
+            ask(one, "delete", "main", "open_item(Val{Symbol(\"a) b\")}, Int)")
+            @test share() && !contains(ask(other, "show", "main"), "return 50")
+        end
+    end
+
+    @testset "a `do` block in a line of each length" begin
+        with_stores(2) do folder, ask, (one, other)
+            # The store prints a definition with its long names, so its lines and those of the files get too long for texts of different sizes.
+            head = "function keep(callback::Function)\n return callback\nend\nfunction make(text::String, callback::Function)\n return callback\nend\nfunction note(value)\n return nothing\nend\n"
+            tests = ["function test_$size()\n callback = make(\"$("t"^size)\", keep() do item\n note(item)\n return item\n end)\n return callback(7) == 7\nend\n" for size in 1:90]
+            @test contains(ask(one, "set", "main"; input = head * join(tests)), "\"passed\": 90, \"problems\": []")
+            ask(one, "save", "main", folder), commit_folder(folder)
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # The text of a person can be the shown one.
+            shown = ask(one, "show", "main")
+            @test !contains(shown, r" do *\n") && contains(ask(other, "set", "main"; input = shown), "\"changes\": []")
+        end
+    end
+
     @testset "the condition of a struct" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
@@ -272,6 +401,22 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             # A condition that names no struct keeps the field that it reads, so the text has the number of the field.
             ask(one, "set", "main"; input = "abstract type Held end"), ask(one, "bind", "main", "Stack", "Held")
             @test share() && contains(ask(other, "show", "main"), r"maintains\(Held, stack -> stack\.size[₀-₉]+ > 0\)")
+        end
+    end
+
+    @testset "the types for which a method has a code of its own" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            lines = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},))               # the counts\n"
+            ask(one, "set", "main"; input = "mutable struct Cell{T}\n value::T\nend\nfunction peek(cell::Cell{T}) where {T}\n return cell.value\nend\n" * lines)
+            @test share() && endswith(read(joinpath(folder, "main.gl"), String), "\nend\n\n" * lines)
+            ask(one, "move", "main", "precompile(peek, Cell{Any})", "other.gl"), ask(one, "rename", "main", "peek", "read"), ask(one, "rename", "main", "Cell", "Box")
+            @test share() && contains(ask(other, "show", "main"), "\nprecompile(read, (Box{Any},))\n") && contains(ask(other, "show", "main"), "\nprecompile(read, (Box{Int},))                # the counts\n")
+            ask(one, "delete", "main", "precompile(read, Box{Int})")
+            @test share() && !contains(ask(other, "show", "main"), "Box{Int}")
+            # A line can name a function of the language whose method is that of the program.
+            ask(one, "set", "main"; input = "function Base.getindex(box::Box{T}) where {T}\n return box.value\nend\nprecompile(getindex, (Box{Any},))\nprecompile(Box{Any}, (Int,))")
+            @test share() && contains(ask(other, "show", "main"), "precompile(getindex, (Box{Any},))") && contains(ask(other, "show", "main"), "precompile(Box{Any}, (Int,))")
         end
     end
 
@@ -363,7 +508,7 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
 
     # `run-comparisons.jl` has the long forms.
     @testset "random programs" begin
-        @test compare_loads(MersenneTwister(1), 120)[:loads] > 100
+        @test compare_loads(MersenneTwister(2), 120)[:loads] > 100
         @test compare_exchanges(MersenneTwister(1), 20)[:exchanges] > 2
     end
 

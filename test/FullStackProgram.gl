@@ -222,6 +222,26 @@ function run_array(text::String)
     return judge(count == 3 && is_caught(way))
 end
 
+# Each frame keeps its array until its call ends, and the last call searches for free memory. So the search finds a new value for each frame.
+function dig_kept_array(depth::Int)::Int
+    items = [depth]
+    if depth == 0
+        GC.gc()
+        return 0
+    end
+    rest = dig_kept_array(depth - 1)
+    return items[1] - rest
+end
+
+# A search that walks through a page for each of the 1,000,000 frames goes over the time of a test.
+function run_kept_array(text::String)
+    count = 0
+    for index in 1:10
+        count = count + dig_kept_array(100000)
+    end
+    return judge(count == 500000)
+end
+
 function dig_code(way::Way, depth::Int)::Int
     return depth - dig_code(way, depth + 1)
 end

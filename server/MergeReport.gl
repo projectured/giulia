@@ -81,8 +81,8 @@ end
 function list_used_things(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     methods = Int[]
-    if thing.kind == NODE_FUNCTION
-        methods = list_called_methods(bound, thing.slot)
+    if find_thing_code(bound, index) != 0
+        methods = list_called_methods(bound, find_thing_code(bound, index))
     end
     found = make_distinct_numbers()
     for used in thing.uses
@@ -99,8 +99,8 @@ function list_used_things(bound::BoundProgram, index::Int)
     end
     used_things = Int[]
     for used in found.numbers
-        # A definition is no use of itself, of its function or of its own fields.
-        if used != index && used != thing.owner && (!is_field(load_thing!(bound, used)) || load_thing!(bound, used).owner != index)
+        # A definition is no use of itself, of its function, of its own fields or of what it defines as the call of a macro.
+        if used != index && used != thing.owner && load_thing!(bound, used).owner != index
             push!(used_things, used)
         end
     end
@@ -118,7 +118,8 @@ end
 
 # The methods that the definition in a slot calls. A call that leaves out an argument or that names a keyword goes to a slot that is made from the definition
 # of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as `a != b`
-# goes to a slot of the language that calls the method of `==`. A function of the language as a value, as in `apply(length, x)`, can call each of its methods.
+# goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the
+# language as a value, as in `apply(length, x)`, can call each of its methods.
 function list_called_methods(bound::BoundProgram, slot::Int)
     program = bound.program
     methods = make_distinct_numbers()
@@ -139,7 +140,8 @@ function list_called_methods(bound::BoundProgram, slot::Int)
                 for index in load_members!(bound, get_thing!(bound, function_name))
                     add_number!(methods, index)
                 end
-            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START)
+            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START) ||
+                   has_slot_start(program.names, called, SPREAD_SLOT_START)
                 add_number!(slots, called)
             else
                 if method == 0
@@ -279,7 +281,7 @@ function add_needed_thing!(found::DistinctNumbers, source_bound::BoundProgram, i
     if is_field(thing)
         return
     end
-    add_number!(found, index)
+    add_number!(found, get_defining_thing(source_bound, index))
     if thing.kind == NODE_FUNCTION_NAME
         for method in load_members!(source_bound, index)
             add_number!(found, method)
@@ -402,7 +404,7 @@ function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, mer
 end
 
 # Add the definitions that use a definition. The text of a user has the name of the thing or of its function, and what the user calls says if it uses this
-# method. The user of a field also names the struct, or it uses a definition that does.
+# method. The user of a field also names the struct, or it uses a definition that does. The users of the call of a macro are those of what it defines.
 function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     users = copy(load_users!(bound, index))
@@ -418,6 +420,9 @@ function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
             add_number!(reached, user)
         end
     end
+    for defined in list_defined_things(bound, index)
+        add_users!(reached, bound, defined)
+    end
 end
 
 # The definitions that can call a method of a function of the language. A content does not name such a function, as in `a + b`, so the questions that the
@@ -426,7 +431,7 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = make_distinct_numbers()
     slots = make_distinct_numbers()
-    for code_slot in list_code_slots(program, slot)
+    for code_slot in list_code_slots!(make_reached_lists(program), slot)
         add_number!(slots, code_slot)
     end
     place = 1
@@ -434,7 +439,7 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
         for read in list_call_questions!(program, slots.numbers[place])
             for reader in load_readers!(program, read)
                 question = program.questions[reader]
-                if question.kind != ASK_BODY || is_closure_slot(program.names, question.name)
+                if !is_body_kind(question.kind) || is_closure_slot(program.names, question.name)
                     # The method that has the closure reads the question too.
                 else
                     caller = question.name
@@ -443,9 +448,9 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
                         caller = find_made_method(program, caller)
                     end
                     if caller != 0
-                        caller = find_slot_thing(bound, caller)
+                        caller = find_slot_method(bound, caller)
                     end
-                    if caller != 0 && load_thing!(bound, caller).kind == NODE_FUNCTION
+                    if caller != 0 && find_thing_code(bound, caller) != 0
                         add_number!(callers, caller)
                     end
                 end
@@ -605,16 +610,16 @@ function describe_named_result(merge::SmallMerge, bound::BoundProgram, source::I
     return "from both"
 end
 
-# The things whose names belong to a definition: the thing itself, the function of a method, and the fields of a struct. They have their numbers in the store.
+# The things whose names belong to a definition: the thing itself, the function of a method, the fields of a struct, and what the call of a macro defines. They have their
+# numbers in the store.
 function list_name_things(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     numbers = [get_stored_number!(bound, index)]
     if thing.kind == NODE_FUNCTION
         push!(numbers, get_stored_number!(bound, thing.owner))
-    elseif is_struct_thing(thing)
-        for field in list_struct_fields(bound, index)
-            push!(numbers, get_stored_number!(bound, field))
-        end
+    end
+    for inner in list_inner_things(bound, index)
+        push!(numbers, get_stored_number!(bound, inner))
     end
     return numbers
 end

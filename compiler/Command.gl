@@ -1,0 +1,251 @@
+# The literal of a command, such as `git log $name`.
+#
+# No shell reads a command. Its words end at spaces, a word in quotes keeps its spaces, and a value is a part of one word, also when its text has a space.
+# The tree keeps the command as it is written, with its quotes, and with one space between two words: `name` is this text with the byte `COMMAND_VALUE` in the
+# place of each value, and the children are the values. So `giulia show` gives the command back.
+#
+# The checker puts a call in the place of the literal, as `@cmd` of Julia does: `git log $x/$y` is `Base.cmd_gen((("git",), ("log",), (x, "/", y)))`, with a
+# tuple for each word. The method of `cmd_gen` stands in the library, so the language does not know what a command is.
+const COMMAND_VALUE = 1
+
+const COMMAND_QUOTES_FORM = "a command has one backtick on each side"
+const COMMAND_END_FORM = "a command can not end with `\\`"
+const COMMAND_VALUE_FORM = "the code of a value in a command has no backtick; write the value into a variable first"
+const COMMAND_BYTE_FORM = "a command has only letters and spaces: give another byte as a value, as in `\$text`"
+const COMMAND_SIGN_FORM = "no shell reads a command, so one of the signs `#{}()[]<>|&*?;` needs quotes, as in `'*'`; `pipeline(first, second)` connects two commands"
+const COMMAND_HOME_FORM = "no shell reads a command, so write `\$(homedir())` for the folder of the user, or `'~'` for the sign"
+const COMMAND_LINE_FORM = "a word of a command has no new line: give the text as a value, as in `\$text`"
+const COMMAND_TICK_FORM = "write one `\\` before a backtick in a command"
+const COMMAND_OPEN_FORM = "a quote in this command has no end"
+
+# The spaces of Julia that are no byte of ASCII. They would end a word, and nobody sees which one it is.
+const WIDE_SPACES = "\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+
+# ------------------------------------------------------------------------------------------------------------------------------- the text
+
+# The literal of a command that a token holds.
+function parse_command!(parser::Parser, token::Token)::Node
+    text = parser.text
+    if has_three_backticks(text, token)
+        return finish_other(parser, token, COMMAND_QUOTES_FORM)
+    elseif get_byte(text, token.last - 1) == 92
+        return finish_other(parser, token, COMMAND_END_FORM)
+    end
+    lexer = Lexer(text, parser.names, Token[], Token[], token.first + 1, token.line)
+    bytes = UInt8[]
+    values = Node[]
+    quote_byte = 0
+    is_after_space = false
+    while lexer.place < token.last
+        first = lexer.place
+        byte = get_byte(text, first)
+        if starts_command_value(byte, quote_byte)
+            if find_value_end(lexer) > token.last
+                return fail!(parser, COMMAND_VALUE_FORM)
+            end
+            push!(values, parse_text_value!(parser, lexer))
+            if parser.has_fault
+                return make_node(NODE_NONE, 0, Node[])
+            end
+            append_byte!(bytes, COMMAND_VALUE)
+            is_after_space = false
+        elseif quote_byte == 0 && (byte == 32 || byte == 9 || byte == 10)
+            skip_byte!(lexer)
+            if length(bytes) > 0 && !is_after_space
+                append_byte!(bytes, 32)
+                is_after_space = true
+            end
+        else
+            quote_byte = skip_command_sign!(lexer, quote_byte)
+            for place in first:(lexer.place - 1)
+                if get_byte(text, place) < 32 && get_byte(text, place) != 9 && get_byte(text, place) != 10 || get_byte(text, place) == 127
+                    return finish_other(parser, token, COMMAND_BYTE_FORM)
+                end
+                append_byte!(bytes, get_byte(text, place))
+            end
+            is_after_space = false
+        end
+    end
+    if is_after_space
+        pop!(bytes)
+        # The space ended the literal of the program, and without it this `\\` would stand before the last backtick.
+        if length(bytes) > 0 && bytes[length(bytes)] == 92
+            return finish_other(parser, token, COMMAND_END_FORM)
+        end
+    end
+    written = make_text(bytes)
+    reading = read_command_words(parser.names, written, values)
+    if reading.fault != ""
+        return finish_other(parser, token, reading.fault)
+    end
+    return finish_node(parser, token, NODE_COMMAND, get_number!(parser.names, written), values)
+end
+
+function has_three_backticks(text::String, token::Token)
+    return token.last >= token.first + 2 && get_byte(text, token.first + 1) == 96 && get_byte(text, token.first + 2) == 96
+end
+
+# The place after the value at the `$` where a lexer stands.
+function find_value_end(lexer::Lexer)
+    if peek(lexer, 1) != 40
+        return lexer.place + 1
+    end
+    code = Lexer(lexer.text, lexer.names, Token[], Token[], lexer.place + 1, lexer.line)
+    read_code_tokens!(code)
+    return code.place
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the words
+
+# The reader of the words of a command.
+mutable struct CommandReading
+    names::TextTable
+    words::Vector{Node}                      # a tuple for each word, with its texts and its values
+    parts::Vector{Node}                      # those of the word in work
+    bytes::Vector{UInt8}                     # the bytes of this word behind its last part
+    has_quotes::Bool                         # whether this word has quotes or a `\`, so that it is a word also without a byte
+    fault::String
+end
+
+# Read the words of a command: its text with the byte `COMMAND_VALUE` in the place of each value.
+function read_command_words(names::TextTable, text::String, values::Vector{Node})
+    reading = CommandReading(names, Node[], Node[], UInt8[], false, "")
+    quote_byte = 0
+    value_count = 0
+    place = 1
+    while place <= ncodeunits(text) && reading.fault == ""
+        byte = get_byte(text, place)
+        if byte == COMMAND_VALUE
+            end_command_text!(reading)
+            value_count = value_count + 1
+            push!(reading.parts, values[value_count])
+            place = place + 1
+        elseif byte == 92
+            place = read_command_escape!(reading, text, place, quote_byte)
+        elseif find_open_quote(byte, quote_byte) != quote_byte
+            quote_byte = find_open_quote(byte, quote_byte)
+            reading.has_quotes = true
+            place = place + 1
+        elseif byte == 32 && quote_byte == 0
+            end_command_word!(reading)
+            place = place + 1
+        else
+            place = read_command_letter!(reading, text, place, quote_byte)
+        end
+    end
+    end_command_word!(reading)
+    if quote_byte != 0 && reading.fault == ""
+        reading.fault = COMMAND_OPEN_FORM
+    end
+    return reading
+end
+
+# Read a `\` and what it changes, and return the place behind it. In `'…'` it is a letter as each other one, and in `"…"` it changes only `"`, `$` and `\`.
+# Before a backtick it belongs to the literal and not to the word, in each place.
+function read_command_escape!(reading::CommandReading, text::String, place::Int, quote_byte::Int)
+    stop = place + 1
+    while peek_byte(text, stop) == 92
+        stop = stop + 1
+    end
+    next = peek_byte(text, place + 1)
+    if peek_byte(text, stop) == 96 && stop > place + 1
+        reading.fault = COMMAND_TICK_FORM
+    elseif next == 10
+        reading.fault = COMMAND_LINE_FORM
+    elseif next == 96
+        append_byte!(reading.bytes, 96)
+        return place + 2
+    elseif quote_byte == 39 || quote_byte == 34 && !is_byte_in(next, "\"\$\\")
+        append_byte!(reading.bytes, 92)
+    elseif next < 128
+        reading.has_quotes = true
+        append_byte!(reading.bytes, next)
+        return place + 2
+    end
+    return place + 1
+end
+
+# Read a letter that is no sign of the command, and return the place behind it.
+function read_command_letter!(reading::CommandReading, text::String, place::Int, quote_byte::Int)
+    byte = get_byte(text, place)
+    size = 1
+    if byte >= 128
+        size = get_letter_size(text, place, ncodeunits(text))
+    end
+    if size == 0
+        reading.fault = COMMAND_BYTE_FORM
+    elseif byte == 10
+        reading.fault = COMMAND_LINE_FORM
+    elseif quote_byte == 0 && is_byte_in(byte, "#{}()[]<>|&*?;")
+        reading.fault = COMMAND_SIGN_FORM
+    elseif quote_byte == 0 && byte == 126 && length(reading.parts) == 0 && length(reading.bytes) == 0
+        reading.fault = COMMAND_HOME_FORM
+    elseif quote_byte == 0 && size > 1 && find_part(WIDE_SPACES, get_text_part(text, place, place + size - 1), 1) != 0
+        reading.fault = COMMAND_BYTE_FORM
+    end
+    for index in place:(place + size - 1)
+        append_byte!(reading.bytes, get_byte(text, index))
+    end
+    return place + size
+end
+
+function end_command_text!(reading::CommandReading)
+    if length(reading.bytes) > 0
+        push!(reading.parts, make_node(NODE_TEXT, get_number!(reading.names, make_text(reading.bytes)), Node[]))
+        reading.bytes = UInt8[]
+    end
+end
+
+function end_command_word!(reading::CommandReading)
+    end_command_text!(reading)
+    if length(reading.parts) == 0 && reading.has_quotes
+        push!(reading.parts, make_node(NODE_TEXT, get_number!(reading.names, ""), Node[]))
+    end
+    if length(reading.parts) > 0
+        push!(reading.words, make_node(NODE_TUPLE, 0, reading.parts))
+        reading.parts = Node[]
+    end
+    reading.has_quotes = false
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the call
+
+# Put the call of `cmd_gen` in the place of a command, and find its type. The nodes of the words have the number of the command, from which a report finds the
+# place in the text.
+function find_command_type!(checker::FunctionChecker, node::Node)::Int
+    names = checker.program.names
+    values = node.children
+    words = make_node(NODE_TUPLE, 0, read_command_words(names, get_text(names, node.name), values).words)
+    words.number = node.number
+    for word in words.children
+        word.number = node.number
+        for part in word.children
+            if part.number == 0
+                part.number = node.number
+            end
+        end
+    end
+    node.kind = NODE_CALL
+    node.name = NAME_CMD_GEN
+    node.children = [words]
+    return find_value_type!(checker, node)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the print
+
+function print_command!(printer::Printer, node::Node)
+    text = get_text(printer.names, node.name)
+    first_place = printer.first_place
+    value_count = 0
+    append_byte!(printer.bytes, 96)
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == COMMAND_VALUE
+            value_count = value_count + 1
+            print_text_value!(printer, node.children[value_count], peek_byte(text, place + 1))
+        else
+            append_byte!(printer.bytes, get_byte(text, place))
+        end
+    end
+    append_byte!(printer.bytes, 96)
+    printer.first_place = first_place
+end

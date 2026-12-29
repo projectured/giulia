@@ -16,12 +16,20 @@
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
+#              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
+#   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
+#              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
+#   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
+#              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
-#              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the four tests such as `isabstracttype`,
+#              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the five tests such as `isabstracttype`,
 #              `subtypes` and `list_argument_types` too
+#   patterns   3,000 random regular expressions with 8 texts each, some with bytes that belong to no character: the matches, their prints and the errors are those of stock Julia
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
+#   properties 15 programs whose structs have own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames` give the results of stock Julia; and
+#              after 20 random edits of such methods, and after 20 of own methods for abstract types and of the types above them, the compiler gives the answers of a new program
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
 #   tasks      10 programs with tasks, locks, conditions, channels and stops give the results and the order of stock Julia; and the report of a random edit of
 #              each of 3 other ones names the changed function
@@ -35,23 +43,34 @@
 #              stock Julia
 #   questions  75 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
-#              rule of a set agrees with the facts, and the code of a method with exact types selects no method and makes no box
+#              rule of a set agrees with the facts, the code of a method with exact types selects no method and makes no box, and each summary stays
+#              the same when the functions get other names
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
-#   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives
+#   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives,
+#              and the open uses of a field have a method with a type parameter that an open call and an exact call reach
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   servers    300 commands: the server in the language gives the answers of the server in Julia, and each form of a random part of a `compare` that a plain model gives
 #   reached    4 programs as `language`: each function that a program runs gives the same result in a program that has only the definitions of `--reached-by`
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one,
 #              also after small merges in the server in the language alone
+#   work-orders 30 commands, also builds of executables: a server that mixes the order in which it finds its answers has the same store and the same machine code as one that does not
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
 #              slow reading of all programs
 #   field-renames a new name for each field of a program, by `rename` or by a new text of the struct, and the old name again after it, in both servers: each test that a new name
-#              breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings
+#              breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings. A method with a type
+#              parameter that also has an exact code is in `open_uses`, also when no test runs its use
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   histories  100 edits of a method and of its struct by a text, a new name or a merge, in the server in the language: the branch gives the errors, the blocked functions and the
 #              outcomes of a new branch with the same text, each blocked test has an error that says why, and each other test passes when it passes in stock Julia
+#   obstacles  40 edits in the server in the language of functions that call each other, with values of open types and as values: the branch gives the errors, the blocked functions with the
+#              error that stops each one, and the outcomes of a new branch with the same text, also a second branch from the same holder, after a merge and after a new start of the server
+#   orders     4 programs, each one in four branches of the server in the language: all definitions in one step in two orders, one step for each definition, and groups with wrong texts
+#              and deleted definitions. The branches have the same errors, facts, answers of the compiler and outcomes of tests, stock Julia gives these outcomes, and one more edit
+#              compiles and runs only what depends on it
+#   own-errors 80 errors, one after the other, in the functions of the library, of a random program of the whole language and of methods whose statements have an error for a value of a wrong type:
+#              no other function gets an error or a warning of its own, and an own error of a function that the first error blocks stays
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
 #              gives the same answers
@@ -59,8 +78,8 @@
 #              rules of `merges` allow; small merges and then a full one give the program of one full merge
 #   git-merges 60 steps in two servers in the language that exchange four branches through git: edits, small merges and full merges give the answers of one
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
-#   kills      about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or
-#              nothing of it, one process at most did the request, and the server goes on
+#   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
+#              gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
 #              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
@@ -86,6 +105,8 @@
 # when this time ended before the rounds of the short comparison, and when the rounds of a kind did too little of what the kind compares.
 
 include("Workers.jl")
+include("TestFiles.jl")
+include("KnownDifferences.jl")
 
 # Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
 # round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night makes at most its number of rounds in the time of the job.
@@ -97,10 +118,14 @@ const COMPARISONS = Dict(
     "agents" => (; helper = "SystemComparison", short = 16, night = 700, compare = random -> compare_agents(random, 16, 10)),
     "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
     "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
+    "keyword-lists" => (; helper = "KeywordListComparison", short = 16, night = 600, compare = random -> compare_keyword_lists(random, 60)),
+    "list-arguments" => (; helper = "ListArgumentComparison", short = 16, night = 600, compare = random -> compare_list_calls(random, 60)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),
+    "patterns" => (; helper = "PatternComparison", short = 8, night = 900, compare = random -> compare_pattern_round(random, 3000, 1000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
+    "properties" => (; helper = "PropertyComparison", short = 16, night = 600, compare = random -> compare_properties(random, 15, 2, 10)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
     "repeats" => (; helper = "RepeatComparison", short = 8, night = 300, compare = random -> compare_repeated_runs(random, 10)),
@@ -116,9 +141,13 @@ const COMPARISONS = Dict(
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
+    "work-orders" => (; helper = "WorkOrderComparison", short = 8, night = 300, least = "built" => 1, compare = random -> compare_work_orders(random, 30)),
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
+    "orders" => (; helper = "OrderComparison", short = 8, night = 600, least = "ran" => 1, compare = random -> compare_orders(random, 4)),
+    "obstacles" => (; helper = "ObstacleComparison", short = 8, night = 600, least = "moved" => 1, compare = random -> compare_obstacles(random, 40)),
+    "own-errors" => (; helper = "ErrorComparison", short = 16, night = 1500, least = "blocked" => 50, compare = random -> compare_errors(random, 12, 40)),
     "reached" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_parts(random, 4)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
@@ -178,12 +207,14 @@ count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault 
 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
-and for each other one the file with what it printed. With `has_all_output`, all that these rounds printed comes at the end. Return whether there is
-none, and whether at least `least_round_count` rounds ended, with at least the mean count that `least` names.
+and for each other one the file with what it printed. With `has_all_output`, all that these rounds printed comes at the end. A round whose causes are all in
+`known-differences.tsv` is no such round, and it has a line with the causes. Return whether there is none, and whether at least `least_round_count` rounds
+ended, with at least the mean count that `least` names. `server` is the path of the server that all processes use, or `nothing` when a process builds it.
 """
-function run_comparison(kind, seeds; least_round_count, least, process_count, has_all_output, limits...)
-    counts, different_seeds, outputs, ended_count = Dict{String,Int}(), String[], String[], 0
-    make_command(some_seeds) = `$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`
+function run_comparison(kind, seeds; least_round_count, least, process_count, has_all_output, server, limits...)
+    counts, different_seeds, outputs, ended_count, known_count = Dict{String,Int}(), String[], String[], 0, 0
+    known_differences = read_known_differences()
+    make_command(some_seeds) = addenv(`$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`, "GIULIA_TEST_SERVER" => server)
     piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
     least_free_memory = Sys.free_memory()
     timer = Timer(_ -> least_free_memory = min(least_free_memory, Sys.free_memory()), 0; interval = 0.1)
@@ -191,7 +222,14 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         ended_count += 1
         round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
         mergewith!(+, counts, round_counts)
-        isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
+        difference_count = get(round_counts, "different", 0) + get(round_counts, "faults", 0)
+        isempty(fault) && difference_count == 0 && return
+        causes = isempty(fault) ? find_known_causes(known_differences, kind, output, difference_count) : String[]
+        if !isempty(causes)
+            known_count += 1
+            show_known_causes(kind, name, causes)
+            return
+        end
         println("seed $name: ", !isempty(fault) ? fault : get(round_counts, "different", 0) > 0 ? "a difference" : "a fault", isempty(places) ? "" : ", at: " * join(places, ", "))
         if isempty(different_seeds)
             show_output(output)
@@ -204,7 +242,8 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         push!(outputs, output)
     end
     close(timer)
-    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference or a fault", ", ",
+    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference or a fault",
+            known_count == 0 ? "" : ", $known_count with only known causes", ", ",
             round(time; digits = 1), " s")
     ended_count < length(seeds) && println("  the time ended before the other ", length(seeds) - ended_count, " of the ", length(seeds), " rounds")
     has_enough = ended_count >= least_round_count
@@ -245,9 +284,12 @@ else
         exit(2)
     end
     seeds = select_part(range(options.seed; length = round_count), options.part)
+    end_time = time() + options.time
     build_package()
+    # The processes use one build of the server, because each build checks the whole compiler and needs almost 4 GB, also when no function changed.
+    server = loads_helper(joinpath(@__DIR__, "$(comparison.helper).jl"), "NewServerUse") ? build_test_server() : nothing
     has_passed = run_comparison(arguments[1], seeds; least_round_count = min(length(seeds), comparison.short),
-                                least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full,
-                                time_limit = options.limit, memory_limit = options.memory * 2^20, end_time = time() + options.time)
+                                least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full, server,
+                                time_limit = options.limit, memory_limit = options.memory * 2^20, end_time)
     exit(has_passed ? 0 : 1)
 end

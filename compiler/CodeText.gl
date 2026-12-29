@@ -9,6 +9,9 @@
 # does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
+# The nodes of the test for the place of a buffer in the `write` of a text or of a byte. They do not count, so a program copies these writes.
+const PLACE_TEST_SIZE = 10
+
 # The attributes of the code of a function and of a copy of it. The word `expressions` says that each call in the code belongs to an expression of the function,
 # which `ASK_CALL_NODES` gives. The other functions of a module have calls without an expression: a caller, a helper and the code of a made slot.
 const FUNCTION_ATTRIBUTES = " #0 \"expressions\" "
@@ -17,11 +20,12 @@ const COPY_ATTRIBUTES = " alwaysinline #0 \"expressions\" "
 # The attributes of the traced code of a function. The word `traced` says that the code needs no table of its calls, because only a normal run makes a list.
 const TRACED_ATTRIBUTES = " #0 \"traced\" "
 
-# The answer about a small function, or "". A method of default values, the first value of a scoped value, a slot with keywords and the definition
-# of a method with keywords are never copied, so that a new default value, a new first value or a new keyword reaches no caller. A method with
-# `@noinline` is never copied either.
+# The answer about a small function, or "". A method of default values, the first value of a scoped value, the value of a computed constant, a slot with
+# keywords and the definition of a method with keywords are never copied, so that a new default value, a new first value or a new keyword reaches no
+# caller. A method with `@noinline` is never copied either.
 function compute_copy(program::Program, slot::Int)
-    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_slot_start(program.names, slot, FIRST_SLOT_START) || has_keyword_part(program.names, slot)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_slot_start(program.names, slot, FIRST_SLOT_START) ||
+       has_slot_start(program.names, slot, CONSTANT_SLOT_START) || has_keyword_part(program.names, slot) && !is_closure_slot(program.names, slot)
         return ""
     end
     tree = ask_tree(program, slot)
@@ -34,7 +38,19 @@ function compute_copy(program::Program, slot::Int)
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
-    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
+    if has_slot_start(program.names, slot, "language write(IOBuffer, ")
+        limit = limit + PLACE_TEST_SIZE
+    end
+    if tree.kind != NODE_FUNCTION
+        return ""
+    elseif find_slot_name(program.names, slot) != 0 && count_nodes(tree) > limit
+        # The check cuts the code for other names out of the tree, as that behind `name === :selection`.
+        check_function(program, slot, tree)
+        if program.worker.needed != 0
+            return ""
+        end
+    end
+    if number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
         return ""
     end
     # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
@@ -42,7 +58,7 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer = read_function_answer(program, text)
@@ -125,7 +141,7 @@ function compute_code(program::Program, slot::Int)
         return compute_selection_code(program, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
@@ -138,11 +154,11 @@ function compute_code(program::Program, slot::Int)
     return write_code(program, writer.slots, finish_module!(writer))
 end
 
-# Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. Return the text for LLVM,
-# or "" when an answer is not known yet. The callers come after the copies, because a copy can call a slot that the first function only names.
+# Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. The copy of an own `getproperty` for one
+# name gets copies of the small functions that it calls too: the caller writes only `object.name`. Return the text for LLVM, or "" when an answer is not known yet. The callers come after the copies, because a copy can call a slot that the first function only names.
 function finish_module!(writer::ModuleWriter)
     requires(length(writer.callers) == length(writer.slots))
-    provides(result -> result != "" || writer.program.needed != 0)
+    provides(result -> result != "" || writer.program.worker.needed != 0)
     program = writer.program
     called = Int[]                           # the places of the slots that the first function calls
     for place in 2:length(writer.slots)
@@ -150,15 +166,24 @@ function finish_module!(writer::ModuleWriter)
             push!(called, place)
         end
     end
+    direct_count = length(called)
     copied = Int[]
-    for place in called
-        copy_text = ask(program, ASK_COPY, writer.slots[place])
-        if program.needed != 0
+    index = 1
+    while index <= length(called)
+        place = called[index]
+        slot = writer.slots[place]
+        copy_text = ask(program, ASK_COPY, slot)
+        if program.worker.needed != 0
             return ""
         elseif copy_text != ""
-            add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", COPY_ATTRIBUTES)
+            answer = read_function_answer(program, copy_text)
+            add_function!(writer, answer, place, "define internal ", COPY_ATTRIBUTES)
             push!(copied, place)
+            if index <= direct_count && find_slot_name(program.names, slot) != 0
+                add_called_places!(called, writer, answer)
+            end
         end
+        index = index + 1
     end
     for place in 2:length(writer.slots)
         if !has_number(copied, place)
@@ -167,6 +192,16 @@ function finish_module!(writer::ModuleWriter)
     end
     add_helpers!(writer)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
+end
+
+# Add the places of the functions that a copy calls to a list without them.
+function add_called_places!(places::Vector{Int}, writer::ModuleWriter, answer::FunctionAnswer)
+    for index in 1:length(answer.called_slots)
+        place = find_number_place(writer.slots, answer.called_slots[index])
+        if place > 1 && answer.code.callers[index] != "" && !has_number(places, place)
+            push!(places, place)
+        end
+    end
 end
 
 # The code of a function for a traced run. It calls each function through the table.
@@ -179,7 +214,7 @@ function compute_traced_code(program::Program, slot::Int)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0 || text == ""
+    if program.worker.needed != 0 || text == ""
         return ""
     end
     answer = read_function_answer(program, text)
@@ -191,7 +226,7 @@ function compute_traced_code(program::Program, slot::Int)
         return ""
     end
     checker = check_function(program, slot, tree)
-    if program.needed != 0
+    if program.worker.needed != 0
         return ""
     end
     answer.code = write_function_code(checker, true)
@@ -213,7 +248,7 @@ function compute_call_nodes(program::Program, slot::Int)
         return ""
     end
     checker = check_function(program, slot, tree)
-    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
         return ""
     end
     bytes = UInt8[]
@@ -309,7 +344,6 @@ function add_helpers!(writer::ModuleWriter)
             append_text!(writer.bytes, write_helper(helper))
         end
     end
-    append_text!(writer.bytes, LLVM_ATTRIBUTES)
 end
 
 function write_code(program::Program, slots::Vector{Int}, text::String)

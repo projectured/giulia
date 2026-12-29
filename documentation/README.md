@@ -10,9 +10,12 @@ the question that it answers.
 | You want to | Read |
 | --- | --- |
 | know what Giulia is, in ten minutes | [concepts.md](design/concepts.md) |
+| look up a word | [the glossary](design/concepts.md#the-words) |
 | write a program with Giulia | [setup-guide.md](guide/setup-guide.md), then [command-reference.md](guide/command-reference.md) and [language.md](package/compiler/language.md) |
+| keep a store running: service, backup, disk space, memory | [operation-guide.md](guide/operation-guide.md) |
 | let an agent write a program with Giulia | [the front page](../README.md#set-up-your-agents), which gives your agent the [agent-guide.md](guide/agent-guide.md) |
 | change Giulia | [orientation.md](guide/orientation.md) |
+| start the agent of an area of Giulia, such as the memory or the tests | [work-areas.md](guide/work-areas.md) |
 | know what is built and what comes next | [delivery-roadmap.md](requirement/delivery-roadmap.md), and [plan-map.md](requirement/plan-map.md) for the pictures |
 
 ## The folders
@@ -42,17 +45,19 @@ The structure is that of the documentation of
 | [accepted-requirements.md](requirement/accepted-requirements.md) | what | What must the system do, who asked for it, and what is true today? |
 | [delivery-roadmap.md](requirement/delivery-roadmap.md) | what | What is built, what is in work, and what comes next? |
 | [plan-map.md](requirement/plan-map.md) | what | Which step of a plan needs which other step, and what can start now? |
+| [work-state.md](requirement/work-state.md) | what | Which branch lands next, which branches are in work or at rest, which faults are open, and which numbers are free? |
 
 ### design/
 
 | Document | Kind | What it answers |
 | --- | --- | --- |
-| [concepts.md](design/concepts.md) | design | What are a program, an edit, a check, a test and a run, and what do the words mean? |
+| [concepts.md](design/concepts.md) | design | What are a program, an edit, a check, a test and a run? Its last section is the glossary. |
 | [system-anatomy.md](design/system-anatomy.md) | design | What is the system made of today, and how does an edit go through it? |
 | [communication-anatomy.md](design/communication-anatomy.md) | design | Which processes are there, how do they talk, and which files do they share? |
 | [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, and why do the tools have their form? |
 | [memory-without-a-search.md](design/memory-without-a-search.md) | design | How could a program get memory back before a search, and how could a part of it run without one? Not built. |
+| [memory-with-threads.md](design/memory-with-threads.md) | design | Which memory do the tasks of a program share, which one belongs to one task, and how does a value go from one to the other? Nothing of it is built. |
 
 The folder [design/diagrams/](design/diagrams/) holds the pictures of these documents, as files of Graphviz with their SVG files.
 
@@ -67,6 +72,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [compiler/program.md](package/compiler/program.md) | design | What are things, names and places, and how do an edit and a merge change a program? |
 | [compiler/questions.md](package/compiler/questions.md) | design | How does the compiler keep an answer, and what does it compute again after an edit? |
 | [compiler/machine-code.md](package/compiler/machine-code.md) | design | What does the code of a function look like, and what does it need from its process? |
+| [parser/parser.md](package/parser/parser.md) | design | How does a program read code of Giulia when it runs, and what does it get? |
 | [runtime/runtime.md](package/runtime/runtime.md) | design | What are the forms of the program `giulia`, and how do a test and a program run? |
 | [runtime/memory.md](package/runtime/memory.md) | design | Where do the values of a run lie, and how does the run get memory back? |
 | [runtime/tasks.md](package/runtime/tasks.md) | design | How do many tasks share the thread of a run, and what keeps a task alive? |
@@ -96,7 +102,9 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | Document | Kind | What it answers |
 | --- | --- | --- |
 | [orientation.md](guide/orientation.md) | procedure | I am new and want to change Giulia. What do I read, and in which order do I work? |
+| [work-areas.md](guide/work-areas.md) | procedure | Which areas of Giulia need care all the time, what does the agent of each one do, and how does it start again? |
 | [setup-guide.md](guide/setup-guide.md) | procedure | What does a machine need, and how do I start a server and give the first commands? |
+| [operation-guide.md](guide/operation-guide.md) | procedure | How do I run a server for a long time, back up and restore its store, and limit its disk space and memory? |
 | [agent-guide.md](guide/agent-guide.md) | procedure | I am an agent. How do I read, change, test and merge a program of Giulia, and what does the language not have? |
 | [command-reference.md](guide/command-reference.md) | reference | Which commands are there, and what is the form of each answer? |
 | [testing-guide.md](guide/testing-guide.md) | procedure | Which test do I run after a change, and what does each kind of test prove? |

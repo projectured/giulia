@@ -363,12 +363,12 @@ function declare_made_bytes(program, text; change = identity)
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
-const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|collect_tuple|take_part|take_named_part|list_field_names|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|collect_values|make_text|join_parts|make_tuple|collect_tuple|collect_list|collect_names|take_part|take_named_part|list_field_names|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
 # The constant of a box, such as that of a number of the text, in a place of an open type.
 has_constant_box(text) = contains(text, r"^@b\$0_"m)
 # These take memory only for a value that needs a box, for a number that changes, or for the last index of a value of an open type, which the code does not say.
 # The run at level 2 checks a method that has one and makes nothing.
-const FIELD_CALL = r"call [^\n]*@(read_field|write_field|take_called_field|write_called_field|convert_value|compute_operation)\("
+const FIELD_CALL = r"call [^\n]*@(read_field|write_field|take_called_field|take_field_at|write_called_field|convert_value|compute_operation)\("
 
 "The bytes and the alignment of a value of a type of LLVM, as `{ i64, [2 x i32], ptr }`, from the place in the text on, and the next place."
 function read_type_size(text, place = 1)
@@ -470,7 +470,9 @@ as `UInt64(127)`. It is also wrong when the code of a method makes more bytes th
 one does not count here.
 """
 function find_memory_differences(program)
-    return filter(filter(endswith(')'), get_slots(program))) do slot
+    # The name of a line `precompile` ends with a `)` too, but the line has no code.
+    methods = filter(slot -> endswith(slot, ')') && !startswith(slot, "precompile("), get_slots(program))
+    return filter(methods) do slot
         summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
         value, step = summary.values[Compiler.FACT_MAKES_NOTHING], summary.causes[Compiler.FACT_MAKES_NOTHING]
         value in (Compiler.FACT_YES, Compiler.FACT_NO) || return false

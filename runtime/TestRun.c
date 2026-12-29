@@ -3,15 +3,15 @@
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
 //   size and the bytes of each name), then for each test its slot, and 1 when it declares an effect outside of the program, or 0
-//   answer, one for each test when it ends: slot, outcome, signal, 1 when the test depends on the memory that its code uses, the kind of the
+//   answer, one for each test when it ends: slot, outcome, signal, how long the outcome holds (`RESULT_STAYS` and the others), the kind of the
 //   fault and its two numbers, size of the text of the fault, number of marks, number of the numbers of the selections, size of the inputs, marked
 //   slots, the selections, the inputs, the calls that waited (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and
 //   then the text of the fault. The inputs and this text are bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault
-//   either, but it has the calls. A test depends on the memory when its stack was full, also when a `catch` took the exception, and when a search
-//   made a weak reference empty. The outcome of a test that made a type counts as one of them, because no table of the server has the number of this type.
+//   either, but it has the calls. The outcome of a test whose stack was full, also when a `catch` took the exception, holds only for this run, because it depends on the
+//   size of the frames in the code.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
-// places of the call, and the type at each place. An input is a question of the test about a file of the machine (`Input.c`).
+// places of the call, and the type at each place. A row with the slot 0 says what a type that the test made is (`record_made_types`). An input is a question of the test about a file of the machine (`Input.c`).
 
 #include "Runtime.h"
 #include <errno.h>
@@ -36,14 +36,20 @@ enum { INPUT_SIZE = 1 << 24 };          // the bytes of the inputs of one test; 
 
 // A copy of this process that runs one test. `process` is 0 when no test runs in this place. The copy and this process share the
 // memory of the marks, of the selections, of the inputs and of the fault. The first number of `selections` is the number of the numbers after it, and that of
-// `inputs` the number of the bytes after it.
+// `inputs` the number of the bytes after it. The selections can name types that the test made, and the rows that say what these are come only at the end of the run. So a
+// copy without `has_record` gives no selections, and its outcome holds only for this run: one that crashed, one that a C function ended, or one whose record can not name
+// something or has no room.
 typedef struct {
     pid_t process;
     int64_t slot;
     char *marks;
     int64_t *selections, *inputs;
-    struct { int64_t depends_on_memory, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { bool has_record; int64_t validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
+
+// How long the outcome of a test holds: until a name of its record changes, the same for a run that used something outside of the program or whose search for free
+// memory made a `WeakRef` empty, or only for this run.
+enum { RESULT_STAYS, RESULT_CAN_BE_OLD, RESULT_FOR_ONE_RUN };
 
 static RequestHeader header;
 // A test of the request. One that declares an effect outside of the program has the clocks of the system.
@@ -56,6 +62,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     close(answer_file);
+    if (has_outside_effect) end_programs_with_process();
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
         fail("cannot move the marks");
     record_selections(copy->selections, SELECTION_LIMIT);
@@ -63,7 +70,6 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types();
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
@@ -74,6 +80,12 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
         copy->fault->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
+    // They are a part of the test, but only its function says whether it passed.
+    call_end_functions(true);
+    record_made_types();
+    if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
+    else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
+    copy->fault->has_record = !has_unnamed_need();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 
@@ -90,8 +102,7 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
     memset(copy->fault, 0, sizeof *copy->fault);
     copy->selections[0] = copy->inputs[0] = 0;
     copy->slot = slot;
-    copy->process = fork();
-    if (copy->process < 0) fail("cannot make a copy of the process");
+    copy->process = make_copy();
     if (copy->process == 0) run_copy(copy, test->has_outside_effect);
 }
 
@@ -101,7 +112,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->depends_on_memory;
+    answer[3] = copy->fault->has_record ? copy->fault->validity : RESULT_FOR_ONE_RUN;
     answer[4] = copy->fault->kind;
     answer[5] = copy->fault->first;
     answer[6] = copy->fault->second;
@@ -110,7 +121,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
         if (copy->marks[program.marks_size - slot]) answer[ANSWER_HEADER_COUNT + mark_count++] = slot;
     answer[8] = mark_count;
-    answer[9] = copy->selections[0];
+    answer[9] = copy->fault->has_record ? copy->selections[0] : 0;
     answer[10] = copy->inputs[0];
     write_bytes(answer_file, answer, (ANSWER_HEADER_COUNT + mark_count) * sizeof *answer);
     write_bytes(answer_file, copy->selections + 1, answer[9] * sizeof *answer);

@@ -1,5 +1,5 @@
-# Checks the documents: the header of each one, each link to a file or a heading of the project, and
-# the map. It runs alone too: julia test/DocumentationTest.jl
+# Checks the documents: the header of each one, each link to a file or a heading of the project, the map, and
+# the help of the command line. It runs alone too: julia test/DocumentationTest.jl
 
 using Test
 
@@ -42,4 +42,17 @@ end
     @testset "links of $(relpath(path, PROJECT_FOLDER))" for path in [documents; others]
         @test find_broken_links(path) == []
     end
+end
+
+@testset "the help of the command line" begin
+    pages = Dict(Pair(split(page, '\n'; limit = 2)...) for page in split(chopprefix(read(joinpath(PROJECT_FOLDER, "runtime", "Help.txt"), String), "== "), "\n== "))
+    commands = setdiff(keys(pages), ["giulia"])
+    @testset "$name" for (name, page) in pages
+        @test startswith(page, name == "giulia" ? "usage: giulia start <store>\n" : "usage: giulia $name")
+        @test all(line -> length(line) <= 80 && line == rstrip(line), split(page, '\n'))
+    end
+    # The page of `giulia` and the command reference have each command.
+    @test Set(found[1] for found in eachmatch(r"^  ([a-z-]+)  "m, pages["giulia"])) == commands
+    reference = read(joinpath(DOCUMENT_FOLDER, "guide", "command-reference.md"), String)
+    @test Set(found[1] for found in eachmatch(r"^\| `giulia ([a-z-]+)"m, reference)) == commands
 end

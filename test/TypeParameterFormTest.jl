@@ -335,13 +335,13 @@ const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y
                      "call((a = 1,))", "call(Box{Int}(2))", "call_with(1, (value::Int) -> measure(value))", "call_with([1], (value::Vector{Int}) -> measure(value))",
                      "call_with([1], measure)", "call_with(\"a\", measure_single)", "call_with(\"a\", measure)", "call_known(1, (value::Int) -> measure(value))",
                      "call_open(measure_plain)", "call_open(value -> \"closure\")", "call_open(value -> measure(1))", "call_open(Label(1))", "read_field(Box{Int}(1))", "read_field(3)",
-                     "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((other = 3,))",
+                     "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((1, 2))", "read_field((other = 3,))",
                      "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "get_at([1], 1)", "copy_box(1)", "copy_box(\"x\")",
                      "call_open(measure)", "call_open(measure_single)", "call_open(Shape{Int}(2))", "run_job(1)", "run_job(\"x\")"]
 
 # What Julia does and the language does not have yet.
 const STOPPED_CALLS = ["call_open(copy)" => "Giulia has no `copy` of `Int64` yet, and Julia has one",
-                       "read_field((1, 2))" => "a value of Tuple{Int64, Int64} has no field other", "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
+                       "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
                        "count_array(Tuple{Any,Int}[(1, 2)], Tuple{Any,Int}[(3, 4)])" =>
                            "a part with the type Tuple{Any,Int} in the type of a tuple with names is not in the language yet; write `Any`"]
 
@@ -568,6 +568,46 @@ const CLOSURE_CALLS = ["describe(Held(value::Int -> value < 3)(2))", "describe(H
                        "string(count_calls(Counter(value::Int -> value < 3, 4), 2).count)", "string(count_calls(count_calls(Counter(value::Int -> value < 3, 4), 2), 1).count)",
                        "read_pair(3, text)", "read_array(3, text)"]
 
+# A type parameter can be the type of a function, and then `T` is a value and stands in the braces as for each other type.
+const FUNCTION_TYPE_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function make_adder(limit::Int)
+        return value -> value::Int + limit
+    end
+    function make_counter()
+        count = 0
+        return () -> (count = count + 1)
+    end
+    @noinline function open_value(value)::Any
+        return value
+    end
+    @noinline function is_data_type(type)::Bool
+        return type isa DataType
+    end
+    function name_type(value::T)::String where {T}
+        return string(T, " ", supertype(T))
+    end
+    function ask_type(value::T)::String where {T}
+        return string(isconcretetype(T), isstructtype(T), ismutabletype(T), isabstracttype(T), isbitstype(T), T <: Function, T <: Int)
+    end
+    function compare_type(value::T)::String where {T}
+        type = T
+        return string(T === typeof(value), T == Int, value isa T, typeof(T) === DataType, is_data_type(T), hash(T) == hash(typeof(value)), (T, 1)[1] === type, Any[T][1] === T, (() -> T)() === T)
+    end
+    function use_type(value::T)::String where {T}
+        return string(length(T[value, value]), typeof(T[]) === Vector{T}, Kept{T}(value).value === value, typeof(Kept(value)) === Kept{T})
+    end
+    """
+const FUNCTION_TYPE_VALUES = ["double", "length", "+", "value::Int -> value", "value::Int -> ncodeunits(text) + value", "make_adder(2)", "make_counter()", "Kept(double)", "(1, double)", "[double]", "2"]
+const FUNCTION_TYPE_CALLS = [["$name($value)" for name in ("ask_type", "compare_type", "use_type") for value in FUNCTION_TYPE_VALUES];
+                             ["$name(open_value($value))" for name in ("ask_type", "use_type") for value in ("double", "make_adder(2)")];
+                             ["name_type($value)" for value in ("double", "length", "+", "Kept(double)")]]
+
 "The program with one function for each call, and the name and the argument of each function."
 function make_form_program(definitions, calls)
     text, runs = FORM_PROGRAM * definitions, Pair{String,String}[]
@@ -698,6 +738,7 @@ const LIMIT_CALLS = [["test_value($number)" for number in 1:8]; ["select_value(m
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
                                                     ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
+                                                    ("the type of a function as a value", FUNCTION_TYPE_FORMS, FUNCTION_TYPE_CALLS),
                                                     ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS),
                                                     ("values of open types and a type with a limit in its braces", LIMIT_FORMS, LIMIT_CALLS))
     text, runs = make_form_program(definitions, calls)
@@ -965,22 +1006,20 @@ const OPEN_TUPLE_FORMS = """
         return length(make_items(value))
     end
     """
-const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))"]
+const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))",
+                          "string(typeof(make_items((hide(1), 2))))", "string(typeof(make_items((a = hide(1),))))", "string(get_whole((hide(1), 2)))", "string(typeof(Box((hide(1), 2))))", "make_number_text(make_inside((hide(1), 2)))",
+                          "string(is_pair((hide(1), 2), hide(3)))"]
 
 @testset "a tuple with a part whose type only the run knows gives a type parameter no wrong type" begin
     text, runs = make_form_program(OPEN_TUPLE_FORMS, OPEN_TUPLE_CALLS)
     @test find_differences(text, runs) == []
     wait_for(method, type) = "the selection of $method for a value of the type $type$NOT_IN_RUN"
-    for (call, message) in ("make_items((hide(1), 2))" => wait_for("make_items(Any)", "Tuple{Any,Int}"), "is_pair((hide(1), 2), (1, 2))" => wait_for("is_pair(#1, #1)", "Tuple{Any,Int}"),
-                            "get_whole((hide(1), 2))" => wait_for("get_whole(Any)", "Tuple{Any,Int}"), "get_part((hide(1), 2))" => wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}"),
-                            "Box((hide(1), 2))" => wait_for("Box(Any)", "Tuple{Any,Int}"), "make_items((a = hide(1),))" => wait_for("make_items(Any)", "NamedTuple{:a,<:Tuple{Any}}"))
-        errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return $call\nend"))
-        @test [message for (_, _, message) in errors] == [message]
-    end
-    # An exact code stops at such a call.
-    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["make_number_text(make_inside((hide(1), 2)))"])
+    errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return get_part((hide(1), 2))\nend"))
+    @test [message for (_, _, message) in errors] == [wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}")]
+    # A type parameter with two places needs a selection by the types in both tuples.
+    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["string(is_pair((hide(1), 2), (1, 2)))"])
     result = only(run_calls(compile_program(text), runs))
-    @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
+    @test (result.outcome, result.text) == (Giulia.stopped, "a call that selects a method with type parameters by the types in a tuple is not in the language yet")
 end
 
 # A value that has no method for `String`, and a call that counts how often the code comes to it.
@@ -1006,15 +1045,19 @@ const STOP_BODIES = [
     "item = values[1].missing[N]", "item = values[1].missing[end]", "values[1][N] = N", "values[1][end] = N", "values[1][V] = N", "[N, 2][V] = N",
     "numbers[end] = values[N]", "[N, 2][end] = values[1]", "[N, 2][end - [N, 1][end]] = values[1]", "[[N, 2]][end][end] = values[1]",
     "[V][end] = N", "[N, 2][end] = V", "[N, 2][end - V] = N", "[[N, 2][end], 2][end - V] = N", "[values[1], values[1]][end][end - N] = N",
+    # The values and the lists of a call, of an array and of a tuple with names come from left to right.
+    "items = [V, (N, 2)...]", "items = [N, (V, 2)...]", "items = Any[(N, 2)..., V]", "items = Int[N, [V]...]", "size = (; a = N, (b = V,)...)", "size = (; (a = V,)..., b = N)", "count = helper((V,)...)",
+    "count = helper([V]...)", "count = Slot(N, (V,)...).items", "count = helper((N,)...; size = V)", "count = helper(V; (size = N,)...)", "count = helper(N; (size = V,)...)", "count = (item -> item)((V,)...)",
     # The values of a `with` stand in pairs, and its function runs after them.
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
     "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
     # The name of a field in the text is no value.
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
+    "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
-    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
-    "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "types = subtypes([Exception][V])",
+    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
+    "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
     "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
@@ -1028,16 +1071,25 @@ const STOP_BODIES = [
     "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
     "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
-    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end"]
+    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
+    "items = [x + V for x in [N, 2]]", "items = [x for x in [N, V]]", "items = [x for x in [N, 2] if x == V]", "items = [x + y for x in [N, 2] for y in [N, V]]", "items = Int[V for x in [N, 2]]",
+    "items = Any[N, [x for x in [V]], N]", "count = length([x for x in N:V])",
+    "for (place, item) in enumerate([N, V])\n  count = item\n end", "for (place, item) in enumerate([N, 2])\n  count = place + V\n end", "for (one, two) in zip([N, 2], [V])\n  count = two\n end",
+    "for (one, two) in zip([V], [N, 2])\n  count = two\n end", "count = lastindex(Walk(V))",
+    "count = convert(Int, V)", "count = convert(Int, N) + V", "part = convert(Float64, N) + V",
+    # A value that a short form uses two times runs one time.
+    "test = 0 < N < V", "test = 0 < V < N", "test = N < N + 1 < V < N", "test = 0 < N < 1 < V", "numbers[N] += V", "numbers[V] += N", "numbers[N + V] -= 1", "[numbers, numbers][N][V] *= 2",
+    # A command computes the values of all its words before its call.
+    "command = `echo \$(N) \$(V) \$(N)`", "command = `echo \$(N)/\$(V) \$(N)`", "command = `\$([N, V]) \$(N)`"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
-# that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS,
-                            :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+# that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
+                            :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
-const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,
-                            :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEW, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_RETHROW, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHOWN,
-                            :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
+const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS,
+                            :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_SCOPED_VALUE,
+                            :NAME_SETINDEX, :NAME_SHOWN, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
 
 fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
 
@@ -1059,6 +1111,9 @@ end
         end
         struct Walk
             first::Int
+        end
+        function Base.lastindex(items::Walk)::Int
+            return 3
         end
         function Base.iterate(items::Walk, state::Int = items.first)
             if state == 4
@@ -1103,8 +1158,11 @@ end
             end
             """
     end
-    @test find_errors(ask_about(text)) == []
-    @test [(STOP_BODIES[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(STOP_BODIES)])] == []
+    # The library has the method for a command, and Julia has its own.
+    program = text * "function Base.cmd_gen(words::Tuple)\n return length(words)\nend\n"
+    @test find_errors(ask_about(program)) == []
+    differences = find_differences(compile_program(program), text, ["run_$index" => "" for index in eachindex(STOP_BODIES)])
+    @test [(STOP_BODIES[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in differences] == []
 
     kinds, called = Set{Int}(), Set{Int}()
     foreach(definition -> collect_forms!(kinds, called, definition.tree), CompilerInJulia.read_definitions(uses, CompilerInJulia.make_names()).definitions)
@@ -1215,6 +1273,31 @@ end
             "function use(shape::Shape{T}) where {T}\n return shape(shape.size, 1, 2)\nend" =>
                 "there is no ::(Shape{T}, T, Int, Int); the methods for this value are ::(Shape, Any, Any), ::(Shape, Int), ::(Shape{#1}, #1, #1), ::(Shape{Int}, String)")
         @test find_messages(definitions) == [message]
+    end
+end
+
+# A method that takes a closure of its caller waits for the variables of the closure, which come from the check of the whole caller. So only a written result type of this method
+# ends the circle, and the caller needs none. A circle that comes from calls alone keeps its own message, also beside a closure.
+@testset "a circle through a closure names the method that needs a written result type" begin
+    find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
+    gives(taker) = ["use() gives a closure of its own to $taker, which needs a written result type"]
+    waits(name, other) = "$name calls itself through $other, and none of them has a written result type"
+    apply = "function apply(action::T) where {T}\n return action()\nend\n"
+    pass = "function pass(action::T) where {T}\n return apply(action)\nend\n"
+    keep = "function keep(box::Box{T}) where {T}\n return 1\nend\n"
+    use(body) = "function use()\n $body\nend\n"
+    for (definitions, messages) in (
+            apply * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "1") * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "action") * use("action = () -> 1\n return apply(action) === action") => gives("apply(Any)"),
+            keep * use("return keep(Box(() -> 1))") => gives("keep(Box)"),
+            keep * use("return keep(Box(Box(() -> 1)))") => gives("keep(Box)"),
+            apply * pass * use("return pass(() -> 1)") => gives("pass(Any)"),
+            apply * replace(pass, " where" => "::Int where") * use("return pass(() -> 1)") => [],
+            replace(apply, " where" => "::Int where") * use("return apply(() -> 1)") => [],
+            "function f(count::Int)\n action = () -> count\n return g(action())\nend\nfunction g(count::Int)\n return f(count)\nend" =>
+                [waits("f(Int)", "g(Int)"), waits("g(Int)", "f(Int)")])
+        @test (definitions, find_messages(definitions)) == (definitions, messages)
     end
 end
 

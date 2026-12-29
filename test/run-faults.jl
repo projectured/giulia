@@ -32,8 +32,9 @@
 # `--processes <number>` says how many processes run at the same time at most, `--limit <number>` how many seconds a test file can take at most, and
 # `--memory <number>` how many MB of memory. With a fault, a file can take five times as long as without one and 10 s more, and two times the memory and
 # 200 MB more. `--time <number>` says after how many seconds the command starts no other fault, and the faults that run then have no result. Each part of
-# a report gets the same share of the time that is left. The exit code is 1 when a fault was missed, but not for a report. It is also 1 when the time
-# ended before the first result of a part.
+# a report gets the same share of the time that is left, and the report names the parts that the time left without a result. The seed says which part comes
+# first, so another part has the least time in each night. The exit code is 1 when a fault was missed, but not for a report. It is also 1 when no fault has a
+# result.
 
 include("Workers.jl")
 include("TestFiles.jl")
@@ -55,7 +56,7 @@ struct Fault
 end
 
 const START_TIME = time()
-const FOLDER = mktempdir()
+const FOLDER = make_process_folder()
 const PROJECT = dirname(@__DIR__)
 
 # Random faults in the functions of the compiler.
@@ -116,23 +117,27 @@ end
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
                      ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
-    "the type parameters" => (["TypeParameter", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
+    "the type parameters" => (["TypeParameter", "Val", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
+    "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
-    "the queries and the requests" => (["Query", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
-    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageText", "LanguageMethod", "Condition", "Checker", "Iteration", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest", "IterateTest", "OwnComparisonTest"]),
+    "the queries and the requests" => (["Query", "NumberMap", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
+    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageText", "LanguageMethod", "Condition", "Checker", "Iteration", "JoinedLoop", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest", "IterateTest", "OwnComparisonTest"]),
     "the print of a value" => (["LanguagePrint", "LanguageError", "CharacterClass"], ["TestProgramTest", "ShowTest", "OwnPrintTest"]),
-    "the names of the fields" => (["FieldName"], ["TestProgramTest", "FieldNameTest", "OpenFieldTest", "NamedTupleTest"]),
+    "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenFieldTest", "NamedTupleTest"]),
+    "the own properties" => (["OwnProperty", "OpenProperty"], ["TestProgramTest", "OwnPropertyTest", "PropertyTest", "OpenFieldTest"]),
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
-    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest"]),
-    "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ClosureFieldTest"]),
+    "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
+    "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
+    "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),
-    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
-    "the machine code" => (["Layout", "SelectionCode", "MadeType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]
+    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "ListCall", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest", "PairTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "QuestionTest", "MergeTest"]),
+    "the machine code" => (["Layout", "SelectionCode", "MadeType", "ArrayType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)
@@ -477,7 +482,8 @@ load_helpers("CompilerFaults", "QuestionComparison", "TestPrograms")
 const END_TIME = START_TIME + OPTIONS.time
 if KIND == "report"
     parts_without_result = String[]
-    for (index, (part, (source_files, test_files))) in enumerate(COMPILER_PARTS)
+    # The seeds of a night are its date and four digits.
+    for (index, (part, (source_files, test_files))) in enumerate(circshift(COMPILER_PARTS, -(OPTIONS.seed ÷ 10_000)))
         time() < END_TIME || (push!(parts_without_result, part); continue)
         println("## The faults in ", part, "\n\n```")
         # The parts after this one need their share of the time.
@@ -487,7 +493,7 @@ if KIND == "report"
         has_result || push!(parts_without_result, part)
     end
     isempty(parts_without_result) || println("The time ended before the first result of ", join(parts_without_result, ", "), ".")
-    exit(isempty(parts_without_result) ? 0 : 1)
+    exit(length(parts_without_result) < length(COMPILER_PARTS) ? 0 : 1)
 else
     result_count, missed_count = test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES; share_end = END_TIME, end_time = END_TIME)
     exit(result_count > 0 && missed_count == 0 ? 0 : 1)

@@ -1234,6 +1234,7 @@ end
 const GOOD_BODIES = [
     "return (x, 1.5, \"a\")" => "Tuple{Int,Float64,String}",
     "return x, get_open(x)" => "Tuple{Int,Any}",
+    "return typeof((1, get_open(1)))" => "DataType",
     "return (x,)" => "Tuple{Int}",
     "return ()" => "Tuple{}",
     "return (1, 2, 3, 4)" => "Tuple{Int,Int,Int,Int}",
@@ -1265,18 +1266,16 @@ const WRONG_BODIES = [
     "return ()[x]" => ["`()` has no part"],
     "return (x, 1)[true]" => ["an index needs Int, the value gives Bool"],
     "a, b, c = get_pair()\nreturn a" => ["get_pair() gives Tuple{Int,String}, which has fewer than 3 parts"],
-    "a, b = 5\nreturn a" => ["only a tuple or an array gives its parts, the value gives Int"],
-    "a, b = \"xy\"\nreturn a" => ["only a tuple or an array gives its parts, the value gives String"],
-    "a, b = get_pair()\na, b = b, a\nreturn a" => ["a is Int, b gives String", "b is String, a gives Int"],
+    "a, b = 5\nreturn a" => ["only a tuple, a pair or an array gives its parts, the value gives Int"],
+    "a, b = \"xy\"\nreturn a" => ["only a tuple, a pair or an array gives its parts, the value gives String"],
+    "a, b = get_pair()\na, b = b, a\nreturn a" => ["a is Int, b gives String; write `a::Any = …` at its first value", "b is String, a gives Int; write `b::Any = …` at its first value"],
     "p = Point(1)\np.x, b = get_pair()\nreturn b" => ["Point is no `mutable struct`, so its fields can not change"],
     "c = Cell(1)\nb, c.value = get_pair()\nreturn b" => ["field value is Int, part 2 of get_pair() gives String"],
     "v = [1]\nv[1], v[2] = 1, \"a\"\nreturn v" => ["the element is Int, the value gives String"],
     "return (1, drop(x))" => ["drop(Int) gives no value"],
-    "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple or an array gives its parts, each pass of the loop gives Int"],
+    "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"],
     "for (a, b, c) in [(1, 2)]\nend\nreturn 1" => ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"],
-    "for a in ()\nend\nreturn 1" => ["`()` has no part, so this loop never runs"],
     "return (1, 2) < (1, 2)" => ["`<` needs two numbers, it gets Tuple{Int,Int} and Tuple{Int,Int}"],
-    "return (Odd(1), 1) === (Odd(1), 1)" => ["`===` compares no struct with a field of an open type, and Odd has one"],
     "return use((x, get_open(1)))" =>
         ["only the run knows whether use(Tuple{Int,Any}) fits use(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; " *
          "test value 1 with `isa Tuple{Int,Int}` first"],
@@ -1294,13 +1293,11 @@ const WRONG_BODIES = [
         ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
          "test value 1 with `isa Tuple{Any,Any}` first"],
     "pair = (1, get_open(1))\nreturn invoke(wide, Tuple{typeof(pair)}, pair)" =>
-        ["typeof needs a tuple whose parts have exact types, pair gives Tuple{Int,Any}; the type of such a tuple is not in the language yet"],
+        ["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, pair gives Tuple{Int,Any}; a call selects no method by the types in a tuple yet"],
     "return invoke(use, Tuple{Tuple{Int,Int}}, (1, \"a\"))" => ["the `invoke` needs Tuple{Int,Int} here, the value gives Tuple{Int,String}"],
     "g = use\nreturn g((1, 2))" =>
         ["use has methods that differ only in the types of tuples, so the call of it as a value is not in the language yet; write a closure that " *
          "calls it, such as `value::Type -> use(value)`"],
-    "return typeof((1, get_open(1)))" =>
-        ["typeof needs a tuple whose parts have exact types, the value gives Tuple{Int,Any}; the type of such a tuple is not in the language yet"],
     "f = ((a, b, c)::Tuple{Int,Int}, d::Int) -> a\nreturn 1" => ["argument 1 gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2).x" => ["Tuple{Int,Int} has no field x"],
     "t = (1, 2)\nt[1] = 5\nreturn t" => ["the parts of a tuple can not change; make a new tuple"],

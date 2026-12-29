@@ -364,6 +364,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test (answer["code"], answer["outcome"], answer["value"], answer["type"], answer["changed"]) ==
                   (0, "passed", "Table([1, 2, 3])", "Table", ["table"])
             @test ask_json(send, "evaluate", "a", "push!(table.rows, 4)\nlength(table.rows)")["value"] == "4"
+            @test ask_json(send, "evaluate", "a", "length((table::Table).rows)")["value"] == "4"
             answer = ask_json(send, "evaluate", "a", "push!(table.rows, 5)\nx = 1\nerror(\"no\")")
             @test (answer["code"], answer["outcome"], answer["exception"], answer["reason"], answer["changed"]) == (1, "stopped", "ErrorException", "no", [])
             answer = ask_json(send, "evaluate", "a", "x + 1")
@@ -556,6 +557,25 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             newest = ask_json(send, "show", "main", "take_step")["text"]
             @test newest != old
             @test ask_json(send, "evaluate", "a", "get_text(program, \"take_step\")")["value"] == repr(newest)
+        end
+    end
+
+    @testset "an instance has the number of the threads of a search that its start gives" begin
+        with_instance_server() do send, server, folder
+            @test ask_json(send, "start", "main", "a", "--search-threads", "3")["search_threads"] == 3
+            @test !haskey(ask_json(send, "start", "main", "b"), "search_threads")
+            # The process of the instance gives this number.
+            @test [get(entry, "search_threads", nothing) for entry in ask_json(send, "instances")["instances"]] == [3, nothing]
+            ask_json(send, "copy-instance", "a", "c")
+            @test ask_json(send, "instances")["instances"][3]["search_threads"] == 3
+            @test ask_json(send, "evaluate", "a", "count = 3\ncount")["value"] == "3"
+            for wrong in ("0", "65", "-1", "x", "100", "")
+                for command in (("run", "main"), ("start", "main", "d"), ("build", "main", "make_table(Int)", joinpath(folder, "file")))
+                    answer = ask_json(send, command..., "--search-threads", wrong)
+                    @test (answer["code"], answer["error"]) == (1, "the option --search-threads takes a number from 1 to 64")
+                end
+            end
+            @test contains(last(send("start", "main", "d", "--search-threads")), "the option --search-threads takes a number from 1 to 64")
         end
     end
 
@@ -1059,6 +1079,33 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update refuses a value whose fields keep their names and types and get other places in memory" begin
+        # The size of `value::T` depends on the type parameter, so the field stands last in memory. The same field of a `Cell{Int}` with the text `value::Int` stands first.
+        program = """
+            mutable struct Cell{T}
+                value::T
+                size::Int8
+                place::Int
+            end
+
+            function read_places(cell::Cell)
+                return (cell.value, cell.size, cell.place)
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "cell = Cell{Int}(7, Int8(1), 2)\nread_places(cell)")["value"] == "(7, 1, 2)"
+            newest = set_program!(send, replace(program, "value::T" => "value::Int"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Cell{Int}", 1, ["cell"])]
+            @test ask_json(send, "evaluate", "a", "read_places(cell)")["value"] == "(7, 1, 2)"
+            ask_json(send, "forget", "a", "cell")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "cell = Cell{Int}(8, Int8(3), 4)\nread_places(cell)")["value"] == "(8, 3, 4)"
+        end
+    end
+
     @testset "an address of a struct that changed does not stop the update, and its print has the name that the struct has now" begin
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
@@ -1483,6 +1530,49 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a type as a value stays the type of now after each edit of its description, also when an edit before had an error" begin
+        text = """
+            abstract type Item end
+            abstract type Shape <: Item end
+            struct Small <: Item
+                size::Int
+            end
+            struct Pair{T} <: Item
+                value::T
+            end
+            function plus(a::Int, b::Int)
+                return a + b
+            end
+            """
+        small(type) = "struct Small <: $type\n    size::Int\nend\n"
+        make_call(body) = "function (small::Small)(factor::Int)\n    return $body\nend\n"
+        make_method(body) = "function plus(a::Int, b::Int, c::Int)\n    return $body\nend\n"
+        # The edits of a case, and whether each one but the last has an error.
+        cases = [([small("Shape")], false), ([small("Shape"), small("Item")], false), (["struct Pair{T} <: Shape\n    value::T\nend\n"], false),
+                 (["abstract type Top end\nabstract type Item <: Top end\n"], false), ([make_call("small.size * factor")], false), ([make_method("a + b + c")], false),
+                 ([make_call("small.size * missing_name"), make_call("small.size * factor")], true),
+                 ([make_method("a + missing_name"), make_method("a + b + c")], true),
+                 ([small("Shape") * make_call("missing_name"), make_call("other_name"), make_call("factor")], true)]
+        question = "(small_type === Small, typeof(small) === small_type, types[1] === Small, pair_type === Pair{Int}, plus_type === typeof(plus), item_type === Item)"
+        with_instance_server(; program = text) do send, server, folder
+            for (number, (edits, has_errors)) in enumerate(cases)
+                name = "case-$number"
+                @test ask_json(send, "branch", name, "main")["code"] == 0
+                ask_json(send, "start", name, name)
+                ask_json(send, "evaluate", name, "small = Small(1)\nsmall_type = Small\ntypes = [Small, Int]\npair_type = Pair{Int}\nplus_type = typeof(plus)\nitem_type = Item\nnothing")
+                before = ask_json(send, "evaluate", name, question)["value"]
+                @test !contains(before, "false")
+                for (index, edit) in enumerate(edits)
+                    answer = ask_json(send, "set", name; input = edit)
+                    @test isempty(answer["errors"]) == (!has_errors || index == length(edits))
+                    @test ask_json(send, "update", name)["code"] == 0
+                end
+                @test ask_json(send, "evaluate", name, question)["value"] == before
+                ask_json(send, "stop", name)
+            end
+        end
+    end
+
     @testset "an update finds what a variable alone can say: a type that is gone, and a function whose code has an error" begin
         text = """
             abstract type Shape end
@@ -1555,6 +1645,42 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             set_program!(send, make_program("amount::Int", "value + other", "Float64"))
             @test list_old_values(ask_json(send, "update", "a")) == [("Row", 1, ["row"])]
             @test ask_json(send, "evaluate", "a", "adder.amount")["value"] == "12345"
+        end
+    end
+
+    @testset "an instance keeps a closure with a default value, and an update gives it the default value of now" begin
+        text = """
+            const STEP = 2
+            struct Cell
+                compute::Function
+            end
+            function make_cell(limit::Int)
+                return Cell((value::Int, step::Int = limit * STEP) -> value + step)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cell = make_cell(10)")
+            ask_values() = [get(ask_json(send, "evaluate", "a", code), "value", "") for code in ("cell.compute(1)", "cell.compute(1, 2)")]
+            function update_program(text)
+                newest = set_program!(send, text)
+                answer = ask_json(send, "update", "a")
+                return answer["code"] == 0 && answer["program"] == newest ? "" : list_old_values(answer)
+            end
+            @test ask_values() == ["21", "3"]
+            # The default value is a part of the code of the closure, and not of its value.
+            text = replace(text, "limit * STEP" => "limit * STEP + 1")
+            @test update_program(text) == "" && ask_values() == ["22", "3"]
+            @test update_program(replace(text, "STEP = 2" => "STEP = 3")) == "" && ask_values() == ["32", "3"]
+            @test ask_json(send, "rename", "main", "STEP", "WIDTH")["code"] == 0
+            @test contains(last(send("show", "main", "make_cell")), "step::Int = limit * WIDTH + 1) -> value + step")
+            @test ask_json(send, "update", "a")["code"] == 0 && ask_values() == ["32", "3"]
+            text = replace(text, "STEP = 2" => "WIDTH = 3", "* STEP" => "* WIDTH")
+            # A default value more, and a closure without one, which takes no call with one value.
+            @test update_program(replace(text, "+ 1) -> value + step" => "+ 1, last::Int = 100) -> value + step + last")) == ""
+            @test ask_values() == ["132", "103"]
+            @test update_program(replace(text, "step::Int = limit * WIDTH + 1) -> value + step" => "step::Int) -> value + step * limit")) == ""
+            @test ask_values() == ["", "21"]
         end
     end
 
@@ -1742,6 +1868,44 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update brings an instance the exact codes of a new line `precompile`, and takes them away with the line" begin
+        text = """
+            struct Cell{T}
+                value::T
+            end
+            function hide(value::Any)::Any
+                return value
+            end
+            function write_value(cell::Cell{T}) where {T}
+                return string("<", cell.value, ">")
+            end
+            function write_all(cells::Vector{Any})
+                text = ""
+                for cell in cells
+                    text = string(text, write_value(cell))
+                end
+                return text
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            update_and_ask() = (@test ask_json(send, "update", "a")["code"] == 0; ask_json(send, "evaluate", "a", "write_all(cells)")["value"])
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "cells = Any[Cell{Int}(1), Cell{Any}(2), Cell{String}(\"three\")]\nwrite_all(cells)")["value"] == "\"<1><2><three>\""
+            line = "precompile(write_value, (Cell{Int},))\n"
+            set_program!(send, line * "precompile(write_value, (Cell{Any},))\n")
+            @test update_and_ask() == "\"<1><2><three>\""
+            # An edit of the method changes the general code and the exact codes.
+            set_program!(send, "function write_value(cell::Cell{T}) where {T}\n    return string(\"[\", cell.value, \"]\")\nend\n")
+            @test update_and_ask() == "\"[1][2][three]\""
+            # A method that wins for some of the types takes the calls away from the exact code.
+            set_program!(send, "function write_value(cell::Cell{Int})\n    return \"one number\"\nend\n")
+            @test update_and_ask() == "\"one number[2][three]\""
+            @test ask_json(send, "delete", "main", "write_value(Cell{Int})")["code"] == 0
+            @test ask_json(send, "delete", "main", "precompile(write_value, Cell{Int})")["code"] == 0
+            @test update_and_ask() == "\"[1][2][three]\""
+        end
+    end
+
     @testset "an address that C keeps refuses an update only when its value can not stay" begin
         text = """
             mutable struct Row
@@ -1850,7 +2014,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             # The errors of a closure, and the fault of one.
             @test ask_errors("keep((x::Int) -> other, values)") == ["there is no variable or constant other"]
             @test ask_errors("count = 1\nkeep(values) do x::Int\n    count = \"a\"\n    return true\nend") ==
-                  ["count is Int, the value gives String"]
+                  ["count is Int, the value gives String; write `count::Any = …` at its first value"]
             @test ask_json(send, "evaluate", "a", "visit((x::Int) -> error(\"no\"), values)")["reason"] == "no"
             # An update gives each closure the code of the newer program.
             set_program!(send, replace(text, "2 * value" => "20 * value"))
@@ -2069,6 +2233,36 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    # The program needs the code of `weigh` for `Box{Int}` only. The values of a request can need another code, or the general one.
+    @testset "a request that reaches the code of a method with a type parameter names the error of the method, method $head" for head in ("weigh(box::Box)::Int", "weigh(box::Box{T})::Int where {T}")
+        text = """
+            struct Box{T}
+                item::T
+            end
+            function open_box(item)::Any
+                return Box(item)
+            end
+            function $head
+                return missing_call(1)
+            end
+            function carry(box::Box{Int})::Int
+                return weigh(box)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "error", answer))
+            evaluate(code) = describe(ask_json(send, "evaluate", "a", code))
+            for code in ("weigh(Box(2))", "weigh(open_box(2))", "weigh(Box(\"a\"))", "weigh(open_box(\"a\"))", "carry(Box(2))", "Any[weigh(Box(\"a\"))]", "weigh(Box(Box(2)))")
+                @test (code, startswith(string(evaluate(code)), "the request can not run, because weigh(")) == (code, true)
+            end
+            @test evaluate("Box(2)") == "Box{Int64}(2)"
+            set_program!(send, replace(text, "missing_call(1)" => "1"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate.(["weigh(open_box(2))", "weigh(Box(\"a\"))", "carry(Box(2))"]) == ["1", "1", "1"]
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
@@ -2083,6 +2277,47 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "update", "a")["code"] == 0
             answers = [ask_json(send, "evaluate", "a", code) for code in ("repr(forms)", "forms", "string(typeof(shape))")]
             @test [get(answer, "value", answer) for answer in answers] == [repr("Form[Disk(1)]"), "Form[Disk(1)]", repr("Disk")]
+        end
+    end
+
+    @testset "a name of a keyword, a field or a symbol in a request is no use of a constant or a function with this name" begin
+        program = """
+            const width = 3
+            struct Size
+                width::Int
+                compute::Function
+            end
+            mutable struct Cell
+                width::Int
+            end
+            function compute(number::Int)::Int
+                return number * 2
+            end
+            function apply(action::Function, number::Int)
+                return action(number)
+            end
+            function keep(number::Int)::Int
+                return number
+            end
+            function get_width(; width::Int = 1, compute::Function = keep)::Int
+                return compute(width)
+            end
+            """
+        codes = ["get_width(; width = width)", "get_width(; width)", "get_width(; compute = compute, width = 4)", "get_width(; compute, width)", "get_width(; width = width) + width",
+                 "get_width(width = width)", "get_width(width = 4) + width", "get_width(width = width, compute = compute) + compute(1)",
+                 "(; width = width)", "(; width, height = width)", "(width = 4, height = width)", "(; width).width + width", "(; Cell(5).width).width + width", "Size(width, compute).width + width",
+                 "Size(1, compute).compute(width) + compute(1)", "(width, :width, compute(1), :compute)", "getfield(Cell(5), :width) + width", "\"\$(get_width(; width)) \$width \$(Cell(6).width)\"",
+                 "apply(width -> width + 1, width)", "apply(number -> get_width(; width = number) + width, 5)", "(width = width,) isa @NamedTuple{width::Int}", "(Size = Size(1, compute),) isa @NamedTuple{Size::Size}", "Tuple{Size,Vector{Size}} == Tuple{Size,Vector{Size}}", "Any[width, (width = width,), :width][3]"]
+        with_instance_server() do send, server, folder
+            functions = join("function use_$index()\n return $code\nend\n" for (index, code) in enumerate(codes))
+            @test ask_json(send, "set", "main"; input = program * functions)["errors"] == []
+            send("start", "main", "a")
+            for (index, code) in enumerate(codes)
+                in_program, in_request = ask_json(send, "evaluate", "a", "use_$index()"), ask_json(send, "evaluate", "a", code)
+                @test (code, get(in_request, "value", in_request)) == (code, get(in_program, "value", "no value"))
+            end
+            @test ask_json(send, "evaluate", "a", "cell = Cell(1)\ncell.width = width\ncell.width")["value"] == "3"
+            @test ask_json(send, "evaluate", "a", "get_width(;\n  width = width,\n  height = width)")["errors"] == [Dict("line" => 1, "message" => "get_width() has no keyword height")]
         end
     end
 

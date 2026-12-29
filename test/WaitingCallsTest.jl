@@ -1,26 +1,6 @@
 # The list of the calls that waited when a run ended. The table of a block names the expression of each call in it, also in the copies of small functions.
 
-load_helpers("LanguageRun", "LanguageText", "NewServerUse", "ServerUse")
-
-"The table of a block: the place of each row with one more than the words between the stack pointer and the return address, and the place of each call with its chain."
-function read_call_table(block)
-    size = only(reinterpret(Int, block[1:8]))
-    table = IOBuffer(block[9+size:end])
-    function read_packed_number()
-        number, shift = 0, 0
-        while true
-            byte = read(table, UInt8)
-            number |= Int(byte & 0x7f) << shift
-            byte < 0x80 && return number
-            shift += 7
-        end
-    end
-    read_rows(read_value) = (place = 0; [(place += read_packed_number(), read_value()) for _ in 1:read_packed_number()])
-    read_chain() = (copies = [(read_packed_number(), read_packed_number()) for _ in 1:read_packed_number()]; (read_packed_number(), copies))
-    frames, calls = read_rows(read_packed_number), read_rows(read_chain)
-    @test eof(table)
-    return (; size, frames, calls)
-end
+load_helpers("CallTableUse", "LanguageRun", "LanguageText", "NewServerUse", "ServerUse")
 
 "The table of the code of a function, with the slots of its numbers."
 function read_function_table(program, slot; kind = Compiler.ASK_CODE)
@@ -69,8 +49,9 @@ const CHAIN_PROGRAM = """
 
 @testset "a value with a large alignment gives no frame pointer" begin
     # LLVM keeps a wide register in the frame over a call, and its place has the alignment of the register. The memory of 64 bytes stands for it.
-    make_text(attributes) = """
-        define void @f(ptr %table) #0 {
+    # `LLVM_TEXT_END` gives the attributes with the number 0.
+    make_text(number, attributes) = """
+        define void @f(ptr %table) #$number {
           %place = alloca <8 x i64>, align 64
           store volatile <8 x i64> zeroinitializer, ptr %place, align 8
           %call = load ptr, ptr %table
@@ -78,9 +59,10 @@ const CHAIN_PROGRAM = """
           ret void
         }
         $attributes"""
-    knows_frame(attributes) = all(((place, words),) -> words > 0, read_call_table(make_stored_block(make_text(attributes))).frames)
-    @test knows_frame(Compiler.LLVM_ATTRIBUTES)
-    @test !knows_frame(replace(Compiler.LLVM_ATTRIBUTES, "\"no-realign-stack\" " => ""))
+    knows_frame(number, attributes) = all(((place, words),) -> words > 0, read_call_table(make_stored_block(make_text(number, attributes))).frames)
+    @test knows_frame(0, "")
+    line = first(split(CompilerInJulia.LLVM_TEXT_END, '\n'))
+    @test !knows_frame(1, replace(line, "#0" => "#1", "\"no-realign-stack\" " => "") * "\n")
 end
 
 @testset "the table of a block names the expression of each call" begin

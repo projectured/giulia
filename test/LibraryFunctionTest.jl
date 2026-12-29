@@ -12,6 +12,224 @@ function test_own_max()
     return max(1, 2) == 1002
 end
 """
+"An own list, whose last index, length and loop come from the library."
+const OWN_LIST = """
+struct Steps <: AbstractVector{Int}
+    count::Int
+end
+
+function size(steps::Steps)
+    return (steps.count,)
+end
+
+function Base.getindex(steps::Steps, place::Int)::Int
+    return 2 * place
+end
+
+function test_own_list()
+    steps = Steps(4)
+    text = ""
+    for step in steps
+        text = string(text, step, " ")
+    end
+    return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
+end
+"""
+"The print of an open value reaches each `show` whose value the program can make, and all that these methods call."
+const PRINTED_RANGES = """
+    function print_places()::Int
+        items = Any[2:3, "a"]
+        println(items[1])
+        return 0
+    end
+
+    function print_halves()::Int
+        items = Any[0.5:0.5:1.5, "a"]
+        println(items[1])
+        return 0
+    end
+    """
+
+"The end of a loop has an open type. A place of the loop is an `Int` all the same, so the item of an array has its exact type."
+const OPEN_COUNTS = """
+    struct CountedRow
+        size::Int
+    end
+
+    function pick_row(rows::Vector{CountedRow}, count)
+        for place in 1:count
+            return rows[place]
+        end
+        return rows[1]
+    end
+
+    function print_rows()::Int
+        count = Any[2, "a"][1]
+        for place in 1:count
+            println(place)
+        end
+        return pick_row([CountedRow(0)], count).size
+    end
+    """
+
+"An own dictionary and an own set. Only the run knows the types of the values, so each call can take each method of the library."
+const OWN_COLLECTIONS = """
+struct Table{K,V} <: AbstractDict{K,V}
+    entries::Dict{K,V}
+end
+
+function Base.length(table::Table)
+    return length(table.entries)
+end
+
+function Base.iterate(table::Table)
+    return iterate(table.entries)
+end
+
+function Base.iterate(table::Table, state)
+    return iterate(table.entries, state)
+end
+
+function get(table::Table, key, default)
+    return get(table.entries, key, default)
+end
+
+struct Names <: AbstractSet{Symbol}
+    items::Set{Symbol}
+end
+
+function Base.length(names::Names)
+    return length(names.items)
+end
+
+function Base.iterate(names::Names)
+    return iterate(names.items)
+end
+
+function Base.iterate(names::Names, state)
+    return iterate(names.items, state)
+end
+
+function Base.in(item, names::Names)
+    return item in names.items
+end
+
+function make_collections()::Vector{Any}
+    entries = Dict(:a => 1, :b => 2)
+    return Any[Table{Symbol,Int}(entries), entries, Names(Set([:a, :b])), Set([:a, :b]), 3, "a"]
+end
+
+function count_entries(table)::Int
+    total = 0
+    for key in keys(table)
+        total = total + 1
+    end
+    for value in values(table)
+        total = total + value
+    end
+    for entry in pairs(table)
+        total = total + entry.second
+    end
+    return total
+end
+
+function test_own_reads()
+    items = make_collections()
+    for place in 1:2
+        table = items[place]
+        if count_entries(table) != 8 || !haskey(table, :a) || haskey(table, :c) || table[:b] != 2 || !(:a in keys(table)) || !((:a => 1) in table) || (:a => 2) in table
+            return false
+        end
+        if collect(keys(table)) != [:a, :b] || collect(values(table)) != [1, 2] || length(collect(table)) != 2 || isempty(table) || !(2 in values(table))
+            return false
+        end
+    end
+    names = items[3]
+    return collect(names) == [:a, :b] && Set(names) == names && union(names, [:c]) == Set([:a, :b, :c]) && !isempty(names)
+end
+
+function test_own_equality()
+    values = make_collections()
+    for first in 1:6
+        for second in 1:6
+            same = first == second || first <= 2 && second <= 2 || first in (3, 4) && second in (3, 4)
+            if (values[first] == values[second]) != same || isequal(values[first], values[second]) != same
+                return false
+            end
+            if same && hash(values[first]) != hash(values[second])
+                return false
+            end
+        end
+    end
+    return true
+end
+"""
+"Loops that add `step` for each item. Only the run knows the type of the value of the first one, so it can take each `iterate` of the library. The second one takes that for the matches of a pattern."
+make_loops(step) = """
+@noinline function hide_type(value)::Any
+    return value
+end
+
+function measure_open(value)
+    size = 0
+    for item in hide_type(value)
+        size = size + $step
+    end
+    return size
+end
+
+function measure_matches(text::String)
+    size = 0
+    for found in eachmatch(Regex("[a-z]*"), text)
+        size = size + $step
+    end
+    return size
+end
+
+function test_open_loop()
+    return measure_open([1, 2, 3]) == $(3 * step) && measure_open(eachmatch(Regex("[a-z]*"), "ab cd")) == $(4 * step)
+end
+
+function test_match_loop()
+    return measure_matches("ab cd") == $(4 * step)
+end
+"""
+"""
+Writes into a list whose type only the run knows, so each write can take each `setindex!`: that of the program for its own list, and that of the library for a view. The list of a view can be a view too.
+"""
+const OPEN_WRITES = """
+struct Row <: AbstractVector{Int}
+    cells::Vector{Int}
+end
+
+function size(row::Row)
+    return (length(row.cells),)
+end
+
+function Base.getindex(row::Row, place::Int)::Int
+    return row.cells[place]
+end
+
+function Base.setindex!(row::Row, value::Int, place::Int)
+    row.cells[place] = value
+    return row
+end
+
+function write_open(items, value, place::Int)
+    hide_type(items)[place] = value
+    return nothing
+end
+
+function test_open_write()
+    cells = [1, 2, 3, 4]
+    row = Row(cells)
+    part = view(row, 2:4)
+    write_open(row, 9, 1)
+    write_open(part, 7, 1)
+    write_open(view(part, 2:3), 8, 2)
+    return cells == [9, 7, 3, 8] && part == [7, 3, 8]
+end
+"""
 "An edit that calls the function `max` of the program, that of the library, and other functions of the library."
 make_mixed_test(own, other) = """
 function test_mixed()
@@ -213,6 +431,22 @@ const KEEPER_SOURCE = """
         @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50
     end
 
+    @testset "`$name` of an `Int` and a NaN is NaN, also for a signaling one" for name in ("max", "min")
+        for types in (["Int", "Float64"], ["Float64", "Int"]), bits in (0x7ff0000000000001, 0xfff0000000000001, 0x7ff8000000000000)
+            number = findfirst(call -> call.name == name && call.argument_types == types, LIBRARY_CALLS)
+            values = map(type -> type == "Int" ? 17 : reinterpret(Float64, bits), Tuple(types))
+            @test isnan(only(read_results(only(run_calls(get_library_program(), ["run_$number" => write_arguments([values])])).text)))
+        end
+    end
+
+    @testset "`prevpow` is right for the numbers beside each power, also where the one of Julia overflows" begin
+        pairs = [(base, number) for base in (3, 8, 10, 1000) for power in 1:62 for number in big(base)^power .+ (-1:1) if number <= typemax(Int)]
+        append!(pairs, [(base, typemax(Int)) for base in (2, 3, 8, 128, 2^21, typemax(Int) - 1, typemax(Int))])
+        find_power(base, number) = maximum(big(base)^power for power in 0:62 if big(base)^power <= number)
+        text = join(("push!(powers, prevpow($base, $number))" for (base, number) in pairs), "\n")
+        program = compile_program("$(read_library_group("number.gl"))\nfunction run_powers(text::String)\n powers = Int[]\n $text\n return string(powers)\nend")
+        @test only(run_calls(program, ["run_powers" => ""])).text == string(Int[find_power(base, number) for (base, number) in pairs])
+    end
     @testset "a store loads the library, and a program with a function of an equal name takes it" begin
         mktempdir() do folder
             git(folder, "init", "-q", "-b", "main")
@@ -227,6 +461,8 @@ const KEEPER_SOURCE = """
                     @test git(folder, "status", "--porcelain") == ""
 
                     ask("set", "main"; input = OWN_PROGRAM)
+                    constructor = "function Set(text::String)\n return Set{Char}(text)\nend\n\nfunction test_letters()\n return length(Set(\"abca\")) == 3\nend\n"
+                    @test contains(ask("set", "main"; input = constructor), "a function can not have the name Set, because Julia uses it")
                     answer = ask("merge", "library", "main")
                     names = match(r"\"same_names\": \[\[\"(max[₀-₉]+)\", \"(max[₀-₉]+)\"\]\]", answer)
                     @test contains(answer, "\"errors\": []") && names !== nothing
@@ -235,6 +471,27 @@ const KEEPER_SOURCE = """
                     own = match(r"return (max[₀-₉]+)", ask("show", "main", "test_own_max"))[1]
                     other = only(setdiff(names, [own]))
                     @test contains(ask("set", "main"; input = make_mixed_test(own, other)), "\"tests\": {\"passed\": 3, \"problems\": [], \"blocked\": []")
+                    # A struct of the library takes a constructor of the program.
+                    @test contains(ask("set", "main"; input = constructor), "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": []")
+                    # `items[end]` of an own list calls `Base.lastindex`, which the library has.
+                    @test contains(ask("set", "main"; input = OWN_LIST), "\"tests\": {\"passed\": 5, \"problems\": [], \"blocked\": []")
+                    # The second edit changes the body of each loop.
+                    @testset "loops with the step $step" for step in (1, 10)
+                        @test contains(ask("set", "main"; input = make_loops(step)), "\"tests\": {\"passed\": 7, \"problems\": [], \"blocked\": []")
+                    end
+                    @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 10, \"problems\": [], \"blocked\": []")
+
+                    # A range of whole numbers brings no function of the ranges with items of the type `Float64` into the file.
+                    answer = ask("set", "main"; input = PRINTED_RANGES * "\n" * OPEN_COUNTS)
+                    @test contains(answer, "\"errors\": []")
+                    @test contains(answer, "{\"slot\": \"pick_row(Vector{CountedRow}, Any)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"CountedRow\"}")
+                    @testset "the file of $name" for (name, text, has_floats) in (("print_places", "2:3\n", false), ("print_rows", "1\n2\n", false), ("print_halves", "0.5:0.5:1.5\n", true))
+                        path = joinpath(folder, name)
+                        @test first(send("build", "main", "$name()", path)) == 0
+                        @test read(`$path`, String) == text
+                        @test contains(read(path, String), "make_step_range") == has_floats
+                    end
                 end
             end
         end

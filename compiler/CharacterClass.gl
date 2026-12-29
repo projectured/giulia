@@ -1,4 +1,4 @@
-# The tables of the print of a symbol, which `test/make-character-classes.jl` writes. The functions of `LanguagePrint.gl` read them.
+# The tables of the print of a symbol, which `test/make-symbol-text.jl` writes. The functions of `LanguagePrint.gl` read them.
 
 # For each border, the distance from the border before it, less 1, times the count of the masks, and then the number of the mask from this code point on.
 # A digit has 90 values. One from 74 on says that the number goes on.

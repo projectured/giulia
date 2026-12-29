@@ -2,6 +2,8 @@
 
 > **Status (2026-12-24):** the owner approved step 1 on 2026-12-24, together with the land of the later search, and only when all checks pass. Step 1 is built. Steps 2 and 3 are a proposal of the assistant, **not approved**:
 > they do not start before the owner approves them. The measure of section 2 is done, which the owner asked for, and the probe of section 4 too.
+>
+> **The order with the other plans (the owner, 2026-12-27):** the agent of the memory does steps 2 and 3 after a word of the owner, and measures them with the same program as the other changes of the memory. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 

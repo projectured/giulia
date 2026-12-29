@@ -7,7 +7,7 @@ struct KeptWork
     instances::InstanceWork
     answers::NumberMap
     runs::Vector{Int}
-    codes::Vector{Vector{Int}}
+    codes::Vector{Vector{Int32}}
 end
 
 # The rows of a program or of a check in the order of their numbers: the parent, the line, and the origins of each one.
@@ -133,7 +133,7 @@ end
 # The code and the results that the programs of the branches, their candidates, and the programs of the instances use: the code of each function and of each C function and
 # type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::InstanceWork)
-    work = KeptWork(instances, make_number_map(), Int[], Vector{Int}[])
+    work = KeptWork(instances, make_number_map(), Int[], Vector{Int32}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances.programs)
         bound = open_program(store, number)
@@ -155,10 +155,10 @@ function find_kept_work(store::Store, instances::InstanceWork)
         made_slots = make_number_map()
         waiting = Int[]
         for index in 1:count
-            thing = load_thing!(bound, index)
-            if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
-                keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
-                add_made_slots!(program, made_slots, waiting, ASK_CODE, thing.slot)
+            if is_live(load_thing!(bound, index)) && find_thing_code(bound, index) != 0
+                slot = find_thing_code(bound, index)
+                keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
+                add_made_slots!(program, made_slots, waiting, ASK_CODE, slot)
             end
         end
         # The code of a slot without a definition can need more of them, such as the block and the entries behind a call with values of open types.
@@ -210,19 +210,20 @@ end
 # The results of each function without arguments of a program, also of one that is no test now, with the code of the program.
 function add_kept_results!(work::KeptWork, program::Program)
     store = program.store.store
+    known = make_name_keys()
     for number in read_list(store, LIST_TESTS)
         slot = load_name!(program, number)
         if ask(program, ASK_SOURCE, slot) != ""
             for run in find_runs(store, find_question_answer!(program, ASK_CODE, slot))
                 is_complete = true
                 for used in run.names
-                    name = load_name!(program, used)
+                    name = load_name!(program, Int(used))
                     is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name) ||
                                                   is_input_name(program.names, name))
                 end
                 if is_complete
                     push!(work.runs, run.number)
-                    push!(work.codes, find_run_codes!(program, run))
+                    push!(work.codes, find_run_codes!(program, known, run))
                 end
             end
         end
@@ -231,7 +232,7 @@ end
 
 # Delete the blocks that no branch uses. A process that uses one has the file of the code open, so the bytes stay for it.
 function collect_code!(store::Store, work::KeptWork)
-    statement = prepare_query!(store, QUERY_ALL_CODE, "SELECT answer, machine FROM code")
+    statement = prepare_shared_query!(store, QUERY_ALL_CODE, "SELECT answer, machine FROM code")
     answers = Int[]
     machines = Int[]
     while next_row!(statement)
@@ -240,7 +241,7 @@ function collect_code!(store::Store, work::KeptWork)
     end
     for index in 1:length(answers)
         if find_value(work.answers, answers[index]) == 0
-            statement = prepare_query!(store, QUERY_DELETE_CODE, "DELETE FROM code WHERE answer = ? AND machine = ?")
+            statement = prepare_shared_query!(store, QUERY_DELETE_CODE, "DELETE FROM code WHERE answer = ? AND machine = ?")
             bind_number!(statement, 1, answers[index])
             bind_number!(statement, 2, machines[index])
             run_statement!(statement)
@@ -345,7 +346,7 @@ function count_unused_code(store::Store)
     file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
     size = get_file_size(file)
     close_file(file)
-    statement = prepare_query!(store, QUERY_CODE_SIZES, "SELECT size FROM code ORDER BY place")
+    statement = prepare_shared_query!(store, QUERY_CODE_SIZES, "SELECT size FROM code ORDER BY place")
     last = 0
     while next_row!(statement)
         last = compute_next_place(last) + read_number_column(statement, 1)
@@ -359,7 +360,7 @@ function write_code_file!(store::Store)
     old_file = check_call(open_file(make_code_path(number), OPEN_READ), "open the code file")
     # A collect that did not end can have left a file with the next number. No state of the store names it.
     new_file = check_call(open_file(make_code_path(number + 1), OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY), "make a code file")
-    statement = prepare_query!(store, QUERY_KEPT_CODE, "SELECT answer, machine, place, size FROM code ORDER BY place")
+    statement = prepare_shared_query!(store, QUERY_KEPT_CODE, "SELECT answer, machine, place, size FROM code ORDER BY place")
     answers = Int[]
     machines = Int[]
     places = Int[]
@@ -374,7 +375,7 @@ function write_code_file!(store::Store)
     for index in 1:length(answers)
         place = compute_next_place(last)
         write_at(new_file, place - BLOCK_START_SIZE, read_at(old_file, places[index] - BLOCK_START_SIZE, BLOCK_START_SIZE + sizes[index]))
-        statement = prepare_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
+        statement = prepare_shared_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
         bind_number!(statement, 1, place)
         bind_number!(statement, 2, answers[index])
         bind_number!(statement, 3, machines[index])
@@ -389,7 +390,7 @@ function write_code_file!(store::Store)
 end
 
 function set_code_file_number!(store::Store, number::Int)
-    statement = prepare_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
+    statement = prepare_shared_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
     bind_number!(statement, 1, number)
     run_statement!(statement)
 end
@@ -428,27 +429,27 @@ end
 
 # Delete the results that answer no test of a branch, and the runs that have no result then.
 function collect_results!(store::Store, work::KeptWork)
-    statement = prepare_query!(store, QUERY_ALL_RESULTS, "SELECT run, codes FROM results")
+    statement = prepare_shared_query!(store, QUERY_ALL_RESULTS, "SELECT run, codes FROM results")
     runs = Int[]
-    lists = Vector{Int}[]
+    lists = Vector{Int32}[]
     while next_row!(statement)
         push!(runs, read_number_column(statement, 1))
-        push!(lists, read_numbers_column(statement, 2))
+        push!(lists, read_words_column(statement, 2))
     end
     for index in 1:length(runs)
         if !is_kept_result(work, runs[index], lists[index])
-            statement = prepare_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
+            statement = prepare_shared_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
             bind_number!(statement, 1, runs[index])
-            bind_numbers!(statement, 2, lists[index])
+            bind_words!(statement, 2, lists[index])
             run_statement!(statement)
         end
     end
     run_commands!(store.database, "DELETE FROM runs WHERE number NOT IN (SELECT run FROM results)")
 end
 
-function is_kept_result(work::KeptWork, run::Int, codes::Vector{Int})
+function is_kept_result(work::KeptWork, run::Int, codes::Vector{Int32})
     for index in 1:length(work.runs)
-        if work.runs[index] == run && is_same_list(work.codes[index], codes)
+        if work.runs[index] == run && is_same_word_list(work.codes[index], codes)
             return true
         end
     end
@@ -500,8 +501,9 @@ function collect_programs!(store::Store, instances::Vector{Int})
         end
     end
     lines = make_lines(stored, kept, parents)
+    starts = find_line_starts(store, stored, kept, parents)
     mark_kept_numbers!(store, stored, kept)
-    run_commands!(store.database, "DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
+    run_commands!(store.database, "DELETE FROM lines; DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
         DELETE FROM origins WHERE program NOT IN (SELECT number FROM kept_numbers); DELETE FROM programs WHERE number NOT IN (SELECT number FROM kept_numbers)")
     for index in 1:length(rewritten)
         place = rewritten[index]
@@ -522,6 +524,13 @@ function collect_programs!(store::Store, instances::Vector{Int})
     for place in 1:length(stored.numbers)
         if kept[place]
             number = stored.numbers[place]
+            if lines[place] == number
+                start_line = 0
+                if starts[place] != 0
+                    start_line = lines[find_value(stored.places, starts[place])]
+                end
+                add_line!(store, number, starts[place], start_line)
+            end
             if lines[place] != stored.lines[place] || parents[place] != stored.parents[place]
                 statement = prepare_query!(store, QUERY_MOVE_PROGRAM, "UPDATE programs SET parent = ?, line = ? WHERE number = ?")
                 bind_number!(statement, 1, parents[place])
@@ -617,9 +626,10 @@ end
 # The newest version of each part of each thing in a program.
 function read_newest_changes(store::Store, number::Int)
     rows = make_newest_rows()
-    line = read_line(store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+    line = read_program_line(store, number)
     for index in 1:length(line.lines)
-        statement = prepare_query!(store, QUERY_LINE_CHANGES, "SELECT thing, part, program, version FROM changes WHERE line = ? AND program <= ?")
+        statement = prepare_query!(store, QUERY_LINE_CHANGES, "SELECT changes.thing, changes.part, changes.program, changes.version FROM programs
+            JOIN changes ON changes.program = programs.number WHERE programs.line = ? AND programs.number <= ?")
         bind_number!(statement, 1, line.lines[index])
         bind_number!(statement, 2, line.last_numbers[index])
         while next_row!(statement)
@@ -665,6 +675,21 @@ function make_lines(stored::StoredLines, kept::Vector{Bool}, parents::Vector{Int
         push!(lines, line)
     end
     return lines
+end
+
+# The program from which a line goes on when it starts with a program, for each program that stays. The changes of a program with a new parent count from this parent. For
+# each other program, they also count from the start that its line had before, and this one gives fewer pieces.
+function find_line_starts(store::Store, stored::StoredLines, kept::Vector{Bool}, parents::Vector{Int})
+    starts = copy(parents)
+    statement = prepare_query!(store, QUERY_LINE_STARTS, "SELECT line, start FROM lines")
+    while next_row!(statement)
+        place = find_value(stored.places, read_number_column(statement, 1))
+        start = read_number_column(statement, 2)
+        if parents[place] == stored.parents[place] && (start == 0 || kept[find_value(stored.places, start)])
+            starts[place] = start
+        end
+    end
+    return starts
 end
 
 # Put the kept numbers into a table of this connection, so that one query deletes the others.
@@ -743,7 +768,7 @@ end
 # The newest record and answer of each question in a check.
 function read_newest_states(store::Store, number::Int)
     rows = make_newest_rows()
-    line = read_line(store, QUERY_CHECK, CHECK_QUERY, number)
+    line = read_check_line(store, number)
     for index in 1:length(line.lines)
         statement = prepare_query!(store, QUERY_LINE_STATES, "SELECT question, check_number, record, answer FROM states WHERE line = ? AND check_number <= ?")
         bind_number!(statement, 1, line.lines[index])

@@ -7,6 +7,21 @@ const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "Langua
 "The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
 read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
 
+"The groups of the library with a method of `convert`, and those that they use."
+const CONVERT_LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "fold.gl", "number.gl", "list.gl", "range.gl", "array.gl", "function.gl", "text.gl", "character.gl",
+                                                              "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl", "conversion.gl"]), "\n"), "\n", TEXT_FUNCTIONS)
+
+# The struct of a pair and the method of `a => b`, for a program that needs nothing more of the group of the library. Stock Julia has its own ones.
+const PAIR_TEXT = """
+    struct Pair{A, B}
+        first::A
+        second::B
+    end
+    function Base.:(=>)(first::A, second::B)::Pair{A,B} where {A, B}
+        return Pair{A,B}(first, second)
+    end
+    """
+
 # Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
     # How deep the walk is.
@@ -73,6 +88,29 @@ const CLOSURE_PROGRAM = """
             end
         end, name = :tools)
     end
+
+    # Keywords in the call of a value, in a closure and in a local function.
+    function draw_all(draw::Function, tools::Vector{Tool}; options...)
+        size = 3
+        paint(text; width::Int = size, options...) = draw(text; width, options...)
+        function show!(; text, limit = text)     # the text
+            # Only its keywords.
+            return tools[1].show(text; limit, size = limit)
+        end
+        resize = (a, b::Int; size::Int, scale = size) -> a * size + b * scale
+        show!(; text = "a")
+        draw(; size)
+        each(tools; count = 2) do tool
+            tool.show(; limit = 1)
+        end
+        tools[2].show(1, 2; limit = 3) do key
+            push!(tools, key)
+            return key
+        end
+        pick = (; a = 1, b...) -> a
+        take = (; a) -> a
+        return [paint("text"; (width = 2,)...), resize(1, 2; size = 4), pick, take]
+    end
     """
 
 # Each form of a type parameter, of a type with something in braces, and of a name for a type.
@@ -91,6 +129,11 @@ const TYPE_PARAMETER_PROGRAM = """
         function Couple(first::K) where {K}
             return new{K,Item}(first, nothing, Couple{K,<:Item}[])
         end
+
+        function Couple(first, others::Vector{Couple{K,<:Item}}) where {K}
+            second = others[1].second
+            return new{K, typeof(second)}(first, second, others) # the second type is that of a value
+        end
     end
 
     abstract type Base{K, V} end
@@ -103,6 +146,13 @@ const TYPE_PARAMETER_PROGRAM = """
 
     const Shapes = Union{Nothing,Box{<:Item},Vector}
 
+    # The type of a function stands at each place of a type.
+    function change(::typeof(double), verb::Union{Nothing,typeof(+)} = nothing; other::typeof(<) = <)::typeof(double)
+        verbs = Vector{typeof(double)}(undef, 1)
+        verb = verbs[1]::typeof(double) # as it is
+        return hasmethod(change, Tuple{typeof(double), typeof(verb)}) || Box{typeof(!)}(!) isa Box{<:typeof(double)}
+    end
+
     # The first value that fits.
     function find_value(boxes::Vector{Box{T}}, other::S, ::Type{T}; size::S = 3)::Union{Nothing,T} where {T, S<:Vector{T}} # or nothing
         for box in boxes
@@ -112,16 +162,16 @@ const TYPE_PARAMETER_PROGRAM = """
         return Box{T}(other)
     end
 
-    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector) where {K}
-        values = Vector{K}[]
-        push!(values, K[])
+    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector{T}) where {K, T}
+        values = Vector{T}[]
+        push!(values, T[])
         name = K
-        kind = Box{Vector{K}}
-        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{K,Item}(name; size = 3), kind)
-        is_known = hasmethod(draw, Tuple{Box{K}, Type{Int}, Val{:dark}, Val{K}, Vector{<:K}})
-        first = invoke(draw, Tuple{Val{K},Vector{<:K}}, kind, (values, name)::Tuple{Vector,Type{K}})
-        return Couple{K,Item}(1) do value::Box{K}
-            return K(value)
+        kind = Box{Vector{T}}
+        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{T,Item}(name; size = 3), kind)
+        is_known = hasmethod(draw, Tuple{Box{T}, Type{Int}, Val{:dark}, Val{K}, Vector{<:T}})
+        first = invoke(draw, Tuple{Val{K},Vector{<:T}}, kind, (values, name)::Tuple{Vector,Type{T}})
+        return Couple{T,Item}(1) do value::Box{T}
+            return T(value)
         end
     end
 
@@ -148,6 +198,72 @@ const MAINTAINED_PROGRAM = """
     end
 
     maintains(Share, share -> is_share(share.value))
+    """
+
+# Each form of a macro: its line, its methods with a `quote`, and its calls as a definition, as a statement and as a value.
+const MACRO_PROGRAM = """
+    # The macro makes a function that goes back to 1 behind a limit.
+    macro wrap_at end
+
+    macro wrap_at(limit, target)
+        name = get_name(target)                  # the word behind `function`
+        fields = [:first, :second]
+        return quote
+            # One step.
+            function \$name(position::Int, rest::\$(find_type(limit))...)
+                if position == \$limit
+                    return \$(is_number(limit) || :(get_start(\$limit)))
+                end
+                @log "a step" position
+                return position + 1              # the next place
+            end
+
+            mutable struct \$(join_names(name, "State")) <: State{\$limit}
+                position::Union{Nothing,\$name} = \$limit
+                \$(fields...)
+            end
+        end
+    end
+
+    macro log(parts...)
+        parts == () && return :(\$(first(parts)).\$name = [\$(parts...)])
+        return :(print_line(\$(parts...)))
+    end
+
+    @wrap_at 100 function wrap end               # up to 100
+
+    @domain begin
+        abstract type JsonDocument <: Document end
+
+        struct JsonNothing <: JsonDocument       # `null`
+        end
+
+        const START = [1, 2]
+    end
+
+    @document struct JsonBool <: JsonDocument
+        "What the user sees."
+        value::Bool = true
+        # The steps back.
+        undo_capacity::Int = 100
+    end
+
+    @save_state
+
+    const TABLE = @make_table(Int, 4)
+
+    function find_place(places::Vector{Int}, value)
+        @log "a line" value
+        count = @count(place -> place == value, places) + 1
+        value == 0 && @log count
+        @gestures begin
+            KeyPress('n') => "a new line" => count
+            value.name => (() -> tell(2))
+        end
+        return @find_case(value, begin
+            1 => "one"
+        end)
+    end
     """
 
 # Each form of a text with values in it.
@@ -299,6 +415,103 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
+# Each form of a command, and the one name of a sign that a field can have.
+const COMMAND_PROGRAM = """
+    # A program that runs, with its input as `in`.
+    mutable struct Runner
+        in::IO
+        commands::Vector{Cmd}
+        out::IO
+    end
+
+    function make_runner(in_file::IO)
+        return Runner(in_file, [`git`, ``], stdout)
+    end
+
+    # Make the command of a log.
+    function make_log(folder::String, names::Vector{String}, limit::Int)
+        command = `git -C \$folder log "--format=%h %s" -n\$(limit + 1) '*.jl' \$names` # each name is a word
+        limit > 5 && (command = `\$command --name='\$folder' "\$folder/a b"c\\ d ''`)
+        run(command; wait = false).exitcode == 0 && return getfield(command, :in)
+        return success(`grep -c "\\"\\\$x\\\\" \$(names[1])/\$(limit)é`)
+    end
+
+    function close_input(runner::Runner)
+        write(runner.in, "end")
+        runner.in = stdout
+        for in_file in [runner.in, runner.out]
+            close(in_file)
+        end
+        return runner.in === runner.out && !(runner.in isa IOBuffer)
+    end
+    """
+
+# Each form of an argument and of a keyword that takes each other value of a call, and of a call, an array and a tuple with names with the elements of a list.
+const LIST_CALL_PROGRAM = """
+    struct Row
+        cells::Vector{Int}
+    end
+
+    function Row(cells::Int...)
+        return new(collect_cells(cells...))
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    function collect_cells(cells...)
+        return Int[]
+    end
+
+    function count_cells(title::String, ::Vector{Int}, cells::Union{Nothing,Int}...; limit::Int = 3,
+                         name = title)::Int
+        return length(cells) + limit
+    end
+
+    function join_cells(first::T, second::T = first, rest::T...) where {T}
+        return (first, second, rest...)
+    end
+
+    function (row::Row)(values::Tuple{Vararg{Int}}...)
+        return length(values)
+    end
+
+    function skip_cells(::Int...)
+    end
+
+    function count_all(title::String, items::Vector{Int}, pair, row::Row, callback)
+        skip_cells(items...)
+        collect_cells(items...)
+        callback(pair...)
+        count = count_cells(title, items, pair..., 3, (1, 2)...; limit = items[1])
+        total = count_cells(title, items, (items..., 2)[2]...; limit = 4)
+        box = Box{Int}(pair...)
+        made = [Row(items...), Row(row.cells..., count)]
+        texts = join_cells([1, 2]..., pair[1]...)
+        arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...],
+                  [row.cells..., (1, 2)...]]
+        pick = value -> collect_cells(value, items...)
+        row.cells(items...)
+        callback(pair..., collect_cells(items...)...)
+        return row(pair...) + count_cells(title, items, items..., (1, pair...)...) +
+               collect_cells(x -> x, items...)
+    end
+
+    function draw_cells(title::String, cells...; limit::Int = 3, options...)
+        return count_cells(title, Int[], cells...; limit, options...)
+    end
+
+    function draw_all(title::String, items::Vector{Int}, options::NamedTuple; others...)
+        style = (; limit = 3, options..., (name = title,)...)
+        draw_cells(title; options...)
+        draw_cells(title, items...; name = title, style..., limit = 5)
+        pick = value -> draw_cells(value; (; others...)...)
+        return draw_cells(title; limit = items[1], (; options..., others...)...) +
+               draw_cells(title, 1, 2; others..., limit = 4)
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"
@@ -364,11 +577,11 @@ const PIECES = [
     "(y = 1,)", "(y = 1, z = 2)", "(; y = 1)", "(; x, y = 1)", "(; x.y)", "(; x.y, z = 1,)", "(;)", "( ; )", "(;;)", "(y = 1; z = 2)", "(; x; y)", "(y = 1, y = 2)", "(; x, x = 1)", "(; x...)", "(; x => 1)", "(; x[1])", "(; 1)",
     "(x.y = 1,)", "(x[1] = 1,)", "(y = 1, ; z = 2)", "(y = z = 1,)", "(y = 1, z = y)", "(;\n x,\n y = 1\n)", "(y\n = 1,)", "(y =\n 1,)", "(y = 1,\n)", "(y::Int = 1,)", "(; y::Int)", "(Int = 1,)", "(; Int)", "(end = 1,)", "(_ = 1,)",
     "(y = 1).y", "(y = 1,).y", "(y = 1,)[1]", "(y = 1,)(1)", "(y = 1,)y", "(y = 1,) == (z = 1,)", "(y = 1,) -> y", "(; y) -> y", "((; y),) -> y", "f((y = 1,))", "f((; x))", "f(; y = (; x))", "[(y = 1,)]", "(y += 1,)", "(; y += 1)", "(y = x...,)",
-    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(x, y = 1)", "(; y = 1, z = x)",
+    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(; y = 1, z = x)",
     "::NamedTuple", "::@NamedTuple{}", "::@NamedTuple{y::Int}", "::@NamedTuple{y::Int, z}", "::@NamedTuple{y::Int,}", "::@NamedTuple{\n y::Int,\n z::Int\n}", "::@NamedTuple{y::Int, y::Int}", "::@NamedTuple{::Int}", "::@NamedTuple{Int}", "::@NamedTuple{1}",
     "::@NamedTuple{y::1}", "::@NamedTuple{y = 1}", "::@NamedTuple{y::@NamedTuple{z::Cint}}", "::NamedTuple{y::Int}", "::NamedTuple{(:y,),Tuple{Int}}", "::NamedTuple{(:y,)}", "::Vector{NamedTuple}", "::Vector{@NamedTuple{y::Int}}", "::Tuple{NamedTuple}",
     "::Union{Nothing,NamedTuple}", "::Ptr{NamedTuple}", "::Ptr{@NamedTuple{y::Int}}", "::@NamedTuple{y::Int; z}", "::@NamedTuple{y::Int z}", "::@Other{y::Int}", "@NamedTuple{y::Int}[]", "@NamedTuple{y::Int}", "NamedTuple", "NamedTuple[]", "NamedTuple()",
-    "NamedTuple(x)", "NamedTuple{(:y,)}((1,))", "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}", "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
+    "NamedTuple(x)", "NamedTuple{(:y,)}((1,))", "NamedTuple{x}(x)", "NamedTuple{x}(x...)", "NamedTuple{x}()", "NamedTuple{x}(y = 1)", "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}", "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
     "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)", "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
     "((x, (y, z)),) -> x", "((x,),) -> x", "((),) -> 1", "(()) -> 1", "((x::Int, y),) -> x", "((x, x),) -> x", "((x, _),) -> x", "x -> (x, x)", "x -> (x, y = 1, 2)", "x -> ((y, z) = (1, 2))", "x -> return x, x",
     "x, y = 1, 2", " x, y = 1, 2", "x, y = f(x)", "(x, y) = f(x)", "x,\ny = 1, 2", "x, y = 1,\n2", "x, y =\n1, 2", "x, = f(x)", "x, y", "x, y = y = 1", "y = x, x = 1", "x, y += 1, 2", "x, y... = f(x)", "x, (y, z) = f(x)",
@@ -391,11 +604,18 @@ const PIECES = [
     "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
     "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
-    "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x..., A => 1)", "with(x, y...)", "(+)(x...)", "hasmethod(x...)", "x && f(y...)", "x || (f(1, y...))", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "if x => 2\n end", "if x\nelseif x => 2\nend", "while x => 2\nend", "if (x => 2)\nend", "for y in x => 2\nend", "for y in (x => 2)\nend", " x => 2 => 3", " (x => 2) => 3",
+    " x =>\n2", " x\n=> 2", " x=>2", " :x=>:y", " x == 1 => y == 2", " x && y => 2", " x => y || 2", " !x => -y", " x in y => 2", " x |> f => 2", " x => y |> f", " x => (1, 2)",
+    " (x => 2,)", " x, y => 2", " [x => 2, y => 3]", " x -> x => 2", " (x -> x) => 2", " x => y -> y", "f(a = x => 2)", "f(; a = x => 2)", " =>", " (=>)", " =>(x, 2)",
+    " (=>)(x, 2)", " x .=> 2", " x ==> 2", " => x", " x =>", "x, y = 1 => 2", "for (x, y) in [1 => 2] end", "function Base.:(=>)(x::A, y::B) where {A, B}\nend",
+    "function =>(x, y)\nend", " x[y => 2]", "x[y => 2] = 3", " \"\$(x => 2)\"", " Int => String", " :(=>)", " x::Int => 2", " x => 2::Int", " IOContext(io, :limit => true)",
+    " IOContext(io, x => 2 => 3)",
     "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
     "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
     "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",
     "const A = ScopedValue{Int}(1; x = 2)", "const A = ScopedValue([1])", "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)", "const A = ScopedValue {Int}(1)",
+    "const A = B()", "const A = B(1, -2, 1.5)", "const A = B(\"a\", :b, 'c', true, nothing)", "const A = B(C(1), D())", "const A = B{Int}(1)", "const A = B{C{Int}, D}(C{Int}(1))", "const A = B{}(1)", "const A = B(x)", "const A = B(Int)", "const A = B(1 + 1)", "const A = B(1; c = 2)", "const A = B(c = 1)", "const A = B([1])", "const A = B((1, 2))", "const A = B(1)(2)", "const A = B(1).c", "const A = B(1)::B", "const A = -B(1)", "const A = (B(1))", "const A = B((1))", "const A = B (1)", "const A = B(1) + 1", "const A = B(ScopedValue(1))", "const A = length(1)", "const A = Int(1)", "const A = Vector{Int}()", "const A = B(C(x))", "const A = B(\"\$x\")", "const A = B(1,)", "const A = B(1,\n2)", "const A = B(1...)", "const A = B() do\nend",
     "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1", "const A = ScopedValue((1))", "const A = (ScopedValue(1))",
     "@async", "@async f(x)", " @async f(x)", "@async f(x), 3", "@async(f(x))", "@async (f(x))", "@async(f(x)).state", "@async (f(x)).state", "@async(f(x))[1]", "@async(f(x))::Task", "@async f(x)::Int", "@async begin f(x) end", "@async begin\n y = x\n return y\nend", "@async begin end",
     "@async begin 1 end.state", "(@async f(x)).state", "(@async f(x),)", "(@async f(x), 3)", "f(@async f(x), 3)", "f(3, @async f(x))", "f(@async(f(x)), 3)", "f((@async f(x)), 3)", "[@async f(x)]", "[@async f(x), 3]", "[@async(f(x)), 3]", "[(@async f(x)), 3]", "[@async(f(x)) 3]", "x[@async f(x)]", "@async\nf(x)", "(@async\nf(x))",
@@ -418,15 +638,25 @@ const PIECES = [
     "::Vector{T} where {T}", "x::Vector{T} where T = 3", "{T}", "{T, S<:Item}", "{T} <: Base{T}", " {T}", " <: Base{T}", " <: Base{<:Item}", " <: Base", "<:Any", " <: Any{Int}", " <: Vector{Int}", " <: T", "{<:Int}", "{<: Int}", "{ <:Int }", "{<:Any}", "{Int,<:Any}", "{<:Any, Int}",
     "{<:Vector{<:Int}}", "{>:Int}", "{:a}", "{1}", "{-1}", "{- 1}", "{true}", "{1.5}", "{\"a\"}", "{'a'}", "{x}", "{(Int)}", "{f(x)}", "{Int; A}", "{Int A}", "{Int}{Int}", "{Int\n, A}", "{Int}(1)", "{Int}()", "{Int}(1, a = 2)", "{Int} (1)", "{<:Int}(1)", "{Int}.x", "{Int}::Int",
     "Box{Int}", "Box{Int}(x)", "Box{Int}(x; a = 1)", "Box{Int}(a = 1)", "Box{<:Int}(x)", "Box{Int}(x) do y f(y) end", "Box{Int}(x).y", "Box{Int}[]", "Box{Int}[1]", "Box{Int, Bool}(x, x)", "Box{Box{Int}}", "Box{Int,<:Any}(x)", "Box{}", "Box{}(x)", "f(Box{Int})", "::Box{Int}", "::Box{<:Item,Int}",
-    "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
+    "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{Symbol(\"a+b\")}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
     "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}", "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}", "::Box{:a}", "::Vector{:a}", "::Vector{<:Any}", "::x{Int}",
     "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
-    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
+    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "::typeof(x)", "::typeof(f)", "::typeof( + )", "::Vector{typeof(<)}", "::Union{typeof(f),Nothing}", "::typeof()", "::typeof(f, f)", "::typeof(Box{Int})", "::typeof(1)", "::Vector{<:typeof(÷)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
     "hasmethod(f, Tuple{Box{Int}})", "hasmethod(f, Tuple{<:Int})", "hasmethod(f, Tuple{Val{:a}, Type{Int}})", "hasmethod(f, Tuple{Int}) where T", "ccall((:f, L), Ptr{Box{Int}}, ())",
     "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
     "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",
     "struct B{T}\n x::T\n function B{T}(x) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x::T) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x)\n  return new{Int}(x)\n end\nend",
-    "function g(x::T) where {T} f(x) end", "function g{T}(x::T) f(x) end", "function (x::T) where {T} f(x) end", "g(x::T) where {T} = x", "g(x::T)::T where {T} = x", "g{T}(x::T) = x", "(x::T) where {T} -> x"]
+    "function g(x::T) where {T} f(x) end", "function g{T}(x::T) f(x) end", "function (x::T) where {T} f(x) end", "g(x::T) where {T} = x", "g(x::T)::T where {T} = x", "g{T}(x::T) = x", "(x::T) where {T} -> x",
+    # The forms that are another spelling of the same tree.
+    "x += 1", " += 1", " -= x", "x ÷= 2", "x.y += 1", "x[1] += 1", "x[f(x)] *= 2", "(x += 1)", "x += 1, 2", "x += y += 1", "x < y < 1", " < x < 1",
+    " == x == 1", "0 <= f(x) < 3", "x < y == 1 < 2", "!(x < y < 1)", "for y = x f(y) end", ", z = 1:2", "for y in x, z = 1:2 f(y, z) end", "0x1f",
+    "0x001f", "0b101", "0o17", "0x", "0b2", "-0x1", "0xffffffffffffffff", "0x1ffffffffffffffff", "2x", "2(x + 1)", " 2x.y", "1.5x", "2f(x)", "x^2y",
+    "-2x", "2x^2", "x ≤ y", " ≤ 1", "≥", " ≠ x", "≤(x, y)", "x ≤ y < 1", ":(<=)", ":≤", ":if", ":!", "f(:+, :end)", "\"a\"\n", "\"a\" ", "\"a\"\n\n",
+    "\"\"\"\na\n\"\"\"\n", "\"a \$x\"\n", "\"a\"\n\"b\"\n", "@inline x", "@inline f(x)", "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2", "1 < @inline(f(x)) < 3", "x[@inline f(x)] += 1",
+    "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x", "@inline @inbounds ", "@simd for y in x f(y) end",
+    "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x", "@nospecialize(y::Int)", ", @nospecialize(y::Int)",
+    "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ", "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]",
+    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",
@@ -438,6 +668,7 @@ const PLACES = [
     "function f(x::Int)\n y = -|\n return x\nend", "function f(x::Int)\n y = f(x,|)\n return x\nend",
     "function f(x::Int)\n y = f(| x)\n return x\nend", "function f(x::Vector{Int})\n x[|1] = 1\nend", "function f(x::Vector{Int})\n x[1|] = 1\nend",
     "function f(x::Vector{Int})\n y = [x|]\nend", "function f(x::Vector{Int})\n y = [|x]\nend", "function f(x::Vector{Int})\n y = [x,|]\nend", "function f(x::Vector{Int})\n y = [x, x|]\nend",
+    "function f(x::Vector{Int})\n requires(|)\n return x\nend", "function f(x::Vector{Int})\n provides(y -> |)\n return x\nend",
     "function f(x::Vector{Int})\n |\nend", "function f(x::Vector{Int})\n for y in x|\n  f(y)\n end\nend", "function f(x::Int)\n while x|\n  f(x)\n end\nend",
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
     "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
@@ -460,6 +691,17 @@ function make_random_literal(random)
     return quotes * join(parts) * quotes
 end
 
+# The parts of a command: words, spaces, quotes and values, and some that the language or stock Julia refuses.
+const COMMAND_PARTS = ["a", "word", "-n", "--name=1", "/", ".", "é", "😀", " ", " ", " ", "  ", "\n", "\t", "'", "'", "\"", "\"", "'a b'", "\"a b\"", "''", "\"\"", "\\ ", "\\\\", "\\'", "\\\"",
+                       "\\\$", "\\`", "\\a", "\\é", "'*'", "\"~\"", "a~", "\$a", "\$b", "\$(a)", "\$(a + 1)", "\$(b)c", "\"\$a\"", "'\$a'", "\$(\"x \$b\")", "\$(f(\")\"))", "=", ":", ",", "@", "%", "^", "!", "1", "end"]
+const REFUSED_COMMAND_PARTS = ["|", "*", "?", ";", "&", "#", "{", "}", "(", ")", "[", "]", "<", ">", " ~", "\\\n", "\"\n\"", "\$", "\$ a", "\$1", "\u00a0", "\x01", "\\\\`", "\\\\\\`"]
+
+"A command with random parts. The language refuses some of them, and Julia too."
+function make_random_command(random)
+    make_part() = rand(random, rand(random) < 0.02 ? REFUSED_COMMAND_PARTS : COMMAND_PARTS)
+    return "`" * join(make_part() for _ in 1:rand(random, 0:12)) * "`"
+end
+
 "The text of each definition of the compiler."
 function read_compiler_definitions()
     texts = String[]
@@ -470,3 +712,27 @@ function read_compiler_definitions()
     end
     return texts
 end
+
+"A function that gives the memory that only the process of the run has, in kB: the line `Private_Dirty:` of a file of Linux."
+const PRIVATE_MEMORY_FUNCTION = """
+    const LIBC = "libc.so.6"
+    function read_private_memory()
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/smaps_rollup", Int32(0))
+        bytes = Vector{UInt8}(undef, 4096)
+        count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4096)
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        index = 7
+        while !(bytes[index - 6] == UInt8('e') && bytes[index] == UInt8('y') && bytes[index + 1] == UInt8(':'))
+            index = index + 1
+        end
+        number = 0
+        for place in (index + 2):count
+            if bytes[place] == UInt8('k')
+                return number
+            elseif bytes[place] != UInt8(' ')
+                number = 10 * number + Int(bytes[place]) - 48
+            end
+        end
+        return -1
+    end
+    """

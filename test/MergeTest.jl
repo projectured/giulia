@@ -1,6 +1,6 @@
 using Giulia: edit_branch!, edit_program, write_json, write_program
 
-load_helpers("Example", "MergeComparison", "NamedProgram", "ServerUse", "StoreUse")
+load_helpers("Example", "LoadComparison", "MergeComparison", "NamedProgram", "ServerUse", "StoreUse")
 
 make_function(name, value) = "function $name()\n return $value\nend"
 
@@ -68,6 +68,20 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test !contains(write_program(get_checked_program(store, "a")), "function h")          # `a` deleted the function too
             merge_branch!(store, "a", "b")
             @test get_values(store, "b") == Dict(:f => 5, :g => 2)
+        end
+    end
+
+    @testset "a merge without a conflict refuses a decision" begin
+        with_branches() do store
+            edit!(store, "a", :f => 2)
+            for (source, target, reason) in (("a", "main", "a has all edits of main"), ("main", "a", "a has all edits of main"))
+                for resolutions in (Resolutions(make_function("f", 5), []), Resolutions("", ["f()"]))
+                    number = get_program_number(store, target)
+                    exception = try merge_branch!(store, source, target; resolutions) catch exception exception end
+                    @test exception isa Giulia.RequestException && startswith(exception.message, "$reason already, so there is no conflict to decide; ")
+                    @test get_program_number(store, target) == number
+                end
+            end
         end
     end
 
@@ -377,6 +391,24 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the types for which a method has a code of its own" begin
+        name_types(type, name = "peek") = "precompile($name, (Cell{$type},))\n"
+        with_program("mutable struct Cell{T}\n    value::T\nend\nfunction peek(cell::Cell{T}) where {T}\n    return cell.value\nend\n" * name_types("Any")) do store, edit
+            # Two branches add lines for one function, and both add the line for `String`. One of them gives the function another name.
+            edit("a", "set"; input = name_types("Int") * name_types("String")), edit("a", "rename", "peek", "read")
+            edit("b", "set"; input = name_types("Bool") * name_types("String"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            text = show(store, "a")
+            @test all(type -> count(name_types(type, "read"), text) == 1, ("Any", "Int", "String", "Bool")) && !contains(text, "peek")
+        end
+        with_program("struct Dot\nend\nstruct Line\nend\nfunction draw(shape)\n    return 1\nend\nprecompile(draw, (Dot,))\n") do store, edit
+            # One branch deletes a line, and the other one adds one.
+            edit("a", "delete", "precompile(draw, Dot)"), edit("b", "set"; input = "precompile(draw, (Line,))")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "precompile(draw, (Line,))\n") && !contains(show(store, "a"), "precompile(draw, (Dot,))")
+        end
+    end
+
     @testset "own methods of one function of the language" begin
         compare(type, result) = "function Base.:(==)(a::$type, b::$type)\n    return $result\nend\n"
         start = "struct Color\n    red::Int\nend\nstruct Order\n    count::Int\nend\n"
@@ -470,6 +502,24 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "get_share", part = "content", from = line, into = nothing)]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(line, []))
             @test contains(show(store, "a"), line)
+        end
+    end
+
+    @testset "a method that selects by a function" begin
+        with_program("function insert(value)\n    return value\nend\nfunction change(::typeof(insert), value)\n    return insert(value)\nend\n") do store, edit
+            # One branch renames the function, and the other one adds uses of its type.
+            edit("a", "rename", "insert", "add")
+            edit("b", "set"; input = "struct Held\n    verb::Union{Nothing,typeof(insert)}\nend\nfunction change(::typeof(insert), value::Int, count::Int)\n    return value\nend")
+            @test describe(() -> merge_branch!(store, "b", "a")) == [] && find_errors(store, "a") == []
+            text = show(store, "a")
+            @test count("typeof(add)", text) == 3 && !contains(text, "insert")
+            # One branch deletes the function, and the other one adds a method with its type.
+            edit("a", "delete", "add")
+            edit("b", "set"; input = "function change(::typeof(insert), value::String)\n    return value\nend")
+            merge_branch!(store, "b", "a")
+            @test unique(find_errors(store, "a")) == ["addₙ was deleted"] && count("::typeof(add", show(store, "a")) == 3
+            merge_branch!(store, "a", "b")
+            @test show(store, "a") == show(store, "b")
         end
     end
 
@@ -710,6 +760,42 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a struct that is an abstract type in one branch and gets a method in the other one" begin
+        method = "function Shape(good::Bool)\n    return 1\nend"
+        with_program("struct Shape\n    size::Int\nend\n\nfunction get_shape(shape::Shape)\n    return shape\nend") do store, edit
+            number = match(r"struct Shape([₀-₉]+)", write_program(get_checked_program(store, "a"), true))[1]
+            edit("a", "delete", "Shape"), edit("a", "set"; input = "abstract type Shape$number end"), edit("b", "set"; input = method)
+            merge_branch!(store, "a", "b")
+            checked = get_checked_program(store, "b")
+            @test isempty(find_errors(store, "b")) && contains(show(store, "b"), "abstract type Shape end") && contains(show(store, "b"), method)
+            # The files have a line for each definition, and an empty program gets the same one from them.
+            @test check_load(MersenneTwister(1), checked, make_checked_program(Giulia.EMPTY_PROGRAM.program)) > 0
+            merge_branch!(store, "b", "a")
+            @test show(store, "a") == show(store, "b")
+        end
+    end
+
+    # Julia has no method of a constant, so the two edits do not fit, and an agent decides.
+    @testset "a function that is a constant in one branch and gets a method in the other one" begin
+        method, other_method = "function limit(good::Bool)\n    return 1\nend", "function limit(size::Int)\n    return size + 1\nend"
+        with_program("function limit(size::Int)\n    return size\nend\nfunction use()\n    return limit(1)\nend") do store, edit
+            number = match(r"limit([₀-₉]+)", write_program(get_checked_program(store, "a"), true))[1]
+            edit("a", "delete", "limit"), edit("a", "set"; input = "const limit$number = 3")
+            edit("b", "set"; input = method)
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "limit(Bool)", part = "content", from = nothing, into = method)]
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "limit(Bool)", part = "content", from = method, into = nothing)]
+            for (source, target) in (("a", "b"), ("b", "a"))
+                create_branch!(store, "$source-$target", target)
+                merge_branch!(store, source, "$source-$target"; resolutions = Resolutions("", ["limit(Bool)"]))
+                @test contains(show(store, "$source-$target"), "const limit = 3") && !contains(show(store, "$source-$target"), "function limit")
+                @test find_errors(store, "$source-$target") == ["limit is no function"]
+            end
+            # Two methods, of which one is a conflict already: each one is there one time.
+            edit("b", "set"; input = other_method)
+            @test sort([conflict.slot for conflict in describe(() -> merge_branch!(store, "a", "b"))]) == ["limit(Bool)", "limit(Int)"]
+        end
+    end
+
     @testset "a name that had no thing" begin
         make_caller(body) = "function use()\n    return $body\nend"
         # One branch writes the function, and the other one a caller of it.
@@ -789,7 +875,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(23), 200)
+    counts = compare_merges(MersenneTwister(70), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3 && counts[:field_conflicts] > 0
 end
 

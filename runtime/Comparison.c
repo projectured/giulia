@@ -60,11 +60,12 @@ static void compute_size(SideInput *input, Type *type) {
                                     [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_CHAR] = 4, [TYPE_SYMBOL] = 8,
                                     [TYPE_BOOL] = 1,
                                     [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8, [TYPE_OPEN] = 8, [TYPE_DATA_TYPE] = 8,
-                                    [TYPE_OPEN_TUPLE] = 8, [TYPE_OPEN_NAMED_TUPLE] = 8};
+                                    [TYPE_OPEN_TUPLE] = 8, [TYPE_OPEN_NAMED_TUPLE] = 8, [TYPE_VAL] = 8};
     if (type->alignment != 0) return;
     type->alignment = 1;
     int64_t offset = 0;
-    for (int64_t index = 0; index < type->field_count; index++) {
+    for (int64_t place = 0; place < type->field_count; place++) {
+        int64_t index = type->order ? type->order[place] - 1 : place;
         Type *field_type = &input->types[type->fields[index].type];
         // A struct that can change can hold itself, so its own size is not needed here.
         if (field_type->kind != TYPE_MUTABLE_STRUCT) compute_size(input, field_type);
@@ -177,7 +178,7 @@ static int64_t read_data_type(const char *value) { return find_julia_part(*(cons
 
 // ----------------------------------------------------------------------------------------------------------------------- comparison
 
-static bool is_inside(const Machine *machine, const char *address) { return address >= machine->region && address < machine->end; }
+static bool is_inside(const Machine *machine, const char *address) { return address >= machine->region && address < machine->region + REGION_SIZE; }
 
 static char **get_partner(const Side *side, const char *object) {
     return &side->partners[(object - side->inner_machine.machine.region) / 8];
@@ -686,6 +687,13 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         free(symbol);
         break;
     }
+    case TYPE_VAL: {
+        size_t size;
+        char *text = make_val_text(*(const int64_t *)value, &size);
+        add_format(description, "%.*s", (int)size, text);
+        free(text);
+        break;
+    }
     case TYPE_BOOL: add_format(description, *value ? "true" : "false"); break;
     case TYPE_POINTER:
         add_name(description, type->name);
@@ -783,7 +791,7 @@ static void add_steps(Description *description, const Visit *visits, int64_t vis
 static bool add_path(Description *description, const Side *side, const Call *call, const char *object) {
     const SideInput *input = side->input;
     const Signature *signature = &input->signatures[call->slot];
-    size_t size = MEMORY_LIMIT;
+    size_t size = REGION_SIZE;
     Visit *visits = map_memory(VISIT_LIMIT * sizeof *visits, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     char *known[2];                     // for each 8 bytes of the two regions, whether the search saw the object there
     for (int index = 0; index < 2; index++) known[index] = map_memory(size / 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);

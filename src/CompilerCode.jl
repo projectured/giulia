@@ -1,7 +1,7 @@
 # Compiles the compiler into machine code.
 
 # The source of the compiler takes the block of a function out of an object file, and Julia runs it for this.
-using .CompilerInJulia: BLOCK_ALIGNMENT, BLOCK_START_SIZE, make_code_block, make_stored_block
+using .CompilerInJulia: BLOCK_ALIGNMENT, BLOCK_START_SIZE, NO_BLOCK_START, SECTION_REASON, has_changed_section, make_code_block, make_stored_block
 
 """
 The machine code of the compiler. The place of a function in `slots` is its number `n`, and its slot has the number

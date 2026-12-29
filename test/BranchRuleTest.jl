@@ -157,7 +157,8 @@ end
         end
     end
 
-    # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file.
+    # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file. The
+    # stack of this test was full, so its result holds for one run, and each edit runs the test.
     @testset "a request that runs its tests" begin
         with_followed_store() do followed
             folder, go, flag = followed.folder, joinpath(followed.folder, "go"), joinpath(followed.folder, "flag")
@@ -168,8 +169,17 @@ end
                     return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
                 end
 
+                function dig(depth::Int)::Int
+                    return depth - dig(depth + 1)
+                end
+
                 function test_wait()
                     declares(outside_effect)
+                    try
+                        dig(1)
+                    catch exception
+                        depth = 0
+                    end
                     while !has_file("$go")
                         ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
                     end
@@ -285,6 +295,84 @@ end
                 @test last(send("show", "main")) == text
                 accept(send, "set", "main"; input = "const NEXT = 1")
                 @test count_candidates(folder) == 0 && contains(last(send("show", "main")), "const NEXT = 1") && !contains(last(send("show", "main")), "LOST")
+            end
+        end
+    end
+
+    # A new answer is in the state of its question and in the records of its readers. The write stores its text one time and keeps the number, and the number must end
+    # with the write. Each value gives the functions another struct, so the new answer about `make_box` is in the records of 200 functions.
+    @testset "the answers in the store after a write that the branch refused, and after writes that broke in their middle" begin
+        make_program(value, size = 2) = """
+            struct Box$value
+                size::Int
+            end
+
+            function make_box(size::Int)
+                return Box$value(size)
+            end
+
+            """ * join("function work_$index(size::Int)\n    return make_box(size + $index)\nend\n\n" for index in 1:200) * """
+            function test_works()
+                return work_1(1).size == $size
+            end
+            """
+        # How many rows of the answers name a text that the store does not have.
+        count_lost_texts(folder) = sum(("states" => "answer", "records" => "answer", "records" => "first_answer")) do (table, column)
+            only(only(run_store_query(folder, "SELECT COUNT(*) FROM $table WHERE $column != 0 AND $column NOT IN (SELECT number FROM texts)")))
+        end
+        read_answers(folder) = read_check_answers(folder, only(only(run_store_query(folder, "SELECT program FROM branches WHERE name = 'main'"))))
+        "Compare the answers of the store with those of a new store that gets the program from git."
+        function check_answers(send, folder)
+            @test count_lost_texts(folder) == 0
+            mktempdir() do files
+                git(files, "init", "-q", "-b", "main")
+                accept(send, "test", "main"), accept(send, "save", "main", files), commit_folder(files)
+                answers = read_answers(folder)
+                mktempdir() do new_folder
+                    with_new_server(new_folder) do send_new
+                        accept(send_new, "load", files, "main"), accept(send_new, "test", "main")
+                        new_answers = read_answers(new_folder)
+                        # A check asks only the questions that it needs, so each store can have answers that the other one does not have.
+                        questions = intersect(keys(answers), keys(new_answers))
+                        @test length(questions) > 1000 && filter(question -> answers[question] != new_answers[question], questions) == Set()
+                    end
+                end
+            end
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                edit(value, options...) = send("set", "main", "main.gl", "--whole"; input = make_program(value, options...))
+                @test first(edit(1)) == 0
+                accept(send, "branch-settings", "main", "tests=all-pass")
+                # The second time, `collect` deletes the texts of the refused program before the next write.
+                for (value, has_collect) in ((2, false), (3, true))
+                    code, answer = edit(value, 3)
+                    @test code == 1 && contains(answer, "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_works()\"]")
+                    has_collect && accept(send, "collect")
+                    @test first(edit(value)) == 0
+                    check_answers(send, folder)
+                end
+            end
+            server = start_new_server(folder)
+            try
+                send(arguments...; options...) = send_command(folder, arguments...; options...)
+                accept(send, "branch-settings", "main", "tests=")
+                edit(value) = send("set", "main", "main.gl", "--whole"; input = make_program(value))
+                value, hits = 3, 0
+                while hits < 3 && value < 40
+                    value += 1
+                    request = @async edit(value)
+                    is_hit = kill_first_writer(folder, 1, getpid(server), request) !== nothing
+                    hits += is_hit
+                    @test first(fetch(request)) == Int(is_hit) && count_lost_texts(folder) == 0
+                    # This write has the same new answers as the one that broke.
+                    @test first(edit(value)) == 0
+                end
+                @test hits == 3
+                check_answers(send, folder)
+            finally
+                kill(server, Base.SIGKILL)
+                wait(server)
             end
         end
     end

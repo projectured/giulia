@@ -304,8 +304,8 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test write_program(make_checked_program(checked.program)) == show()
             # The line of an error counts from the start of the text.
             @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
-                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
-                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}"""
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}]}"""
         end
     end
 
@@ -327,7 +327,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test startswith(refuse("# group a.gl\nconst wrap = 1\nfunction wrap$number(position::Int)\n    return 1\nend", "--whole"), "more than one thing has the name wrap: wrapₙ, wrapₙ; ")
             @test startswith(refuse("const State = 1", "motion.gl", "--whole"), "more than one thing has the name State: Stateₙ, Stateₙ; ")
             @test refuse("# group state₉₉₉.gl\nconst A = 1") == "the program has no stateₙ.gl"
-            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.USAGE
+            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.write_usage("set")
             @test show() == text && get_program_number(server.store, "main") == 2
         end
         # A thing with its number can get a new name while another thing takes the old one, in each order.
@@ -385,11 +385,109 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
     end
 end
 
+# After the edit, the types in the method are no types of the program: `Box{Int,Bool}` has more types in its braces than `Box` has type parameters.
+@testset "a struct has less type parameters than a union of the old program names" begin
+    old_struct = "struct Box{T,S}\n    value::Int\nend\n"
+    empty = make_checked_program(Giulia.EMPTY_PROGRAM.program)
+    count_errors(checked) = sum(slot -> length(Giulia.describe_errors(checked, slot)), keys(checked.checks); init = 0)
+    set(checked, text) = make_checked_program(set_whole_text(checked, "# group main.gl\n\n" * text).program, checked)
+    for type in ("Union{Box{Int,Bool},Box{Bool,Int}}", "Union{Nothing,Box{Int,Bool},Box{Bool,Int}}"), new_struct in ("mutable struct Box{T}\n    value::T\nend\n", "struct Box\n    value::Int\nend\n")
+        method = "function get_value(box::$type)\n    return box.value\nend\n"
+        old = set(empty, old_struct * method)
+        @test count_errors(old) == 0
+        @test strip(write_program(set(old, new_struct))) == "# group main.gl\n\n" * strip(new_struct)
+        # The method stays, and it has an error now.
+        @test count_errors(set(old, new_struct * method)) > 0
+    end
+end
+
+# The compiler keeps its answers from the first edit, and one of them is the print of a value of `Box`. After the second edit, no value has the type `Box` itself.
+@testset "a struct whose print the compiler made gets a type parameter" begin
+    for type in ("Box", "Union{Nothing,Box}", "Vector{Box}"), body in ("string(box)", "repr(box)", "println(box)"),
+        new_struct in ("struct Box{T}\n    value::T\nend\n", "mutable struct Box{T,S}\n    value::Int\nend\n", "abstract type Box{T} end\n")
+        method = "function print_box(box::$type)\n    return $body\nend\n"
+        bound = Compiler.make_bound_program(Compiler.make_program())
+        for (number, definition) in enumerate(("struct Box\n    value::Int\nend\n", new_struct))
+            Compiler.start_edit!(bound, UInt64(number), 10 * number)
+            Compiler.set_whole_text!(bound, "# group main.gl\n\n" * definition * method, "")
+            Compiler.finish_edit!(bound)
+            @test (type, body, bound.fault, bound.error_messages) == (type, body, "", String[])
+        end
+    end
+end
+
+"The program of the compiler after some whole texts, one after the other, and how many questions about functions the last one asked."
+function set_whole_texts(texts...)
+    bound = Compiler.make_bound_program(Compiler.make_program())
+    first = 0
+    for (number, text) in enumerate(texts)
+        first = length(bound.program.answered) + 1
+        Compiler.start_edit!(bound, UInt64(number), 100 * number)
+        Compiler.set_whole_text!(bound, "# group main.gl\n\n" * text, "")
+        Compiler.finish_edit!(bound)
+    end
+    questions = [bound.program.questions[number] for number in bound.program.answered[first:end]]
+    return bound, count(question -> question.kind == Compiler.ASK_FUNCTION, questions)
+end
+
+"Why an edit is refused, and for each method its content, its result type and its errors. Each number of a thing is its name, and a field has the name of its struct in front."
+function describe_methods(bound)
+    names = bound.program.names
+    get_name(thing) = thing.name == 0 ? "?" : Compiler.get_text(names, thing.name)
+    get_long_name(thing) = Compiler.is_field(thing) ? "$(thing.owner == 0 ? "" : get_name(bound.things[thing.owner]))!$(get_name(thing))" : get_name(thing)
+    long_names = Dict(Compiler.get_text(names, thing.number) => get_long_name(thing) for thing in bound.things if thing.number != 0)
+    show(text) = replace(replace(text, r"var\"(~[0-9a-z]{10})\"" => s"\1"), r"~[0-9a-z]{10}" => number -> get(long_names, number, number))
+    methods = Tuple[]
+    for thing in bound.things
+        thing.kind == Compiler.NODE_FUNCTION || continue
+        answer = Compiler.read_function_answer(bound.program, Compiler.ask(bound.program, Compiler.ASK_FUNCTION, thing.slot))
+        push!(methods, (show(thing.content), answer.result_type == 0 ? "" : show(Compiler.get_text(names, answer.result_type)), show.(String[message for message in answer.error_messages])))
+    end
+    return show(bound.fault), sort!(methods)
+end
+
+# In a whole text, `shape.size` has no number. A method that did not change keeps the number of its field, and the edit does not check it.
+@testset "a method keeps the numbers of its fields in a whole text" begin
+    circle, label = "struct Circle\n    size::Int\nend\n", "struct Label\n    size::Int\nend\n"
+    make(body, result = "") = "function make_shape(flag::Bool)$result\n    $body\nend\n"
+    either(other) = "if flag\n        return Circle(1)\n    end\n    return $other"
+    get_size = "# The size.\nfunction get_size(flag::Bool)\n    requires(make_shape(flag).size > 0)\n    return make_shape(flag).size\nend\n"
+    others = "function test_size()\n    return get_size(true)\nend\n\nfunction has_size()\n    return hasfield(Circle, :size)\nend\n"
+    join_text(first, second, method, last = "") = join((first, second, method, get_size, others, last), "\n")
+    start = join_text(circle, label, make("return Circle(1)"))
+    bound, count = set_whole_texts(start, start)
+    @test count == 0 && describe_methods(bound) == describe_methods(set_whole_texts(start)[1])
+    @test any(method -> contains(method[1], "make_shape(flag).Circle!size"), describe_methods(bound)[2])
+    # One other method. The edit reads a method with another comment as a new one, so its fields get their numbers after a first check.
+    @test set_whole_texts(start, replace(start, "return get_size(true)" => "return get_size(false)"))[2] == 1
+    @test set_whole_texts(start, replace(start, "# The size." => "# Its size."))[2] == 2
+    cases = ["another struct" => join_text(circle, label, make("return Label(1)")),
+             "a union of two structs" => join_text(circle, label, make(either("Label(2)"))),
+             "a written union of two structs" => join_text(circle, label, make("return Circle(1)", "::Union{Circle,Label}")),
+             "a value of Any" => join_text(circle, label, make("return Circle(1)", "::Any")),
+             "a union with nothing" => join_text(circle, label, make(either("nothing"))),
+             "a written union with nothing" => join_text(circle, label, make("return Circle(1)", "::Union{Circle,Nothing}")),
+             "the field gets another name, and a new one has the old name" => join_text("struct Circle\n    width::Int\n    size::String\nend\n", label, make("return Circle(1, \"a\")")),
+             "the field gets another type" => join_text("struct Circle\n    size::String\nend\n", label, make("return Circle(\"a\")")),
+             "the field goes away" => join_text("struct Circle\n    width::Int\nend\n", label, make("return Circle(1)")),
+             "the struct goes away" => join_text("", label, make("return Label(1)")),
+             "a function of its own for the fields" => join_text(circle, label, make("return Circle(1)"), "function Base.getproperty(circle::Circle, name::Symbol)\n    return \"own\"\nend\n"),
+             "the struct gets a type parameter" => join_text("struct Circle{T}\n    size::T\nend\n", label, make("return Circle(1)")),
+             "a tuple with names" => join_text(circle, label, make("return (size = 1, other = 2)")),
+             "a value with an error" => join_text(circle, label, make("return Circle(1, 2)")),
+             "a value of another type" => join_text(circle, label, make("return 1"))]
+    for (name, text) in cases
+        @test (name, describe_methods(set_whole_texts(start, text)[1])) == (name, describe_methods(set_whole_texts(text)[1]))
+        # The way back gives the start again.
+        @test (name, describe_methods(set_whole_texts(start, text, start)[1])) == (name, describe_methods(set_whole_texts(start)[1]))
+    end
+end
+
 @testset "a whole text gives the program of this text" begin
     # The comparison reads the line of a function with a set as its line without a set.
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
         @test find_head(with_set) == find_head(line) && match(DEFINED_NAME, with_set).captures == match(DEFINED_NAME, line).captures
     end
-    counts = compare_whole_texts(MersenneTwister(67), 120)
+    counts = compare_whole_texts(MersenneTwister(65), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

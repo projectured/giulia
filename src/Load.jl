@@ -219,7 +219,7 @@ function load_files(read_text::Function, questions::Questions, old::Program, old
             limit_size!(questions)
             edited = try
                 edit_program(questions, old, seed, last_number) do bound
-                    Compiler.load_files!(bound, read_names, texts, numbers, is_complete)
+                    Compiler.load_files!(bound, read_names, texts, numbers, is_complete, is_last)
                     isempty(bound.fault) && Compiler.take_places!(bound, String[first(place) for place in places], String[last(place) for place in places])
                 end
             catch exception

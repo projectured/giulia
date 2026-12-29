@@ -8,22 +8,26 @@ digraph plan_map_progress {
   // the name of each plan, with the number of its steps that are done and on main
   node [style="filled", fillcolor="#ffffff", color="#ffffff", fontsize=11, width=2.1];
   B [label="B · calls and closures\n1 of 6 done", group=B];
-  C [label="C · memory, exceptions\n2 of 6 done", group=C];
-  A [label="A · values, library\n1 of 6 done", group=A];
+  C [label="C · memory, exceptions\n3 of 6 done", group=C];
+  A [label="A · values, library\n2 of 6 done", group=A];
+  MX [label="Matrices\n0 of 6 done", group=MX];
   D [label="D · fields by name\n5 of 7 done", group=D];
   J [label="Operations\n6 of 7 done", group=J];
   E [label="E · tasks and files\n3 of 7 done", group=E];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
-  P [label="Port of the editor\n0 of 6 done", group=P];
-  M [label="Macros\n1 of 6 done", group=M];
+  P [label="Port of the editor\n2 of 6 done", group=P];
+  M [label="Macros\n2 of 6 done", group=M];
+  WT [label="Written text\nof code\n3 of 4 done", group=WT];
   X [label="Executables\n4 of 5 done", group=X];
+  NC [label="New code in a program,\nas with eval\n0 of 6 done", group=NC];
+  OP [label="Options for the\nmachine code\n0 of 12 done", group=OP];
   K [label="Compiler\n6 of 8 done", group=K];
   N [label="No Julia\n4 of 6 done", group=N];
   L [label="Update of a live program\n1 of 7 done", group=L];
   V [label="Copy of a live program\n3 of 6 done", group=V];
   I [label="New version of\na store\n1 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
-  CO [label="A collect changes\nno program that stays\n0 of 4 done", group=CO];
+  CO [label="A collect changes\nno program that stays\n1 of 4 done", group=CO];
   Q [label="Small merge\n5 of 6 done", group=Q];
   U [label="Common program\nof a team\n3 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
@@ -33,19 +37,50 @@ digraph plan_map_progress {
   WH [label="Memory without\na search\n1 of 6 done", group=WH];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
-  PF [label="Profile of\na program\n2 of 6 done", group=PF];
-  CP [label="Check on all\nprocessors\n1 of 5 done", group=CP];
-  JT [label="Tests of Julia\nmeasure the language\n1 of 4 done", group=JT];
+  PF [label="Profile of\na program\n3 of 6 done", group=PF];
+  CP [label="Check on all\nprocessors\n3 of 5 done", group=CP];
+  JT [label="Tests of Julia\nmeasure the language\n2 of 4 done", group=JT];
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
-  HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
-  SF [label="Simple forms\nof Julia\n0 of 4 done", group=SF];
-  LO [label="Loop over an array\n0 of 4 done", group=LO];
-  SX [label="Smaller\nexecutables\n0 of 3 done", group=SX];
+  SF [label="Simple forms\nof Julia\n1 of 4 done", group=SF];
+  LO [label="Loop over an array\n1 of 4 done", group=LO];
+  MJ [label="More code of Julia\nas it is\n3 of 9 done", group=MJ];
+  SA [label="The processors share\nthe answers of a check\n3 of 5 done", group=SA];
+  MO [label="A task has a memory\nof its own\n1 of 7 done", group=MO];
+  SX [label="Smaller\nexecutables\n2 of 3 done", group=SX];
   TL [label="Limits of the\ntests\n1 of 5 done", group=TL];
+  KA [label="Kept answers of a\ntest request\n0 of 3 done", group=KA];
+  TC [label="A test makes only\nthe code it calls\n1 of 4 done", group=TC];
+  BC [label="A build copies what\ndid not change\n1 of 4 done", group=BC];
   Y [label="Tests of a land\nrun on GitHub\n4 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  WT3 [label="3 · comments,\nunknown statements", group=WT];
+  WT2 [label="2 · the\nwritten tree", group=WT];
+  WT1 [label="1 · more than one\nstatement", group=WT];
+  SF1 [label="1 · another\nspelling", group=SF];
+  BC1 [label="1 · probe", group=BC];
+  TC1 [label="1 · probe", group=TC];
+  SA2 [label="2 · each order,\none store", group=SA];
+  PF3 [label="3 · memory", group=PF];
+  M2 [label="2 · syntax", group=M];
+  CP2 [label="2 · probe of the\ndivided check", group=CP];
+  MJ5 [label="5 · own convert", group=MJ];
+  MJ2 [label="2 · constants with\na computed value", group=MJ];
+  MJ1 [label="1 · comparison,\nnumbers before", group=MJ];
+  CP4 [label="4 · one list for\nthe compile", group=CP];
+  P4 [label="4 · JSON editor\nin a real window", group=P];
+  MO1 [label="1 · probe of\nthe rules, times", group=MO];
+  SA5 [label="5 · sorted rows", group=SA];
+  SA1 [label="1 · probe,\ncopies too slow", group=SA];
+  LO1 [label="1 · probe of\nten loops", group=LO];
+  CO1 [label="1 · the table\nof the lines", group=CO];
+  A3 [label="3 · arguments", group=A];
+  SX2 [label="2 · the build\nleaves out methods", group=SX];
+  SX1 [label="1 · probe of\nsix programs", group=SX];
+  P3 [label="3 · the cells\n87 of 88 tests,\n10,000 graphs equal", group=P];
+  JT2 [label="2 · number of\nthe language", group=JT];
+  C5 [label="5 · check before\nan update", group=C];
   N4 [label="4 · tests of\nthe compiler", group=N];
   J6 [label="6 · questions\nabout types", group=J];
   TL1 [label="1 · limits for a\nfile and a job", group=TL];
@@ -129,70 +164,110 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  MO2 [label="2 · open arena,\none thread\n(done on a branch)", group=MO];
+  MX1 [label="1 · number as a\ntype parameter\n(done on a branch)", group=MX];
+  TC2 [label="2 · run asks for\na function\n(done on a branch)", group=TC];
+  KA2 [label="2 · the copy\nbecomes the holder\n(done on a branch)", group=KA];
+  NC2 [label="2 · program\nfinds its store\n(done on a branch)", group=NC];
+  NC1 [label="1 · measurement\n(done on a branch)", group=NC];
+  KA1 [label="1 · measure of\nthe memory", group=KA];
+  MJ4 [label="4 · missing,\nUnion{}\n(done on a branch)", group=MJ];
+  L3 [label="3 · list\n(done on a branch)", group=L];
   S1 [label="1 · probe\n(done on a branch)", group=S];
-  SX1 [label="1 · probe of\nsix programs\n(done on a branch)", group=SX];
-  F12 [label="12 · proof\n(done on a branch)", group=FF];
-  C5 [label="5 · check before\nan update\n(done on a branch)", group=C];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  N5 [label="5 · tests of\nthe server\n(in work)", group=N];
+  BC2 [label="2 · texts and\nnames stay\n(in work)", group=BC];
+  SF3 [label="3 · a block\nwith a value\n(in work)", group=SF];
+  WT4 [label="4 · the editor\nuses it\n(in work)", group=WT];
+  NC3 [label="3 · expression\nwith values\n(in work)", group=NC];
+  PF4 [label="4 · executable,\nserver (in work)", group=PF];
+  OP4 [label="4 · words in\nthe compiler\n(in work)", group=OP];
+  A4 [label="4 · texts, print\n3 of 5 parts done", group=A];
+  MJ7 [label="7 · places with\ntwo types\n(1 message open)", group=MJ];
+  P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
+  B5 [label="5 · exact codes\n2 of 4 parts done\n(in work)", group=B];
+  MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
+  F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
-  SX2 [label="2 · the build\nleaves out methods\n(in work)", group=SX];
-  JT2 [label="2 · number of\nthe language\n(in work)", group=JT];
-  D4 [label="4 · own getproperty\n(first part done\non a branch)", group=D];
-  P3 [label="3 · cells\n86 of 88 tests\n(in work)", group=P];
-  C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
+  D4 [label="4 · own getproperty\n4 of 5 parts done\n(5, the proof, later)", group=D];
+  C4 [label="4 · scoped values,\ndictionaries\n4 of 5 parts done", group=C];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
-  E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
+  E4 [label="4 · processes,\nsockets, files\n(proof is open)", group=E];
   R3 [label="3 · function as\nan argument\n(in work)", group=R];
-  B4 [label="4 · type parameters\n3 of 6 parts done", group=B];
+  B4 [label="4 · type parameters\n3 of 6 parts done,\n4 almost done", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
-  B2 [label="2 · abstract types\n6.4 of 6 done\n(the edit in work)", group=B];
+  B2 [label="2 · abstract types\n6.4 of 6 done", group=B];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
   C3 [label="3 · exceptions\n4 of 6 parts done\n(the proof, later)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
 
-  A2 [label="2 · values\n5 of 7 parts done,\n6.1, 6.3, half of 6.2", group=A];
+  A2 [label="2 · values\n5 of 7 parts done,\n6 without half of 6.2", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  LO1 [label="1 · probe of\nten loops\n(can start now)", group=LO];
-  CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
-  PF3 [label="3 · memory\n(can start now)", group=PF];
+  SX3 [label="3 · guard\n(can start now)", group=SX];
+  OP1 [label="1 · measurement\n(can start now)", group=OP];
+  JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  SF1 [label="1 · another\nspelling\n(waits for the owner)", group=SF];
   GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
-  HO1 [label="1 · probe\n(waits for the owner)", group=HO];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  TC3 [label="3 · set and\ntest use it", group=TC];
+  TC4 [label="4 · build and run\nmake the rest", group=TC];
+  BC3 [label="3 · list of the\nfunctions stays", group=BC];
+  BC4 [label="4 · copy in\nparts", group=BC];
+  KA3 [label="3 · proof", group=KA];
+  CP3 [label="3 · divided\ncheck, with\nthreads", group=CP];
+  OP2 [label="2 · options\nas data\n(can start now)", group=OP];
+  OP3 [label="3 · store keeps\neach set", group=OP];
+  OP5 [label="5 · words in\nthe server\n(can start now)", group=OP];
+  OP6 [label="6 · direct calls,\nno checks", group=OP];
+  OP7 [label="7 · facts\nfor calls", group=OP];
+  OP8 [label="8 · facts for\nthe stack", group=OP];
+  OP9 [label="9 · one module", group=OP];
+  OP10 [label="10 · probe of\nthe proofs", group=OP];
+  OP11 [label="11 · facts\nfor checks", group=OP];
+  OP12 [label="12 · server,\nproof", group=OP];
+  NC4 [label="4 · functions\nand types", group=NC];
+  NC5 [label="5 · small store\nfor another\ncomputer", group=NC];
+  NC6 [label="6 · the editor\nuses it", group=NC];
+  MX2 [label="2 · matrix", group=MX];
+  MX3 [label="3 · Cartesian\nindex", group=MX];
+  MX4 [label="4 · rule with two\nfor, text of\na matrix", group=MX];
+  MX5 [label="5 · operators\nwith a dot", group=MX];
+  MX6 [label="6 · fixed block\nof memory", group=MX];
+  MO7 [label="7 · each task\nby itself", group=MO];
+  MO6 [label="6 · proof", group=MO];
+  MO5 [label="5 · loan to\nother tasks", group=MO];
+  MO4 [label="4 · closed\narenas", group=MO];
+  MO3 [label="3 · beside\nthreads", group=MO];
+  SA4 [label="4 · write while\nLLVM works", group=SA];
+  SA3 [label="3 · helpers for\nthe check", group=SA];
+  MJ9 [label="9 · proof", group=MJ];
+  MJ8 [label="8 · more local\nfunctions", group=MJ];
+  MJ6 [label="6 · methods that\ncall themselves\n(the probe is done)", group=MJ];
   WH7 [label="7 · open arenas\n(the probe\nis done)", group=WH];
   I2 [label="2 · server with\nnewer data\n(later)", group=I];
-  A4 [label="4 · texts, print\n2 of 5 parts done", group=A];
   TL2 [label="2 · jobs at\nGitHub", group=TL];
   TL4 [label="4 · compile\nthem one time", group=TL];
   TL5 [label="5 · proof", group=TL];
-  CP2 [label="2 · probe of the\ndivided check\n(after two lands)", group=CP];
   SF2 [label="2 · the last value\nis the result", group=SF];
-  SF3 [label="3 · a block\nwith a value", group=SF];
   SF4 [label="4 · const field,\nand the proof", group=SF];
   LO2 [label="2 · four kinds\nof memory", group=LO];
   LO3 [label="3 · one check\nfor a block", group=LO];
   LO4 [label="4 · guard", group=LO];
-  SX3 [label="3 · guard", group=SX];
   GA3 [label="3 · the five\nchanges", group=GA];
-  HO2 [label="2 · design,\nbuild", group=HO];
-  CP3 [label="3 · divided\ncheck", group=CP];
   CP5 [label="5 · the real\nprograms", group=CP];
   H3 [label="3 · short forms\n(half is done)", group=H];
-  B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
   C6 [label="6 · proof", group=C];
-  A3 [label="3 · arguments\nparts 1 to 4 done", group=A];
   A6 [label="6 · proof", group=A];
   D6 [label="6 · proof", group=D];
   J7 [label="7 · proof", group=J];
@@ -200,10 +275,7 @@ digraph plan_map_progress {
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   P2 [label="2 · the plans\nA to E", group=P];
-  P4 [label="4 · JSON editor", group=P];
-  P5 [label="5 · rest of\nthe editor", group=P];
   P6 [label="6 · switch", group=P];
-  M2 [label="2 · syntax", group=M];
   M3 [label="3 · macro\nprogram", group=M];
   M4 [label="4 · macro step", group=M];
   M5 [label="5 · errors", group=M];
@@ -211,10 +283,8 @@ digraph plan_map_progress {
   X5 [label="5 · parts of\nplans B to E\n(tasks, files done)", group=X];
   K7 [label="7 · its own\ncycle", group=K];
   K8 [label="8 · proof", group=K];
-  N5 [label="5 · tests of\nthe server", group=N];
   N6 [label="6 · proof", group=N];
   L2 [label="2 · program that\na person starts", group=L];
-  L3 [label="3 · list", group=L];
   L4 [label="4 · pass", group=L];
   L5 [label="5 · expressions", group=L];
   L6 [label="6 · tasks and C", group=L];
@@ -224,7 +294,6 @@ digraph plan_map_progress {
   V6 [label="6 · proof", group=V];
   I3 [label="3 · new server,\nway back", group=I];
   O3 [label="3 · name of\na version", group=O];
-  CO1 [label="1 · the table\nof the lines", group=CO];
   CO2 [label="2 · collect only\ndeletes programs", group=CO];
   CO3 [label="3 · checks, memory\nof a request", group=CO];
   CO4 [label="4 · documents", group=CO];
@@ -245,15 +314,13 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  JT3 [label="3 · run of\neach night", group=JT];
   JT4 [label="4 · number\nof Base", group=JT];
-  PF4 [label="4 · executable,\nserver", group=PF];
   PF5 [label="5 · expression", group=PF];
   PF6 [label="6 · proof", group=PF];
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> H -> P -> M -> X -> K -> N -> L -> V -> I -> O -> CO -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> JT -> SF -> LO -> SX; }
+    B -> C -> A -> MX -> D -> J -> E -> H -> P -> M -> WT -> X -> NC -> OP -> K -> N -> L -> V -> I -> O -> CO -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> Y -> TL -> KA -> TC -> BC -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -261,11 +328,15 @@ digraph plan_map_progress {
   A -> A1 [style=invis]; A1 -> A2 -> A3 -> A4 -> A5 -> A6;
   D -> D1 [style=invis]; D1 -> D2 -> D3 -> D4 -> D5 -> D6 -> D7;
   J -> J1 [style=invis]; J1 -> J2 -> J3 -> J4 -> J5 -> J6 -> J7;
-  E -> E1 [style=invis]; E1 -> E2 -> E3 -> E4 -> E5 -> E6 -> E7;
+  E -> E1 [style=invis]; E1 -> E2 -> E3 -> E4 -> E6 -> E5 -> E7;
   H -> H1 [style=invis]; H1 -> H2 -> H3;
   P -> P1 [style=invis]; P1 -> P2 -> P3 -> P4 -> P5 -> P6;
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
+  WT -> WT1 [style=invis]; WT1 -> WT2 -> WT3 -> WT4;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
+  NC -> NC1 [style=invis]; NC1 -> NC2 -> NC3 -> NC4 -> NC5 -> NC6;
+  OP -> OP1 [style=invis]; OP1 -> OP2 -> OP3 -> OP4 -> OP5 -> OP6 -> OP7 -> OP8 -> OP9 -> OP10 -> OP11 -> OP12;
+  MX -> MX1 [style=invis]; MX1 -> MX2 -> MX3 -> MX4 -> MX5 -> MX6;
   K -> K1 [style=invis]; K1 -> K2 -> K3 -> K4 -> K5 -> K6 -> K7 -> K8;
   N -> N1 [style=invis]; N1 -> N2 -> N3 -> N4 -> N5 -> N6;
   L -> L1 [style=invis]; L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
@@ -286,10 +357,15 @@ digraph plan_map_progress {
   CP -> CP1 [style=invis]; CP1 -> CP2 -> CP3 -> CP4 -> CP5;
   Y -> Y1 [style=invis]; Y1 -> Y2 -> Y3 -> Y4 -> Y5;
   GA -> GA1 [style=invis]; GA1 -> GA2 -> GA3;
-  HO -> HO1 [style=invis]; HO1 -> HO2;
   SF -> SF1 [style=invis]; SF1 -> SF2 -> SF3 -> SF4;
   LO -> LO1 [style=invis]; LO1 -> LO2 -> LO3 -> LO4;
   SX -> SX1 [style=invis]; SX1 -> SX2 -> SX3;
+  MJ -> MJ1 [style=invis]; MJ1 -> MJ2 -> MJ3 -> MJ4 -> MJ5 -> MJ6 -> MJ7 -> MJ8 -> MJ9;
+  MO -> MO1 [style=invis]; MO1 -> MO2 -> MO3 -> MO4 -> MO5 -> MO6 -> MO7;
+  SA -> SA1 [style=invis]; SA1 -> SA2 -> SA3 -> SA4 -> SA5;
   TL -> TL1 [style=invis]; TL1 -> TL2 -> TL3 -> TL4 -> TL5;
+  KA -> KA1 [style=invis]; KA1 -> KA2 -> KA3;
+  TC -> TC1 [style=invis]; TC1 -> TC2 -> TC3 -> TC4;
+  BC -> BC1 [style=invis]; BC1 -> BC2 -> BC3 -> BC4;
   JT -> JT1 [style=invis]; JT1 -> JT2 -> JT3 -> JT4;
 }

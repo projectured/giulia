@@ -8,9 +8,12 @@ const USED_OPTION = "--with-used"            # a small merge also brings what it
 const REPLACE_OPTION = "--replace"           # a small merge takes the version of the source in each case
 const SMALL_OPTION = "--small"               # `build` leaves out the names for a debugger
 const PROCESSOR_OPTION = "--processor"       # `build` makes code for the processor of this machine, or for each x86-64 processor
+const SEARCH_THREADS_OPTION = "--search-threads"      # the largest number of the threads of a search for free memory comes after it
+const MOST_SEARCH_THREADS = 64               # `MOST_THREADS` of `runtime/Machine.c`
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
+const OLD_AGAIN_OPTION = "--again-outside"   # `test` runs the tests whose kept result can be old
 const MESSAGE_OPTION = "--message"           # the text for the commit of git comes after it
 
 # Answer one request. A request that fails changes nothing.
@@ -50,9 +53,18 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         store.move.message = get_parameter(taken.values, 1, "")
         parameters = taken.parameters
     end
+    search_threads = 0
+    if command == "run" || command == "start" || command == "build"
+        taken = take_option(parameters, SEARCH_THREADS_OPTION)
+        search_threads = read_search_threads(taken)
+        if search_threads < 0
+            refuse_request(store, "the option --search-threads takes a number from 1 to 64")
+        end
+        parameters = taken.parameters
+    end
     count = length(parameters)
     if command == "branch" && count == 2
-        return answer_branch(store, parameters[1], parameters[2])
+        return answer_branch(store, holder, parameters[1], parameters[2])
     elseif command == "delete-branch" && count == 1
         return answer_branch_end(store, parameters[1])
     elseif command == "branches" && count == 0
@@ -64,6 +76,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
     elseif command == "test" && length(remove_text(parameters, "--all")) == 1
         return answer_tests(store, holder, remove_text(parameters, "--all")[1], level, read_answer_limit(parameters))
+    elseif command == "test" && has_text(parameters, OLD_AGAIN_OPTION) && length(remove_text(remove_text(parameters, "--all"), OLD_AGAIN_OPTION)) == 1
+        branch = remove_text(remove_text(parameters, "--all"), OLD_AGAIN_OPTION)[1]
+        return answer_old_tests_again(store, holder, branch, level, read_answer_limit(parameters))
     elseif command == "test" && has_text(parameters, AGAIN_OPTION) && parameters[1] != AGAIN_OPTION
         named_tests = remove_text(remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), "--all")
         return answer_tests_again(store, holder, parameters[1], named_tests, level, read_answer_limit(parameters))
@@ -81,9 +96,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             return answer_compare(store, holder, parameters[1], query)
         end
     elseif command == "run" && (count == 1 || count == 2)
-        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"), level)
+        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"), level, search_threads)
     elseif command == "start" && (count == 2 || count == 3 && parameters[3] == "--no-backup")
-        return answer_start(store, holder, parameters[1], parameters[2], count == 2, level)
+        return answer_start(store, holder, parameters[1], parameters[2], count == 2, level, search_threads)
     elseif command == "evaluate" && (count == 2 || count == 4 && parameters[3] == "--time" && read_time_limit(parameters[4]) > 0)
         code = parameters[2]
         if code == "-"
@@ -112,6 +127,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_explanation(store, holder, parameters[1], parameters[2], level)
     elseif command == "explain" && count == 3 && parameters[3] == FACTS_OPTION
         return answer_facts(store, holder, parameters[1], parameters[2])
+    elseif command == "profile" && (count == 1 || (count == 2 && parameters[2] == "--all")) && has_samples(parameters[1])
+        return answer_samples(store, parameters[1], count == 2)
     elseif command == "profile" && count >= 2
         request = read_profile_request(get_texts_behind(parameters, 2), level)
         if request.is_valid
@@ -120,7 +137,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
     elseif command == "save" && count == 2
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
-        return answer_write_seed(store, parameters[1], parameters[2])
+        return answer_write_seed(store, parameters[1], parameters[2], false)
+    elseif command == "write-seed" && count == 3 && parameters[3] == TABLES_OPTION
+        return answer_write_seed(store, parameters[1], parameters[2], true)
     elseif command == "build" && length(remove_text(take_option(parameters, PROCESSOR_OPTION).parameters, SMALL_OPTION)) == 3
         taken = take_option(parameters, PROCESSOR_OPTION)
         processor = get_parameter(taken.values, 1, NATIVE_PROCESSOR)
@@ -128,7 +147,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             refuse_request(store, "the option --processor takes native or x86-64")
         end
         words = remove_text(taken.parameters, SMALL_OPTION)
-        return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION), processor == GENERAL_PROCESSOR))
+        return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION), processor == GENERAL_PROCESSOR, search_threads))
+    elseif command == "explain-fault" && count == 1
+        return answer_fault_place(store, parameters[1], input)
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)
@@ -137,6 +158,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         words = get_texts_behind(parameters, 2)
         limit = read_answer_limit(words)
         words = remove_text(words, "--all")
+        prepare_parser_branch(store, parameters[1])
         text = ""
         if has_text(words, "-")
             text = input
@@ -168,7 +190,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input), limit)
         end
     end
-    return Answer(false, write_usage())
+    return Answer(false, write_usage(get_parameter(arguments, 1, "")))
 end
 
 # Whether a command runs code of the program, and so takes the option `--safety <level>`.
@@ -227,6 +249,28 @@ function read_safety_option(parameters::Vector{String})
         end
     end
     return SafetyOption(level, option.parameters)
+end
+
+# The number that the option `--search-threads` gives, 0 without the option, or -1 for a wrong one.
+function read_search_threads(option::TakenOption)
+    if option.is_whole && length(option.values) == 0
+        return 0
+    end
+    if !option.is_whole || length(option.values) > 1 || option.values[1] == "" || ncodeunits(option.values[1]) > 2
+        return -1
+    end
+    text = option.values[1]
+    number = 0
+    for index in 1:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return -1
+        end
+        number = 10 * number + get_byte(text, index) - 48
+    end
+    if number < 1 || number > MOST_SEARCH_THREADS
+        return -1
+    end
+    return number
 end
 
 # The texts of a list that are not equal to `removed`.

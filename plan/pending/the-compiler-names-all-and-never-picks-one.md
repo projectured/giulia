@@ -133,6 +133,7 @@ Found by reading the code. Step 1 adds what it finds.
 | `find_winner` and `stop_selection`, `Machine.c` | the first two methods without a winner | names all of them |
 | the members of a `Union` in a shown text | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
 | `add_missing_function!` and `add_missing_method!`, `Checker.gl`: the methods of a name that no call fits | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
+| `add_read_box!`, `Summary.gl`: the box of an open read of a field | the type of the first field with this name, in the fact "puts a value of the type `T` into a box, because its place has an open type" | names the types of all fields with this name |
 
 Where a function has one obstacle today, it has a list of one afterwards. "After its first obstacle, a function asks for no other result type" stays: a function waits
 for one call, and this call can have many methods.

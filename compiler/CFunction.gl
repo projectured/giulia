@@ -61,7 +61,7 @@ function write_c_function(program::Program, slot::Int)
     append_c_text!(bytes, "@library", file_name)
     append_c_text!(bytes, "@name", get_c_name(program.names, slot))
     append_text!(bytes, combine_texts(["define ptr @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n",
-        check, read_machine(9), "  %r = call ptr %f(ptr %table, i64 \$0, ptr @library, ptr @name)\n  ret ptr %r\n}\n", LLVM_ATTRIBUTES]))
+        check, read_machine(9), "  %r = call ptr %f(ptr %table, i64 \$0, ptr @library, ptr @name)\n  ret ptr %r\n}\n"]))
     return make_text(bytes)
 end
 

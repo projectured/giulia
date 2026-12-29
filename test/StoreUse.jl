@@ -14,6 +14,16 @@ function with_store(action)
     end
 end
 
+"""
+Put other bytes in the place of a program that ran. The system refuses a write into the file of a program while any process holds its memory, also when the program ended: the watch of the
+memory in `Workers.jl` holds it for the time of a read of `smaps_rollup`. So this function makes a new file.
+"""
+function replace_program(path, bytes)
+    rm(path)
+    write(path, bytes)
+    chmod(path, 0o700)
+end
+
 "The run process for the tests of each process. The first process builds it, and it stays in the folder `build` until a file of `runtime/` changes."
 const get_runtime_path = OncePerProcess{String}() do
     folder = joinpath(dirname(@__DIR__), "build", "runtime")
@@ -58,3 +68,6 @@ function find_block_faults(folder)
     faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place-7:place+size]) != stored]
     return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < rows[index-1][2] + rows[index-1][3]])
 end
+
+"The code of a stored block, whose start has the size of the code and that of the sizes of its frames."
+get_block_code(block) = block[9:8+first(reinterpret(UInt32, block[1:8]))]

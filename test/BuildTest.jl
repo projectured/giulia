@@ -73,7 +73,7 @@ set of the table of `Processor.c`, or because LLVM uses them only for a call tha
 const UNUSED_INSTRUCTION_SETS = split("""
     64bit cmov cx8 fxsr mmx sse sse2 crc32
     avx10.1 ccmp cf jmpabs ndd nf ppx push2pop2 zu
-    amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
+    evex512 amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
     movdir64b movdiri movrs mwaitx pconfig pku prefetchi prfchw ptwrite raoint rdpid rdpru rdrnd rdseed rtm serialize sgx sha512 shstk sm3 sm4 tsxldtrk uintr
     usermsr waitpkg wbnoinvd widekl xsave xsavec xsaveopt xsaves""")
 
@@ -233,7 +233,7 @@ function run_file(command)
     output = IOBuffer()
     errors = IOBuffer()
     process = run(pipeline(ignorestatus(command); stdout = output, stderr = errors))
-    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), String(take!(errors)))
+    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), remove_fault_calls(String(take!(errors))))
 end
 
 "The same, with a limit of the addresses of the process in kB, and without a core file."
@@ -263,6 +263,75 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 process = run(pipeline(ignorestatus(`$path`); stdout = output))
                 @test (process.exitcode, String(take!(output))) == (2, "give one file\n")
                 @test success(`$(get_server_program()) runtime-version`)
+            end
+        end
+    end
+
+    # LLVM makes a table of the texts, and a number inside the chain has no text of its own: 263 and 264 in the first function, and 263 in the second one.
+    @testset "a chain whose table would hold addresses gives the texts of stock Julia in both servers and in an executable" begin
+        program = """
+            function get_word(name::Int, type::Int)
+                if name == 265
+                    return "different"
+                elseif name == 260
+                    return "less"
+                elseif name == 261
+                    return "greater"
+                elseif name == 262
+                    return "less_equal"
+                elseif type == 40
+                    return "move_character"
+                end
+                return "less_numbers"
+            end
+            function make_word(name::Int, type::Int)
+                if name == 260
+                    return "α"
+                elseif name == 261
+                    return "β"
+                elseif name == 262
+                    return "γ"
+                elseif name == 263
+                    return string(get_word(name, type), "-", type)
+                elseif name == 264
+                    return "δ"
+                elseif name == 265
+                    return "ε"
+                elseif name == 266
+                    return ""
+                end
+                return get_word(name, type)
+            end
+            function list_words()
+                text = ""
+                for name in 258:268
+                    for type in 39:41
+                        text = string(text, get_word(name, type), " ", make_word(name, type), "\\n")
+                    end
+                end
+                return text
+            end
+            function show_words()::Int
+                print(list_words())
+                return 0
+            end
+            """
+        julia_module = Module()
+        include_string(julia_module, program)
+        words = invokelatest(invokelatest(getglobal, julia_module, :list_words))
+        @test count("\n", words) == 33 && length(unique(split(words))) == 14
+        input = program * "function test_words()\n    return list_words() == $(repr(words))\nend\n"
+        with_both_servers() do ask
+            @test contains(ask("set"; input), "\"passed\": 1, \"problems\": [], \"blocked\": []")
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input)) == 0
+                for processor in ("native", "x86-64")
+                    path = joinpath(folder, "show-words-$processor")
+                    @test first(send("build", "main", "show_words()", path, "--processor", processor)) == 0
+                    @test run_file(`$path`) == (0, words, "")
+                end
             end
         end
     end
@@ -940,6 +1009,45 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable looks for its C libraries first in the folder `lib` beside its own folder" begin
+        mktempdir() do parent
+            # `libouter.so` needs `libinner.so`, and only the second one differs between the two folders.
+            function make_libraries(folder, number)
+                inner, outer = joinpath(folder, "libinner.so"), joinpath(folder, "libouter.so")
+                source = joinpath(parent, "source.c")
+                write(source, "int give_inner(void) { return $number; }\n"), run(`cc -shared -fPIC $source -Wl,-soname,libinner.so -o $inner`)
+                write(source, "int give_inner(void);\nint give_outer(void) { return 10 + give_inner(); }\n"), run(`cc -shared -fPIC $source $inner -Wl,-soname,libouter.so -o $outer`)
+            end
+            editor, system = joinpath(parent, "editor"), joinpath(parent, "system")
+            foreach(mkpath, (joinpath(editor, "bin"), joinpath(editor, "lib"), system))
+            make_libraries(system, 2), make_libraries(joinpath(editor, "lib"), 1)
+            # The variable stands for the folders of the system.
+            run_with_system(path) = run_file(addenv(`$path`, "LD_LIBRARY_PATH" => system))
+            with_new_server(mkpath(joinpath(parent, "store"))) do send
+                @test first(send("set", "main"; input = "const OUTER = \"libouter.so\"\n\nfunction give_number()::Int\n    return Int(ccall((:give_outer, OUTER), Int32, ()))\nend")) == 0
+                for (name, options) in (("whole", String[]), ("small", ["--small"]))
+                    @test first(send("build", "main", "give_number()", joinpath(editor, "bin", name), options...)) == 0
+                end
+            end
+            for name in ("whole", "small")
+                @test run_file(`$(joinpath(editor, "bin", name))`) == (11, "", "") == run_with_system(joinpath(editor, "bin", name))
+            end
+            # The folder can move, and a link can name the file.
+            moved, link = joinpath(mkpath(joinpath(parent, "other place")), "moved"), joinpath(parent, "link")
+            mv(editor, moved), symlink(joinpath(moved, "bin", "whole"), link)
+            @test run_file(`$(joinpath(moved, "bin", "whole"))`) == (11, "", "") == run_file(`$link`)
+            # Without the file in `lib`, the program takes the one of the system.
+            rm(joinpath(moved, "lib", "libinner.so"))
+            @test run_with_system(joinpath(moved, "bin", "whole")) == (12, "", "")
+            for is_there in (true, false)
+                is_there ? rm(joinpath(moved, "lib", "libouter.so")) : rm(joinpath(moved, "lib"))
+                @test run_with_system(joinpath(moved, "bin", "small")) == (12, "", "")
+                code, output, errors = run_file(`$(joinpath(moved, "bin", "small"))`)
+                @test code == 1 && output == "" && contains(errors, "libouter.so: cannot open shared object file")
+            end
+        end
+    end
+
     @testset "a build with --small leaves out the names for a debugger, and its file runs as the one without it" begin
         # The bytes of the run process in a file, and the machine code of its program.
         function split_file(path)
@@ -1103,12 +1211,14 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 write(alone, run_process)
                 chmod(alone, 0o755)
                 @test run_file(`$alone`) == (1, "", "$alone: this file has no program\n")
-                # No symbol of an executable can need a C library newer than the one of Ubuntu 22.04.
+                # No symbol of an executable or of `giulia` can need a C library newer than the one of Ubuntu 22.04.
                 if Sys.which("objdump") === nothing
                     @test_skip "objdump is not on this machine"
                 else
-                    symbols = read(`objdump -T $path`, String)
-                    @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+                    for file in (path, get_runtime_path())
+                        symbols = read(`objdump -T $file`, String)
+                        @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+                    end
                 end
             end
         end
@@ -1354,6 +1464,72 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" begin
+        program = """
+            abstract type Shape end
+
+            struct Dot <: Shape
+                size::Int
+            end
+
+            struct Line <: Shape
+                size::Int
+            end
+
+            function measure(dot::Dot)::Int
+                return dot.size + 1
+            end
+
+            function measure(line::Line)::Int
+                return 2 * line.size
+            end
+
+            function make_shape(size::Int)::Shape
+                if size > 3
+                    return Line(size)
+                end
+                return Dot(size)
+            end
+
+            function start()::Int
+                return measure(make_shape(2)) + measure(make_shape(5))
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                # The kind 40 is `ASK_DIRECT_CODE`, the code of a selection for a file: only a build asks for it.
+                count_rows(table) = only(run_store_query(folder, "SELECT COUNT(*) FROM $table WHERE question % $KIND_ROOM = 40"))[1]
+                count_records() = only(run_store_query(folder, "SELECT COUNT(*) FROM records"))[1]
+                count_direct() = (count_rows("records"), count_rows("states"), only(run_store_query(folder, "SELECT COUNT(*) FROM readers WHERE reader % $KIND_ROOM = 40"))[1])
+                path = joinpath(folder, "start")
+                build(options...) = (@test first(send("build", "main", "start()", path, options...)) == 0; read(path))
+                @test first(send("set", "main"; input = program)) == 0
+                @test count_direct() == (0, 0, 0)
+                build("--safety", "1")
+                @test count_direct() == (0, 0, 0)
+                bytes = build()
+                @test run_file(`$path`)[1] == 13
+                (direct, states, readers) = count_direct()
+                @test direct > 0 && (states, readers) == (0, 0)
+                records = count_records()
+                @test build() == bytes && count_records() == records
+                # No selection names this function.
+                @test first(send("set", "main"; input = "function make_shape(size::Int)::Shape\n    if size > 5\n        return Line(size)\n    end\n    return Dot(size)\nend\n")) == 0
+                build()
+                @test run_file(`$path`)[1] == 9 && count_direct() == (direct, 0, 0)
+                # The selection names each method that can fit, and a new method is one more. The edit makes no code for a file, and the next build makes it.
+                @test first(send("set", "main"; input = "struct Box <: Shape\n    size::Int\nend\n\nfunction measure(box::Box)::Int\n    return 3 * box.size\nend\n")) == 0
+                @test count_direct() == (direct, 0, 0)
+                last_bytes = build()
+                @test run_file(`$path`)[1] == 9 && count_rows("records") > direct && count_rows("states") == 0
+                # `collect` deletes the records without a state, and the next build makes them again.
+                @test first(send("collect")) == 0
+                @test count_direct() == (0, 0, 0)
+                @test build() == last_bytes && count_rows("records") > 0
+            end
+        end
+    end
+
     @testset "a function that can not start an executable gives the reason, and no file" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -1445,8 +1621,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(addenv(`$path`, no_other_search..., "GIULIA_SEARCH_REPORT" => report)) ==
                       (1, "", "give_large_number: the exit code 256 is not from 0 to 255\n" * origin)
                 lines = readlines(report)
-                @test length(lines) == 2 && lines[2] == "searches 0 longest_ns 0"
-                searches = match(r"^searches 3 longest_ns (\d+)$", lines[1])
+                @test length(lines) == 2 && lines[2] == "searches 0 longest_ns 0 threads 0"
+                searches = match(r"^searches 3 longest_ns (\d+) threads 1$", lines[1])
                 @test !isnothing(searches) && parse(Int, searches[1]) > 0
                 path, _ = build("say_hello()")
                 missing_path = joinpath(folder, "no-folder", "searches")
@@ -1540,6 +1716,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     throw(ArgumentError("x is wrong"))
                 elseif kind == "number"
                     throw(UInt8(7))
+                elseif kind == "tuple"
+                    throw(hide((1, "b")))
                 elseif kind == "again"
                     try
                         println(hide([1, 2])[5])
@@ -1564,7 +1742,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             end
             """
         ends = ["open" => "there is no label open", "deep" => "deep: there is no label inner", "failing text" => "Broken, and its text failed with DomainError",
-                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "again" => "the index 5 is outside, the number of elements is 2",
+                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "tuple" => "(1, \"b\")", "again" => "the index 5 is outside, the number of elements is 2",
                 "condition" => "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "index" => "invalid index: label 3 of type Label",
                 "task" => "there is no label task"]
         mktempdir() do folder
@@ -1597,6 +1775,42 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path`) == (1, "", "ends: TypeError: in invoke: argument type error, expected Label, got a value of type Nothing\nends: made from program 2 of main\n")
                 build("print_label()")
                 @test run_file(`$path`) == (0, "label 5 of label 6\n", "")
+            end
+        end
+    end
+
+    @testset "an executable has the number of the threads of a search from its build, and the variable is stronger" begin
+        program = """
+            struct Entry
+                next::Union{Nothing,Entry}
+            end
+            function keep_entries()::Int
+                entries = Entry[]
+                for index in 1:1000
+                    push!(entries, Entry(nothing))
+                end
+                GC.gc()
+                return div(length(entries), 100)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                report = joinpath(folder, "searches")
+                # Only the search of `GC.gc()`. With a setting of the tests, a search starts its helpers at once.
+                settings = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_SEARCH_REPORT" => report)
+                function count_threads(path, variable)
+                    rm(report; force = true)
+                    @test run_file(addenv(`$path`, settings..., "GIULIA_SEARCH_THREADS" => variable)) == (10, "", "")
+                    return match(r"^searches 1 longest_ns \d+ threads (\d+)\n$", read(report, String))[1]
+                end
+                path = joinpath(folder, "entries")
+                @test first(send("build", "main", "keep_entries()", path)) == 0
+                @test [count_threads(path, variable) for variable in (nothing, "1", "4")] == ["1", "1", "4"]
+                @test first(send("build", "--search-threads", "3", "main", "keep_entries()", path)) == 0
+                @test [count_threads(path, variable) for variable in (nothing, "1", "4")] == ["3", "1", "4"]
+                code, output, errors = run_file(addenv(`$path`, "GIULIA_SEARCH_THREADS" => "65"))
+                @test code != 0 && contains(errors, "GIULIA_SEARCH_THREADS is not a number from 1 to 64")
             end
         end
     end

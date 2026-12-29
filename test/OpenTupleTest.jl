@@ -356,35 +356,15 @@ const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
             return change_place((1, 2.0))
         elseif text == "names"
             return change_place((a = 1,))
-        elseif text == "text"
-            return add_list("ab")
+        elseif text == "symbol"
+            return add_list(:ab)
         end
-        return add_list(5)
+        return add_list(nothing)
     end
     """
 
-# The tuples of 10,000 lists of types. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
-const MANY_LISTS = """
-    const LIBC = "libc.so.6"
-    function read_private_memory()
-        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/smaps_rollup", Int32(0))
-        bytes = Vector{UInt8}(undef, 4096)
-        count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4096)
-        ccall((:close, LIBC), Int32, (Int32,), file)
-        index = 7
-        while !(bytes[index - 6] == UInt8('e') && bytes[index] == UInt8('y') && bytes[index + 1] == UInt8(':'))
-            index = index + 1
-        end
-        number = 0
-        for place in (index + 2):count
-            if bytes[place] == UInt8('k')
-                return number
-            elseif bytes[place] != UInt8(' ')
-                number = 10 * number + Int(bytes[place]) - 48
-            end
-        end
-        return -1
-    end
+# The tuples of 10,000 lists of types, and a call of a method for each list.
+const MANY_LISTS = PRIVATE_MEMORY_FUNCTION * """
     function make_list(number::Int, text::String)::Tuple
         parts = ()
         rest = number
@@ -409,11 +389,20 @@ const MANY_LISTS = """
     function pick(value::Int)
         return value
     end
+    function weigh(first::Int, second::Int, rest...)
+        return 2 + length(rest)
+    end
+    function weigh(first::String, rest...)
+        return 20
+    end
+    function weigh(first, rest...)
+        return 300
+    end
     function use_lists(numbers::Vector{Int}, text::String)
         total = 0
         for number in numbers[1]:numbers[2]
             value = Any[make_list(number, text)][1]
-            total = total + pick(value)::Int
+            total = total + pick(value)::Int + weigh(value...)::Int
             if value isa Tuple{Vararg{Int}} || value === (text,) || value isa Tuple{String,Vararg{Union{Char,Tuple}}}
                 total = total + 1000
             end
@@ -442,12 +431,101 @@ make_open_calls(program::String) = [String(m.captures[1]) => argument for m in e
     end
 end
 
+# A walk over a long tuple continues where the last one stopped. The loops make values, so a search moves the tuple in the middle of a walk, and two walks take turns.
+const LONG_TUPLES = """
+    function make_long(count::Int, first::Int, text::String)
+        parts = ()
+        for index in 1:count
+            kind = (first + index) % 6
+            if kind == 0
+                parts = (parts..., index)
+            elseif kind == 1
+                parts = (parts..., text)
+            elseif kind == 2
+                parts = (parts..., 'c')
+            elseif kind == 3
+                parts = (parts..., (index, text))
+            elseif kind == 4
+                parts = (parts..., :name)
+            else
+                parts = (parts..., UInt8(index))
+            end
+        end
+        return parts
+    end
+    function show_part(part)::String
+        if part isa Tuple
+            return string("(", part[1], ",", part[2], ")")
+        end
+        return string(part)
+    end
+    function run_walk(text::String)
+        shown = ""
+        for count in (0, 1, 4, 5, 6, 7, 30)
+            for part in make_long(count, count, text)
+                shown = string(shown, show_part(part), " ")
+            end
+        end
+        return shown
+    end
+    function run_turns(text::String)
+        shown = ""
+        others = make_long(9, 3, text)
+        for part in make_long(11, 1, text)
+            for other in others
+                if part === other
+                    shown = string(shown, show_part(part), " ")
+                end
+            end
+            shown = string(shown, show_part(others[7]), " ")
+        end
+        return shown
+    end
+    function run_places(text::String)
+        value = make_long(20, 2, text)
+        shown = ""
+        for place in [9, 3, 9, 10, 5, 4, 6, 6, 1, 20, 19, 7, 8, 21, 12]
+            if place <= length(value)
+                shown = string(shown, show_part(value[place]), " ")
+            end
+        end
+        return shown
+    end
+    function run_new_tuples(text::String)
+        shown = ""
+        for step in 1:40
+            shown = string(shown, show_part(make_long(8, step, text)[6]), " ")
+        end
+        return shown
+    end
+    function run_symbols(text::String)
+        shown = ""
+        for step in 1:200
+            symbol = Symbol(string(text, step % 3))
+            if symbol === :abc1
+                shown = string(shown, "one ")
+            elseif symbol === :abc2 || symbol === Symbol("0")
+                shown = string(shown, "two or zero ")
+            end
+        end
+        return shown
+    end
+    """
+
+@testset "a walk over a long tuple continues where the last one stopped" begin
+    for searches in ((), ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1"), ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1", "GIULIA_MOVE_ALL" => "1"))
+        withenv(searches...) do
+            @test find_differences(LONG_TUPLES, make_open_calls(LONG_TUPLES)) == []
+        end
+    end
+end
+
 @testset "a run ends where Julia changes a tuple or takes the elements of another value" begin
-    results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "text", "number")])
+    results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "symbol", "nothing")])
     @test [(result.outcome == Giulia.stopped, result.text) for result in results] == [
         (true, "Giulia does not change a value of `Tuple{Int64, Float64}` into `Tuple{Vararg{Int64}}` yet, and Julia does"), (false, "caught"),
-        (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type String"),
-        (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type Int64")]
+        (true, "`...` takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Symbol"),
+        (true, "`...` takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Nothing")]
 end
 
 # -------------------------------------------------------------------------------------------------------------- `Tuple` beside each other type
@@ -589,15 +667,14 @@ const FOUND_TYPES = [
     "steps = ()\nfor i in 1:x\nsteps = (steps,)\nend\nreturn steps" => "Tuple",
     "steps = (1,)\nif x > 1\nsteps = (1, \"a\")\nend\nreturn steps" => "Tuple",
     "value = get_steps()\nif value isa Tuple{Int,Int}\nreturn value\nend\nreturn (0, 0)" => "Tuple{Int,Int}",
+    "return typeof(get_steps())" => "DataType",
     "return choose((1, 2))" => "Int",
     "return choose((1, 2, 3))" => "String",
     "return (1, 2)::Tuple" => "Tuple{Int,Int}"]
 
 const FOUND_ERRORS = [
-    "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
-    "return (x..., 1)" => "`...` in a tuple needs a tuple or an array, x gives Int",
-    "return typeof(get_steps())" => "typeof needs a tuple whose parts have exact types, get_steps() gives Tuple{Vararg{Int}}; the type of such a tuple is not in the language yet",
+    "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
     "return choose(get_steps())" =>
@@ -621,6 +698,7 @@ end
     @test grown < 200
     @test total == sum(101:10100) do number
         parts = digits(number; base = 4)
-        return length(parts) + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
+        weight = parts[1] == 1 ? 20 : parts[1] == 0 && parts[2] == 0 ? length(parts) : 300
+        return length(parts) + weight + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
     end
 end

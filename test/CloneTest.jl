@@ -13,6 +13,7 @@ load_helpers("CloneUse")
             @test 2 <= round <= 3
             @test send_command(store, "branch", "x", "main") == (0, "{\"branch\": \"x\", \"program\": 1}\n")
             @test isfile(joinpath(store, "server", "source"))
+            @test read(joinpath(store, "server", "runtime-version"), String) == Giulia.compute_runtime_version()
             written_seed = joinpath(folder, "written-seed")
             code, answer = send_command(store, "write-seed", "server", written_seed)
             @test code == 0
@@ -21,7 +22,14 @@ load_helpers("CloneUse")
         end
         @test fault == ""
         # The store has its own server now, so a new start compiles nothing.
-        @test with_clone_server((store, round) -> (@test round == 1), clone) == ""
+        @test with_clone_server(clone) do store, round
+            @test round == 1
+            # The store has the files of the parser, and its program reads them for a merge. `ParseCodeTest` merges the whole parser.
+            names = ["parser/groups"; readlines(joinpath(clone, "parser", "groups"))]
+            @test all(name -> read(joinpath(store, name)) == read(joinpath(clone, name)), names)
+            code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "LIMB_MASK")
+            @test code == 0 && contains(answer, "LIMB_MASK")
+        end == ""
         # The script of the example makes an executable in the store of the clone, whose branch `main` is still empty.
         output = read(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 3`, String)
         @test endswith(output, """
@@ -33,5 +41,9 @@ load_helpers("CloneUse")
             Move disk 2 from B to C
             Move disk 1 from A to C
             """)
+        # A second run would add the same functions to the program again, so it names the executable.
+        errors = joinpath(folder, "errors")
+        @test run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 5`); stderr = errors)).exitcode == 2
+        @test contains(read(errors, String), "run it with $clone/hanoi 5")
     end
 end

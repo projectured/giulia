@@ -1,6 +1,6 @@
 # The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
 
-load_helpers("Example", "NamedProgram", "OpenValueProgram", "ServerUse")
+load_helpers("Example", "NamedProgram", "NewServerUse", "OpenValueProgram", "ServerUse")
 
 """
 Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
@@ -340,6 +340,32 @@ const TASK_CASES = [
               ("table.last", "\\\"a\\\"", "\\\"x\\\"")
     end
 
+    @testset "a field of a struct with a type parameter, whose fields have another order in memory" begin
+        program = """
+            mutable struct Cell{T}
+                value::T
+                size::Int8
+                next::Union{Nothing,Cell{T}}
+                place::Int
+            end
+            function change_cell!(cell::Cell, place::Int)
+                cell.place = place + 1
+                cell.size = 3
+                return nothing
+            end
+            function test_cell()
+                cell = Cell{Tuple{Int8,Int}}((Int8(1), 2), Int8(0), nothing, 5)
+                change_cell!(cell, 7)
+                return cell.place == 8 && cell.size == 3 && cell.value === (Int8(1), 2)
+            end
+            """
+        call = "change_cell!(Cell{Tuple{Int8,Int}}((Int8(1), 2), Int8(0), nothing, 5), 7)"
+        @test explain_edit("test_cell()", program, replace(program, "place + 1" => "place + 2")) == (call, "cell.place", "8", "9")
+        @test explain_edit("test_cell()", program, replace(program, "size = 3" => "size = 4")) == (call, "cell.size", "Int8(3)", "Int8(4)")
+        # The struct has another order in memory in each of the two programs.
+        @test explain_edit("test_cell()", program, replace(program, "value::T" => "value::Tuple{Int8,Int}", "place + 1" => "place + 2"))[2:4] == ("cell.place", "8", "9")
+    end
+
     @testset "a value that C wrote into a `Ref`" begin
         edit = replace(SPLIT_PROGRAM, "number, exponent)" => "number * 2.0, exponent)")
         @test explain_edit("test_exponent()", SPLIT_PROGRAM, edit) == ("split_number!(Ref{Int32}(Int32(0)), 40.0)", "exponent.x", "Int32(6)", "Int32(7)")
@@ -512,6 +538,58 @@ const TASK_CASES = [
         answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
         @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *
                                "{\"call\": \"test_next()\", \"expression\": \"add_area(shape, 1)\"}]")
+    end
+
+    @testset "an argument without a name, and a type as a value" begin
+        with_both_servers() do ask
+            ask("set"; input = """
+                struct Holder
+                    type::Type
+                end
+                function pick(::Int, y::Int)
+                    return y
+                end
+                function name_type(type::Type, count::Int)
+                    return string(type, count)
+                end
+                function count_items(::Type{T}, holder::Holder) where {T}
+                    if holder.type === T
+                        return 1
+                    end
+                    return 0
+                end
+                function get_tone(::Val{K}, count::Int) where {K}
+                    return count
+                end
+                function make_tone(count::Int)
+                    return Val(:dark)
+                end
+                function test_made_tone()
+                    return string(make_tone(1)) == "Val{:dark}()"
+                end
+                function test_tone()
+                    return get_tone(Val(:dark), 3) == 3
+                end
+                function test_pick()
+                    return pick(1, 2) == 2
+                end
+                function test_name()
+                    return name_type(String, 3) == "String3"
+                end
+                function test_count()
+                    return count_items(Int, Holder(Int)) == 1
+                end
+                """)
+            answer = ask("set"; input = "function pick(::Int, y::Int)\n    return y + 1\nend\nfunction name_type(type::Type, count::Int)\n    return string(count, type)\nend\n" *
+                                        "function count_items(::Type{T}, holder::Holder) where {T}\n    if holder.type === T\n        return 2\n    end\n    return 0\nend\n" *
+                                        "function get_tone(::Val{K}, count::Int) where {K}\n    return count + 1\nend\nfunction make_tone(count::Int)\n    return Val(:light)\nend\n")
+            @test contains(answer, "\"errors\": []")
+            @test contains(ask("explain", "test_pick()"), "\"first_difference\": {\"call\": \"pick(1, 2)\", \"place\": \"result\", \"before\": \"2\", \"now\": \"3\"")
+            @test contains(ask("explain", "test_name()"), "\"first_difference\": {\"call\": \"name_type(String, 3)\", \"place\": \"result\"")
+            @test contains(ask("explain", "test_count()"), "\"first_difference\": {\"call\": \"count_items(Int, Holder(Int))\", \"place\": \"result\", \"before\": \"1\", \"now\": \"2\"")
+            @test contains(ask("explain", "test_tone()"), "\"first_difference\": {\"call\": \"get_tone(Val{:dark}(), 3)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"4\"")
+            @test contains(ask("explain", "test_made_tone()"), "\"first_difference\": {\"call\": \"make_tone(1)\", \"place\": \"result\", \"before\": \"Val{:dark}()\", \"now\": \"Val{:light}()\"")
+        end
     end
 
     @testset "an exception of the language as an argument" begin

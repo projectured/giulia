@@ -44,6 +44,7 @@ const DEFINED_NAME = r"^(?:mutable struct |struct |abstract type |const |functio
 function find_head(block)
     line = match(r"^(?!#).*"m, block).match
     startswith(line, "maintains") && return String(split(line, ',')[1]) * ")"
+    startswith(line, "precompile(") && return replace(line, ", ()" => "", ", (" => ", ", ",))" => ")", "))" => ")")
     startswith(line, "keeps(") && return chopprefix(split(line, ',')[1], "keeps(") * " end"
     startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")
@@ -54,19 +55,21 @@ end
 
 """
 The text of some blocks as the server prints it, with their numbers. A method that calls `new` stands inside the struct with its name when the same group has it, after
-the fields and in the order of the group. `format_text` takes each method out of its struct.
+the fields and in the order of the group. A method without a number belongs to the struct with its name, also when the struct has a number. `format_text` takes each method out of
+its struct. Two constants with only such methods between them stand together without an empty line.
 """
 function format_blocks(blocks)
     parts = split(chomp(format_text(join(blocks, "\n\n"))), "\n\n")
     find_struct(name, number) = findfirst(part -> contains(part, Regex("^(mutable )?struct $name$number\\b", "m")), parts)
     owners = map(parts) do part
         found = calls_new(part) ? match(r"^(?:@noinline )?function ([A-Za-z_]\w*?)([₀-₉]*)[({]"m, part) : nothing
-        found === nothing ? nothing : something(find_struct(found[1], found[2]), find_struct(found[1], ""), Some(nothing))
+        found === nothing ? nothing : something(find_struct(found[1], found[2]), find_struct(found[1], isempty(found[2]) ? "[₀-₉]*" : ""), Some(nothing))
     end
-    return join(map(filter(place -> owners[place] === nothing, eachindex(parts))) do place
+    text = join(map(filter(place -> owners[place] === nothing, eachindex(parts))) do place
         methods = ["\n\n" * replace(part, r"^(?=.)"m => "    ") for (part, owner) in zip(parts, owners) if owner == place]
         isempty(methods) ? parts[place] : chopsuffix(parts[place], "\nend") * join(methods) * "\nend"
     end, "\n\n") * "\n"
+    return replace(text, r"^(const .*)\n\n(?=const )"m => s"\1\n")
 end
 
 "The text that `show` prints for some groups, without numbers. The line of a function with a method stands there only with a comment."
@@ -138,8 +141,8 @@ end
 
 """
 Stop when a name of a text with numbers means another thing in a program. `text` is in the order of the groups, and `before` is the program in which it was set.
-A definition without a number is the thing of `before` that has its name and its kind. A method without a number in a text that defines a struct with its name
-is a method of this struct.
+A definition without a number is the thing of `before` that has its name and its kind. A method without a number in a text that defines a struct or an abstract type with its
+name is a method of this type.
 """
 function check_numbers(before, after, text)
     names, found = list_names(text), list_names(write_program(after, true))
@@ -151,15 +154,18 @@ function check_numbers(before, after, text)
     get_definitions(text) = [(get_kind(match.match), String(match[1]), String(match[2])) for match in eachmatch(DEFINED_NAME, text)]
     definitions, old_definitions, new_definitions = get_definitions(text), get_definitions(write_program(before, true)), Set(get_definitions(write_program(after, true)))
     taken = Set(number for (_, _, number) in definitions)
-    struct_names = Set(name for (kind, name, _) in definitions if kind == "struct")
+    # The kind of an abstract type is the word before its name.
+    is_type(kind) = kind in ("struct", "type")
+    type_names = Set(name for (kind, name, _) in definitions if is_type(kind))
+    is_type_name(name, number) = any(kind -> (kind, name, number) in old_definitions, ("struct", "type"))
     for (kind, name, number) in definitions
         isempty(number) || (kind, name, number) in new_definitions || error("$name$number is no $kind now")
-        isempty(number) && kind == "function" && name in struct_names && continue
+        isempty(number) && kind == "function" && name in type_names && continue
         # A name without a number means the thing that the text defines with this name and a number.
         isempty(number) && any(((other_kind, other_name, other_number),) -> other_kind == kind && other_name == name && !isempty(other_number), definitions) && continue
-        # A method of a struct has the name and the number of the struct, and it is no function with this name.
+        # A method of a type has the name and the number of the type, and it is no function with this name.
         old_numbers = unique(old_number for (old_kind, old_name, old_number) in old_definitions
-                             if old_kind == kind && old_name == name && (kind == "struct" || !(("struct", old_name, old_number) in old_definitions)))
+                             if old_kind == kind && old_name == name && (kind != "function" || !is_type_name(old_name, old_number)))
         isempty(number) && length(old_numbers) == 1 && isdisjoint(old_numbers, taken) || continue
         (kind, name, only(old_numbers)) in new_definitions || error("$kind $name has lost its number $(only(old_numbers)):\n$text\n--- before:\n$(write_program(before, true))\n--- found:\n$(write_program(after, true))")
     end
@@ -255,6 +261,9 @@ function try_random_edit(random, checked, arguments, input)
     end
 end
 
+"The words of each error of a program without the numbers of things, sorted. The order of the types in a union can be another one in another program."
+list_error_words(checked) = sort!([sort!([word.match for word in eachmatch(r"\w+", drop_numbers(error.message))]) for slot in keys(checked.checks) for error in Giulia.describe_errors(checked, slot)])
+
 "Set a whole text in a program and in an empty one. Return the program after it, or `nothing` when the text is refused."
 function check_changed_text(random, checked, empty, groups, counts)
     text = write_groups(groups)
@@ -278,6 +287,7 @@ function check_changed_text(random, checked, empty, groups, counts)
     if !has_numbers
         from_empty isa String && error("only the empty program refuses the text: $from_empty\n$text")
         drop_numbers(write_program(from_empty)) == drop_numbers(write_program(after)) || error("the empty program gets another text:\n$text\n$(write_program(from_empty))")
+        list_error_words(from_empty) == list_error_words(after) || error("the empty program has other errors:\n$text\n$(list_error_words(from_empty))\n$(list_error_words(after))")
         # Without `--whole`, the text puts all its definitions into an empty program too.
         added, _ = try_edit(bound -> Compiler.set_text!(bound, text, ""), empty, rand(random, UInt64))
         drop_numbers(write_program(added)) == drop_numbers(write_program(after)) || error("`set` gives another program:\n$text")
