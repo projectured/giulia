@@ -1,0 +1,1282 @@
+# The commands of the instances: `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop` and `instances`.
+
+const INSTANCE_PROGRAM = """
+    mutable struct Table
+        rows::Vector{Int}
+    end
+
+    function make_table(count::Int)
+        rows = Int[]
+        for index in 1:count
+            push!(rows, index)
+        end
+        return Table(rows)
+    end
+
+    function take_step(index::Int)
+        return index % 7
+    end
+
+    function count_forever()
+        total = 0
+        while total >= 0
+            total = (total + 1) % 1000
+        end
+        return total
+    end
+
+    const LIBC = "libc.so.6"
+
+    function go_deep(depth::Int)::Int
+        if depth == 0
+            return 1
+        end
+        return 0 - go_deep(depth - 1)
+    end
+
+    function crash()
+        return ccall((:raise, LIBC), Int32, (Int32,), Int32(6))
+    end
+
+    # Make the folder `started`, and wait until the test makes the file `go`.
+    function wait_for_test(started::String, go::String)
+        ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), started, UInt32(448))
+        while ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), go, Int32(0)) != Int32(0)
+            ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(2000))
+        end
+        return 0
+    end
+    """
+
+function start_instance_server(program::String)::TestServer
+    server = start_test_server()
+    change_good(server, "main", "set", String[], program)
+    return server
+end
+
+# Give `take_step` of a branch another divisor, and return the number of the new program.
+function change_step(server::TestServer, branch::String, divisor::Int)::Int
+    text = combine_texts(["function take_step(index::Int)\n    return index % ", make_number_text(divisor), "\nend"])
+    return read_number_field(change_good(server, branch, "set", String[], text), "program")
+end
+
+# The code of a request that waits for the test. `wait_for_code` returns when it waits, and `end_wait` lets it go on. `name` is that of the wait.
+function make_wait_code(server::TestServer, name::String)::String
+    return combine_texts(["wait_for_test(\"", server.folder, "/", name, ".started\", \"", server.folder, "/", name, ".go\")"])
+end
+
+function wait_for_code(server::TestServer, name::String)
+    wait_for_path(combine_texts([server.folder, "/", name, ".started"]))
+end
+
+function end_wait(server::TestServer, name::String)
+    write_file(combine_texts([server.folder, "/", name, ".go"]), "")
+end
+
+# Start a command whose code comes from its input, and which runs beside the test.
+function start_code(server::TestServer, words::Vector{String}, code::String)::StartedProgram
+    client = start_program(make_command(server, words))
+    write_text(client.input, code)
+    close_file(client.input)
+    return client
+end
+
+# The answer of such a command, good or not.
+function finish_code(client::StartedProgram)::String
+    answer = read_to_end(client.output)
+    close_file(client.output)
+    wait_for_process(client.process)
+    return combine_texts([answer, read_memory_file(client.errors)])
+end
+
+# The names of the instances of a server, in the order of the answer. Behind the name of an instance comes `busy` or `branch`, and behind that of a variable its type.
+function list_instance_names(server::TestServer)::String
+    answer = ask_good(server, ["instances"], "")
+    start = "{\"name\": \""
+    names = String[]
+    for place in 1:ncodeunits(answer)
+        if has_text_at(answer, place, start)
+            name = read_value_text(answer, place + ncodeunits(start))
+            if has_text_at(answer, place + ncodeunits(start) + ncodeunits(name), "\", \"b")
+                push!(names, name)
+            end
+        end
+    end
+    return join_texts(names, " ")
+end
+
+# What `instances` says about one instance, or "".
+function show_instance(server::TestServer, name::String)::String
+    answer = ask_good(server, ["instances"], "")
+    first = find_text_place(answer, combine_texts(["{\"name\": \"", name, "\", \"b"]), 1)
+    if first == 0
+        return ""
+    end
+    # The list of the variables is the last field, and an instance that runs a request has none.
+    return get_text_part(answer, first, find_text_place(answer, "]}", first) + 1)
+end
+
+function wait_for_instance_names(server::TestServer, names::String)
+    round = 0
+    while list_instance_names(server) != names
+        round = round + 1
+        if round == 2000
+            error(combine_texts(["the instances are ", list_instance_names(server), " and not ", names]))
+        end
+        wait_shortly()
+    end
+end
+
+# -------------------------------------------------------------------------------------------------------------------- the variables and the names
+
+function test_variables_stay_between_requests()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    check_parts(ask_good(server, ["start", "main", "a"], ""), ["{\"instance\": \"a\", \"branch\": \"main\", \"program\": 2, ", "\"backup\": true"])
+    check_parts(ask_good(server, ["evaluate", "a", "table = make_table(3)"], ""),
+                ["{\"instance\": \"a\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"Table([1, 2, 3])\", \"type\": \"Table\", \"changed\": [\"table\"], "])
+    check_text(evaluate_code(server, "a", "push!(table.rows, 4)\nlength(table.rows)"), "4")
+    # A request that stops changes no variable, and also not what a variable holds.
+    stopped = send_request(server, ["evaluate", "a", "push!(table.rows, 5)\nx = 1\nerror(\"no\")"], "")
+    check_parts(stopped.text, ["\"outcome\": \"stopped\", ", "\"reason\": \"no\"", "\"exception\": \"ErrorException\"", "\"changed\": [], "])
+    wrong = send_request(server, ["evaluate", "a", "x + 1"], "")
+    check_text(wrong.text, "{\"instance\": \"a\", \"program\": 2, \"errors\": [{\"line\": 1, \"message\": \"there is no variable or constant x\"}]}\n")
+    check_text(evaluate_code(server, "a", "table.rows"), "[1, 2, 3, 4]")
+    # The instance keeps its program, and each answer names the newer one of the branch.
+    newest = change_step(server, "main", 5)
+    check_parts(ask_good(server, ["evaluate", "a", "take_step(6)"], ""),
+                ["\"program\": 2, \"outcome\": \"passed\", \"value\": \"6\"", combine_texts(["\"newer\": {\"program\": ", make_number_text(newest), ", \"changed\": [\"take_step(Int)\"]}}"])])
+    check_refusal(send_request(server, ["evaluate", "nobody", "1"], ""), "there is no instance nobody")
+    end_test_server(server)
+    return !stopped.is_good && !wrong.is_good
+end
+
+function test_variable_of_program()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    check_parts(ask_good(server, ["evaluate", "a", "program"], ""), ["\"value\": \"BranchProgram(\\\"main\\\")\", \"type\": \"BranchProgram\""])
+    check_text(evaluate_code(server, "a", "get_program(\"other\").branch"), "\\\"other\\\"")
+    # A function of the agent has the name of a tool. Only a request that uses the name is refused.
+    own = change_good(server, "main", "set", String[], "function get_program(count::Int)\n    return count\nend\n")
+    check_parts(ask_good(server, ["start", "main", "b"], ""), [combine_texts(["\"program\": ", make_number_text(read_number_field(own, "program")), ", "])])
+    check_text(evaluate_code(server, "b", "program.branch"), "\\\"main\\\"")
+    refused = send_request(server, ["evaluate", "b", "get_program(2)"], "")
+    check_parts(refused.text, ["{\"error\": \"more than one thing has the name get_program"])
+    # The names in a text are those of the program, of the request and of the tools.
+    check_text(evaluate_code(server, "b", "step = 9\n\"\$LIBC: \$step \$(take_step(step) + ncodeunits(\"\$LIBC\")) \$(program.branch)\""), "\\\"libc.so.6: 9 11 main\\\"")
+    end_test_server(server)
+    return !refused.is_good
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the tools of the code
+
+const TOOL_READS_PROGRAM = """
+    # group rows.gl
+
+    # The rows of a table.
+
+    struct Row
+        values::Vector{Int}
+    end
+
+    mutable struct Table
+        rows::Vector{Row}
+    end
+
+    # group work.gl
+
+    # The work with a table.
+
+    function make_table()
+        rows = Row[]
+        push!(rows, Row([1, 2]))
+        return Table(rows)
+    end
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for row in table.rows
+            total = total + row.values[column]
+        end
+        return total
+    end
+    """
+
+# The code that makes a list of the texts of a loop: `loop` is the head of the loop, and each part gives a text.
+function make_list_code(loop::String, parts::Vector{String})::String
+    lines = ["texts = String[]", loop]
+    for part in parts
+        push!(lines, combine_texts(["    push!(texts, ", part, ")"]))
+    end
+    push!(lines, "end")
+    push!(lines, "texts")
+    return join_texts(lines, "\n")
+end
+
+# Check a tool of the code against the answer of its command: both have the same content.
+function check_tool(server::TestServer, code::String, value::String, words::Vector{String}, answer::String)
+    check_text(evaluate_code(server, "work", code), value)
+    check_parts(ask_good(server, words, ""), [answer])
+end
+
+function test_tools_that_read()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", ["--whole"], TOOL_READS_PROGRAM)
+    ask_good(server, ["start", "main", "work"], "")
+    # The uses of things in the whole program and in one group.
+    uses_code = """
+        texts = String[]
+        for uses in find_uses(program, ["Row", "Table.rows"]GROUPS)
+            for definition in uses.definitions
+                push!(texts, "\$(uses.thing) in \$(definition.slot)")
+                for line in definition.lines
+                    push!(texts, line)
+                end
+            end
+        end
+        texts"""
+    check_tool(server, replace_text(uses_code, "GROUPS", ""),
+               "[\\\"Row in Table\\\", \\\"rows::Vector{Row}\\\", \\\"Row in make_table()\\\", \\\"rows = Row[]\\\", \\\"push!(rows, Row([1, 2]))\\\", \\\"Table.rows in sum_column(Table, Int)\\\", \\\"for row in table.rows\\\"]",
+               ["uses", "main", "Row", "Table.rows", "--all"],
+               "\"uses\": [{\"thing\": \"Row\", \"definitions\": [{\"slot\": \"Table\", \"lines\": [\"rows::Vector{Row}\"]}, {\"slot\": \"make_table()\", \"lines\": [\"rows = Row[]\", \"push!(rows, Row([1, 2]))\"]}]}, {\"thing\": \"Table.rows\", \"definitions\": [{\"slot\": \"sum_column(Table, Int)\", \"lines\": [\"for row in table.rows\"]}]}]")
+    check_tool(server, replace_text(uses_code, "GROUPS", ", [\"rows.gl\"]"), "[\\\"Row in Table\\\", \\\"rows::Vector{Row}\\\"]", ["uses", "main", "Row", "Table.rows", "--in", "rows.gl", "--all"],
+               "\"uses\": [{\"thing\": \"Row\", \"definitions\": [{\"slot\": \"Table\", \"lines\": [\"rows::Vector{Row}\"]}]}")
+    check_text(evaluate_code(server, "work", "find_callers(program, \"Row\")"), "[\\\"Table\\\", \\\"make_table()\\\"]")
+    # The text of a definition and of a group.
+    check_tool(server, "get_text(program, \"Row\")", "\\\"struct Row\\\\n    values::Vector{Int}\\\\nend\\\"", ["show", "main", "Row"], "\"text\": \"struct Row\\n    values::Vector{Int}\\nend\"")
+    check_tool(server, "get_text(program, \"rows.gl\")",
+               "\\\"# The rows of a table.\\\\n\\\\nstruct Row\\\\n    values::Vector{Int}\\\\nend\\\\n\\\\nmutable struct Table\\\\n    rows::Vector{Row}\\\\nend\\\\n\\\"",
+               ["show", "main", "rows.gl"], "# The rows of a table.\n\nstruct Row\n    values::Vector{Int}\nend\n\nmutable struct Table\n    rows::Vector{Row}\nend\n")
+    # The groups and the definitions with a text.
+    check_tool(server, make_list_code("for group in get_groups(program)", ["group.name", "group.comment", "string(group.definitions)"]),
+               "[\\\"rows.gl\\\", \\\"The rows of a table.\\\", \\\"2\\\", \\\"work.gl\\\", \\\"The work with a table.\\\", \\\"2\\\"]", ["list", "main", "--all"],
+               "\"groups\": [{\"group\": \"rows.gl\", \"definitions\": 2, \"comment\": \"The rows of a table.\"}, {\"group\": \"work.gl\", \"definitions\": 2, \"comment\": \"The work with a table.\"}]")
+    check_tool(server, make_list_code("for definition in find_definitions(program, \"rows\")", ["definition.slot", "string(length(definition.lines))", "definition.lines[1]"]),
+               "[\\\"rows.gl\\\", \\\"1\\\", \\\"# The rows of a table.\\\", \\\"Table\\\", \\\"1\\\", \\\"rows::Vector{Row}\\\", \\\"make_table()\\\", \\\"3\\\", \\\"rows = Row[]\\\", \\\"sum_column(Table, Int)\\\", \\\"1\\\", \\\"for row in table.rows\\\"]",
+               ["list", "main", "rows", "--all"],
+               "\"definitions\": [{\"slot\": \"rows.gl\", \"lines\": [\"# The rows of a table.\"]}, {\"slot\": \"Table\", \"lines\": [\"rows::Vector{Row}\"]}, {\"slot\": \"make_table()\", \"lines\": [\"rows = Row[]\", \"push!(rows, Row([1, 2]))\", \"return Table(rows)\"]}, {\"slot\": \"sum_column(Table, Int)\", \"lines\": [\"for row in table.rows\"]}]")
+    check_tool(server, make_list_code("for definition in find_definitions(program, \"Row\", [\"work.gl\"])", ["definition.slot", "definition.lines[1]"]), "[\\\"make_table()\\\", \\\"rows = Row[]\\\"]",
+               ["list", "main", "Row", "--in", "work.gl", "--all"], "\"definitions\": [{\"slot\": \"make_table()\", \"lines\": [\"rows = Row[]\", \"push!(rows, Row([1, 2]))\"]}]")
+    # The changes between two programs.
+    ask_good(server, ["branch", "other", "main"], "")
+    change_good(server, "other", "set", String[], "struct Row\n    values::Vector{Int}\n    size::Int\nend\nfunction make_table()\n    return Table([Row([1], 1)])\nend")
+    check_tool(server, make_list_code("for change in compare_programs(program, get_program(\"other\"))", ["change.slot", "change.change"]),
+               "[\\\"Row\\\", \\\"changed\\\", \\\"make_table()\\\", \\\"changed\\\"]", ["compare", "main", "other", "--all"], "\"changes\": [{\"slot\": \"Row\", \"change\": \"changed\"")
+    end_test_server(server)
+    return true
+end
+
+# A command that the server refuses is an error of the code, with the reason of the server. Code can not send a command that changes something.
+function test_refused_question_of_code()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "work"], "")
+    refused = send_request(server, ["show", "main", "nobody"], "")
+    answer = send_request(server, ["evaluate", "work", "get_text(program, \"nobody\")"], "")
+    check_parts(answer.text, ["\"outcome\": \"stopped\""])
+    check_text(list_field_values(answer.text, "reason"), list_field_values(refused.text, "error"))
+    check_text(evaluate_code(server, "work", "ask_server([\"start\", \"main\", \"other\"], \"\")"), "code in an instance can not send the command start")
+    check_text(list_instance_names(server), "work")
+    check_text(evaluate_code(server, "work", "length(find_uses(program, [\"Table\"]))"), "1")
+    end_test_server(server)
+    return !refused.is_good && !answer.is_good
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the edits of the code
+
+const CALLER_COUNT = 30
+
+# `INSTANCE_PROGRAM`, a function with 30 callers, and a function that changes a text.
+function make_callers_program()::String
+    parts = [INSTANCE_PROGRAM, """
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for row in table.rows
+            total = total + row * column
+        end
+        return total
+    end
+
+    # Whether a text has a part at a place.
+    function is_text_at(text::String, place::Int, part::String)
+        if place + ncodeunits(part) - 1 > ncodeunits(text)
+            return false
+        end
+        for index in 1:ncodeunits(part)
+            if codeunit(text, place + index - 1) != codeunit(part, index)
+                return false
+            end
+        end
+        return true
+    end
+
+    function change_text(text::String, old::String, new::String)
+        bytes = UInt8[]
+        place = 1
+        while place <= ncodeunits(text)
+            if is_text_at(text, place, old)
+                for index in 1:ncodeunits(new)
+                    push!(bytes, codeunit(new, index))
+                end
+                place = place + ncodeunits(old)
+            else
+                push!(bytes, codeunit(text, place))
+                place = place + 1
+            end
+        end
+        return String(copy(bytes))
+    end
+    """]
+    for index in 1:CALLER_COUNT
+        push!(parts, combine_texts(["\nfunction caller_", make_number_text(index), "(table::Table)\n    return sum_column(table, 1)\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# The code that changes each call of `sum_column`. It stops at a caller, or it runs the code `last` at its end.
+function make_callers_code(stop::Int, last::String)::String
+    code = """
+        count = 0
+        for caller in find_callers(program, "sum_column")
+            count = count + 1
+            if count == STOP
+                error("the code stops at a caller")
+            end
+            set_text!(program, change_text(get_text(program, caller), "sum_column(table, 1)", "sum_column(table, 2)"))
+        end
+        LAST
+        count"""
+    return replace_text(replace_text(code, "STOP", make_number_text(stop)), "LAST", last)
+end
+
+# The number of the definitions of `main` that call `sum_column` with the column 2.
+function count_changed_callers(server::TestServer)::Int
+    slots = list_field_values(ask_good(server, ["list", "main", "sum_column(table, 2)", "--all"], ""), "slot")
+    if slots == ""
+        return 0
+    end
+    return length(split_lines(slots))
+end
+
+# The edits of one request make one program, and a request that stops makes none.
+function test_edits_of_one_request()
+    declares(outside_effect)
+    server = start_instance_server(make_callers_program())
+    ask_good(server, ["start", "main", "work"], "")
+    old = read_number_field(change_good(server, "main", "set", String[], "const LIMIT = 1"), "program")
+    stopped = send_request(server, ["evaluate", "work", make_callers_code(20, "count = count")], "")
+    check_parts(stopped.text, ["\"outcome\": \"stopped\"", "\"reason\": \"the code stops at a caller\"", "\"changed\": []"])
+    check_number(find_main_program(server), old)
+    check_number(count_changed_callers(server), 0)
+    check_text(evaluate_code(server, "work", "count"), "there is no variable or constant count")
+    answer = ask_good(server, ["evaluate", "work", make_callers_code(0, "count = count")], "")
+    # The instance keeps its program, so the answer names the newer one of the branch.
+    check_parts(answer, ["\"outcome\": \"passed\", \"value\": \"30\"", "\"changed\": [\"count\"]", combine_texts(["\"newer\": {\"program\": ", make_number_text(old + 1)]),
+                         combine_texts(["\"edit\": {\"program\": ", make_number_text(old + 1)]), "\"errors\": []"])
+    check_number(length(split_lines(list_field_values(answer, "change"))), CALLER_COUNT)
+    check_number(find_main_program(server), old + 1)
+    check_number(count_changed_callers(server), CALLER_COUNT)
+    check_text(evaluate_code(server, "work", "caller_1(Table([1, 2]))"), "3")
+    end_test_server(server)
+    return !stopped.is_good && !has_text_part(stopped.text, "\"edit\"")
+end
+
+# The reads of a request see its edits, and its edit gives a commit with the message of the request. The code changes only the branch of its instance.
+function test_edit_of_request_with_message()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["branch", "other", "main"], "")
+    repository = make_repository(server)
+    follow_main(server, repository)
+    ask_good(server, ["start", "main", "work"], "")
+    code = "set_text!(program, \"function take_step(index::Int)\\n    return index % 3\\nend\")\nget_text(program, \"take_step\")"
+    answer = ask_good(server, ["evaluate", "work", code, "--message", "take a smaller step"], "")
+    check_text(list_field_values(answer, "value"), "\\\"function take_step(index::Int)\\\\n    return index % 3\\\\nend\\\"")
+    check_text(read_commit(answer), read_newest_commit(repository))
+    check_text(run_git(repository, ["log", "-1", "--format=%B", "main"]), "take a smaller step\n\nchanged: take_step(Int)\n")
+    check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 3"])
+    check_text(evaluate_code(server, "work", "set_text!(get_program(\"other\"), \"const LIMIT = 3\")"), "a request changes only the branch of its instance")
+    # The program refuses the second edit, so the first one of the request takes no effect too.
+    old = find_main_program(server)
+    refused = send_request(server, ["evaluate", "work", "delete_thing!(program, \"crash\")\nset_text!(program, \"function broken(\")"], "")
+    check_parts(refused.text, ["\"outcome\": \"stopped\"", "errors"])
+    check_number(find_main_program(server), old)
+    check_parts(ask_good(server, ["show", "main", "crash"], ""), ["function crash()"])
+    end_test_server(server)
+    return !refused.is_good && !has_text_part(refused.text, "\"edit\"")
+end
+
+# The server opens the file `news` before the end of the transaction of an edit, and a folder in its place does not open for a write. So the edit changes nothing, and the instance stays.
+function test_fault_while_server_stores_edit_of_request()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "work"], "")
+    check_text(evaluate_code(server, "work", "marker = 1"), "1")
+    code = "marker = 2\nset_text!(program, \"function take_step(index::Int)\\n    return index % 3\\nend\")"
+    old = find_main_program(server)
+    delete_file(NEWS_FILE)
+    make_folder(NEWS_FILE)
+    fault = send_request(server, ["evaluate", "work", code], "")
+    check_parts(fault.text, ["{\"error\": \"a fault in the server: can not open the news"])
+    check_number(find_main_program(server), old)
+    check_text(evaluate_code(server, "work", "marker"), "1")
+    delete_folder(NEWS_FILE)
+    answer = ask_good(server, ["evaluate", "work", code], "")
+    check_parts(answer, [combine_texts(["\"edit\": {\"program\": ", make_number_text(find_main_program(server)), ", "])])
+    check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 3"])
+    check_text(evaluate_code(server, "work", "marker"), "2")
+    end_test_server(server)
+    return !fault.is_good
+end
+
+# Another agent changes the branch while the code of a request waits. The edit of the request is merged into the new program, or it takes no effect when both changed one definition.
+function test_two_agents_on_one_branch()
+    declares(outside_effect)
+    server = start_instance_server(make_callers_program())
+    ask_good(server, ["start", "main", "work"], "")
+    long = start_code(server, ["evaluate", "work", "-"], make_callers_code(0, make_wait_code(server, "first")))
+    wait_for_code(server, "first")
+    other = change_step(server, "main", 5)
+    is_waiting = is_at_work(long)
+    end_wait(server, "first")
+    answer = finish_code(long)
+    check_parts(answer, ["\"outcome\": \"passed\", \"value\": \"30\"", combine_texts(["\"edit\": {\"program\": ", make_number_text(other + 1)])])
+    check_number(count_changed_callers(server), CALLER_COUNT)
+    check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 5"])
+    # Both change `take_step`.
+    check_text(evaluate_code(server, "work", "marker = 1"), "1")
+    code = combine_texts(["set_text!(program, \"function take_step(index::Int)\\n    return index % 6\\nend\")\n", make_wait_code(server, "second"), "\nmarker = 2"])
+    long = start_code(server, ["evaluate", "work", "-"], code)
+    wait_for_code(server, "second")
+    newest = change_step(server, "main", 8)
+    is_waiting = is_waiting && is_at_work(long)
+    end_wait(server, "second")
+    answer = finish_code(long)
+    check_parts(answer, ["\"outcome\": \"stopped\"", "\"reason\": \"the edit of the request did not take effect\"", "\"changed\": []", "\"conflicts\": [{\"slot\": \"take_step(Int)\""])
+    check_text(evaluate_code(server, "work", "marker"), "1")
+    check_number(find_main_program(server), newest)
+    check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 8"])
+    end_test_server(server)
+    return is_waiting
+end
+
+# The reads of a request see the program that the branch had at the start of the request.
+function test_reads_of_request_beside_edit()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    long = start_code(server, ["evaluate", "a", "-"], combine_texts([make_wait_code(server, "read"), "\nget_text(program, \"take_step\")"]))
+    wait_for_code(server, "read")
+    change_step(server, "main", 5)
+    is_waiting = is_at_work(long)
+    end_wait(server, "read")
+    check_parts(finish_code(long), ["\"value\": \"\\\"function take_step(index::Int)\\\\n    return index % 7\\\\nend\\\"\""])
+    check_text(evaluate_code(server, "a", "get_text(program, \"take_step\")"), "\\\"function take_step(index::Int)\\\\n    return index % 5\\\\nend\\\"")
+    end_test_server(server)
+    return is_waiting
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the options and the states
+
+function test_search_threads_of_instance()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    check_parts(ask_good(server, ["start", "main", "a", "--search-threads", "3"], ""), ["\"search_threads\": 3"])
+    second = ask_good(server, ["start", "main", "b"], "")
+    # The process of the instance gives this number, also that of a copy.
+    ask_good(server, ["copy-instance", "a", "c"], "")
+    for name in ["a", "c"]
+        check_parts(show_instance(server, name), ["\"search_threads\": 3"])
+    end
+    check_text(evaluate_code(server, "a", "count = 3\ncount"), "3")
+    for wrong in ["0", "65", "-1", "x", "100", ""]
+        for words in [["run", "main"], ["start", "main", "d"], ["build", "main", "make_table(Int)", combine_texts([server.folder, "/file"])]]
+            push!(words, "--search-threads")
+            push!(words, wrong)
+            check_refusal(send_request(server, words, ""), "the option --search-threads takes a number from 1 to 64")
+        end
+    end
+    missing = send_request(server, ["start", "main", "d", "--search-threads"], "")
+    check_parts(missing.text, ["the option --search-threads takes a number from 1 to 64"])
+    is_right = !has_text_part(second, "search_threads") && !has_text_part(show_instance(server, "b"), "search_threads") && !missing.is_good
+    end_test_server(server)
+    return is_right
+end
+
+function test_forget_and_stop()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    ask_good(server, ["start", "main", "b", "--no-backup"], "")
+    check_refusal(send_request(server, ["start", "main", "a"], ""), "an instance with the name a exists")
+    evaluate_code(server, "a", "table = make_table(2)\ncount = 3")
+    check_text(list_instance_names(server), "a b")
+    state = show_instance(server, "a")
+    check_parts(state, ["\"branch\": \"main\", \"program\": 2, ", "\"backup\": true",
+                        "\"variables\": [{\"name\": \"program\", \"type\": \"BranchProgram\"}, {\"name\": \"table\", \"type\": \"Table\"}, {\"name\": \"count\", \"type\": \"Int\"}]"])
+    check_parts(show_instance(server, "b"), ["\"backup\": false"])
+    process = read_number_field(state, "process")
+    if read_number_field(state, "memory") <= 0 || read_number_field(state, "seconds") < 0 || !has_text_part(read_process_file(process, "cmdline"), "run-instance")
+        error(combine_texts(["the state of the instance is wrong: ", state]))
+    end
+    check_text(ask_server(server, ["forget", "a", "count", "other"]), "{\"instance\": \"a\", \"forgotten\": [\"count\"]}\n")
+    check_parts(show_instance(server, "a"), ["\"variables\": [{\"name\": \"program\", \"type\": \"BranchProgram\"}, {\"name\": \"table\", \"type\": \"Table\"}]"])
+    check_text(evaluate_code(server, "a", "count"), "there is no variable or constant count")
+    check_text(ask_server(server, ["stop", "a"]), combine_texts(["{\"stopped\": \"a\", \"process\": ", make_number_text(process), "}\n"]))
+    path = combine_texts([server.folder, "/", INSTANCE_FOLDER, "/a"])
+    while has_file(path) || has_file(make_process_path(process, "stat"))
+        wait_shortly()
+    end
+    check_text(list_instance_names(server), "b")
+    ask_good(server, ["start", "main", "a"], "")
+    end_test_server(server)
+    return true
+end
+
+function test_update_and_time_of_instance()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    evaluate_code(server, "a", "table = make_table(2)")
+    check_parts(ask_good(server, ["update", "a"], ""), ["\"program\": 2, ", "\"changed\": []"])
+    newest = make_number_text(change_step(server, "main", 5))
+    check_text(evaluate_code(server, "a", "take_step(6)"), "6")
+    check_parts(ask_good(server, ["update", "a"], ""), [combine_texts(["\"program\": ", newest, ", "]), "\"old_program\": 2, ", "\"changed\": [\"take_step(Int)\"]"])
+    answer = ask_good(server, ["evaluate", "a", "take_step(6)"], "")
+    check_parts(answer, ["\"value\": \"1\""])
+    check_text(evaluate_code(server, "a", "table.rows"), "[1, 2]")
+    check_parts(show_instance(server, "a"), [combine_texts(["\"program\": ", newest, ", "])])
+    # A request that needs more than its time.
+    late = send_request(server, ["evaluate", "a", "count_forever()", "--time", "1"], "")
+    check_parts(late.text, ["\"outcome\": \"time_over\""])
+    milliseconds = read_number_field(late.text, "milliseconds")
+    if milliseconds < 900 || milliseconds >= 5000
+        error(late.text)
+    end
+    wrong = send_request(server, ["evaluate", "a", "1", "--time", "0"], "")
+    check_parts(ask_good(server, ["evaluate", "a", "-", "--time", "5"], "take_step(6)"), ["\"value\": \"1\""])
+    check_refusal(send_request(server, ["update", "nobody"], ""), "there is no instance nobody")
+    end_test_server(server)
+    return !has_text_part(answer, "\"newer\"") && !late.is_good && !wrong.is_good
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the long prints
+
+const LONG_PRINT_PROGRAM = """
+    mutable struct Node
+        next::Vector{Node}
+    end
+
+    # A text of `count` copies of `part`.
+    function repeat_part(part::String, count::Int)
+        bytes = UInt8[]
+        for copy_number in 1:count
+            for index in 1:ncodeunits(part)
+                push!(bytes, codeunit(part, index))
+            end
+        end
+        return String(copy(bytes))
+    end
+
+    # A node with `levels` levels of nodes under it. The two next nodes of a node are one node, so the print has 2^levels nodes.
+    function make_shared_node(levels::Int)
+        node = Node(Node[])
+        for level in 1:levels
+            node = Node([node, node])
+        end
+        return node
+    end
+    """
+
+function repeat_expected(part::String, count::Int)::String
+    parts = String[]
+    for index in 1:count
+        push!(parts, part)
+    end
+    return combine_texts(parts)
+end
+
+# The text that an answer shows of a print of more than 10,000 bytes with only signs of one byte: its first 5,000 bytes and its last 4,950 bytes.
+function cut_print(text::String)::String
+    size = ncodeunits(text)
+    if size <= 10000
+        return text
+    end
+    return combine_texts([get_text_part(text, 1, 5000), " ⋯ ", make_number_text(size - 9950), " bytes ⋯ ", get_text_part(text, size - 4949, size)])
+end
+
+# The part of a text with at most 40 bytes on each side of a place.
+function show_text_near(text::String, place::Int)::String
+    first = place - 40
+    last = place + 40
+    if first < 1
+        first = 1
+    end
+    if last > ncodeunits(text)
+        last = ncodeunits(text)
+    end
+    return get_text_part(text, first, last)
+end
+
+# Stop the test at the first byte that differs, because the texts are long.
+function check_long_text(found::String, expected::String)
+    for place in 1:ncodeunits(expected)
+        if place > ncodeunits(found) || get_byte(found, place) != get_byte(expected, place)
+            error(combine_texts(["the byte ", make_number_text(place), " differs: ", show_text_near(found, place), "\nexpected: ", show_text_near(expected, place)]))
+        end
+    end
+    check_number(ncodeunits(found), ncodeunits(expected))
+end
+
+# The value of a code whose print is a text without a sign that JSON changes, without the quotes of the print.
+function evaluate_long_text(server::TestServer, code::String)::String
+    value = evaluate_code(server, "a", code)
+    if !has_text_at(value, 1, "\\\"") || !has_text_at(value, ncodeunits(value) - 1, "\\\"")
+        error(combine_texts(["the print is no text: ", show_text_near(value, 1)]))
+    end
+    return get_text_part(value, 3, ncodeunits(value) - 2)
+end
+
+function test_long_print_of_text()
+    declares(outside_effect)
+    server = start_instance_server(LONG_PRINT_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    # The two quotes count too, so 9,998 bytes show whole.
+    check_long_text(evaluate_long_text(server, "repeat_part(\"a\", 9998)"), repeat_expected("a", 9998))
+    check_long_text(evaluate_long_text(server, "repeat_part(\"a\", 9999)"), combine_texts([repeat_expected("a", 4999), " ⋯ 51 bytes ⋯ ", repeat_expected("a", 4949)]))
+    # The start and the end hold only whole characters.
+    check_long_text(evaluate_long_text(server, "repeat_part(\"é\", 6000)"), combine_texts([repeat_expected("é", 2499), " ⋯ 2054 bytes ⋯ ", repeat_expected("é", 2474)]))
+    # The instance sends a print of at most 110,044 bytes whole, and a longer one as its start and its end.
+    for count in [40000, 100000]
+        middle = combine_texts([" ⋯ ", make_number_text(2 * count + 2 - 9950), " bytes ⋯ "])
+        check_long_text(evaluate_long_text(server, combine_texts(["repeat_part(\"ab\", ", make_number_text(count), ")"])),
+                        combine_texts([repeat_expected("ab", 2499), "a", middle, "b", repeat_expected("ab", 2474)]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# The print of a value counts in the time of the request, and a request without the time for it changes no variable.
+function test_time_of_print()
+    declares(outside_effect)
+    server = start_instance_server(LONG_PRINT_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    check_text(evaluate_code(server, "a", "make_shared_node(1)"), "Node(Node[Node(Node[]), Node(Node[])])")
+    check_text(evaluate_code(server, "a", "kept = make_shared_node(60)\n1"), "1")
+    late = send_request(server, ["evaluate", "a", "node = kept\nnode", "--time", "1"], "")
+    check_parts(late.text, ["\"outcome\": \"time_over\"", "\"changed\": []"])
+    check_text(list_field_values(show_instance(server, "a"), "name"), "a\nprogram\nkept")
+    check_text(evaluate_code(server, "a", "length(kept.next)"), "2")
+    end_test_server(server)
+    return !late.is_good && !has_text_part(late.text, "\"value\"")
+end
+
+# The print of `make_shared_node(levels)` with a name of the struct.
+function show_shared_node(name::String, levels::Int)::String
+    shown = combine_texts([name, "(", name, "[])"])
+    for level in 1:levels
+        shown = combine_texts([name, "(", name, "[", shown, ", ", shown, "])"])
+    end
+    return shown
+end
+
+# A long print shows the names that the program has now. The print of the instance has a long number of 11 bytes for each name, so the first name is shorter than it, and the second one longer.
+function test_names_in_long_print()
+    declares(outside_effect)
+    server = start_instance_server(LONG_PRINT_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    check_long_text(evaluate_code(server, "a", "kept = make_shared_node(13)\nkept"), cut_print(show_shared_node("Node", 13)))
+    old_name = "Node"
+    for name in ["N", "NodeWithALongName"]
+        change_good(server, "main", "rename", [old_name, name], "")
+        ask_good(server, ["update", "a"], "")
+        old_name = name
+        for levels in [8, 10, 11, 13]
+            check_long_text(evaluate_code(server, "a", combine_texts(["make_shared_node(", make_number_text(levels), ")"])), cut_print(show_shared_node(name, levels)))
+        end
+        check_long_text(evaluate_code(server, "a", "kept"), cut_print(show_shared_node(name, 13)))
+    end
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- the ends of requests, and more than one request
+
+function test_requests_that_wait_for_one_instance()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["branch", "other", "main"], "")
+    ask_good(server, ["start", "main", "a"], "")
+    ask_good(server, ["start", "other", "b"], "")
+    long = start_code(server, ["evaluate", "a", "-"], make_wait_code(server, "long"))
+    wait_for_code(server, "long")
+    check_parts(ask_good(server, ["instances"], ""), ["{\"name\": \"a\", \"busy\": true}, {\"name\": \"b\", \"branch\": \"other\", "])
+    check_text(evaluate_code(server, "b", "1 + 1"), "2")
+    # The second request of the instance waits for the first one.
+    second = start_code(server, ["evaluate", "a", "-"], "2 + 2")
+    is_waiting = !wait_for_file(second.output, WAIT_FOR_READ, 100) && is_at_work(long)
+    end_wait(server, "long")
+    check_parts(finish_code(long), ["\"outcome\": \"passed\""])
+    check_parts(finish_code(second), ["\"value\": \"4\""])
+    check_parts(ask_good(server, ["delete-branch", "other"], ""), ["\"deleted\": \"other\"", "\"stopped\": [\"b\"]"])
+    wait_for_instance_names(server, "a")
+    end_test_server(server)
+    return is_waiting
+end
+
+# The system writes no report of a crash of the code, and then other processes of the user can not read the process.
+function can_read_process(process::Int)::Bool
+    file = open_file(make_process_path(process, "environ"), OPEN_READ)
+    if file < 0
+        return false
+    end
+    close_file(file)
+    return true
+end
+
+function test_agent_that_leaves_during_code()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    process = read_number_field(ask_good(server, ["start", "main", "a"], ""), "process")
+    evaluate_code(server, "a", "table = make_table(2)")
+    was_open = can_read_process(process)
+    client = start_code(server, ["evaluate", "a", "-"], combine_texts(["push!(table.rows, 3)\n", make_wait_code(server, "code")]))
+    wait_for_code(server, "code")
+    is_open = can_read_process(process)
+    send_signal(client.process, 9)
+    finish_code(client)
+    while has_file(make_process_path(process, "stat"))
+        wait_shortly()
+    end
+    check_text(evaluate_code(server, "a", "table.rows"), "[1, 2]")
+    end_test_server(server)
+    return was_open && !is_open
+end
+
+# Each way to end a request leaves the variables as they were. Without a backup, the answer says that it can not.
+function test_ends_of_requests_with_backup()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    evaluate_code(server, "a", "table = make_table(2)")
+    full = send_request(server, ["evaluate", "a", "push!(table.rows, 9)\ngo_deep(100000000)"], "")
+    check_parts(full.text, ["\"outcome\": \"stack_full\"", "\"changed\": []"])
+    check_text(evaluate_code(server, "a", "table.rows"), "[1, 2]")
+    crashed = send_request(server, ["evaluate", "a", "push!(table.rows, 9)\ncrash()"], "")
+    check_parts(crashed.text, ["\"outcome\": \"crashed\"", "\"changed\": []"])
+    check_text(evaluate_code(server, "a", "table.rows"), "[1, 2]")
+    check_parts(show_instance(server, "a"), ["\"backup\": true"])
+    end_test_server(server)
+    return !full.is_good && !crashed.is_good && !has_text_part(full.text, "\"note\"") && !has_text_part(crashed.text, "\"note\"")
+end
+
+function test_ends_of_requests_without_backup()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "b", "--no-backup"], "")
+    evaluate_code(server, "b", "table = make_table(2)")
+    full = send_request(server, ["evaluate", "b", "push!(table.rows, 9)\ngo_deep(100000000)"], "")
+    check_parts(full.text, ["\"outcome\": \"stack_full\"", "\"changed\": []", "\"note\": \"the instance has no backup, so the request can have changed its variables in part\""])
+    check_text(evaluate_code(server, "b", "table.rows"), "[1, 2, 9]")
+    check_refusal(send_request(server, ["evaluate", "b", "push!(table.rows, 9)\ncrash()"], ""), "the instance b ended during the request, and its variables are gone")
+    wait_for_instance_names(server, "")
+    check_refusal(send_request(server, ["evaluate", "b", "1"], ""), "there is no instance b")
+    end_test_server(server)
+    return !full.is_good
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- the copies
+
+# Three copies of an instance run the programs of three branches, and the instance stays as it was.
+function test_copies_with_programs_of_branches()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "work"], "")
+    evaluate_code(server, "work", "table = make_table(20)")
+    question = "total = 0\nfor row in table.rows\n    total = total + take_step(row)\nend\npush!(table.rows, total)\ntotal"
+    # The sums of `index % 2`, `index % 3` and `index % 4` for the numbers from 1 to 20.
+    sums = ["10", "21", "30"]
+    for index in 1:3
+        number = make_number_text(index)
+        branch = combine_texts(["branch-", number])
+        copy = combine_texts(["try-", number])
+        answer = ask_good(server, ["copy-instance", "work", copy], "")
+        check_parts(answer, [combine_texts(["{\"instance\": \"", copy, "\", \"copy_of\": \"work\", \"branch\": \"main\", \"program\": 2, "])])
+        check_parts(read_process_file(read_number_field(answer, "process"), "cmdline"), ["run-instance"])
+        ask_good(server, ["branch", branch, "main"], "")
+        program = make_number_text(change_step(server, branch, index + 1))
+        check_parts(ask_good(server, ["update", copy, "--branch", branch], ""),
+                    [combine_texts(["\"branch\": \"", branch, "\""]), combine_texts(["\"program\": ", program, ", "]), "\"old_program\": 2, ", "\"changed\": [\"take_step(Int)\"]"])
+        # The answer is that of a new instance of the branch, and it has no field `newer`.
+        answer = ask_good(server, ["evaluate", copy, question], "")
+        check_parts(answer, [combine_texts(["\"program\": ", program, ", "]), combine_texts(["\"value\": \"", sums[index], "\""])])
+        if has_text_part(answer, "\"newer\"")
+            error(answer)
+        end
+    end
+    ask_good(server, ["start", "branch-3", "new"], "")
+    evaluate_code(server, "new", "table = make_table(20)")
+    check_text(evaluate_code(server, "new", question), "30")
+    check_text(evaluate_code(server, "new", "table"), evaluate_code(server, "try-3", "table"))
+    # The variable `program` names the new branch, so the code of a copy reads and changes the program of its own branch.
+    check_text(evaluate_code(server, "try-3", "program.branch"), "\\\"branch-3\\\"")
+    check_text(evaluate_code(server, "try-3", "set_text!(program, \"function take_step(index::Int)\\n    return index % 9\\nend\\n\")\n0"), "0")
+    check_parts(ask_good(server, ["show", "branch-3", "take_step"], ""), ["index % 9"])
+    check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 7"])
+    # The instance did not change. The sum of `index % 7` for the numbers from 1 to 20 is 63.
+    answer = ask_good(server, ["evaluate", "work", question], "")
+    check_parts(answer, ["\"program\": 2, ", "\"value\": \"63\""])
+    check_text(list_instance_names(server), "new try-1 try-2 try-3 work")
+    for index in 1:3
+        number = make_number_text(index)
+        state = show_instance(server, combine_texts(["try-", number]))
+        check_parts(state, [combine_texts(["\"branch\": \"branch-", number, "\""]), "\"copy_of\": \"work\""])
+        if read_number_field(state, "own_memory") <= 0
+            error(state)
+        end
+    end
+    is_first = !has_text_part(answer, "\"newer\"")
+    for name in ["work", "new"]
+        is_first = is_first && !has_text_part(show_instance(server, name), "copy_of") && !has_text_part(show_instance(server, name), "own_memory")
+    end
+    # `delete-branch` ends the copy that belongs to the branch now, and no other one.
+    ask_good(server, ["delete-branch", "branch-1"], "")
+    wait_for_instance_names(server, "new try-2 try-3 work")
+    unused = find_unused_code(server)
+    check_text(unused.instances, "new, try-2, try-3, work")
+    check_text(evaluate_code(server, "try-2", "1 + 41"), "42")
+    end_test_server(server)
+    return is_first && unused.bytes > 0
+end
+
+function test_refused_copies()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    check_refusal(send_request(server, ["copy-instance", "a", "a"], ""), "an instance with the name a exists")
+    check_refusal(send_request(server, ["copy-instance", "nobody", "b"], ""), "there is no instance nobody")
+    check_refusal(send_request(server, ["copy-instance", "a", "b/c"], ""), "the name of an instance has 1 to 64 letters, digits, - and _")
+    check_refusal(send_request(server, ["update", "a", "--branch", "nothing"], ""), "there is no branch nothing")
+    check_text(evaluate_code(server, "a", "program.branch"), "\\\"main\\\"")
+    check_text(list_instance_names(server), "a")
+    end_test_server(server)
+    return true
+end
+
+# The setting asks that a copy leaves more memory to the machine than it has.
+function test_copy_without_free_memory()
+    declares(outside_effect)
+    set_environment("GIULIA_COPY_RESERVE", "100000000")
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    answer = send_request(server, ["copy-instance", "a", "b"], "")
+    check_parts(answer.text, ["{\"error\": \"the machine has 0 MB of free memory for a copy, and the instance a uses "])
+    check_text(list_instance_names(server), "a")
+    check_text(evaluate_code(server, "a", "1"), "1")
+    end_test_server(server)
+    return !answer.is_good
+end
+
+# An agent that leaves during a start or a copy leaves a whole instance or none.
+function test_agents_that_leave_during_start_and_copy()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    evaluate_code(server, "a", "table = make_table(3)")
+    for index in 1:8
+        number = make_number_text(index)
+        for words in [["copy-instance", "a", combine_texts(["copy-", number])], ["start", "main", combine_texts(["new-", number])]]
+            client = start_code(server, words, "")
+            wait_some_time(index)
+            send_signal(client.process, 9)
+            finish_code(client)
+        end
+    end
+    # Each socket file leads to an instance, also after the server deleted those of the instances that never started. Each copy has the table.
+    round = 0
+    while !are_instances_whole(server)
+        round = round + 1
+        if round == 500
+            error(combine_texts(["not each instance answers: ", list_instance_names(server)]))
+        end
+        wait_shortly()
+    end
+    check_text(evaluate_code(server, "a", "table"), "Table([1, 2, 3])")
+    end_test_server(server)
+    return true
+end
+
+function are_instances_whole(server::TestServer)::Bool
+    for entry in list_folder(INSTANCE_FOLDER)
+        if !entry.is_folder
+            if evaluate_code(server, entry.name, "1 + 1") != "2"
+                return false
+            elseif has_text_at(entry.name, 1, "copy-") && evaluate_code(server, entry.name, "table") != "Table([1, 2, 3])"
+                return false
+            end
+        end
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- an instance and its copy change places
+
+# An agent goes back to the copy from before an update, and reads the newer values from the other process.
+function test_exchange_with_copy()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["branch", "other", "main"], "")
+    first_process = read_number_field(ask_good(server, ["start", "main", "work"], ""), "process")
+    evaluate_code(server, "work", "table = make_table(3)")
+    copy_process = read_number_field(ask_good(server, ["copy-instance", "work", "before"], ""), "process")
+    program = make_number_text(change_step(server, "main", 2))
+    ask_good(server, ["update", "work"], "")
+    evaluate_code(server, "work", "push!(table.rows, take_step(9))")
+    # A request that waits during the change goes to the instance that has the name after it.
+    code = combine_texts(["push!(table.rows, 40)\n", make_wait_code(server, "change"), "\nlength(table.rows)"])
+    exchange = start_code(server, ["exchange-instances", "work", "before", "--before", "table.rows", "--then", code], "")
+    wait_for_code(server, "change")
+    waiting = start_code(server, ["evaluate", "work", "table.rows"], "")
+    is_waiting = !wait_for_file(waiting.output, WAIT_FOR_READ, 100)
+    end_wait(server, "change")
+    answer = finish_code(exchange)
+    check_parts(answer, ["{\"instance\": \"work\", \"before\": {\"instance\": \"work\", ", "\"value\": \"[1, 2, 3, 1]\"", "\"then\": {\"instance\": \"before\", \"program\": 2, ", "\"value\": \"4\"",
+                         combine_texts(["\"copy\": \"before\", \"branch\": \"main\", \"program\": 2, \"process\": ", make_number_text(copy_process), "}\n"])])
+    check_parts(finish_code(waiting), ["\"value\": \"[1, 2, 3, 40]\""])
+    # The branch did not change, and the next answer says so.
+    check_parts(ask_good(server, ["evaluate", "work", "take_step(9)"], ""),
+                ["\"program\": 2, ", "\"value\": \"2\"", combine_texts(["\"newer\": {\"program\": ", program, ", \"changed\": [\"take_step(Int)\"]}"])])
+    check_parts(ask_good(server, ["evaluate", "before", "table.rows"], ""), [combine_texts(["\"program\": ", program, ", "]), "\"value\": \"[1, 2, 3, 1]\""])
+    old = show_instance(server, "before")
+    check_parts(old, ["\"copy_of\": \"work\"", combine_texts(["\"process\": ", make_number_text(first_process), ", "])])
+    is_first = !has_text_part(show_instance(server, "work"), "copy_of")
+    # The code of a request can change the branch of its instance, so the server knows the branch of each process after a change.
+    ask_good(server, ["update", "before", "--branch", "other"], "")
+    check_parts(ask_good(server, ["exchange-instances", "work", "before"], ""), ["\"branch\": \"other\""])
+    check_text(evaluate_code(server, "work", "set_text!(program, \"function take_step(index::Int)\\n    return index % 5\\nend\\n\")\n0"), "0")
+    check_parts(ask_good(server, ["show", "other", "take_step"], ""), ["index % 5"])
+    check_parts(ask_good(server, ["show", "main", "take_step"], ""), ["index % 2"])
+    end_test_server(server)
+    return is_waiting && is_first
+end
+
+# Start an instance or make a copy of one, and give it a number of its own.
+function make_numbered_instance(server::TestServer, words::Vector{String}, number::Int)
+    ask_good(server, words, "")
+    ask_good(server, ["evaluate", words[3], combine_texts(["id = ", make_number_text(number)])], "")
+end
+
+# The names of the instances with their numbers, such as `a1 b2`.
+function show_numbered_instances(server::TestServer)::String
+    names = String[]
+    for entry in list_folder(INSTANCE_FOLDER)
+        if !entry.is_folder
+            push!(names, combine_texts([entry.name, evaluate_code(server, entry.name, "id")]))
+        end
+    end
+    return join_texts(sort_shown_texts(names), " ")
+end
+
+function stop_instance(server::TestServer, name::String)
+    ask_good(server, ["stop", name], "")
+    while has_file(combine_texts([INSTANCE_FOLDER, "/", name]))
+        wait_shortly()
+    end
+end
+
+function check_failed_exchange(server::TestServer, words::Vector{String}, reason::String)::String
+    all_words = ["exchange-instances"]
+    for word in words
+        push!(all_words, word)
+    end
+    answer = send_request(server, all_words, "")
+    if answer.is_good
+        error(combine_texts(["the instances changed places: ", answer.text]))
+    end
+    check_parts(answer.text, [combine_texts(["\"error\": \"", reason, "\"}\n"])])
+    return answer.text
+end
+
+function start_numbered_instances()::TestServer
+    server = start_instance_server(INSTANCE_PROGRAM)
+    make_numbered_instance(server, ["start", "main", "a"], 1)
+    make_numbered_instance(server, ["copy-instance", "a", "b"], 2)
+    make_numbered_instance(server, ["copy-instance", "a", "c"], 3)
+    make_numbered_instance(server, ["copy-instance", "b", "d"], 4)
+    make_numbered_instance(server, ["start", "main", "other"], 5)
+    return server
+end
+
+function test_exchange_that_fails()
+    declares(outside_effect)
+    server = start_numbered_instances()
+    check_failed_exchange(server, ["a", "b", "--before", "id = 7\ncrash()"], "the code of --before failed, so the instances did not change places")
+    check_failed_exchange(server, ["a", "b", "--then", "id = 7\nerror(\"no\")"], "the code of --then failed, so the instances did not change places")
+    check_failed_exchange(server, ["a", "b", "--then", "nothing_there()"], "the code of --then failed, so the instances did not change places")
+    check_failed_exchange(server, ["a", "other"], "none of the instances a and other is a copy of the other one")
+    check_failed_exchange(server, ["b", "c"], "none of the instances b and c is a copy of the other one")
+    check_failed_exchange(server, ["a", "a"], "an instance can not change places with itself")
+    check_failed_exchange(server, ["a", "nobody"], "there is no instance nobody")
+    check_failed_exchange(server, ["nobody", "a"], "one of the instances nobody and a is not there")
+    code = "set_text!(program, \"function take_step(index::Int)\\n    return 1\\nend\\n\")\n0"
+    check_text(list_field_values(check_failed_exchange(server, ["a", "b", "--then", code], "the code of --then failed, so the instances did not change places"), "reason"),
+               "the code of --before and of --then can not change the program")
+    missing = send_request(server, ["exchange-instances", "a", "b", "--then"], "")
+    check_parts(missing.text, ["usage:"])
+    check_text(show_numbered_instances(server), "a1 b2 c3 d4 other5")
+    end_test_server(server)
+    return !missing.is_good
+end
+
+function test_exchange_after_end_of_instance()
+    declares(outside_effect)
+    server = start_numbered_instances()
+    # A copy of a copy changes places with the first instance, also after the copy between them ended, and a copy with a name stays that of its place.
+    stop_instance(server, "b")
+    ask_good(server, ["exchange-instances", "d", "a"], "")
+    check_text(show_numbered_instances(server), "a4 c3 d1 other5")
+    ask_good(server, ["exchange-instances", "a", "c"], "")
+    check_text(show_numbered_instances(server), "a3 c4 d1 other5")
+    # The place of an instance that ended goes to a copy of it.
+    stop_instance(server, "a")
+    check_failed_exchange(server, ["a", "c", "--before", "1"], "the instance a ended, so the code of --before can not run in it; leave --before out")
+    answer = check_failed_exchange(server, ["a", "c", "--then", "id = 6\nerror(\"no\")"], "the code of --then failed, and c has the place of a, because a ended")
+    check_parts(answer, ["\"note\": \"the old instance a had ended, so no instance has the name c now\""])
+    check_text(show_numbered_instances(server), "a4 d1 other5")
+    # A new instance with the name of one that ended is another instance.
+    stop_instance(server, "a")
+    ask_good(server, ["start", "main", "a"], "")
+    check_failed_exchange(server, ["a", "d"], "none of the instances a and d is a copy of the other one")
+    end_test_server(server)
+    return true
+end
+
+# The server keeps each name with its branch in a row. The longest names have room in it, so the row behind it stays as it was.
+function test_exchange_with_longest_names()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    long = repeat_expected("n", 64)
+    branch = repeat_expected("b", 200)
+    longer_branch = combine_texts([branch, "b"])
+    ask_good(server, ["branch", branch, "main"], "")
+    ask_good(server, ["branch", longer_branch, "main"], "")
+    check_refusal(send_request(server, ["start", longer_branch, "s"], ""), "the name of the branch is too long for an instance")
+    check_refusal(send_request(server, ["start", "main", combine_texts([long, "n"])], ""), "the name of an instance has 1 to 64 letters, digits, - and _")
+    ask_good(server, ["start", branch, "s"], "")
+    ask_good(server, ["copy-instance", "s", long], "")
+    ask_good(server, ["start", "main", "last"], "")
+    ask_good(server, ["update", long, "--branch", "main"], "")
+    ask_good(server, ["exchange-instances", "s", long], "")
+    for name in ["s", "last"]
+        check_parts(show_instance(server, name), ["\"branch\": \"main\", "])
+    end
+    check_parts(show_instance(server, long), [combine_texts(["\"branch\": \"", branch, "\", "])])
+    # Each name leads to its instance.
+    for name in [long, "s", "last"]
+        stop_instance(server, name)
+    end
+    check_text(list_instance_names(server), "")
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the starts that fail
+
+function count_tools_branches(server::TestServer)::Int
+    return count_in_store(server, "SELECT COUNT(*) FROM branches WHERE name = 'tools'")
+end
+
+# The first start of an instance gives the store the tools. A signal ends it behind this step.
+function test_first_start_that_signal_ends()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    first_start = start_code(server, ["start", "main", "a"], "")
+    while count_tools_branches(server) == 0
+        wait_shortly()
+    end
+    kill_requests(server.process)
+    finish_code(first_start)
+    ask_good(server, ["start", "main", "c"], "")
+    check_text(evaluate_code(server, "c", "get_text(program, \"make_missing\")"), "the program has no make_missing")
+    end_test_server(server)
+    return true
+end
+
+function test_two_first_starts()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    first_start = start_code(server, ["start", "main", "a"], "")
+    second_start = start_code(server, ["start", "main", "b"], "")
+    check_parts(finish_code(first_start), ["{\"instance\": \"a\", "])
+    check_parts(finish_code(second_start), ["{\"instance\": \"b\", "])
+    check_number(count_tools_branches(server), 1)
+    for name in ["a", "b"]
+        check_text(evaluate_code(server, name, "length(find_uses(program, [\"Table\"]))"), "1")
+    end
+    end_test_server(server)
+    return true
+end
+
+# Whether the server has a process of an instance.
+function has_instance_process(process::Int)::Bool
+    for child in list_children(process)
+        if has_text_part(read_process_file(child, "cmdline"), "run-instance") || has_instance_process(child)
+            return true
+        end
+    end
+    return false
+end
+
+# A start that fails leaves no instance, and it names the command that repairs the tools.
+function test_start_that_fails()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    # The first program of a store is empty.
+    change_tables(server, "INSERT INTO branches (name, program) SELECT 'tools', MIN(number) FROM programs")
+    check_refusal(send_request(server, ["start", "main", "a"], ""),
+                  "the branch tools has not exactly one get_program; `giulia delete-branch tools` deletes the branch, and the next start of an instance gives it the files of this server")
+    check_text(list_instance_names(server), "")
+    is_empty = !has_instance_process(server.process)
+    ask_good(server, ["delete-branch", "tools"], "")
+    ask_good(server, ["start", "main", "a"], "")
+    is_empty = is_empty && has_instance_process(server.process)
+    stop_instance(server, "a")
+    # The first request of the instance fails.
+    change_good(server, "tools", "set", String[],
+                "function get_program(branch::String)\n    if branch == \"main\"\n        error(\"there is no program\")\n    end\n    return BranchProgram(branch)\nend")
+    for words in [["start", "main", "a"], ["start", "main", "a", "--no-backup"]]
+        answer = send_request(server, words, "")
+        check_parts(answer.text, ["{\"error\": \"the instance a can not start, because the request that gives it the variable `program` failed: ", "there is no program"])
+        check_text(list_instance_names(server), "")
+        while has_instance_process(server.process)
+            wait_shortly()
+        end
+    end
+    end_test_server(server)
+    return is_empty
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the use of an instance
+
+const FILE_TABLE_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    struct Row
+        values::Vector{Int}
+    end
+
+    mutable struct Table
+        rows::Vector{Row}
+    end
+
+    # The rows of a file of whole numbers, with a comma between two numbers and a line for each row.
+    function read_table(path::String)
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))
+        if file < Int32(0)
+            error("can not open the file")
+        end
+        bytes = UInt8[]
+        while length(bytes) < 4096
+            push!(bytes, UInt8(0))
+        end
+        size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        rows = Row[]
+        values = Int[]
+        number = 0
+        for index in 1:size
+            byte = bytes[index]
+            if byte == UInt8(10) || byte == UInt8(44)
+                if number > 0
+                    push!(values, number)
+                end
+                number = 0
+                if byte == UInt8(10)
+                    push!(rows, Row(values))
+                    values = Int[]
+                end
+            else
+                number = 10 * number + Int(byte) - 48
+            end
+        end
+        return Table(rows)
+    end
+
+    function remove_empty_rows!(table::Table)
+        rows = Row[]
+        for row in table.rows
+            if length(row.values) > 0
+                push!(rows, row)
+            end
+        end
+        table.rows = rows
+    end
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for index in 2:length(table.rows)
+            total = total + table.rows[index].values[column]
+        end
+        return total
+    end
+
+    # The numbers of a table without its structs: the count of the values of each row, and then the values.
+    function get_cells(table::Table)
+        cells = Int[]
+        for row in table.rows
+            push!(cells, length(row.values))
+            for value in row.values
+                push!(cells, value)
+            end
+        end
+        return cells
+    end
+
+    function make_table(cells::Vector{Int})
+        rows = Row[]
+        index = 1
+        while index <= length(cells)
+            values = Int[]
+            for place in 1:cells[index]
+                push!(values, cells[index + place])
+            end
+            push!(rows, Row(values))
+            index = index + cells[index] + 1
+        end
+        return Table(rows)
+    end
+    """
+
+# An instance reads a file one time, and `update` gives it the new code. After a change of the struct, the agent keeps the numbers, forgets the table, and makes it again.
+function test_table_that_instance_keeps()
+    declares(outside_effect)
+    server = start_instance_server(FILE_TABLE_PROGRAM)
+    path = combine_texts([server.folder, "/rows.csv"])
+    write_file(path, "1,10\n2,20\n\n3,30\n")
+    ask_good(server, ["start", "main", "work"], "")
+    check_parts(ask_good(server, ["evaluate", "work", combine_texts(["table = read_table(\"", path, "\")"])], ""), ["\"changed\": [\"table\"]"])
+    delete_file(path)
+    check_text(evaluate_code(server, "work", "remove_empty_rows!(table)\nlength(table.rows)"), "3")
+    check_text(evaluate_code(server, "work", "sum_column(table, 2)"), "50")
+    fixed_text = replace_text(FILE_TABLE_PROGRAM, "2:length(table.rows)", "1:length(table.rows)")
+    fixed = make_number_text(read_number_field(change_good(server, "main", "set", String[], fixed_text), "program"))
+    # Without `update`, the instance keeps the program of its start, and the answer names the newer one.
+    check_parts(ask_good(server, ["evaluate", "work", "sum_column(table, 2)"], ""), ["\"value\": \"50\"", "\"changed\": [\"sum_column(Table, Int)\"]}"])
+    check_parts(ask_good(server, ["update", "work"], ""), [combine_texts(["\"program\": ", fixed, ", "]), "\"old_program\": 2, ", "\"changed\": [\"sum_column(Table, Int)\"]"])
+    check_text(evaluate_code(server, "work", "sum_column(table, 2)"), "60")
+    weighted_text = replace_text(replace_text(fixed_text, "values::Vector{Int}\n", "values::Vector{Int}\n    weight::Int\n"), "Row(values)", "Row(values, 1)")
+    newest = make_number_text(read_number_field(change_good(server, "main", "set", String[], weighted_text), "program"))
+    refused = send_request(server, ["update", "work"], "")
+    check_parts(refused.text, ["\"update\": \"refused\"", combine_texts(["\"program\": ", fixed, ", "]), combine_texts(["\"newest\": ", newest]),
+                               "\"old_values\": [{\"struct\": \"Row\", \"count\": 3, \"places\": [\"table.rows[1]\"]}]"])
+    check_text(evaluate_code(server, "work", "saved = get_cells(table)"), "[2, 1, 10, 2, 2, 20, 2, 3, 30]")
+    check_parts(ask_good(server, ["forget", "work", "table"], ""), ["\"forgotten\": [\"table\"]"])
+    check_parts(ask_good(server, ["update", "work"], ""), [combine_texts(["\"program\": ", newest, ", "]), combine_texts(["\"old_program\": ", fixed, ", "])])
+    check_text(evaluate_code(server, "work", "table = make_table(saved)\nsum_column(table, 2)"), "60")
+    check_text(evaluate_code(server, "work", "table.rows[3]"), "Row([3, 30], 1)")
+    end_test_server(server)
+    return !refused.is_good
+end
