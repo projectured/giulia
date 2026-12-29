@@ -237,7 +237,8 @@ The text of a commit in git has `failed_before` and `removed_tests` too, in the 
 `giulia explain <branch> <method> --facts` gives the facts that the compiler has about a method
 ([decision 120](../../design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause)).
 The name can be a method, such as `'add(Vector{Int}, Int)'`, a function, which gives each of its methods, or a struct, which gives the methods that
-make it. A fact has the value `yes`, `no` or `unknown`:
+make it. A method with type parameters has an entry for each code that a run can reach now: `pass(Any) where {String}` when a call gives it a text, and `pass(Any) where {*}`, the
+[general code](../compiler/machine-code.md), when a call selects the method while the program runs. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
@@ -335,8 +336,8 @@ Four steps can break a condition:
   array of a struct that can not change belong to the value too.
 - **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
 
-For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each exact
-code, as `add!(Box, Any) where {Int}`.
+For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each code
+that a run can reach, as `add!(Box, Any) where {Int}`.
 
 The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
 goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the

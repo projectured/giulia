@@ -172,8 +172,8 @@ The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as o
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
-In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either, because
-the run ends then and no `catch` takes this end.
+In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either: a row
+gets only types that are complete, and the run takes away only a type that is not complete yet.
 
 ### A method with type parameters
 
@@ -199,11 +199,11 @@ count of its bytes in the place of its address, and the bytes follow.
 
 ### The types that only the run makes
 
-`Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the
+`Box{T}(value)` in the general code of a method makes a value of a type that possibly no code of the run names. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the
 form of the type, and the list of the types that the selection found for the type parameters. `select_method` leaves the address of this list in the machine, and the code of the method reads it before its
 first instruction. The process has one list for the same types and keeps it until it ends. So two closures that hold the address of their list are the same value for `===` when their types are the same.
 
-The process keeps a table of the types that it knows, by the name before the braces and the types in them. So a type of the program keeps its own number: the `Vector{T}` of a call with an `Int` is the
+The process keeps a table of the types that its code names and of those that it made, by the name before the braces and the types in them. So a type of the program keeps its own number: the `Vector{T}` of a call with an `Int` is the
 `Vector{Int}` of the program. A type that the table does not have gets the next number above those of all slots, a description and a name. The description has the words that
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.

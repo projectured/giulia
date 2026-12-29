@@ -85,7 +85,7 @@ static int64_t add_nothing_type(char **table, int64_t type, const int64_t *types
 
 // `promote_type` of Julia.
 static int64_t promote_types(char **table, int64_t type, int64_t other, const int64_t *types) {
-    check_stack();
+    check_type_stack(table);
     if (ready_count < made_count) complete_new_types(table);
     mark_type(table, type);
     mark_type(table, other);

@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** developer · **Status:** current · **Stands on:** [plan-map.md](plan-map.md), [delivery-roadmap.md](delivery-roadmap.md)
 
 This document says what the coordinator of the agents must know to go on: which branch lands next, which branches are in work, which faults are open, and which numbers are free. It has the
-state of 2026-12-29, 20:34. [The plan map](plan-map.md) has the state of each plan, and
+state of 2026-12-29, 21:05. [The plan map](plan-map.md) has the state of each plan, and
 [the areas of the work](../guide/work-areas.md) say what the coordinator and each other agent do.
 
 **How it stays right:** the coordinator changes it when something lands, starts, or gets an answer, and commits it on the branch `plan-map`. It goes to `main` together with the plan map. So the newest
@@ -16,15 +16,13 @@ it and gives the sign.
 
 | Place | Branch | Session | What it brings | What it waits for |
 | --- | --- | --- | --- | --- |
-| 10 | `server-tests-frame` | Giulia bootstrap | 338 tests of the server that are written in Giulia, with a limit of 1,200 G instructions for the file that runs them | a proof that one more search for free memory is the cause of two worse rows. The seed is made. |
-| any | `documents-say-what-is` | Giulia adversarial | the documents say what is true today, and each open fault has one test file | its merge with `main`. It needs no seed. |
-| 11 | `wrong-answers` | Giulia team | the repairs of the faults 91, 98, 101, 102, 117, 299, 301, 302, 315, 316, 317 and 321, and a clearer message for 106 | place 10, and then one seed. It has the word of the owner. |
+| 11 | `wrong-answers` | Giulia team | the repairs of the faults 91, 98, 101, 102, 117, 299, 301, 302, 315, 316, 317 and 321, and a clearer message for 106 | the merge with `main`, its last checks, one seed and one exact run. It has the word of the owner. |
 | 12 | `late-code` | Giulia compiler parallelism | step 2 of [the tests that make only the code that they call](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). It stays off until step 3. | place 11. The owner approved its land under conditions: all tests pass, the random comparisons show no difference, no measure is more than 2 % worse, and it refuses no correct program that `main` takes. |
 | 13 | `language-joined`: `rules-without-brackets`, `unused-names`, `number-in-a-type`, `values-of-blocks`, `equal-closures` and `dates` | Giulia text and number | six language branches with one seed and one exact run | place 12. It has the same conditions as place 12. |
 | 14 | `memory-joined`: `live-values`, `holder-answers`, `open-arenas` and `copies-give-memory-back` | Giulia memory profiler | the values that stay alive, the kept answers of a test, and a block with a memory of its own | place 13. It has the same conditions as place 12, and the owner accepted four larger sizes. |
 | 15 | `compare-forms`, and after it `store-identifier` | Giulia team | short answers of `compare`, and then step 2 of [the copy between two stores](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | place 14. Both have the word of the owner, when no row is more than 2 % worse. |
 
-The places 1 to 9 landed on 2026-12-28 and 2026-12-29. Place 9 was the common land of "Giulia macro", at 20:33. Its first two runs at GitHub were red: the parser of the compiler counted a kept value two times, and the comparison `orders` had a gap. An approved land can start at GitHub directly behind another land that still runs.
+The places 1 to 10 landed on 2026-12-28 and 2026-12-29. Place 10 was `server-tests-frame` of "Giulia bootstrap": 338 tests of the server are written in Giulia, and the file that runs them has a limit of 1,200 G instructions. An approved land can start at GitHub directly behind another land that still runs.
 
 **A trap at each merge:** git can solve a conflict with an older recorded resolution (`rerere`, one store for all worktrees), and then text goes away with no sign. So merge with `git -c rerere.enabled=false merge`.
 
@@ -32,7 +30,6 @@ The places 1 to 9 landed on 2026-12-28 and 2026-12-29. Place 9 was the common la
 
 | Branch | Row | Loss |
 | --- | --- | --- |
-| `server-tests-frame` | the load of 10,000 functions into an empty store, and a build without an edit with 2,000 methods behind open calls | 4.8 % and 4.7 %, when the proof holds |
 | `open-arenas` | the smallest executable, the same with `--small`, the machine code of the compiler, and the compiler as a file | 6.2 %, 5.7 %, 2.6 % and 2.1 % |
 
 ## The branches in work
@@ -41,7 +38,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 
 | Branch | Session | What it does | State |
 | --- | --- | --- | --- |
-| `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved. It is a part of place 14. With two small changes on top of it, the server needs at most 4.0 GB in place of 9.6 GB for the largest check of the whole ProjecturEd |
+| `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved. It is a part of place 14. With two small changes on top of it, the server needs at most 4.0 GB in place of 9.6 GB for the largest check of the whole ProjecturEd. One of the two changes got a correction, so this number is measured again |
 | `live-values` | Giulia memory profiler | `giulia profile --live`: the values that stay alive, and what holds them | built, and its near tests pass. It is a part of place 14. |
 | `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | The words are in the source of about 114 methods. The owner accepted the price on 2026-12-29: a compile of the compiler needs 20.1 billion instructions in place of 17.0, one edit 81 ms in place of 76, and the finished compiler at most 1.7 % more. It merges `main` now, because place 5 is there. Its land needs a word of the owner. One check of today gets lost, and the owner agreed to that on 2026-12-29, with no extra option. Two lists have one array, the method shortens it through one list and reads it through the other, and the method also has a call that only the run selects. Then `main` names the fault, and the branch does not. |
 | `holder-answers` | Giulia optimization | step 2 of [the kept answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the plan of the same test needs 0.4 s in place of 9 s, and the plan of all platform tests 1.5 s in place of 18 s | built, and `HolderTest` passes. The server process grows from 738 to 1,254 MB after one test, and to 1,678 MB after all. The owner approved a limit of 2 GB on 2026-12-29. In the store with 123,000 functions, the same test again needs 1.9 to 2.4 s in place of 9.6 to 15.8 s, and the owner accepted a goal of 2.5 s. 84 rounds of 16 comparisons have no difference. It is a part of place 14 |
@@ -51,11 +48,11 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `new-code-in-a-program` | Giulia executable | steps 1 to 3 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md) | A program runs a new expression with given values: `run_code(parse_code("principal * rate / 12"), (; principal = 1000.0, rate = 0.06))`. The types are checked before the code runs. Next come the names of the compiler apart from those of the program, functions as values, and the stop of a run. |
 | `number-in-a-type` | Giulia text and number | step 1 of [the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md): a number as a type parameter, such as `Point{2,Int}` | built, and random programs show no difference. `nameof`, `fieldnames` and eleven more questions also take a value whose type only the run knows, with the word of the owner. It is a part of place 13. |
 | `rules-without-brackets`, and on top of it `unused-names` | Giulia ranges and lists | `sum(x * x for x in items)`, `Tuple(rule)`, a rule before `...`, and the repairs of the faults 308, 312 and 313. Then `_` as a name that nobody reads: in a loop, as an argument, in `_ = f(x)` and in `catch _` | the first branch is built, and 12,500 random comparisons show no difference. Both are a part of place 13. |
-| `server-tests-rest` | Giulia bootstrap | the next tests of the server that are written in Giulia, for [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) | in work, on top of place 10 |
+| `server-tests-rest` | Giulia bootstrap | the next tests of the server that are written in Giulia, for [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) | in work |
 | `late-code` | Giulia compiler parallelism | step 2, and then step 3, of [the tests that make only the code that they call](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md) | step 2 is place 12: the first edit of the whole ProjecturEd after a load needs 41 s of the processors in place of 455 s, 25 s on the clock in place of 165 s, and 4.0 GB in place of 7.5 GB. Each later run needs 4.0 s in place of 2.8 s, so step 3 starts with a measure of that. |
 | `build-copies-parts` | Giulia optimization | step 2 of [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md): a build keeps the names and the texts of its functions for the next build | built. A build with the kept texts gives the same bytes as a complete build in 635 random files and after 5 edits of the whole editor. The measure of the time comes next. |
 | `equal-closures` | Giulia type parameters | the repair of the fault 109: two closures are equal when the place in the text, the used type parameters and the captured values are the same | approved on 2026-12-29 for a branch. `typeof` of a closure stops with a message where it cannot answer. It is a part of place 13. |
-| `programs-proof` | Giulia tasks | the proof of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md) | in work |
+| `programs-proof` | Giulia tasks | the proof of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md), and a new kind `commands` of the comparisons | the proof is there: a program with other programs, pipes and connections is as fast as in Julia or faster, and 100 MB in both directions need 1.16 to 1.44 times as long. Two limits in milliseconds need a quiet computer. The land needs a word of the owner. |
 | `values-of-blocks` | Giulia compatibility | steps 3 and 2 of [the simple forms](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md): `a ? b : c`, `begin` and `if` as a value, and then a function without `return` | in work. The owner decides about the machine code of step 2 with an example and numbers. Step 3 is a part of place 13. |
 | `dates` | Giulia converter | dates and times in the library: `Date`, `DateTime`, periods and `format`. Then the converter gets the rule for definitions in a loop with `@eval`. | built: a small part of the library with its tests. It is a part of place 13. The rule of the converter is built too, and its land needs a word of the owner. |
 | `missing-form-is-an-exception` | Giulia restrictions | a form that Giulia does not have yet becomes an exception in an executable. A `catch` can take it, and its text always goes to the error output | built, and its first tests pass. The land needs a word of the owner. |
@@ -80,7 +77,7 @@ Work on them stopped on 2026-12-25, because the editor goes first. Each one need
 
 The owner wants a more complete executable of ProjecturEd first, with the assistant in it. The owner also said on 2026-12-29: more features of the language and a better converter make it easier to use other existing programs of Julia, and this does not have to reach all of them. The 19 processors that the agents share are the limit. So:
 
-1. **The places 10 to 15 land one behind the other.** Their long runs go in the order of the places, one at a time for each session.
+1. **The places 11 to 15 land one behind the other.** Their long runs go in the order of the places, one at a time for each session.
 2. **The tests of ProjecturEd that can not run yet** come next: the written text of code, new code in a program, and the converter for quoted code, for the list of the loaded packages, and for a module as a value.
 3. **The requests of the whole editor get faster:** the kept answers of a test, tests that make only the code that they call, and a build that copies what did not change.
 4. **`exact-codes-for-each-method` and `compiler-says-what-it-needs` go on,** and their lands come after place 14.
@@ -91,9 +88,8 @@ The owner wants a more complete executable of ProjecturEd first, with the assist
 - **A type as a function,** `type(value)` for a type that only the run knows: step 4.5 of
   [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). 31 replacements of the converter exist only for it.
 - **The repairs of the open faults** below. None starts without a word.
-- **One run of the programs of the Adversary.** The branch `adversarial-faults-tuples` has 114 programs, and each one shows one fault. Nobody ran them on the `main` of today, so a fault in the
-  list below can be gone. One run makes the list exact.
-- **The limits of the tests that hold the whole compiler.** With the search for free memory of today, the four files need 2,766 to 2,938 MB. So their limits of 5,000 and 4,500 MB can go back to the common 3,500 MB, when the places 3 to 5 are on `main` and give the same numbers.
+- **One run of the programs of the Adversary.** Each open fault has a test file on the branch `adversarial-faults-tuples`. "Giulia adversarial" runs all of them on the `main` of 2026-12-29, 20:58, and then this list becomes exact.
+- **The limits of the tests that hold the whole compiler.** With the search for free memory of today, the four files need 2,766 to 2,938 MB. So their limits of 5,000 and 4,500 MB can go back to the common 3,500 MB, when a run with the `main` of today gives the same numbers.
 - **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
 - **The exact comparison** of ProjecturEd in Giulia and in Julia. It waits until the numbers of both are close.
 

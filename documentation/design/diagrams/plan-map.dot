@@ -50,7 +50,6 @@ digraph plan_map {
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
-  HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   WH [label="Memory without a search\n1 of 6 steps"];
   CO [label="A collect changes no\nprogram that stays\n1 of 4 steps"];
   S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
@@ -104,7 +103,7 @@ digraph plan_map {
   G -> PF [style=invis];
   PF -> CP [style=invis];
   CP -> JT [style=invis];
-  HO -> SF [style=invis];
+  GA -> SF [style=invis];
   SF -> LO [style=invis];
   SX -> C [label="step 2"];
   Y -> TL [style=invis];
@@ -112,7 +111,6 @@ digraph plan_map {
   KA -> TC [style=invis];
   TC -> BC [style=invis];
   N -> GA [style=invis];
-  GA -> HO [style=invis];
   LO -> MJ [style=invis];
   SA -> MO [style=invis];
   MO -> MX [style=invis];

@@ -159,6 +159,18 @@ function test_request_gives_its_value_and_its_variables()
         RequestCase("point", "arguments: point; value: Point; results: -")]) == ""
 end
 
+# A name with a type is a use of the variable, as the name alone is.
+function test_request_gets_a_variable_that_it_names_with_a_type()
+    return find_wrong_request([
+        RequestCase("total::Int", "arguments: total; value: Int; results: -"),
+        RequestCase("(point::Point).x + total::Int", "arguments: total, point; value: Int; results: -"),
+        RequestCase("total = total::Int + 1", "arguments: total; value: Int; results: total::Int"),
+        RequestCase("table.rows[total::Int] = 2", "arguments: table, total; value: Int; results: -"),
+        RequestCase("length([() -> total::Int])", "arguments: total; value: Int; results: -"),
+        RequestCase("total = 2\ntotal::Int", "arguments: -; value: Int; results: total::Int"),
+        RequestCase("length([total -> total::Int + 1])", "arguments: -; value: Int; results: -")]) == ""
+end
+
 # A first assignment at the top level gives a variable another type.
 function test_request_gives_a_variable_another_type_with_a_first_assignment()
     return find_wrong_request([
