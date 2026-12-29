@@ -116,7 +116,7 @@ function is_wrong_type(program::Program, type::Int)
 end
 
 # Whether a type that the definition of a type with an error names has a description. The error can be this name: of a type that does not exist, or of one such as `Val{:dark}`.
-function has_description(program::Program, type::Int)
+function has_type_description(program::Program, type::Int)
     return has_type(program, type) && describe_unchecked_type(program.names, type) == ""
 end
 
@@ -196,7 +196,7 @@ function compute_description(program::Program, slot::Int)
     slots = [slot]
     supertypes = String[]
     for supertype in list_described_supertypes(program, type)
-        if !is_wrong || has_description(program, supertype)
+        if !is_wrong || has_type_description(program, supertype)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, supertype)]))
         end
     end
@@ -333,7 +333,7 @@ function add_braces!(program::Program, type::Int, is_wrong::Bool, slots::Vector{
         end
         push!(words, is_open)
         part_type = open_filled_type(names, part)
-        if is_wrong && !has_description(program, part_type)
+        if is_wrong && !has_type_description(program, part_type)
             part_type = NAME_ANY
         end
         push!(words, add_type_slot!(names, slots, part_type))
