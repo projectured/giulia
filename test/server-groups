@@ -154,6 +154,7 @@ test/ListCallServerTest.gl
 test/MacroServerTest.gl
 test/WholeTextTest.gl
 test/MergeTest.gl
+test/SmallMergeTest.gl
 test/TestRunTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
