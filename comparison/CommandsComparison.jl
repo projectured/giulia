@@ -148,12 +148,15 @@ add_line(action) = "push!(lines, $(contains(action, ACTIONS_WITHOUT_VALUE) ? "de
 # The words of a literal have no new line, so only a value can give one.
 const LITERAL_PIECES = filter(!=("\n"), WORD_PIECES)
 
+"A text between quotes. Giulia refuses a `\\` right before the sign that ends a command, because Julia reads the two in another way."
+make_quoted_text(random, pieces) = replace(make_text(random, pieces, 0:4), r"\\+`" => "`")
+
 "A part of a word as it stands between the signs of a command. The names stand for a text, a list of texts, and a number."
 function write_word_part(random)
     kind = rand(random, 1:9)
     kind <= 2 && return make_text(random, ["a", "b", "-", ".", "/", "=", ":", "é", "7", "\\\$", "\\\"", "\\ "], 1:4)
-    kind == 3 && return "'" * replace(make_text(random, LITERAL_PIECES, 0:4), "'" => "", "`" => "\\`") * "'"
-    kind == 4 && return "\"" * replace(make_text(random, LITERAL_PIECES, 0:4), "\\" => "\\\\", "\"" => "\\\"", "\$" => "\\\$", "`" => "\\`") * rand(random, ["", "\$name", "\$(name)z"]) * "\""
+    kind == 3 && return "'" * replace(make_quoted_text(random, filter(!=("'"), LITERAL_PIECES)), "`" => "\\`") * "'"
+    kind == 4 && return "\"" * replace(make_quoted_text(random, LITERAL_PIECES), "\\" => "\\\\", "\"" => "\\\"", "\$" => "\\\$", "`" => "\\`") * rand(random, ["", "\$name", "\$(name)z"]) * "\""
     kind == 5 && return "\$name"
     kind == 6 && return "\$(name)"
     kind == 7 && return "\$list"
