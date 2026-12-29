@@ -18,8 +18,9 @@ load_helpers("NewServerUse")
                 return div(number, 2)
             end
             function count_marks(arguments::Vector{String})::Int
-                return get_half(make_mark(length(arguments)).number)
+                return get_half(make_mark(length(arguments)).number) + length(SIZES)
             end
+            const SIZES = [1, 2, 3]
             """
         mktempdir() do folder
             with_new_server(folder) do send
@@ -27,26 +28,29 @@ load_helpers("NewServerUse")
                 build(branch = "main") = first(send("build", branch, "count_marks(Vector{String})", path)) == 0
                 count_builds() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept_builds")))
                 # The next build shows which texts it takes: the kept ones have other numbers of the same length.
-                mark_texts() = run_store_query(folder, "UPDATE kept_builds SET conditions = CAST(replace(replace(CAST(conditions AS TEXT), '< 1000', '< 1111'), '< 2000', '< 2222') AS BLOB)")
+                mark_texts() = run_store_query(folder, "UPDATE kept_builds SET conditions = CAST(replace(replace(replace(CAST(conditions AS TEXT), '< 1000', '< 1111'), '< 2000', '< 2222'), '`SIZES`', '`Sizes`') AS BLOB)")
                 find_limits() = [limit for limit in ("1000", "1111", "2000", "2222") if findfirst(codeunits("number < $limit"), read(path)) !== nothing]
+                has_constant_text() = findfirst(codeunits("the constant `SIZES`"), read(path)) !== nothing
                 set(text) = @test first(send("set", "main"; input = text)) == 0
                 set(program)
-                @test build() && find_limits() == ["1000", "2000"] && count_builds() == 1
+                @test build() && find_limits() == ["1000", "2000"] && has_constant_text() && count_builds() == 1
                 mark_texts()
                 set("function get_half(number::Int)\n    requires(number < 2000)\n    return div(number, 2) + 1\nend")
-                @test build() && find_limits() == ["1111", "2000"] && count_builds() == 1
+                @test build() && find_limits() == ["1111", "2000"] && !has_constant_text() && count_builds() == 1
                 # A build after a new definition in a new group, and one of another branch, take the texts too.
                 mark_texts()
                 set("# group other.gl\nfunction get_third(number::Int)\n    return div(number, 3)\nend")
                 @test build() && find_limits() == ["1111", "2222"]
                 @test first(send("branch", "other", "main")) == 0 && build("other") && find_limits() == ["1111", "2222"] && count_builds() == 2
-                # A new name, another content of a struct and `collect` make all texts again.
+                # A new name, another content of a struct or of a constant, and `collect` make all texts again.
                 @test first(send("rename", "main", "get_half", "compute_half")) == 0 && build() && find_limits() == ["1000", "2000"]
                 mark_texts()
                 set("struct Mark\n    number::Int\n    other::Int\nend\nfunction Mark(number::Int)\n    return Mark(number, 1)\nend")
                 @test build() && find_limits() == ["1000", "2000"]
                 mark_texts()
                 @test build() && find_limits() == ["1111", "2222"]
+                set("const SIZES = [1, 2]")
+                @test build() && find_limits() == ["1000", "2000"] && has_constant_text()
                 @test first(send("collect")) == 0 && count_builds() == 0 && build() && find_limits() == ["1000", "2000"]
                 # Another definition gets the name of `compute_half`, so its texts have a number, and they lose it when the other one goes away. The last method is not the function.
                 has_name(name) = findfirst(codeunits("of `$name(Int)`"), read(path)) !== nothing
@@ -162,9 +166,17 @@ load_helpers("NewServerUse")
             "no call of a function that this code brought" => (write_start("$all_calls + get_other($size)"), false, -2),
             "a value of another type" => ("function make_shape(size::Int)::Shape\n    if size > 3\n        return Circle(size)\n    end\n    return Square(size)\nend\n", false, nothing),
             "a new open call" => (replace(areas, "area(" => "count_sides(") * write_start("$all_calls + get_other($size) + count_sides(make_shape($size))"), false, nothing),
+            # The compiler copies `get_size` into the code of each open call that can select it. The program makes no `Line`, so the file has no `count_line`.
+            "small methods behind an open call" => ("struct Line <: Shape\n    count::Int\nend\n" * write_function("count_line(number::Int)", "number") * write_function("count_side(number::Int)", "number") *
+                                                    "function get_size(shape::Line)\n    return shape.count\nend\nfunction get_size(shape::Circle)\n    return shape.size\nend\n" *
+                                                    "function get_size(shape::Square)\n    return shape.side\nend\n" * write_function("get_sizes(size::Int)::Int", "get_size(make_shape(size))") *
+                                                    write_start("$all_calls + get_sizes($size)"), false, nothing),
+            "another body of a small method" => ("function get_size(shape::Circle)\n    return shape.size + 1\nend\n", true, 0),
+            "a call in a small method" => ("function get_size(shape::Circle)\n    return count_side(shape.size)\nend\n", true, 1),
+            "a call in a small method for a type that the program does not make" => ("function get_size(shape::Line)\n    return count_line(shape.count)\nend\n", false, 0),
             "a new method of an old function" => (write_function("get_other(text::String)", "1"), false, 0),
-            "a new struct" => ("struct Line <: Shape\n    count::Int\nend\n", false, 0),
-            "another field" => ("struct Line <: Shape\n    count::Int\n    other::Int\nend\n", false, 0),
+            "a new struct" => ("struct Point <: Shape\n    count::Int\nend\n", false, 0),
+            "another field" => ("struct Point <: Shape\n    count::Int\n    other::Int\nend\n", false, 0),
             "an open call whose methods give values of two types" => (circle_mark("shape.size") * square_mark * count_marks *
                                                                        write_start("$all_calls + count_marks($size)"), false, nothing),
             # Only the code of the open call names the type `Float64`: it makes the open value from the result of the method.

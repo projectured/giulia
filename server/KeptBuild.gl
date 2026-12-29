@@ -122,7 +122,8 @@ function add_slot_texts!(build::KeptBuild, bound::BoundProgram, slot::Int, slot_
     index = find_code_thing(bound, slot)
     if index != 0
         thing = THING_ALWAYS_NEW
-        if !has_struct && load_thing!(bound, index).kind == NODE_FUNCTION
+        kind = load_thing!(bound, index).kind
+        if !has_struct && (kind == NODE_FUNCTION || kind == NODE_CONSTANT)
             thing = get_stored_thing!(bound, index).number
         end
     end
