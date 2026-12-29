@@ -89,6 +89,7 @@ compiler/Load.gl
 compiler/WholeText.gl
 compiler/Merge.gl
 parser/Code.gl
+parser/WrittenCode.gl
 test/Reading.gl
 test/ReaderTest.gl
 test/LanguageText.gl

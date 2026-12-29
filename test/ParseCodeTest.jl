@@ -1,10 +1,11 @@
-# `parse_code`, the parser of Giulia as a function for a program: its trees are those of the parser of Julia, and a program gets it from the branch `giulia-parser`.
+# `parse_code` and `parse_written_code`, the parser of Giulia as functions for a program: the trees are those of the parser of Julia, and a program gets them from the branch `giulia-parser`.
 
 load_helpers("LanguageText", "JuliaCode", "RandomMacro", "NewServerUse", "NewStoreUse")
 
-# The file is no part of the compiler, but it uses its functions.
-Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", "Code.gl"))
+# The files are no part of the compiler, but they use its functions.
+foreach(name -> Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", name)), ("Code.gl", "WrittenCode.gl"))
 parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
+parse_written_code_in_julia(text) = invokelatest(CompilerInJulia.parse_written_code, text)
 
 "Texts with the forms of the language."
 const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\"\n  a\n  b\"\"\"", "nothing", ":size", "point.x", "a.b.c", "list[1]", "list[end]", "Int[1, 2]", "[1, 2]", "a:b", "-a", "!a",
@@ -38,6 +39,20 @@ make_random_statements(random) = join(string(make_random_code_text(random), rand
 const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# c3\nb\n# c4", "f(x) = x\nf(1)", "const LIMIT = 1\nmacro m(a)\n return a\nend\nf(x) = @m x\nmacro n end", "a = 1\nb = () -> a\na = 2",
     "a < f(x) < b\nmacro m(a)\n return 1 < g(a) < 2\nend\nc < h(x) < d", "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
 
+"Texts with a written form that the tree of the parser does not have."
+const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begin\n f(x) = x\n function g(y) y end\nend", "x -> x", "(x) -> x", "(x,) -> x", "((x, y)) -> x", "((x, y),) -> x", "(x...) -> x",
+    "(x = 1) -> x", "(x = 1,) -> x", "(x; size) -> x", "(x; size::Int = 2) -> x", "(x; a...) -> x", "(x; a = 1, b) -> x", "(; a = 1) -> x", "function (x = 1; size = 2) x end", "map(v) do x\n x\nend",
+    "f() do\n 1\nend", "f(a; b = 1) do (x, y), z\n 1\nend", "f(1)(2) do x...\n x\nend", "if a\n b\nelseif c\n d\nelseif e\nelse\n f\nend", "if a\n b\nelse\nend", "if a b else end", "if a\nend",
+    "a + b + c", "a + (b + c)", "(a + b) + c", "a + #= c =# b #= d =# + c", "+a + b", "+(a, b) + c", "(+)(a, b) + c", "2x * y * z", "a * 2x", "@inline(a + b + c)", "@inbounds (a + b) + c",
+    "x += 1", "x[f(1)] -= 2", "x[end] *= 2", "f(x).size ÷= 2", "a < b < c", "a ≤ f(x) != c ≠ d", "a <= b", "a ≥ b", "<=(a, b)", "a isa B == c", "for i in a, j = b\n break\nend", "for (a, b) in c, d in e\n f\nend",
+    "for i = 1:3\n for j in 1:2\n  c\n end\nend", "a; b\nc", ";a", "a;;b;", "a; # c\n;\nb", "(a\n); b", "", "# c", "f(; size)", "f(; size, a.b = 1)", "f(a, b = 1; c = 2)", "(size = 1,)", "(; size = 1)", "(; size, a.b)",
+    "(; a..., b = 1)", ":(1)", ":( (1 ) )", ":((1), 2)", "1:(2)", "1:(:(2)):3", ":(0x1f)", "0x1f", "0xffff", "0xffffffff", "0xffffffffffffffff", "0b101", "0o17", "\"\$(\"a\")b\$c\"", ":(\"a\$b\")",
+    "`ls \$(name) \$a`", "`a\\`b  c`", "\"a\"\nf(x) = 1", "\"\"\"\n a\n\"\"\"\n@inline function f(x) x end", "\"a\"\nconst A = 1", "\"a\"\n\nf(x) = 1", "\"a\"; f(x)", "\"a\"\nfunction f end",
+    "\"a\"\nstruct A{T<:Any,S} <: B\n \"b\"\n x::Int\n\n \"c\"\n A(x) = new(x)\nend", "\"a\"\nmacro m(a) a end", "@inline f(x) = 1", "Base.@propagate_inbounds f(x) = 1", "@noinline f(x) = 1", "@inbounds a[1]",
+    "f(@nospecialize(x), @nospecialize(y::Int)) = 1", "f(@nospecialize x) = 1", "@inbounds @simd ivdep for i in 1:2\n a\nend", "@inbounds return a[1]", "f(x::T) where {T<:Any} = 1", "f(x::T) where T where {S<:A, R} = 1",
+    "function Base.:(÷)(a::A, b) end", "function Base.div(a::A, b) end", "Base.:%(a::A, b) = 1", "@async begin\n a\nend", "@async f(x)", "@async(f(x))", "function f(x)\n requires(x > 0, 1)\n provides(r -> r > x, 2)\nend",
+    "function f(x)\n requires(x > 0)\n provides((r,) -> r > x)\nend"]
+
 @testset "parse_code gives the tree of the parser of Julia" begin
     @test compare_codes(parse_code_in_julia, CODE_TEXTS) == (; same = length(CODE_TEXTS), rejected = 0, wrong = 0, different = 0)
     # A text that is not in the language is an error, also when Julia can read it.
@@ -56,8 +71,21 @@ const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# 
     @test result.different == 0 && result.same > 50
 end
 
+@testset "parse_written_code gives the tree of Meta.parseall" begin
+    for texts in (CODE_TEXTS, STATEMENT_TEXTS, WRITTEN_TEXTS)
+        @test compare_codes(parse_written_code_in_julia, texts, read_written_code_in_julia) == (; same = length(texts), rejected = 0, wrong = 0, different = 0)
+    end
+    @test compare_codes(parse_written_code_in_julia, ["\"a\"\nf(x)", "a b", "f(", "using A", "\"a\"\nmaintains(A, a -> a.x > 0)"], read_written_code_in_julia) == (; same = 0, rejected = 3, wrong = 2, different = 0)
+    random = MersenneTwister(17)
+    result = compare_codes(parse_written_code_in_julia, [make_random_statements(random) for _ in 1:600], read_written_code_in_julia)
+    @test result.different == 0 && result.same > 300
+end
+
 const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")
 const PRINT_CODE = "function print_code(arguments::Vector{String})::Int\n    println(parse_code(arguments[1]))\n    return 0\nend"
+
+"The text that a program prints for a `Code`, from an `Expr` with the same parts."
+repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", join(map(repr_code, code.args), ", "), "])") : repr(code)
 
 "Call a function with a new store, whose branch `main` has a program. The function also gets the answer to the edit that sets the program."
 with_program(action, program; seed = 1) = mktempdir() do folder
@@ -87,6 +115,20 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
             code, answer = send(MERGE_OF_PARSER...)
             @test code == 0 && !contains(answer, "\"change\"") && contains(answer, "\"errors\": []")
             @test read_parser_things(send, folder) == things
+        end
+    end
+
+    @testset "a program gets parse_written_code in the same way" begin
+        with_program(replace(PRINT_CODE, "parse_code" => "parse_written_code")) do send, folder, answer
+            @test contains(answer, "there is no function or struct parse_written_code; `giulia merge giulia-parser <branch> --only parse_written_code --with-used` brings it into a branch")
+            code, answer = send("merge", "giulia-parser", "main", "--only", "parse_written_code", "--with-used")
+            @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
+            path = joinpath(folder, "print-code")
+            @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
+            texts = ["f(x) = x", "x += 1; a < b < c", "\"a\"\nf(x) where {T<:Any} = map(x) do y\n y\nend", "@inbounds a[1] + 0x1f + `ls \$b`"]
+            for text in texts
+                @test read(`$path $text`, String) == string(repr_code(something(read_written_code_in_julia(text))), "\n")
+            end
         end
     end
 
