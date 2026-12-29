@@ -1116,7 +1116,7 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - `uses getproperty(Label, Symbol)` lists no caller that selects the method in the run. This is the rule for each function of the language, such as `length(Label)`, so it has no change.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
-  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures 1 to 3, 5 and 6 on a machine without other jobs.
+  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, and the measures 1 to 3, 5 and 6 on a machine without other jobs.
   **It is on `main` since 2026-12-25,** in the commit 83a85a973, with `dictionaries`, `union-as-a-value`, `closure-text-once`, `fault-126` and `first-check`. All 32 jobs of GitHub were green at the first try. The programs of the measures 2 and 3 are on the
   local branch `open-property-scripts`, until the measures are done.
   **The land came before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
@@ -1163,6 +1163,12 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     - 13 programs by hand and 120 random programs give each value as in stock Julia, and after 72 random edits the answers are those of a new program.
     - Two limits that the language names itself end some of the runs. An array without a written type can not hold two instances of one struct with type parameters, as `[f(x) for x in xs]` gives them. The converter writes the type of
       almost each such list. And a write into a struct that can not change ends the run ([step 2](#15-the-design-of-step-2)). A search in the editor found no test and no `catch` that depends on the exception of Julia.
+  - **The faults put in on purpose, on 2026-12-29:** each of 17 faults changes one rule in [OwnProperty.gl](../../compiler/OwnProperty.gl) or [OpenProperty.gl](../../compiler/OpenProperty.gl), and the tests find each one now. Random programs find 14
+    of them in the first 6 rounds, and fixed tests of `OwnPropertyTest.jl` find 3. At the first run, the random programs found 10. No check found a wrong result in the compiler itself.
+    - **Four faults showed gaps in the random programs,** and `test/PropertyComparison.jl` has these forms now: an own `setproperty!` that takes only an `Int` or a `String`, alone or beside one for all values; a new value whose type only the run knows, in
+      a write to a name of the text; and a `getproperty` that gives its argument `name` another value.
+    - **Three faults change no result of a program.** The code of a method for one name can have the type of its own results in place of the written `Any`, and two fixed tests find a fault in this rule. The two others put the code of a struct that
+      no use selects into the list of an open use. A new fixed test compares this list.
 
 ### The open uses of documents in the editor
 
