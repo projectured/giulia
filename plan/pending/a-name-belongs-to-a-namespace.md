@@ -1,7 +1,7 @@
 # A name belongs to a namespace, and each definition has versions
 
-> **Status (2026-12-30):** proposed. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
-> [section 3](#3-the-proposals) are proposals of the assistant, and they wait for the owner. No step is started, and each step starts only with the word of the owner.
+> **Status (2026-12-30):** approved, and no step is started. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
+> [section 3](#3-the-proposals) are proposals of the assistant, and the owner approved them with the plan on 2026-12-30: "Yes, I approve this". Each step starts only with the word of the owner.
 
 [Names, groups and versions](../../documentation/design/names-and-versions.md) describes the model. This plan says how Giulia gets it.
 
@@ -62,7 +62,7 @@ These decisions stay as they are: a content holds long numbers in the place of n
 
 ## 3. The proposals
 
-All points of this section are proposals of the assistant.
+All points of this section are proposals of the assistant, approved with the plan.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -81,7 +81,7 @@ All points of this section are proposals of the assistant.
 | 13 | **Git has words in place of small numbers.** The file `numbers` has the long number for each word, such as `Tokens.isspace(Token) p8w4c6t1xz`. A new file `namespaces` has the links, the imports and the exports. A link says how the linked version differs from the one in the same commit, because the number of a version counts in one store. | The number of the version in git. It means another version in another store. |
 | 14 | **`x₁` becomes an ordinary name,** as in Julia, because no digit below the line has a meaning any more. | |
 
-**The commands.** The names of the new ones are proposals too:
+**The commands.** The names of the new ones belong to these proposals:
 
 | Command | What it does |
 |---|---|
@@ -151,7 +151,7 @@ The converter of ProjecturEd can keep the modules after step 4. This is a step i
 
 ## 6. The work that this plan touches
 
-- **The branch `store-identifier`** gives the small number of a thing a second part, the identifier of the store. Its land has the word of the owner, and it waits until the owner decides on this plan. After step 6, no thing has a small
+- **The branch `store-identifier`** gives the small number of a thing a second part, the identifier of the store. Its land had the word of the owner, and it waits because of this plan. After step 6, no thing has a small
   number, so the branch is not needed in this form. [The plan of two stores](a-store-copies-the-versions-of-another-store.md) still needs the identifier of the store itself, for its records and for the results of tests.
 - **[The team](a-team-has-a-common-program.md)** gets a simpler text: two persons who each make a function see two namespaces, or a conflict, and no numbers.
 - **[New code in a program](a-program-runs-new-code-in-its-own-process.md)** reads its text in a namespace. Without one it is `Main`.

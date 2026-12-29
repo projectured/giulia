@@ -7063,7 +7063,7 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 ## 322. A name belongs to a namespace, and each definition has versions
 
 **Planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md), and not built. **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
-proposal of the assistant.
+proposal of the assistant, and the owner approved it with the plan on 2026-12-30.
 
 - **What it says:** a function has no name of its own. A namespace gives it a word, and in one namespace a word means one thing. A group is only an ordered view. A definition can stand in many of both, and has a default one of each. A version of a function covers the exact versions of its
   methods, and it never changes. A method and a call refer to a function without a version.
