@@ -31,3 +31,17 @@ function check_blocks(server::TestServer)::Bool
     disconnect_store!(store)
     return last > 0
 end
+
+# End a server, and start another one for the same store whose compiler has other settings. Such a compiler has another number in the store.
+function start_with_other_settings(server::TestServer)::TestServer
+    send_signal(server.process, 9)
+    wait_for_process(server.process)
+    set_environment("GIULIA_SETTINGS", "copy limit=0")
+    store = open_test_store(server)
+    start_writing!(store)
+    compiler = store_compiler_hash!(store, "test with other settings")
+    end_writing!(store)
+    disconnect_store!(store)
+    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), server.compiler, [compiler], 8)
+    return start_server_process(server, make_memory_file())
+end

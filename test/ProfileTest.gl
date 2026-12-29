@@ -242,7 +242,8 @@ end
 function test_profile_of_c_function_and_fault()
     declares(outside_effect)
     answer = profile_program(REPORT_PROGRAM, ["run_fault", "--time", "1"])
-    check_parts(answer, ["\"end\": {\"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index ", "\"methods\": [{\"method\": \"fill_bytes(Vector{UInt8})\", "])
+    check_parts(answer, ["\"end\": {\"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index ", "\"methods\": [{\"method\": \"fill_bytes(Vector{UInt8})\", ",
+                         "\"calls\": [{\"method\": \"fill_bytes(Vector{UInt8})\"}, {\"method\": \"run_fault()\", \"expression\": \"fill_bytes(bytes)\"}]"])
     check_amount(answer, "c_functions", 51, 100)
     return true
 end
@@ -250,6 +251,7 @@ end
 function test_profile_ends_at_its_time()
     declares(outside_effect)
     answer = profile_program(REPORT_PROGRAM, ["run_long", "--time", "1"])
+    check_amount(answer, "processor_ms", 200, 2000)
     return check_parts(answer, ["\"runs\": 1, \"end\": {\"outcome\": \"time_over\"}, ", "{\"method\": \"find_word(String, String)\", "])
 end
 
@@ -259,7 +261,8 @@ function test_profile_of_recursion_in_tasks()
     answer = profile_program(REPORT_PROGRAM, ["run_tasks()", "--all", "--time", "1"])
     check_amount(answer, "unknown", 0, 1)
     for method in ["make_report(Int)", "add_counts(Vector{Int})"]
-        if read_method_share(answer, method, "with_calls") < 90
+        share = read_method_share(answer, method, "with_calls")
+        if share < 90 || share > 100
             error(answer)
         end
     end
@@ -404,6 +407,39 @@ function test_profile_limits_of_answer()
     end
     push!(expected, "run_chain()\n")
     return check_text(combine_texts([list_field_values(long, "method"), "\n"]), combine_texts(expected))
+end
+
+# Two functions call each other 200 times. Each list has each of them one time, so all lists are the same one. The share of `take_little` is below one percent, so
+# only `--all` shows it.
+function test_profile_of_functions_that_call_each_other()
+    declares(outside_effect)
+    server = make_profile_server("""
+        function walk_left(count::Int)::Int
+            size = length([count, 2, 3, 4])
+            if count == 0
+                return size
+            end
+            return size + walk_right(count - 1)
+        end
+        @noinline function walk_right(count::Int)::Int
+            return 1 + walk_left(count)
+        end
+        function take_little()
+            return length([1])
+        end
+        function run_walk()
+            return walk_left(200) + take_little()
+        end
+        """)
+    short = profile_function(server, ["run_walk", "--memory"])
+    long = profile_function(server, ["run_walk", "--memory", "--all"])
+    end_test_server(server)
+    check_text(short, combine_texts(["{\"program\": 2, \"function\": \"run_walk()\", \"samples\": 404, \"taken_bytes\": 16136, \"unknown\": 0, \"methods\": [{\"method\": \"walk_left(Int)\", \"own\": 100, \"with_calls\": 100}], ",
+                                     "\"calls\": [{\"share\": 100, \"calls\": [{\"method\": \"walk_left(Int)\", \"expression\": \"[count, 2, 3, 4]\"}, {\"method\": \"run_walk()\", \"expression\": \"walk_left(200)\"}]}]}\n"]))
+    return check_text(long, combine_texts(["{\"program\": 2, \"function\": \"run_walk()\", \"samples\": 404, \"taken_bytes\": 16136, \"unknown\": 0, \"methods\": [{\"method\": \"walk_left(Int)\", \"own\": 100, \"with_calls\": 100}, ",
+                                           "{\"method\": \"take_little()\", \"own\": 0, \"with_calls\": 0}, {\"method\": \"run_walk()\", \"own\": 0, \"with_calls\": 100}, {\"method\": \"walk_right(Int)\", \"own\": 0, \"with_calls\": 99}], ",
+                                           "\"calls\": [{\"share\": 100, \"calls\": [{\"method\": \"walk_left(Int)\", \"expression\": \"[count, 2, 3, 4]\"}, {\"method\": \"run_walk()\", \"expression\": \"walk_left(200)\"}]}, ",
+                                           "{\"share\": 0, \"calls\": [{\"method\": \"take_little()\", \"expression\": \"[1]\"}, {\"method\": \"run_walk()\", \"expression\": \"take_little()\"}]}]}\n"]))
 end
 
 # ------------------------------------------------------------------------------------------------ a wrong request

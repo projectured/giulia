@@ -157,6 +157,7 @@ test/MergeTest.gl
 test/SmallMergeTest.gl
 test/TestRunTest.gl
 test/KeptResultTest.gl
+test/EditAnswerTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
 test/ComputedConstantServerTest.gl
