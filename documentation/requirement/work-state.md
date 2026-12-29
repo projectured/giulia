@@ -37,7 +37,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `open-arenas` | Giulia memory management | a block with a memory of its own. The compiler needs 8.5 % fewer instructions for its own source, and the first check of the whole editor 1.69 GB in place of 2.20 GB | built and proved; the question for its land comes after place 5 |
 | `live-values` | Giulia memory profiler | `giulia profile --live`: the values that stay alive, and what holds them | at a safe point: committed, and its near tests pass. With a seed of its own, `CloneTest` needs 96 % of its limit. After place 5 it merges `main`, makes its seed and runs the kinds of comparisons. Its land needs a word of the owner. |
 | `compiler-says-what-it-needs` | Giulia facts | step 4 of [the options decide the code](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): `requires`, `provides`, `maintains` and `keeps` in the source of the compiler | The words are in the source of about 114 methods. The owner accepted the price on 2026-12-29: a compile of the compiler needs 20.1 billion instructions in place of 17.0, one edit 81 ms in place of 76, and the finished compiler at most 1.7 % more. It is at a safe point until place 5 is on `main`. **For the question about its land:** one check of today gets lost, and the owner accepted the price before this was known. Two lists have one array, the method shortens it through one list and reads it through the other, and the method also has a call that only the run selects. Then `main` names the fault, and the branch does not. |
-| `six-gaps` | Giulia operation functions | six gaps that stop test sets of ProjecturEd: `atexit`, `deepcopy` of a struct of the program, `invoke` with a `Val` type, a method with `items::Doc...` against one with two arguments, `intersect` of tuples, and `supertype(UnionAll)`. It also repairs the faults 255, 283 and 284. | the six gaps are built. The proof of the repair of 283 runs. It merges the final commit of place 4, and then comes the question for its land. |
+| `six-gaps` | Giulia operation functions | six gaps that stop test sets of ProjecturEd: `atexit`, `deepcopy` of a struct of the program, `invoke` with a `Val` type, a method with `items::Doc...` against one with two arguments, `intersect` of tuples, and `supertype(UnionAll)`. It also repairs the faults 255, 283 and 284. | built, and its near tests pass with place 4. It brings 12 test sets of ProjecturEd. It gets one seed together with `faults-286-287`, after place 4 is final. It is the next one after place 5, and its land needs a word of the owner. |
 | no branch yet | Giulia optimization | step 2 of the plan of the kept answers, which comes to `main` with place 3: the same test again needs about 1 s in place of 10 to 16 s | the owner approved the build on 2026-12-29, with a limit of 2 GB for each copy of the server. The long runs wait until place 3 is on `main`. |
 | `exact-codes-for-each-method` | Giulia type parameters | exact machine code for each method, without a mark in the text | a key press needs 8 to 14 % fewer instructions, but the small edits need 3 to 11 % more. It stops at a safe point until place 4 is on `main`, because it changes the same code. |
 | `simple-spellings` | Giulia compatibility | `x += 1`, `f(x) = …` and a `break` out of two loops | built; it waits for its merge and the question for the land |
@@ -46,7 +46,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `keep-lines-of-warnings` | Giulia type parameters | a small edit does not make the list of all warnings again. In the whole editor, that list is about 390 of the 436 million instructions of a small edit. | in work on 2026-12-29. Its tests and measures come next. It can go after place 3. |
 | `new-code-in-a-program` | Giulia executable | step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. A probe gives the right result in 960 random rounds. | in work. The long measures wait until place 3 is on `main`. |
 | `random-programs-and-tuples` | Giulia CI | the two comparisons that reported 23 false differences in the night of 2026-12-29 | written, not tested |
-| `faults-286-287` | Giulia server faults | the repair of the faults 286 and 287: the description of a type with an error names only what has a description | written, its tests come next. It needs a seed, so its place is after place 5. |
+| `faults-286-287` | Giulia server faults | the repair of the faults 286 and 287: the description of a type with an error names only what has a description | written, its tests come next. It gets one seed and one land with `six-gaps`. |
 | `sockets` | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. ProjecturEd needs them for the server that gives its tools to an agent. | started on 2026-12-29 |
 
 ## The branches at rest
@@ -108,9 +108,9 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 210 | a saved program that is loaded again can have an open name where the number of a field was | the random comparisons of a night |
 | 131 | a field `Union{Integer,T}` that gets `2.0` throws a `MethodError`. Julia changes the number to `2`. | `NumberInUnionOfParameter.jl` |
 | 181 | `Ref{Any}()` throws. Julia makes an empty reference. | |
-| 284 | a call with keywords of a function that is a value throws a `MethodError` in one large random program. A small program with the same call is right. "Giulia operation functions" has it. | `keyword-lists` with the seed 281244 |
+| 284 | a call with keywords of a function that is a value throws a `MethodError` in one large random program. The repair is on `six-gaps`. | `keyword-lists` with the seed 202612281244 |
 | 103, 163, 265 | the exception has another type or another place than in Julia | `BoundsErrorOfParts.jl`, `OwnConvertOfValues.jl` |
-| 283 | a line `precompile` gets a wrong warning when its own method has an error. "Giulia operation functions" repairs it on `six-gaps`, and `test/known-differences.tsv` has a line for it until then. | `own-errors` with the seed 1005 |
+| 283 | a line `precompile` gets a wrong warning when its own method has an error. The repair is on `six-gaps`. `test/known-differences.tsv` has a line for it until then. | `own-errors` with the seed 1005 |
 | 288 | the printer leaves a line that is longer than the limit in a quote `:(const Entry = ScopedValue($c))`. 1 text of 4,200 shows it. "Giulia macro" writes the plan of its repair. | the text is in the messages of "Giulia ranges and lists" |
 | 121, 125 | a name or a text in an error message is not the one of Julia | `IndexTextWithOwnShow.jl` |
 
@@ -139,7 +139,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 219 | Giulia and Julia do not agree about three unusual texts | the random comparison `reader` |
 | 236 | `giulia build` refuses a start function that ends with `return nothing` | |
 | 252 | the result of a call can not be used when each method that fits always throws | |
-| 255 | `deepcopy` of a tuple with names | `DeepcopyOfNamedTuple.jl` |
+| 255 | `deepcopy` of a tuple with names. The repair is on `six-gaps`. | `DeepcopyOfNamedTuple.jl` |
 | 263 | `Box{T}(value)` with a `T` that only the run knows, when a second method with one argument exists | |
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |
