@@ -282,6 +282,96 @@ end
     end
 end
 
+# No field of `Tag{K}` uses `K`, so it can be a type and a number.
+const QUESTION_PROGRAM = """
+    abstract type Item
+    end
+    struct Label <: Item
+        size::Int
+    end
+    struct Tag{K}
+        value::Int
+    end
+    function hide(value::Any)
+        return value
+    end
+    function ask_type(tag::Tag{K}) where {K}
+        return string(nameof(K), supertype(K), isabstracttype(K), isconcretetype(K), isbitstype(K), hasfield(K, :size), get_type_without_braces(K))
+    end
+    function test_type(tag::Tag{K}) where {K}
+        return K isa Type && isconcretetype(K) && nameof(K) === :Label
+    end
+    function name_key(tag::Tag{K}) where {K}
+        if K isa Type
+            return nameof(K)
+        end
+        return :value
+    end
+    function hold_key(tag::Tag{K}) where {K}
+        name::Type = K
+        find_name = () -> nameof(K)
+        return string(nameof(name), find_name(), K, Any[K, 1], (K, 1))
+    end
+    function get_key(tag::Tag{K}) where {K}
+        return K
+    end
+    function ask_key(tag::Tag)
+        key = get_key(tag)
+        return string(nameof(key), isconcretetype(key), convert(key, 1))
+    end
+    function test_key(tag::Tag{K}) where {K}
+        return string(isabstracttype(K), isconcretetype(K), isstructtype(K), ismutabletype(K), isbitstype(K))
+    end
+    """
+
+@testset "a type parameter that can be a type and a number answers the questions about a type" begin
+    calls = ["string($name(hide(Tag{$type}(1))))" for name in ("ask_type", "test_type", "name_key", "hold_key", "test_key") for type in ("Int", "Label", "Item", "Any", "String")]
+    append!(calls, ["string($name($call(Tag{$value}(1))))" for name in ("ask_type", "test_type", "name_key", "test_key", "ask_key") for value in ("3", "true") for call in ("", "hide")])
+    append!(calls, ["ask_key($call(Tag{$type}(1)))" for type in ("Int", "Float64") for call in ("", "hide")])
+    @test find_call_differences(QUESTION_PROGRAM, calls) == []
+end
+
+# Each function needs a type at the place of the `K`, and Julia throws an exception for the number 3 there.
+const PLACE_PROGRAM = """
+    struct Tag{K}
+        value::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    struct Low{T<:Integer}
+        value::T
+    end
+    function hide(value::Any)
+        return value
+    end
+    function test_value(tag::Tag{K}) where {K}
+        return tag.value::K
+    end
+    function make_box(tag::Tag{K}) where {K}
+        return Box{K}(1)
+    end
+    function make_low(tag::Tag{K}) where {K}
+        return Low{K}(1)
+    end
+    function make_list(tag::Tag{K}) where {K}
+        return Vector{K}(undef, 0)
+    end
+    """
+
+@testset "a number at the place of a type stops the run with a clear message" begin
+    names = ("test_value", "make_box", "make_low", "make_list")
+    @test find_call_differences(PLACE_PROGRAM, ["string($name($(call)(Tag{Int}(1))))" for name in names for call in ("", "hide")]) == []
+    text, runs = make_call_program(PLACE_PROGRAM, ["string($name(Tag{$value}(1)))" for name in names for value in ("3", "true")])
+    for result in run_calls(compile_program(text), runs)
+        @test contains(result.text, "in braces, and no type") || contains(result.text, "T of Low takes only a type below Integer, and not ")
+    end
+    text, runs = make_call_program(PLACE_PROGRAM, ["string($name(hide(Tag{$value}(1))))" for name in names for value in ("3", "true")])
+    for result in run_calls(compile_program(text), runs)
+        @test contains(result.text, r"^(the value 3|a `Bool`) in braces at the place of a type is not in the language yet$")
+    end
+end
+
 const NUMBER_LINES = """
     precompile(get_size, (Point{2,Int},))
     precompile(get_key, (Tag{3},))

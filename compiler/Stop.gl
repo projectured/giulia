@@ -483,7 +483,9 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     stop.number = node.number
     stop.target = STOP_NOT_YET
     if node.kind == NODE_TYPED_VALUE
-        if node.children[1].type != 0 && !can_meet(program, node.children[1].type, open_code_type(checker, node.children[2].name))
+        if is_type_value(names, node.children[2].name)
+            return stop                      # Julia throws a `TypeError` that needs a `Type`, and 3 has no type to name in the exception
+        elseif node.children[1].type != 0 && !can_meet(program, node.children[1].type, open_code_type(checker, node.children[2].name))
             make_type_stop!(stop, node.children[1], node.children[2].name)
         end
         return stop
@@ -718,6 +720,8 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
             end
         end
         return find_method_stop(checker, node.children[1])
+    elseif node.kind == NODE_CALL && makes_plain_struct(checker, node.name) && !is_layout_valid(get_layout!(checker, node.name))
+        return 0                             # a type such as `Box{3}` has no value, and Julia throws another exception than a `MethodError`
     elseif node.kind == NODE_CALL && !has_keyword_argument(node)
         types = list_value_types(node.children)
         if node.name == NAME_PUSH && length(types) == 2 && is_vector_type(program.names, types[1])
@@ -861,6 +865,8 @@ function has_no_method(checker::FunctionChecker, node::Node)
         # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.
         return length(types) > 0 && node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && node.name != NAME_FETCH &&
                lacks_methods(program, types[1]) && !(node.name == NAME_ISLESS && types[1] == NAME_SYMBOL && length(types) == 2 && types[2] == NAME_SYMBOL)
+    elseif asks_type(node.name) || asks_type_fields(node.name) || node.name == NAME_SUBTYPES
+        return types[1] != 0 && !can_answer(program, node.name, types[1])
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return false
     elseif makes_plain_struct(checker, node.name)

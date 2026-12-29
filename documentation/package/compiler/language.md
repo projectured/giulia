@@ -264,6 +264,8 @@ end
 - **A call that leaves a type parameter without a type makes no struct.** `Point(())` is an error of the call, where Julia throws an `UndefVarError`. Write `Point{0,Int}(())`.
 - **A limit takes a number only through `Any`.** `Tag{3}` fits `Tag{<:Any}` and `Tag`, and not `Tag{<:Real}`, as in Julia. For `f(x::Tag{<:T}, y::T) where {T}` and `Tag{3}`, `T` is `Any`. The run stops when only it knows such a value. A method such as
   `f(x::Tag{<:T}) where {T}` is an error of the call with `Tag{3}`, because `T` is then the number itself.
+- **A number at the place of a type has no meaning.** Such places are `x::K`, `Box{K}(1)` and `Vector{K}(undef, 2)`. The run ends with a message for a `Tag{3}`, and no `catch` takes this end. Julia throws an exception there. The questions about a type, such as `nameof(K)`,
+  do [what Julia does](#the-questions-about-a-type).
 - **A call selects no method by the types in a tuple** when only the run knows them. So `f(parts::NTuple{N,T})` takes a value of the type `Any` only after a test such as `value isa Tuple{Int,Int}`.
 
 ## The types
@@ -2155,6 +2157,10 @@ end
 - **Each answer is the one of Julia,** for a type in the text and for a type that only the run knows. Two of the functions are none of Julia: `list_argument_types` gives the methods that the program wrote, and
   `get_type_without_braces(T)` gives what `Base.typename(T).wrapper` gives in Julia for a struct, for an abstract type and for a tuple: `Tuple` or `NamedTuple`. So two values are of one struct when
   `get_type_without_braces(typeof(a)) === get_type_without_braces(typeof(b))`.
+- **The value of a question can have an open type,** such as `value::Any` in `nameof(value)`, or the `K` of a `Tag{K}`, which can be a type and a number
+  ([decision 316](../../design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). The run tests the value. When it is no type, the call does what Julia does: `isabstracttype`, `isconcretetype`, `isstructtype`,
+  `ismutabletype` and `isbitstype` give `false`, `fieldcount` and `fieldtype` throw a `TypeError`, and `nameof`, `supertype`, `fieldnames`, `hasfield` and `subtypes` throw a `MethodError`. `nameof` also takes a function. A value whose known type is never one of a type, such as `nameof(5)`,
+  is an error of the definition.
 - **A side of `<:` in the text can be a type that is no value,** as after `isa`: `type <: Box{<:Item}`.
 - **The type of `value isa T` can be a value,** such as an argument `type::Type`, `step.type`, `types[1]` or `typeof(other)`. The run tests the value, and throws a `TypeError` when the right side is no type. Such a test gives
   `value` no other type in the branch behind it, because the compiler does not know the type.

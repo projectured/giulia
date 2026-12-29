@@ -6903,3 +6903,27 @@ get_size(point::Point{N,T}) where {N,T} = N      # 2 for Point((1, 2)), which is
 - **Rejected: each type parameter in a value place as a value of the type `Any`.** The loop `for index in 1:N` in a general code then selects a method of `:` in the run for each call.
 - **Rejected: a number of another type than `Int` or `Bool`,** such as the `0x01` of `Tag{0x01}`. It is another type than `Tag{1}` in Julia, and the word of a part has no room for the type of the number.
 - **Shown by:** [NumberParameterTest.jl](../../test/NumberParameterTest.jl), which compares each form with stock Julia, with a type that the compiler knows and with one that only the run knows, and the random structs and calls of [NumberParameterComparison.jl](../../test/NumberParameterComparison.jl).
+
+## 316. A question about a type takes a value of an open type, and the run tests it
+
+**Built** on 2026-12-29, as a part of step 1 of [the plan of the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md#the-design-of-step-1) ([TypeQuestion.gl](../../compiler/TypeQuestion.gl), [LanguageText.gl](../../compiler/LanguageText.gl)). **The owner** approved it on
+2026-12-29. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#the-questions-about-a-type) has the rules for a program.
+
+```julia
+struct Tag{K}
+    value::Int
+end
+kind(tag::Tag{K}) where {K} = K                  # a type for a Tag{Int}, and a number for a Tag{3}
+name(tag::Tag) = nameof(kind(tag))               # :Int64 for a Tag{Int}, and a MethodError for a Tag{3}
+```
+
+- **The checker takes each value that can be a type.** Without this rule, it refuses `nameof(kind(tag))`, because `kind` gives a value of the type `Any` since a number can stand in the braces ([decision 308](#308-a-number-is-a-part-of-the-type-of-a-struct-and-the-definitions-say-what-a-type-parameter-stands-for)).
+  `<:`, `isa` and `convert` had this rule already.
+- **The questions are** `nameof`, `supertype`, `get_type_without_braces`, `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `isbitstype`, `fieldnames`, `fieldcount`, `hasfield`, `fieldtype` and `subtypes`.
+- **A value that is no type gets the answer of Julia:** `false` for the five tests of the kind of a type, a `TypeError` for `fieldcount` and `fieldtype`, and a `MethodError` for each other question. `get_type_without_braces` is no function of Julia, and it throws a `MethodError` too.
+- **The test is a method of the language in its own source,** such as `language nameof(Any)`, with the lines `if value isa Type`, `return nameof(value)`, `end` and a `throw`. So the machine code, the summary of a function and the run process know nothing new, and a program has one copy of each method
+  that it needs.
+- **A value that is never a type stays an error of the definition,** as in `nameof(5)`. In exact code, the types of the call bring such a value. Then the code throws the exception of Julia, and the caller gets a warning. The five tests give `false` there without a warning.
+- **The limits of a question stay:** a union, `Type`, a vector for `supertype`, and a type whose fields Julia has and the language does not. The run ends there, and no `catch` takes this end.
+- **Rejected: machine code for the test in each caller.** It is faster by one call, and each question then needs its own code, its own steps in the summary of a function, and its own exceptions.
+- **Shown by:** "a question tests in the run whether its value is a type, as in stock Julia" in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl).

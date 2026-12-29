@@ -112,10 +112,10 @@ function add_language_functions!(julia_module::Module)
         return sort!(collect(DataType, types); by = get_type_text)
     end
     Core.eval(julia_module, :(const list_argument_types = $list_argument_types))
-    get_type_without_braces(type) = type <: Vector ? Vector : Base.typename(type).wrapper
+    get_type_without_braces(type::Type) = type <: Vector ? Vector : Base.typename(type).wrapper
     Core.eval(julia_module, :(const get_type_without_braces = $get_type_without_braces))
     # Without a module, `subtypes` looks only into the modules that a package or `Main` holds.
-    find_subtypes(type) = subtypes(julia_module, type)
+    find_subtypes(type::Type) = subtypes(julia_module, type)
     Core.eval(julia_module, :(const subtypes = $find_subtypes))
     Core.eval(julia_module, :(const fix_address! = $fix_address!))
     Core.eval(julia_module, :(const free_address! = $free_address!))

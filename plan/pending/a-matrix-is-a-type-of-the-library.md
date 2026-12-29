@@ -276,6 +276,10 @@ Giulia refuses this call, or ends the run with "Julia can prefer one of them, an
 - *`Point(())` was a fault of the server before step 1 too,* in the forms `Row(())` for `items::Tuple{Vararg{T}}` and `Holder(nothing)` for `value::Union{Nothing,T}`. All three are an error of the call now. Julia throws an `UndefVarError`.
 - *A number below a type parameter,* as `Tag{3}` for `f(x::Tag{<:T}, y::T) where {T}`, gives `T` the type `Any`, because nothing else is above a number and above a type. Stock Julia 1.14 selects the same method and then ends with "Unreachable reached" when the method reads
   `T`. The run process stops for such a call, and `f(x::Tag{<:T}) where {T}` alone is an error of the call.
+- *A type parameter that no field uses, such as the `K` of `struct Tag{K}`, can be a type and a number,* so its value has the type `Any`. The questions about a type, such as `nameof` and `isconcretetype`, took no value of the type `Any` before this step, so `nameof(K)` in a general code and
+  `nameof(kind(x))` for `kind(x::Tag{K}) where {K} = K` stopped to work. The owner approved on 2026-12-29 that these questions take such a value, and that the run tests it
+  ([decision 316](../../documentation/design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). So each form that worked before step 1 works again, and more forms work, such as `nameof(value)` for a `value::Any`.
+- *A number at the place of a type,* as in `x::K` and `Box{K}(1)`, stops the run with a message, in the exact code and in the general code. Julia throws a `TypeError` or an `ArgumentError` there.
 - *The known limits in the random comparison* are those of each type with parameters today: a call that selects its method by the types in a tuple, two methods without an order by their types, and a tuple or an array that Julia changes into one of another type.
 - *The print of a list with points of two lengths* is `Point{<:Any, Int64}[…]`, and Julia writes `Point{N, Int64} where N[…]`. The language has this difference for each struct with two type parameters today, such as `Duo{<:Any, Int64}`. Step 1 does not change it.
 

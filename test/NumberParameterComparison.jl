@@ -97,7 +97,8 @@ const TUPLE_READS = r"NTuple\{|Vararg\{T|Tuple\{"
 function make_number_body(random, place, types, names)
     # The call can leave the `T` of `NTuple{N,T}` or of a union without a type, and then no place uses it.
     shown = filter(name -> name in ("N", "M") && !any(startswith("Union"), types) || any(type -> has_word(type, name) && !contains(type, TUPLE_READS) && !startswith(type, "Union"), types), names)
-    parts = ["\"$place\""; shown]
+    # The function `string` takes no type that only the run knows, and a function of the program does.
+    parts = ["\"$place\""; [name in ("N", "M") ? name : "show_part($name)" for name in shown]]
     exact = filter(type -> all(name -> !has_word(type, name) || name in shown, names) && !contains(type, "<:") && contains(type, "{") && !startswith(type, "Val"), types)
     if !isempty(exact)
         type = rand(random, exact)
@@ -106,6 +107,8 @@ function make_number_body(random, place, types, names)
     end
     number = filter(name -> name in ("N", "M"), shown)
     isempty(number) || push!(parts, rand(random, ["$(number[1]) + 1", "$(number[1]) == 2", "Val{$(number[1])}()"]))
+    # A `K` can be a number, a `Bool` or a type.
+    "K" in shown && push!(parts, rand(random, ["K === 3", "K == 3", "K isa Int", "K === Int", "K isa Type", "K isa Type && isconcretetype(K)", "K isa Type && nameof(K) === :Int64", "(K, 1)"]))
     return "string($(join(parts, ", \" \", ")))"
 end
 
@@ -122,7 +125,7 @@ function compare_number_parameters(random, count)
         return owner
     end
     Core.eval(program_module, Meta.parseall(definitions))
-    definitions *= "function hide(value::Any)::Any\n    return value\nend\n"
+    definitions *= "function hide(value::Any)::Any\n    return value\nend\nfunction show_part(value::Any)\n    return string(value)\nend\n"
     expressions = String[]
     for (number, owner) in enumerate(owners)
         name = "f$number"
