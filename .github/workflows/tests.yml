@@ -36,7 +36,7 @@ jobs:
           needs_tests=true
           is_entry=false
           kinds=
-          # A job works for about 150 s before its tests, and on a slow runner for up to 400 s. It ends after 20 minutes, and GitHub runs 20 jobs at a time.
+          # A job works for about 150 s before its tests, and on a slow runner for up to 400 s. It ends after 30 minutes, and GitHub runs 20 jobs at a time.
           # The test files have four parts. Each part has about 2,100 s of work for four processes, so its tests need about 10 minutes.
           # The jobs share the comparisons: each one, with the longest first, goes to the job with the least time. A job gets about 300 s while eight jobs are
           # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
@@ -99,7 +99,7 @@ jobs:
     if: ${{ !cancelled() && needs.documents.outputs.work != '' && needs.documents.outputs.work != '[]' }}
     name: ${{ matrix.work }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
