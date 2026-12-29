@@ -20,6 +20,8 @@
 #              and 10 structs with a number as a part of their type have the values, the prints and the methods of stock Julia
 #   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
+#   closures   900 comparisons of closures from 30 random methods with type parameters, alone and in structs and tuples: `===`, `isequal`, `hash`, `objectid`, the keys of a `Dict` and of a `Set`, and
+#              `===` of the two types are those of stock Julia, or the run says that only the values can tell the two types apart
 #   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
 #              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
@@ -119,6 +121,7 @@ const COMPARISONS = Dict(
     "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
     "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
     "keyword-lists" => (; helper = "KeywordListComparison", short = 16, night = 600, compare = random -> compare_keyword_lists(random, 60)),
+    "closures" => (; helper = "ClosurePlaceComparison", short = 16, night = 600, compare = random -> compare_closure_pairs(random, 30)),
     "list-arguments" => (; helper = "ListArgumentComparison", short = 16, night = 600, compare = random -> compare_list_calls(random, 60)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),

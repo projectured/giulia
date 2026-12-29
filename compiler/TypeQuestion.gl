@@ -466,6 +466,8 @@ const TYPE_QUESTION_NUMBER = 14              # the number of a type in the progr
 const TYPE_QUESTION_NEEDED = 15              # the type without `Nothing` for a union with it, and else the type itself
 const TYPE_QUESTION_OF_VALUE = 16            # the number of the exact type of a value of an open type, also of a tuple
 const TYPE_QUESTION_SELECTED = 17            # the types of the type parameters of a call, when one of them stands for a tuple in the place of an open type
+const TYPE_QUESTION_SAME = 18                # whether a type is the type `other`, for two types that can name one closure of the text in two codes of its method
+const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types have one type
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))

@@ -385,7 +385,8 @@ end
 
 # `a === b`. Two values of exact types are the same when they have one type and the same contents, as in Julia: a text by its bytes, an array and
 # a struct that can change by its address, and a struct that can not change by its fields. A value of an open type is the same as a value of
-# the type `T` when it is a `T` with the same contents. The run process compares two values of open types by the descriptions of their types.
+# the type `T` when it is a `T` with the same contents. The run process compares two values of open types by the descriptions of their types. It also compares two closures of
+# one place in the text, which can have two types.
 function write_identity!(writer::LlvmWriter, node::Node)::String
     if node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL
         if node.children[1].name == node.children[2].name
@@ -393,9 +394,57 @@ function write_identity!(writer::LlvmWriter, node::Node)::String
         end
         return "false"
     end
+    is_type = is_type_of_types(node.children[1].type) && is_type_of_types(node.children[2].type)
+    if is_type && node.children[1].kind == NODE_CALL && node.children[1].name == NAME_TYPEOF && node.children[2].kind == NODE_CALL && node.children[2].name == NAME_TYPEOF
+        return write_typeof_identity!(writer, node.children[1], node.children[2])
+    end
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
+    if is_type && (names_own_address(writer.checker, node.children[1]) || names_own_address(writer.checker, node.children[2]))
+        return add_value!(writer, ["icmp eq ptr ", left, ", ", right])
+    end
     return write_pair_identity!(writer, left, right, node.children[1].type, node.children[2].type)
+end
+
+# Whether a value is a type that the check knows, and that is one type in Julia only with itself.
+function names_own_address(checker::FunctionChecker, node::Node)
+    type = get_named_type(checker, node)
+    return type != 0 && !is_run_type(checker, type) && !names_placed_closure(checker.program.names, type)
+end
+
+# `typeof(a) === typeof(b)`. Two types that name a closure with a place can be one type in Julia. Then the values in the variables of the closures say it.
+function write_typeof_identity!(writer::LlvmWriter, node::Node, other::Node)
+    left = write_value!(writer, node.children[1])
+    right = write_value!(writer, other.children[1])
+    left_type = write_type_of_value!(writer, node, left)
+    right_type = write_type_of_value!(writer, other, right)
+    is_same = add_value!(writer, ["icmp eq ptr ", left_type, ", ", right_type])
+    if names_own_address(writer.checker, node) || names_own_address(writer.checker, other)
+        return is_same
+    end
+    number = make_label_number!(writer)
+    place = add_value!(writer, ["getelementptr i32, ptr ", left_type, ", i64 5"])
+    mark = add_value!(writer, ["and i32 ", add_value!(writer, ["load i32, ptr ", place, ", align 4"]), ", ", make_number_text(PLACED_CLOSURE_MARK)])
+    is_marked = add_value!(writer, ["icmp ne i32 ", mark, ", 0"])
+    start = writer.label
+    add_line!(writer, ["br i1 ", is_marked, ", label %marked_type", number, ", label %type_end", number])
+    add_label!(writer, "marked_type", number)
+    left_box = write_question_value!(writer, left, node.children[1].type)
+    right_box = write_question_value!(writer, right, other.children[1].type)
+    answer = add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAVE_SAME_TYPE), "(ptr %table, ptr ", left_box, ", ptr ", right_box, ")"])
+    end_label = writer.label
+    add_line!(writer, ["br label %type_end", number])
+    add_label!(writer, "type_end", number)
+    return add_value!(writer, ["phi i1 [ ", is_same, ", %", start, " ], [ ", answer, ", %", end_label, " ]"])
+end
+
+# A value as one of an open type, for a question to the run process that does not keep it.
+function write_question_value!(writer::LlvmWriter, value::String, type::Int)
+    program = writer.checker.program
+    if is_open_type(program, type) || is_run_tuple(program, type) || is_plain_or_address(program.names, type) || is_pointer_type(program, type)
+        return write_converted!(writer, value, type, NAME_ANY)
+    end
+    return write_lent_box!(writer, value, type)
 end
 
 function write_pair_identity!(writer::LlvmWriter, left::String, right::String, left_type::Int, right_type::Int)::String
@@ -409,9 +458,30 @@ function write_pair_identity!(writer::LlvmWriter, left::String, right::String, l
     elseif is_open_type(program, left_type)
         return write_open_identity!(writer, left, right, right_type)
     elseif left_type != right_type
+        if can_have_same_place(program, left_type, right_type)
+            return write_run_identity!(writer, write_lent_box!(writer, left, left_type), write_lent_box!(writer, right, right_type))
+        end
         return "false"
     end
     return write_exact_identity!(writer, left, right, left_type)
+end
+
+# `===` of two values with the numbers of their types before them, which the run process compares.
+function write_run_identity!(writer::LlvmWriter, left::String, right::String)
+    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+end
+
+# The address of a value of a closure, a struct or a tuple, with the number of its type before it, in the memory of this call. Only a call that does not keep the address can take it.
+function write_lent_box!(writer::LlvmWriter, value::String, type::Int)
+    if !has_data(writer.checker, type)
+        return write_empty_value!(writer, type)
+    end
+    llvm_type = get_llvm_type!(writer.checker, type)
+    memory = make_memory!(writer, combine_texts(["{ i64, ", llvm_type, " }"]))
+    add_line!(writer, ["store i64 ", get_type_number!(writer, type), ", ptr ", memory])
+    place = add_value!(writer, ["getelementptr { i64, ", llvm_type, " }, ptr ", memory, ", i32 0, i32 1"])
+    add_line!(writer, ["store ", llvm_type, " ", value, ", ptr ", place])
+    return place
 end
 
 function write_open_identity!(writer::LlvmWriter, open_value::String, value::String, type::Int)::String
@@ -420,6 +490,9 @@ function write_open_identity!(writer::LlvmWriter, open_value::String, value::Str
         # Only the run process knows the types of the parts of both.
         other = write_box!(writer, value, type)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", open_value, ", ptr ", other, ")"])
+    end
+    if !is_pointer_type(checker.program, type) && names_placed_closure(checker.program.names, type)
+        return write_run_identity!(writer, open_value, write_lent_box!(writer, value, type))
     end
     test = write_type_test!(writer, open_value, type)
     if !has_data(checker, type)
@@ -452,10 +525,15 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
         left_bits = write_float_bits!(writer, left, type)
         right_bits = write_float_bits!(writer, right, type)
         return add_value!(writer, ["icmp eq i", make_number_text(count_number_bits(type)), " ", left_bits, ", ", right_bits])
+    elseif is_type_of_types(type)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_TYPE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
     elseif is_plain_or_address(checker.program.names, type) || is_pointer_type(checker.program, type)
         return add_value!(writer, ["icmp eq ", get_llvm_type!(checker, type), " ", left, ", ", right])
     end
     layout = get_layout!(checker, type)
+    if is_closure_type(checker.program.names, type) && count_closure_fields(checker.program.names, layout) < length(layout.field_types)
+        return write_run_identity!(writer, write_lent_box!(writer, left, type), write_lent_box!(writer, right, type))
+    end
     result = "true"
     for index in 1:length(layout.field_types)
         field_type = layout.field_types[index]
@@ -868,19 +946,25 @@ end
 # The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has only the types of its parts, so the
 # run process finds its type. The type of a `Val` stops the run, and no `catch` takes this stop.
 function write_typeof!(writer::LlvmWriter, node::Node)::String
+    return write_type_of_value!(writer, node, write_value!(writer, node.children[1]))
+end
+
+function write_type_of_value!(writer::LlvmWriter, node::Node, value::String)::String
     value_type = node.children[1].type
     if !is_open_type(writer.checker.program, value_type) && !is_run_tuple(writer.checker.program, value_type)
-        write_value!(writer, node.children[1])
         return write_type_value!(writer, value_type)
     end
-    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_of!(writer, node)])
+    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number_of!(writer, node, value)])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
 # The number of the type that `typeof(value)` gives.
 function write_type_of!(writer::LlvmWriter, node::Node)::String
+    return write_type_number_of!(writer, node, write_value!(writer, node.children[1]))
+end
+
+function write_type_number_of!(writer::LlvmWriter, node::Node, value::String)::String
     value_node = node.children[1]
-    value = write_value!(writer, value_node)
     if is_run_tuple(writer.checker.program, value_node.type)
         return write_type_answer!(writer, node, TYPE_QUESTION_OF_VALUE, write_converted!(writer, value, value_node.type, NAME_ANY), "null")
     elseif !is_open_type(writer.checker.program, value_node.type)
@@ -958,8 +1042,16 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         end
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", make_number_text(type), ")"])
     end
+    if has_closure_place(checker.program.names, type) && length(list_used_parameters(checker.program, type)) > 0
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", write_lent_box!(writer, value, type), ")"])
+    end
     layout = get_layout!(checker, type)
     id = get_part_number!(writer, type)
+    if has_closure_place(checker.program.names, type)
+        id = make_place_number(checker.program.names, type)
+    elseif !is_tuple_type(checker.program.names, type) && names_placed_closure(checker.program.names, type)
+        id = get_type_number!(writer, get_type_name(checker.program.names, type))
+    end
     if is_tuple_type(checker.program.names, type) && count_form_names(checker.program.names, type) > 0
         names_id = write_object_id!(writer, write_names_symbol!(writer, type), NAME_SYMBOL)
         id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", names_id, ", i64 ", id, ")"])

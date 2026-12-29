@@ -1137,7 +1137,7 @@ function compares_open_values(checker::FunctionChecker, type::Int, other::Int)::
         end
         return false
     elseif type != other && !is_open_type(program, type) && !is_open_type(program, other)
-        return false
+        return can_have_same_place(program, type, other)
     end
     return !can_compare_identity(checker, type) && !can_compare_identity(checker, other)
 end
