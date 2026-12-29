@@ -7015,7 +7015,7 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 
 ## 317. A missing form is an exception in an executable
 
-**Built** by [the plan](../../plan/pending/a-missing-form-is-an-exception-in-an-executable.md). **The owner,** 2026-12-29: in an executable, a form that Giulia does not have yet throws an exception of its own type. The text also goes to the error output of the program, when a `catch`
+**Built** by [the plan](../../plan/done/a-missing-form-is-an-exception-in-an-executable.md). **The owner,** 2026-12-29: in an executable, a form that Giulia does not have yet throws an exception of its own type. The text also goes to the error output of the program, when a `catch`
 takes the exception too, one time for each place. Without a `catch`, the program ends as before. A test, `evaluate`, `explain` and the random comparisons still end at such a form. **The points below are proposals of the assistant.**
 
 - **Why:** the editor has a `try` around each operation, because it must go on when one part of it has a fault ([decision 50](#50-a-fault-is-an-exception)). One missing form in one operation closed the window, and the document was lost.

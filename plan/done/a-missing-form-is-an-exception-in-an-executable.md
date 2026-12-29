@@ -1,7 +1,7 @@
 # A missing form is an exception in an executable
 
-> **Status (2026-12-29):** in work on the branch `missing-form-is-an-exception`. The owner decided the points of section 2 on 2026-12-29 ("way B"), for a branch without a land. The points of section 3
-> are proposals. The land and the push need the word of the owner. The decision has the number 317.
+> **Status (2026-12-29):** done. The owner decided the points of section 2 ("way B") and the function for the bodies of the converter on 2026-12-29, and approved the land and the push on the same day. The branch lands as a part of `language-joined`, which has the seed and
+> the exact measures. The points of section 3 are proposals that the owner approved with the land. The decision has the number 317. The converter of projectured-julia uses the new function in a branch of its own after the land.
 
 ## 1. The problem
 
@@ -114,16 +114,16 @@ the language gets a function for the converter: `stop_at_missing_form(text)`.
 6. [x] **The documents:** decision 317, a note at decision 174 and decision 50, [language.md](../../documentation/package/compiler/language.md),
    [runtime.md](../../documentation/package/runtime/runtime.md), [executable.md](../../documentation/package/runtime/executable.md).
 7. [x] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
-   and all test files come with the land, which has no word of the owner yet.
+   and all test files come with the land.
    - **The size:** the run process of an executable has 333,032 bytes, and 332,696 before.
    - **The near files:** 20 files passed at a9d952d6e (6,377 checks). `ComputedTypeTest`, `GeneralCodeTest` and `NamesTest` passed at 611bff3f4, and `TypeParameterFormTest` and `TypeQuestionTest` at 21653b1ec.
    - **The testset of fault 321** is in `ComputedTypeTest`, where it costs less than 1 % of the limit. It moved there because one run of `GeneralCodeTest` used 93 % of its limit. The testset was not the cause: this file uses 73 to 93 % in different runs, on
      each branch.
    - **The comparisons** at 611bff3f4 show no difference: 8 rounds of `executables`, 8 rounds of `executable-tasks` and 3 rounds of `language`.
    - **One find in the tests:** `TypeParameterFormTest` took the constant `NAME_VALUES_PLACE` as the number of a name. With the two new names, this number has no call in the test, and the test failed. It now leaves out each constant that ends in `_PLACE`.
-8. [ ] **The bodies of the converter.**
+8. [x] **The bodies of the converter.**
    - [x] The function `stop_at_missing_form(text)` of the language, with its test and its documents. It takes one `String`, gives no value, and writes the same call of the run process as a missing form (`FAULT_NOT_YET`). So it needs no change of the run process.
-   - [ ] The converter calls it in place of `error(text)` in `StoppingMethod.jl` and in the support function `stop_call` of projectured-julia. The sessions of the converter do this when the branch is on `main`.
+   - What follows in projectured-julia: the converter calls it in place of `error(text)` in `StoppingMethod.jl` and in the support function `stop_call`. The session "Giulia converter 2" does this after the land.
    - **A difference for the converter:** in a test, `error(text)` gives an `ErrorException`, which a `catch` takes. `stop_at_missing_form(text)` ends the test, as each missing form does.
-   - **The question for the land must name this difference:** a test set of ProjecturEd that catches the error of one of the 83 methods passes today and ends then. The session "Giulia converter 2" counted them on 2026-12-29 in the kept results of the
+   - **The effect on ProjecturEd:** a test set of ProjecturEd that catches the error of one of the 83 methods passes today and ends then. The session "Giulia converter 2" counted them on 2026-12-29 in the kept results of the
      kernel, the platform and the formats: exactly 1 of the sets that pass today, `test_reference_rules_the_object_is_closed` of the kernel. It asks only for some exception, and Julia gives another one there. So it passes for a wrong reason today.
