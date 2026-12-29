@@ -283,6 +283,10 @@ function describe_tree(names::TextTable, node::Node)::String
         return "(continue)"
     elseif kind == NODE_TRY
         return describe_parts(["try", describe_name(name)], parts)
+    elseif kind == NODE_LET
+        return describe_parts(["let"], parts)
+    elseif kind == NODE_LOCAL
+        return describe_parts(["local"], parts)
     elseif kind == NODE_C_CALL
         return describe_parts(["ccall", name], parts)
     elseif kind == NODE_PARAMETERS

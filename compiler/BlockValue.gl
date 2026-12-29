@@ -21,13 +21,14 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
         return count
     end
     for index in 1:length(node.children)
-        child = node.children[index]
+        child = make_plain_statement(names, node.children[index])
+        node.children[index] = child
         if takes_value(node, index) && (has_paths(child) || child.kind == NODE_ASSIGNMENT)
             count = count + 1
             child = make_steps(names, child, count)
             node.children[index] = child
         elseif node.kind == NODE_BLOCK && child.kind == NODE_RETURN && child.name == 0 && length(child.children) == 1 && gives_returns(child.children[1])
-            child = make_returns(child.children[1])
+            child = make_returns(names, child.children[1])
             node.children[index] = child
         end
         if length(child.children) > 0
@@ -37,10 +38,85 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
     return count
 end
 
+# ---------------------------------------------------------------------------------------------------------------- `let` and `local`
+
+# A statement or a value without the kinds that only the text has: a `let` and a `local` are blocks in the check.
+function make_plain_statement(names::TextTable, node::Node)
+    if node.kind == NODE_LET
+        return make_let_block(names, node)
+    elseif node.kind == NODE_LOCAL && node.name == 0
+        return make_local_block(names, node)
+    end
+    return node
+end
+
+# The block for a `let`. It is a scope with variables of its own: `let count = count + 1` is
+#
+#     W = count + 1; LOCAL count; count = W
+#
+# where `W` is a hidden variable, because the value sees the older `count`. The block of the text stands at the end, so it gives the value.
+function make_let_block(names::TextTable, node::Node)
+    steps = Node[]
+    for variable in get_new_variables(node)
+        add_variable_steps!(steps, names, variable)
+    end
+    push!(steps, node.children[2])
+    return make_place_node(node, NODE_BLOCK, NAME_LET, steps)
+end
+
+# The block for a `local`. Its variables belong to the scope around it, so this block is no scope.
+function make_local_block(names::TextTable, node::Node)
+    steps = Node[]
+    for variable in node.children
+        add_variable_steps!(steps, names, variable)
+    end
+    return make_place_node(node, NODE_BLOCK, 0, steps)
+end
+
+# Add the statements that make a new variable: a `NODE_LOCAL` for each name, which has the written type, and then its first value.
+function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::Node)
+    given = list_new_names(names, variable)
+    types = Node[]
+    assignment = variable
+    if variable.kind == NODE_TYPED_NAME
+        push!(types, variable.children[1])
+    elseif variable.kind == NODE_ASSIGNMENT && has_written_type(variable)
+        push!(types, variable.children[3])
+        assignment = make_place_node(variable, NODE_ASSIGNMENT, 0, [variable.children[1], variable.children[2]])
+    end
+    if variable.kind == NODE_ASSIGNMENT && has_one_name(variable.children[2], given)
+        value = variable.children[2]
+        hidden = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(variable.number)]))
+        push!(steps, make_place_node(variable, NODE_ASSIGNMENT, 0, [make_place_node(variable, NODE_NAME, hidden, Node[]), value]))
+        assignment = make_place_node(variable, NODE_ASSIGNMENT, 0, [variable.children[1], make_place_node(value, NODE_NAME, hidden, Node[])])
+    end
+    for name in given
+        push!(steps, make_place_node(variable, NODE_LOCAL, name, types))
+    end
+    if variable.kind != NODE_NAME && variable.kind != NODE_TYPED_NAME
+        push!(steps, assignment)
+    end
+end
+
+# Whether a part of a node has one of some names, as a variable or as a function that it calls.
+function has_one_name(node::Node, names::Vector{Int})::Bool
+    if node.kind != NODE_FIELD && !is_literal(node) && has_number(names, node.name)
+        return true
+    end
+    for child in node.children
+        if has_one_name(child, names)
+            return true
+        end
+    end
+    return false
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the value of a path
+
 # The steps that give the value of a node. `number` is that of the hidden name, which only one node of the tree can have.
 function make_steps(names::TextTable, node::Node, number::Int)
-    if node.kind == NODE_BLOCK
-        steps = list_value_steps(node)
+    if node.kind == NODE_BLOCK && !is_let_block(node)
+        steps = list_value_steps(names, node)
         if ends_path(steps[length(steps)])
             push!(steps, make_nothing(node))
         end
@@ -49,7 +125,7 @@ function make_steps(names::TextTable, node::Node, number::Int)
         return make_assignment_steps(names, node, number)
     end
     name = get_hidden_name(names, number)
-    give_path_values!(node, name)
+    give_path_values!(names, node, name)
     return make_place_node(node, NODE_STEPS, name, [node, make_place_node(node, NODE_NAME, name, Node[])])
 end
 
@@ -74,13 +150,14 @@ function make_nothing(node::Node)
 end
 
 # The statements of a block, and then its value. When its last statement is no value, such as a loop, the value comes behind it. Behind a jump and an exception comes none.
-function list_value_steps(block::Node)
+function list_value_steps(names::TextTable, block::Node)
     count = length(block.children)
     if count == 0
         return [make_nothing(block)]
     end
     steps = copy(block.children)
-    last = steps[count]
+    last = make_plain_statement(names, steps[count])
+    steps[count] = last
     if last.kind == NODE_CLOSURE && last.name != 0
         push!(steps, make_place_node(last, NODE_NAME, last.name, Node[]))
     elseif is_guard(last)
@@ -109,27 +186,27 @@ function change_guard(guard::Node)
 end
 
 # Let each path through a statement give its last value to a hidden variable.
-function give_path_values!(node::Node, name::Int)
+function give_path_values!(names::TextTable, node::Node, name::Int)
     if node.kind == NODE_IF
-        give_last_value!(node.children[2], name)
-        give_last_value!(node.children[3], name)
+        give_last_value!(names, node.children[2], name)
+        give_last_value!(names, node.children[3], name)
     elseif node.kind == NODE_TRY
-        give_last_value!(node.children[1], name)
+        give_last_value!(names, node.children[1], name)
         if node.children[2].kind == NODE_BLOCK
-            give_last_value!(node.children[2], name)
+            give_last_value!(names, node.children[2], name)
         end
     else
-        give_last_value!(node, name)
+        give_last_value!(names, node, name)
     end
 end
 
-function give_last_value!(block::Node, name::Int)
+function give_last_value!(names::TextTable, block::Node, name::Int)
     requires(block.kind == NODE_BLOCK)
-    steps = list_value_steps(block)
+    steps = list_value_steps(names, block)
     count = length(steps)
     last = steps[count]
     if has_paths(last)
-        give_path_values!(last, name)
+        give_path_values!(names, last, name)
     elseif !ends_path(last)
         steps[count] = make_place_node(last, NODE_ASSIGNMENT, 0, [make_place_node(last, NODE_NAME, name, Node[]), last])
     end
@@ -138,26 +215,29 @@ end
 
 # Whether each path through a value can return its own value.
 function gives_returns(value::Node)
-    return value.kind == NODE_BLOCK || value.kind == NODE_IF && !is_guard(value)
+    return value.kind == NODE_BLOCK || value.kind == NODE_LET || value.kind == NODE_IF && !is_guard(value)
 end
 
 # The statement that returns the value of each path.
-function make_returns(value::Node)::Node
-    if value.kind == NODE_BLOCK
-        return make_place_node(value, NODE_BLOCK, 0, list_returned_steps(value))
+function make_returns(names::TextTable, value::Node)::Node
+    if value.kind == NODE_LET || is_let_block(value)
+        block = make_plain_statement(names, value)
+        return make_place_node(value, NODE_BLOCK, NAME_LET, list_returned_steps(names, block))
+    elseif value.kind == NODE_BLOCK
+        return make_place_node(value, NODE_BLOCK, 0, list_returned_steps(names, value))
     elseif gives_returns(value)
-        value.children[2].children = list_returned_steps(value.children[2])
-        value.children[3].children = list_returned_steps(value.children[3])
+        value.children[2].children = list_returned_steps(names, value.children[2])
+        value.children[3].children = list_returned_steps(names, value.children[3])
         return value
     end
     return make_place_node(value, NODE_RETURN, 0, [value])
 end
 
-function list_returned_steps(block::Node)
-    steps = list_value_steps(block)
+function list_returned_steps(names::TextTable, block::Node)
+    steps = list_value_steps(names, block)
     count = length(steps)
     if !ends_path(steps[count])
-        steps[count] = make_returns(steps[count])
+        steps[count] = make_returns(names, steps[count])
     end
     return steps
 end
@@ -237,7 +317,7 @@ end
 
 # Whether a part of a node, outside the closures in it, gives a variable a value.
 function assigns_variable(node::Node)::Bool
-    if node.kind == NODE_ASSIGNMENT && node.children[1].kind != NODE_FIELD && node.children[1].kind != NODE_INDEX
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind != NODE_FIELD && node.children[1].kind != NODE_INDEX || node.kind == NODE_LET
         return true
     elseif node.kind == NODE_CLOSURE
         return node.name != 0

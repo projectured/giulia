@@ -50,6 +50,9 @@ function change_code(value::Expr)
         condition = head === :elseif && Meta.isexpr(args[1], :block) ? last(args[1].args) : args[1]
         others = length(args) == 2 ? Expr(:block) : Meta.isexpr(args[3], :elseif) ? Expr(:block, change_code(args[3])) : change_code(args[3])
         return Expr(:if, change_code(condition), change_code(args[2]), (others == Expr(:block) ? () : (others,))...)
+    elseif head === :let && Meta.isexpr(args[1], :block) && count(!is_line, args[1].args) == 1
+        # Julia keeps one long `function` in a block, and each other variable that stands alone without one.
+        return Expr(:let, change_code(only(filter(!is_line, args[1].args))), change_code(args[2]))
     elseif head === :string
         return Expr(:string, filter(!=(""), map(part -> Meta.isexpr(part, :string, 1) && part.args[1] isa String ? part.args[1] : change_code(part), args))...)
     elseif head === :quote && !(only(args) isa Union{Expr,Symbol,QuoteNode})

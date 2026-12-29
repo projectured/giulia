@@ -128,7 +128,7 @@ push!(tasks, @async sleep(60))     {"outcome": "stopped", "reason": "1 task of t
 ## Where a request differs from the REPL of Julia
 
 The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
-six differences come from the rules of the language, and the last two from the bounds of an answer
+eight differences come from the rules of the language, and the last two from the bounds of an answer
 ([decision 124](../../design/architecture-decisions.md#124-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
 
 | Case | The REPL of Julia | An instance |
@@ -137,6 +137,8 @@ six differences come from the rules of the language, and the last two from the b
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | a closure uses a variable of the instance, as `add = x::Int -> x + limit` | reads the variable again in each call, because it is a global | keeps the value that the variable has when the request makes the closure, as in a function of Julia |
 | a closure assigns a variable of the instance, as `total = total + value` in a `do` block | makes a variable of the closure, and stops at the read of it | changes the variable, as in a function of Julia |
+| a `let` of the request assigns a variable of the instance, as `let` … `total = 5` … `end` | makes a variable of the `let`, and the global keeps its value | changes the variable, as in a function of Julia |
+| the request has a `local` outside of a `let`, a loop, a `try` and a closure | makes a variable that ends with the statement around it | refuses the request, because each variable of the request belongs to the instance |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
 | the last value is `nothing`, and its type is open, such as `Union{Nothing,Mark}` | shows nothing | shows `nothing` and the type, because the agent asked which value it is |
 | the print of the value has more than 10,000 bytes | shows the whole print, and on its screen only the start and the end of a long text | shows the first 5,000 bytes of the print, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes, with whole UTF-8 characters |

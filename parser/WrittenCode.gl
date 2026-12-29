@@ -968,6 +968,11 @@ function make_for_code(maker::WrittenMaker, node::Node)
     return make_code("for", Any[make_code("block", places), make_code(maker, block)])
 end
 
+# Julia keeps a function with the word `function` in a block there.
+function stands_in_block(maker::WrittenMaker, variable::Node)
+    return variable.kind == NODE_CLOSURE && is_word_at(get_code_text(maker), variable.first, "function")
+end
+
 # The name before the `->` in a `provides`. It can stand in parentheses, and with a `,` behind it, it is a tuple.
 function make_result_code(maker::WrittenMaker, node::Node)::Any
     text = get_code_text(maker)

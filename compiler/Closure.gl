@@ -320,7 +320,9 @@ end
 # Add the variables that the block of a scope assigns, when the scopes around it do not have them.
 function open_scan_scope!(scan::ClosureScan, block::Node)
     assigned = Int[]
-    collect_scope_names!(assigned, scan.names, block)
+    for statement in block.children
+        collect_scope_names!(assigned, scan.names, statement)
+    end
     for name in assigned
         if find_scan_variable(scan, name) == 0
             add_scan_variable!(scan, name, 0)
@@ -339,8 +341,10 @@ function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
         collect_scope_names!(found, names, get_loop_values(node))
         return
-    elseif node.kind == NODE_TRY
+    elseif node.kind == NODE_TRY || node.kind == NODE_LET || is_let_block(node)
         return
+    elseif node.kind == NODE_LOCAL
+        collect_local_names!(found, names, node)
     elseif node.kind == NODE_CLOSURE
         if node.name != 0
             add_name!(found, node.name)
@@ -353,6 +357,19 @@ function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     end
     for child in node.children
         collect_scope_names!(found, names, child)
+    end
+end
+
+# Add the new variables of a `local`. For the check, it has only one.
+function collect_local_names!(found::Vector{Int}, names::TextTable, node::Node)
+    if node.name != 0
+        add_name!(found, node.name)
+        return
+    end
+    for variable in node.children
+        for name in list_new_names(names, variable)
+            add_name!(found, name)
+        end
     end
 end
 
@@ -420,6 +437,30 @@ function scan_node!(scan::ClosureScan, node::Node)
             scan_node!(scan, part)
             pop!(scan.branches)
         end
+        return
+    elseif node.kind == NODE_LET
+        scan_node!(scan, make_let_block(scan.names, node))
+        return
+    elseif node.kind == NODE_LOCAL && node.name == 0
+        scan_node!(scan, make_local_block(scan.names, node))
+        return
+    elseif node.kind == NODE_LOCAL
+        # The new variable hides an older one with its name up to the end of the scope.
+        add_scan_variable!(scan, node.name, 0)
+        if length(node.children) > 0
+            scan.types[length(scan.types)] = node.children[1]
+        end
+        return
+    elseif is_let_block(node)
+        count = length(scan.visible)
+        scope = scan.scope
+        scan.scope = node.number
+        open_scan_scope!(scan, node)
+        for child in node.children
+            scan_node!(scan, child)
+        end
+        close_scan_scope!(scan, count)
+        scan.scope = scope
         return
     elseif node.kind == NODE_CLOSURE
         scan_closure!(scan, node)

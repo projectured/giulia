@@ -119,7 +119,7 @@ function has_own_lines(node::Node)
         return false
     end
     return (node.kind == NODE_BLOCK || node.kind == NODE_IF) && node.name == 0 || is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
-           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY
+           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_LET
 end
 
 # -------------------------------------------------------------------------------------------------------------------------- parser
@@ -288,7 +288,7 @@ function parse_code_part!(parser::Parser)::Node
     # As in the tree of Julia, a part `(name = value)` is the assignment.
     node = open_assignment(finish_part!(parser, start, parse_expression!(parser, false)))
     if node.kind == NODE_ASSIGNMENT
-        return make_local_function(node)
+        return make_local_function(parser.text, node)
     elseif is_guard_without_value(node)
         return make_guard(node)
     end
@@ -541,6 +541,7 @@ end
 function check_code_alone!(reading::Reading, node::Node)
     reader = make_path_reader(reading, false)
     assigned = Bool[]
+    enter_path_scope!(reader, assigned, node, 0)
     add_block_variables!(reader, assigned, node)
     check_expression!(reader, node, assigned)
 end
@@ -607,6 +608,7 @@ function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
     code = node.children[1]
     code_reader = make_path_reader(reading, false)
     code_assigned = Bool[]
+    enter_path_scope!(code_reader, code_assigned, code, 0)
     add_block_variables!(code_reader, code_assigned, code)
     check_code_part!(code_reader, code, code_assigned)
     reading.is_in_code = was_in_code
@@ -717,13 +719,13 @@ end
 # Whether a child of a node is a `begin` block or another construct with an `end` in the place of a value. The other blocks belong to a construct.
 function is_block_value(node::Node, child::Node)
     if child.kind != NODE_BLOCK
-        return (child.kind == NODE_IF || child.kind == NODE_TRY) && has_own_lines(child)
+        return (child.kind == NODE_IF || child.kind == NODE_TRY || child.kind == NODE_LET) && has_own_lines(child)
     end
     if node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR
         # The first child is the test of an `if` or of a `while`, and the values of a `for`.
         return child.name == 0 && child === node.children[1]
     end
-    return child.name == 0 && node.kind != NODE_CLOSURE && node.kind != NODE_FUNCTION && node.kind != NODE_TRY && node.kind != NODE_QUOTE && node.kind != NODE_CONSTANT
+    return child.name == 0 && node.kind != NODE_CLOSURE && node.kind != NODE_FUNCTION && node.kind != NODE_TRY && node.kind != NODE_LET && node.kind != NODE_QUOTE && node.kind != NODE_CONSTANT
 end
 
 # Whether a node is `begin … end` or `quote … end`.
@@ -874,7 +876,7 @@ end
 
 # Whether a node in the place of a value is a part of a macro call or of a `quote` that no value can be.
 function is_code_only(node::Node)
-    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE ||
+    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_LOCAL || node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE ||
            is_guard(node) || node.kind == NODE_CLOSURE && node.name != 0
 end
 
@@ -895,13 +897,23 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
     elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         indent = printer.indent
         printer.indent = get_line_indent(printer)
-        print_construct!(printer, node)
+        # Without parentheses, a function with a name is a definition of the program.
+        is_local_function = node.kind == NODE_CLOSURE && node.name != 0
+        if is_local_function
+            print!(printer, "(")
+            print_construct!(printer, node)
+        else
+            print_unmarked_construct!(printer, node)
+        end
         printer.indent = indent
         # The place before the line end of the `end`, which has the spaces of its line before it.
         pop!(printer.bytes)
         printer.line_start = length(printer.bytes)
         while printer.line_start > 0 && printer.bytes[printer.line_start] != UInt8(10)
             printer.line_start = printer.line_start - 1
+        end
+        if is_local_function
+            print!(printer, ")")
         end
     else
         print_simple_statement!(printer, node, rest)

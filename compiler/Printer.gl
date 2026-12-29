@@ -80,7 +80,7 @@ function make_written_tree(printer::Printer, node::Node)::Node
             if is_conditional(node) && child.kind == NODE_BLOCK && length(child.children) == 1
                 statement = make_written_value(printer, child.children[1])
                 push!(children, Node(NODE_BLOCK, 0, [statement], child.first, child.last, child.line, child.number, 0, 0))
-            elseif node.kind == NODE_BLOCK && node.name == 0
+            elseif node.kind == NODE_BLOCK && node.name == 0 || is_struct(node)
                 push!(children, make_written_tree(printer, child))
             else
                 push!(children, make_written_value(printer, child))
@@ -103,7 +103,7 @@ function make_written_tree(printer::Printer, node::Node)::Node
     return Node(NODE_CHAIN, node.children[1].name, children, node.first, node.last, node.line, node.number, 0, 0)
 end
 
-# A part of a node, with its mark. The mark of a statement and the one of an argument are no part of a value. In code for a macro, a statement can be such a part.
+# A part of a node, with its mark. The mark of an argument and the one of a jump are no part of a value. In code for a macro, a jump can be such a part.
 function make_written_value(printer::Printer, node::Node)::Node
     if node.kind == NODE_KEPT && length(node.children) == 1
         return make_written_value(printer, node.children[1])
@@ -115,9 +115,9 @@ function make_written_value(printer::Printer, node::Node)::Node
     return Node(NODE_MARK, 0, [written], node.first, node.last, node.line, node.number, 0, 0)
 end
 
-# Whether the code that prints a node prints its mark too: an argument, or a statement that is no value and no assignment.
+# Whether the code that prints a node in a value prints its mark too: an argument, a local function or a jump.
 function prints_own_mark(node::Node)
-    return node.kind == NODE_TYPED_NAME || node.kind == NODE_CLOSURE && node.name != 0 || has_own_lines(node) || ends_with_jump(node)
+    return node.kind == NODE_TYPED_NAME || node.kind == NODE_CLOSURE && node.name != 0 || ends_with_jump(node)
 end
 
 function make_chain_part(printer::Printer, comparison::Node)
@@ -316,6 +316,10 @@ end
 # Print a statement behind the spaces of its line, with its mark and with the end of its last line.
 function print_construct!(printer::Printer, node::Node)
     print_mark!(printer, node)
+    print_unmarked_construct!(printer, node)
+end
+
+function print_unmarked_construct!(printer::Printer, node::Node)
     if is_struct(node)
         if node.kind == NODE_MUTABLE_STRUCT
             print!(printer, "mutable ")
@@ -338,6 +342,10 @@ function print_construct!(printer::Printer, node::Node)
         print_body!(printer, node, node.children[2])
     elseif node.kind == NODE_TRY
         print_try!(printer, node)
+    elseif node.kind == NODE_LET
+        print!(printer, "let")
+        print_new_variables!(printer, get_new_variables(node))
+        print_body!(printer, node, node.children[2])
     elseif node.kind == NODE_FOR
         print!(printer, "for ")
         block = print_loop_heads!(printer, node)
@@ -489,6 +497,14 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print_line_call!(printer, node, rest)
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
+    elseif node.kind == NODE_LOCAL
+        print!(printer, "local")
+        if length(node.children) == 1 && node.children[1].kind == NODE_ASSIGNMENT
+            print!(printer, " ")
+            print_assignment!(printer, node.children[1], false, rest)
+        else
+            print_new_variables!(printer, node.children)
+        end
     elseif node.kind == NODE_RETURN
         print!(printer, "return")
         if length(node.children) > 0
@@ -527,6 +543,37 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print!(printer, ")")
     else
         print_value!(printer, node, false, 0)
+    end
+end
+
+# Print the new variables of a `let` or of a `local` behind the word, with a `,` between them. The first one stands in the line of the word. The type `Any` stands there when the text has it,
+# though an argument is without it.
+function print_new_variables!(printer::Printer, variables::Vector{Node})
+    if length(variables) > 0
+        parts = Node[]
+        for variable in variables
+            if variable.kind == NODE_TYPED_NAME
+                name = Node(NODE_NAME, variable.name, Node[], variable.first, variable.first, variable.line, 0, 0, 0)
+                variable = Node(NODE_TYPED_VALUE, 0, [name, variable.children[1]], variable.first, variable.last, variable.line, variable.number, 0, 0)
+            end
+            push!(parts, variable)
+        end
+        print!(printer, " ")
+        column = get_next_column(printer)
+        for index in 1:length(parts)
+            if index == length(parts)
+                rest = 0
+            else
+                rest = 1
+            end
+            is_enclosed = index < length(parts) && ends_with_async(printer, parts[index])
+            if index == 1
+                print_value!(printer, parts[index], is_enclosed, rest)
+            else
+                print!(printer, ",")
+                print_next_value!(printer, parts[index], is_enclosed, rest, " ", column)
+            end
+        end
     end
 end
 

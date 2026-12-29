@@ -977,7 +977,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
                 add_step!(facts, STEP_RETURN, target, value, statement)
             end
         end
-    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_side_statement(statement)
+    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && kind != NODE_LOCAL && !is_side_statement(statement)
         value = add_value_steps!(facts, checker, statement)
         if kind == NODE_CLOSURE && statement.target != 0
             value = place_value!(facts, checker, value, statement.type, checker.variable_types[statement.target], statement)

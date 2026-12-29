@@ -106,8 +106,9 @@ END
 
 The language is a subset of Julia, so some Julia code does not work. The error message tells you which form to use instead.
 
-- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`: in the long form, the last value is not returned without it. `if` has no value, and there is no `a ? b : c`.
-- `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia. An assignment has no value, so there is no `a = b = 1`.
+- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`: in the long form, the last value is not returned without it.
+- `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia.
+- `a ? b : c`, `size = if …`, `x = begin … end`, `count = try …`, `(a; b)`, `let`, `local` and `a = b = 1` give the values that they have in Julia. The paths must give one type: `test ? 1 : "a"` is an error. In a call, an assignment as a value needs a `;`, as in `f((a = 1;))`.
 - You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. Write `UInt8(x & 255)` instead of `x % UInt8`.
 - `!test`, `f ∘ g` and `x |> f` come from the library. Prefer `f(x)` to `x |> f` and `(f ∘ g)(x)`: it is faster, and the compiler knows its type.

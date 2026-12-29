@@ -1523,8 +1523,12 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         return check_while!(checker, statement)
     elseif statement.kind == NODE_TRY
         return check_try!(checker, statement)
+    elseif is_let_block(statement)
+        return check_scope!(checker, statement)
     elseif statement.kind == NODE_BLOCK
         return check_statements!(checker, statement)
+    elseif statement.kind == NODE_LOCAL
+        add_local_variable!(checker, statement)
     elseif statement.kind == NODE_FOR
         check_for!(checker, statement)
     elseif statement.kind == NODE_CALL
@@ -1853,6 +1857,24 @@ function add_assigned_variable!(checker::FunctionChecker, name::Int, type::Int)
     return variable
 end
 
+# Add the new variable of a `let` or of a `local` to the innermost scope. It hides an older one with its name up to the end of this scope.
+function add_local_variable!(checker::FunctionChecker, node::Node)
+    variable = add_variable!(checker, node.name, 0)
+    depth = length(checker.open_scopes)
+    if depth == 0
+        set_box!(checker, variable, checker.base_scope)
+    else
+        set_box!(checker, variable, checker.open_scopes[depth])
+    end
+    if length(node.children) > 0
+        type = find_type!(checker, node.children[1].name, node.children[1])
+        if type != 0
+            checker.written_types[variable] = type
+            checker.variable_types[variable] = open_code_type(checker, type)
+        end
+    end
+end
+
 # The scope of a new variable, as Julia finds it: the outermost open scope that assigns its name outside the scopes in it, or else the innermost one.
 function find_variable_depth!(checker::FunctionChecker, name::Int)
     depth = length(checker.open_scopes)
@@ -1888,6 +1910,14 @@ function add_scope_names!(checker::FunctionChecker, node::Node, place::Int)
                 name = node.name
             end
             add_scope!(checker, node.children[index], node.children[index], name)
+        end
+        return
+    elseif is_let_block(node)
+        push!(checker.scopes, node.number)
+        push!(checker.scope_names, Int[])
+        inner = length(checker.scope_names)
+        for child in node.children
+            add_scope_names!(checker, child, inner)
         end
         return
     elseif node.kind == NODE_CLOSURE
@@ -2089,9 +2119,29 @@ function forget_assigned_types!(checker::FunctionChecker, node::Node)
         end
     elseif node.kind == NODE_CLOSURE
         return
+    elseif is_let_block(node)
+        forget_outer_types!(checker, node)
+        return
     end
     for child in node.children
         forget_assigned_types!(checker, child)
+    end
+end
+
+# The same for a `let`. A variable that one of its new variables hides keeps its type of now.
+function forget_outer_types!(checker::FunctionChecker, block::Node)
+    before = copy(checker.now_types)
+    hidden = Int[]
+    for statement in block.children
+        if statement.kind == NODE_LOCAL
+            push!(hidden, find_checked_variable(checker, statement.name))
+        end
+        forget_assigned_types!(checker, statement)
+    end
+    for variable in hidden
+        if variable != 0
+            checker.now_types[variable] = before[variable]
+        end
     end
 end
 
@@ -2240,6 +2290,17 @@ function skip_code!(checker::FunctionChecker, node::Node)
         skip_scope!(checker, node.children[2], node.children[2], node.name)
         skip_scope!(checker, node.children[3], node.children[3], 0)
         return
+    elseif is_let_block(node)
+        variable_count = length(checker.variables)
+        push!(checker.open_scopes, node.number)
+        for child in node.children
+            skip_code!(checker, child)
+        end
+        leave_scope!(checker, variable_count)
+        return
+    elseif node.kind == NODE_LOCAL
+        add_variable!(checker, node.name, 0)
+        return
     elseif node.kind == NODE_ASSIGNMENT
         for name in list_given_names(checker.program.names, node)
             skip_variable!(checker, name)
@@ -2368,6 +2429,9 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         push!(kept, node)
         cut_block!(checker, node.children[2])
         return !is_endless(node)
+    elseif is_let_block(node)
+        push!(kept, node)
+        return cut_block!(checker, node)
     elseif node.kind == NODE_BLOCK
         return cut_statements!(checker, node, kept)
     elseif node.kind == NODE_FOR && has_empty_list(checker, node)

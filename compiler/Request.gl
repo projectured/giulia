@@ -335,6 +335,38 @@ function mark_rule_variables!(states::Vector{Int}, node::Node, variables::Vector
     end
 end
 
+# Mark the variables that a `let` uses. Each new variable of the `let` hides the one of the instance with its name, but its value comes before it.
+function mark_let_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
+    hidden = Int[]
+    for variable in get_new_variables(node)
+        if variable.kind == NODE_ASSIGNMENT
+            mark_used_variables!(states, variable.children[2], variables)
+        end
+        if variable.kind == NODE_ASSIGNMENT
+            for part in list_given_places(variable)
+                hide_variable!(hidden, states, part.name, variables)
+            end
+        else
+            hide_variable!(hidden, states, variable.name, variables)
+        end
+        if variable.kind == NODE_CLOSURE
+            mark_used_variables!(states, variable, variables)
+        end
+    end
+    mark_used_variables!(states, node.children[2], variables)
+    for place in hidden
+        states[place] = 0
+    end
+end
+
+# Add the place of a variable of the instance to those that a new variable hides, when no part of the request before it uses the variable.
+function hide_variable!(hidden::Vector{Int}, states::Vector{Int}, name::Int, variables::Vector{Int})
+    place = find_number_place(variables, name)
+    if place != 0 && states[place] == 0
+        push!(hidden, place)
+    end
+end
+
 # Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use. A call
 # with the name of a variable calls its value, and `scale` in `draw(text; scale)` and in `(; scale)` is a use. The arguments of a closure hide the variables with
 # their names.
@@ -356,6 +388,9 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
         return
     elseif node.kind == NODE_LIST_RULE
         mark_rule_variables!(states, node, variables)
+        return
+    elseif node.kind == NODE_LET
+        mark_let_variables!(states, node, variables)
         return
     end
     is_short = node.kind == NODE_KEYWORD && length(node.children) == 0
@@ -396,6 +431,8 @@ function check_request_paths!(reading::Reading, tree::Node)
         add_path_variable!(reader, assigned, argument.name, true)
     end
     block = tree.children[3]
+    # A `local` has no scope at the top of a request, where each variable belongs to the instance.
+    push!(reader.scopes, block)
     add_block_variables!(reader, assigned, block)
     count = length(block.children)
     for index in 1:count
@@ -421,14 +458,20 @@ function is_request_value(node::Node)
            node.kind == NODE_CALL && is_value_operator(node.name)
 end
 
-# Whether the last statement of a request is `test ? value : other` or `(statement; value)`, and each path through it ends with a value, with a call that can give one, or with a jump.
+# Whether the last statement of a request is `test ? value : other`, `(statement; value)` or a `let`, and each path through it ends with a value, with a call that can give one, or with a jump.
 function gives_path_value(node::Node)::Bool
     if is_conditional(node)
         value = node.children[2].children[1]
         other = node.children[3].children[1]
         return (ends_path(value) || gives_end_value(value)) && (ends_path(other) || gives_end_value(other)) && !(ends_path(value) && ends_path(other))
     end
-    return node.kind == NODE_BLOCK && node.name == NAME_SEMICOLON && gives_end_value(node.children[length(node.children)])
+    block = node
+    if node.kind == NODE_LET
+        block = node.children[2]
+    elseif node.kind != NODE_BLOCK || node.name != NAME_SEMICOLON
+        return false
+    end
+    return length(block.children) > 0 && gives_end_value(block.children[length(block.children)])
 end
 
 # Whether the end of a path gives a value, or is a call that can give one.
@@ -451,7 +494,7 @@ function change_request_value!(names::TextTable, block::Node)
         return 0
     end
     keep_last_calls!(last)
-    block.children[count] = make_steps(names, last, 1)
+    block.children[count] = make_steps(names, make_plain_statement(names, last), 1)
     return 1
 end
 
@@ -460,6 +503,8 @@ function keep_last_calls!(node::Node)
     if node.kind == NODE_IF
         keep_last_calls!(node.children[2])
         keep_last_calls!(node.children[3])
+    elseif node.kind == NODE_LET
+        keep_last_calls!(node.children[2])
     elseif node.kind == NODE_BLOCK
         count = length(node.children)
         last = node.children[count]

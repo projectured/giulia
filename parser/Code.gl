@@ -22,10 +22,15 @@ abstract type CodeMaker end
 struct MeaningMaker <: CodeMaker
     names::TextTable
     quoted::Vector{Node}
+    text::String
 end
 
 function set_quoted(maker::MeaningMaker, quoted::Vector{Node})
-    return MeaningMaker(maker.names, quoted)
+    return MeaningMaker(maker.names, quoted, maker.text)
+end
+
+function get_code_text(maker::MeaningMaker)
+    return maker.text
 end
 
 # The code of a text with expressions, statements and definitions. For more than one of them, it is a `Code` with the head `:toplevel`, and each of them is a part. The text can have what a
@@ -41,7 +46,7 @@ end
 # - The names of a tuple and `f(; size)` have the form `(; size = size)`.
 function parse_code(text::String)::Any
     reading = make_code_reading(text)
-    maker = MeaningMaker(reading.names, Node[])
+    maker = MeaningMaker(reading.names, Node[], text)
     trees = read_statements!(reading, read_tokens(text, reading.names).tokens)
     if length(trees) == 0 && length(reading.error_lines) == 0
         add_error!(reading, 1, "the text has no code")
@@ -135,10 +140,15 @@ end
 # A reader for the checks of the statements of a text, whose variables go into a list.
 function make_statement_reader!(reading::Reading, trees::Vector{Node}, assigned::Vector{Bool})
     reader = make_path_reader(reading, false)
+    statements = Node[]
     for tree in trees
         if !is_macro_definition(tree)
-            add_block_variables!(reader, assigned, tree)
+            push!(statements, tree)
         end
+    end
+    enter_path_scope!(reader, assigned, make_node(NODE_BLOCK, 0, statements), 0)
+    for statement in statements
+        add_block_variables!(reader, assigned, statement)
     end
     return reader
 end
@@ -221,6 +231,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_for_code(maker, node)
     elseif kind == NODE_TRY
         return make_try_code(maker, node)
+    elseif kind == NODE_LET
+        return make_let_code(maker, node)
     elseif kind == NODE_RETURN && length(node.children) == 0
         return make_code("return", Any[nothing])
     elseif kind == NODE_REQUIRES || kind == NODE_PROVIDES
@@ -264,6 +276,8 @@ function get_simple_head(kind::Int)
         return "return"
     elseif kind == NODE_WHILE
         return "while"
+    elseif kind == NODE_LOCAL
+        return "local"
     elseif kind == NODE_BREAK
         return "break"
     elseif kind == NODE_CONTINUE
@@ -491,8 +505,8 @@ function make_body_code(maker::M, block::Node) where {M<:CodeMaker}
         statement = block.children[1]
         if statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
             value = statement.children[1]
-            if value.kind == NODE_BLOCK && !is_enclosed_assignment(value)
-                # The block of `x -> (y = x; y)` is the one in the parentheses.
+            if value.kind == NODE_BLOCK && !is_enclosed_assignment(value) && !has_mark(get_code_text(maker), value)
+                # The block of `x -> (y = x; y)` is the one in the parentheses. In `x -> @inbounds (y = x; y)`, it is the part of a call.
                 return make_code(maker, value)
             end
             return make_code("block", Any[make_code(maker, value)])
@@ -584,6 +598,20 @@ function make_try_code(maker::M, node::Node) where {M<:CodeMaker}
         push!(values, make_code(maker, node.children[3]))
     end
     return make_code("try", values)
+end
+
+# A `let` with its new variables and its block. One variable stands alone, and else a block holds them.
+function make_let_code(maker::M, node::Node) where {M<:CodeMaker}
+    variables = make_codes(maker, get_new_variables(node))
+    if length(variables) == 1 && !stands_in_block(maker, get_new_variables(node)[1])
+        return make_code("let", Any[variables[1], make_code(maker, node.children[2])])
+    end
+    return make_code("let", Any[make_code("block", variables), make_code(maker, node.children[2])])
+end
+
+# Whether the only new variable of a `let` stands in a block, as in the tree of Julia.
+function stands_in_block(maker::MeaningMaker, variable::Node)
+    return false
 end
 
 # `requires(condition)` or `provides(result -> condition)`, with the level when it is not the default.

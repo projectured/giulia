@@ -107,7 +107,10 @@ const NODE_LIST_RULE = 70                    # `Item[f(x) for x in items if test
 const NODE_ADD = 71                          # a statement: a pass of such a list adds the value that is its child; `target` is the variable of the list
 const NODE_KEPT = 72                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
                                              # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
-const NODE_STEPS = 74                        # only in the checker: some statements, and then a value, in the place of a value (`BlockValue.gl`). `name` is the hidden variable that the statements
+const NODE_LET = 73                          # `let count = 1, other` … `end`: its new variables as a `NODE_LIST`, and its block. A new variable is a name, a typed name without a value, an assignment, or a
+                                             # local function. The check works on a `NODE_BLOCK` with the name `let` in its place (`make_let_block`).
+const NODE_LOCAL = 74                        # `local count = 1`: its new variables, as those of a `let`. For the check, `name` is that of one new variable, and the child is its written type, or it has none.
+const NODE_STEPS = 75                        # only in the checker: some statements, and then a value, in the place of a value (`BlockValue.gl`). `name` is the hidden variable that the statements
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
 
@@ -393,7 +396,30 @@ end
 
 # Whether a node is a statement with blocks that gives the last value of the path that a run takes, when it stands in the place of a value.
 function has_paths(node::Node)
-    return node.kind == NODE_BLOCK || node.kind == NODE_TRY || node.kind == NODE_IF && !is_guard(node)
+    return node.kind == NODE_BLOCK || node.kind == NODE_TRY || node.kind == NODE_LET || node.kind == NODE_IF && !is_guard(node)
+end
+
+# Whether a block is the one that stands for a `let` in the check. It is a scope with variables of its own.
+function is_let_block(node::Node)
+    return node.kind == NODE_BLOCK && node.name == NAME_LET
+end
+
+# The new variables of a `let` or of a `local`, as the text has them.
+function get_new_variables(node::Node)
+    if node.kind == NODE_LET
+        return node.children[1].children
+    end
+    return node.children
+end
+
+# The names of a new variable of a `let` or of a `local`. An assignment to a tuple has more than one.
+function list_new_names(names::TextTable, variable::Node)
+    if variable.kind == NODE_ASSIGNMENT
+        return list_given_names(names, variable)
+    elseif variable.kind == NODE_NAME && is_unused_name(names, variable.name) || variable.kind == NODE_OTHER
+        return Int[]
+    end
+    return [variable.name]
 end
 
 # Whether the child `index` of a node stands in the place of a value, so that a block there gives its last value. The other blocks and the statements belong to a construct.
@@ -404,7 +430,7 @@ function takes_value(node::Node, index::Int)
     elseif kind == NODE_STEPS
         return index == length(node.children)
     end
-    return kind != NODE_BLOCK && kind != NODE_TRY && kind != NODE_CLOSURE && kind != NODE_FUNCTION && kind != NODE_LIST_RULE && kind != NODE_QUOTE && kind != NODE_MACRO_CALL && kind != NODE_CONSTANT
+    return kind != NODE_BLOCK && kind != NODE_TRY && kind != NODE_LET && kind != NODE_CLOSURE && kind != NODE_FUNCTION && kind != NODE_LIST_RULE && kind != NODE_QUOTE && kind != NODE_MACRO_CALL && kind != NODE_CONSTANT
 end
 
 # Whether a node is an assignment in parentheses, as in `(name = value)`, or a local function in them.

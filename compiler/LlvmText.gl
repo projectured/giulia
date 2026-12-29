@@ -1382,8 +1382,12 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         return write_while!(writer, node)
     elseif node.kind == NODE_FOR
         write_for!(writer, node)
+    elseif is_let_block(node)
+        return write_scope!(writer, node)
     elseif node.kind == NODE_BLOCK
         return write_statements!(writer, node)
+    elseif node.kind == NODE_LOCAL
+        return true
     elseif node.kind == NODE_ADD
         write_added_element!(writer, node, write_load_variable!(writer, node.target), writer.checker.variable_types[node.target], node.children[1])
     elseif node.kind == NODE_RETURN
