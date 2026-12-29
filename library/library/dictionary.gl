@@ -59,7 +59,7 @@ end
 
 # Pairs of different types, as `Dict(:width => 1, :title => "x")`.
 function Dict₇₁₄₁(first::Pair{A,B}, second::Pair{C,D}, rest::Pair...) where {A, B, C, D}
-    return join_entries((first, second, rest...))
+    return make_joined_dictionary((first, second, rest...))
 end
 
 function Dict₇₁₄₁(entries::Vector{Pair{K,V}}) where {K, V}
@@ -83,7 +83,7 @@ function Dict₇₁₄₁(entries::A) where {A<:Vector}
     if length(entries) == 0
         return Dict{Any,Any}()
     end
-    return join_entries(entries)
+    return make_joined_dictionary(entries)
 end
 
 # Pairs of one type give this type to the dictionary.
@@ -91,7 +91,7 @@ function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T) where {K, V, 
     dictionary = Dict{K,V}()
     for entry in entries
         if !(entry isa Pair{K,V})
-            return join_entries(entries)
+            return make_joined_dictionary(entries)
         end
         push!(dictionary, entry)
     end
@@ -99,12 +99,12 @@ function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T) where {K, V, 
 end
 
 function make_dictionary₈₃₄₃(first, entries::T) where {T<:Tuple}
-    return join_entries(entries)
+    return make_joined_dictionary(entries)
 end
 
 # A dictionary from entries of different types. A list from a rule has the nearest type above its elements, and this is the type that Julia gives the keys and the values here:
 # `Dict(1 => 2, 1.5 => 3)` is a `Dict{Real,Int}`. It changes no number, as `[1 => 2, 1.5 => 3]` does.
-function join_entries₉₄₈₃(entries::I) where {I}
+function make_joined_dictionary₉₄₈₃(entries::I) where {I}
     return make_dictionary([get_entry_key(entry) for entry in entries],
                            [get_entry_value(entry) for entry in entries])
 end

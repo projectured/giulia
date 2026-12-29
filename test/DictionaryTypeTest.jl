@@ -90,6 +90,9 @@ const SPECIAL_CALLS = ["Dict(:width => 1, :title => text)" => ":width, :title", 
                        "Dict(Pair{Any,Any}(1, 2), Pair{Any,Any}(3, 4))" => "1, 3", "Dict(Pair{Any,Any}(1, 2), 3 => 4)" => "1, 3", "Dict(Pair{Any,Any}[1 => 2])" => "1", "Dict(Pair[Pair{Any,Any}(1, 2)])" => "1",
                        "IdDict(Pair{Any,Any}(1, 2), 3 => 4)" => "1, 3", "IdDict(Pair{Any,Int}(1, 2), 3 => 4)" => "1, 3", "IdDict(1 => 2, 3 => text)" => "1, 3",
                        "Dict(Any[])" => "", "Dict(Pair[])" => "", "Dict(Pair{Symbol,Any}[])" => "", "Dict(())" => "", "pass_pairs()" => "", "IdDict(hide(1) => 2)" => "1",
+                       # The compiler does not know that a value is a pair, or a tuple gives some of the pairs.
+                       "Dict(hide(1 => 2), hide(3 => 4))" => "1, 3", "Dict(hide(1 => 2), hide(:a => text))" => "1, :a", "IdDict(hide(1 => 2), hide(3 => text))" => "1, 3",
+                       "Dict((1 => 2, 3 => 4)...)" => "1, 3", "Dict(1 => 2, (3 => text, 4 => 5)...)" => "1, 3, 4",
                        "Dict(Any[[1, 2], (3, text), 4 => 5])" => "1, 3, 4", "Dict(((1, 2), (3, text)))" => "1, 3"]
 
 @testset "a dictionary from special pairs is the one of stock Julia" begin
