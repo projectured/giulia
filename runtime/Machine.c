@@ -3059,10 +3059,10 @@ static const int64_t *get_kept_types(const int64_t *selected);
 static bool names_value_types(char **table, int64_t type);
 static bool lies_in_place(int64_t kind);
 static int64_t get_value_kind(char **table, int64_t type);
-static bool is_same_type(char **table, int64_t type, int64_t other_type);
+static RARE bool is_same_type(char **table, int64_t type, int64_t other_type);
 
 // `===` of two types as values, which are the addresses of their descriptions.
-static bool is_same_description(char **table, const TypeDescription *type, const TypeDescription *other) {
+static RARE bool is_same_description(char **table, const TypeDescription *type, const TypeDescription *other) {
     if (!has_placed_closure(type) || !has_placed_closure(other)) return type == other;
     return is_same_type(table, find_julia_part(type)->type, find_julia_part(other)->type);
 }
@@ -3087,7 +3087,7 @@ static bool is_same_content(char **table, const TypeDescription *description, co
 }
 
 // Whether two types differ, but values of them can be the same: they are the types of one closure of the text in two codes of its method, or a struct with such types in its braces.
-static bool have_same_place(char **table, int64_t type, int64_t other_type) {
+static RARE bool have_same_place(char **table, int64_t type, int64_t other_type) {
     const TypeDescription *description = (const TypeDescription *)table[type], *other = (const TypeDescription *)table[other_type];
     if (!has_placed_closure(description) || !has_placed_closure(other)) return false;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
@@ -3100,12 +3100,12 @@ static bool have_same_place(char **table, int64_t type, int64_t other_type) {
 }
 
 // The type or the value of a type parameter that a closure uses. A general code finds it in the list that the closure holds.
-static int64_t get_used_type(const ClosurePlace *place, const char *closure, int64_t index) {
+static RARE int64_t get_used_type(const ClosurePlace *place, const char *closure, int64_t index) {
     if (place->types_place < 0) return place->used[index];
     return get_kept_types(*(const int64_t *const *)(closure + place->types_place))[place->used[index]];
 }
 
-static bool have_same_names(const JuliaPart *part, const JuliaPart *other_part) {
+static RARE bool have_same_names(const JuliaPart *part, const JuliaPart *other_part) {
     const Text *names = get_part_names(part), *other_names = get_part_names(other_part);
     return names->count == other_names->count && memcmp(names->bytes, other_names->bytes, names->count) == 0;
 }
@@ -3113,7 +3113,7 @@ static bool have_same_names(const JuliaPart *part, const JuliaPart *other_part) 
 // Whether two types are one type in Julia. The type of a closure in Julia names the types of the values in its variables, so for a variable of an open type only a value can say it.
 enum TypeAnswer { OTHER_TYPE, SAME_TYPE, UNKNOWN_TYPE };
 
-static enum TypeAnswer compare_types(char **table, int64_t type, int64_t other_type) {
+static RARE enum TypeAnswer compare_types(char **table, int64_t type, int64_t other_type) {
     // In the list of a selection, a written `Tuple` is a negative number.
     type = llabs(type), other_type = llabs(other_type);
     if (!type || !other_type || is_part_value(type) || is_part_value(other_type)) return type == other_type ? SAME_TYPE : OTHER_TYPE;
@@ -3161,18 +3161,18 @@ static enum TypeAnswer compare_types(char **table, int64_t type, int64_t other_t
 }
 
 // `===` of two types that are values.
-static bool is_same_type(char **table, int64_t type, int64_t other_type) {
+static RARE bool is_same_type(char **table, int64_t type, int64_t other_type) {
     enum TypeAnswer answer = compare_types(table, type, other_type);
     if (answer == UNKNOWN_TYPE) stop_match(table, "a comparison of the types of two closures that use a variable of an open type, because Julia has another type for each value,");
     return answer == SAME_TYPE;
 }
 
-static bool is_same_open(char **table, const char *value, const char *other, bool only_types);
-static bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPart *other_part, const char *other, bool only_types);
-static bool is_same_part(char **table, int64_t type, const char *value, int64_t other_type, const char *other, bool only_types);
+static RARE bool is_same_open(char **table, const char *value, const char *other, bool only_types);
+static RARE bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPart *other_part, const char *other, bool only_types);
+static RARE bool is_same_part(char **table, int64_t type, const char *value, int64_t other_type, const char *other, bool only_types);
 
 // Whether two structs of one name have the same types in their braces. The value in a field whose type is one of them says what the type alone does not.
-static bool have_same_braces(char **table, int64_t type, const char *value, int64_t other_type, const char *other) {
+static RARE bool have_same_braces(char **table, int64_t type, const char *value, int64_t other_type, const char *other) {
     const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other_type];
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
     const BracesPart *braces = find_braces_part(description), *other_braces = find_braces_part(other_description);
@@ -3190,7 +3190,7 @@ static bool have_same_braces(char **table, int64_t type, const char *value, int6
 
 // Whether two values in their places are the same, or with `only_types` whether Julia gives them one type. Each place has the type that its code gives it, so one of them can hold an
 // `Int` and the other one the address of a value of an open type.
-static bool is_same_part(char **table, int64_t type, const char *value, int64_t other_type, const char *other, bool only_types) {
+static RARE bool is_same_part(char **table, int64_t type, const char *value, int64_t other_type, const char *other, bool only_types) {
     check_stack();
     const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other_type];
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
@@ -3226,7 +3226,7 @@ static bool is_same_part(char **table, int64_t type, const char *value, int64_t 
 }
 
 // The same for a tuple in the place of an open type and one whose type names its parts.
-static bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPart *other_part, const char *other, bool only_types) {
+static RARE bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPart *other_part, const char *other, bool only_types) {
     if (other_part->kind != VALUE_TUPLE && other_part->kind != VALUE_NAMED_TUPLE) return false;
     TuplePart part = {.tuple = tuple};
     bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[get_type((const char *)tuple)]));
@@ -3311,7 +3311,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
 }
 
 // `typeof(value) === typeof(other)`.
-static bool have_same_type(char **table, const char *value, const char *other) {
+static RARE bool have_same_type(char **table, const char *value, const char *other) {
     if (value == other) return true;
     int64_t type = get_type(value), other_type = get_type(other);
     if (type == other_type && is_tuple(table, value)) return have_same_parts(table, (const Tuple *)value, (const Tuple *)other, true);
@@ -3319,7 +3319,7 @@ static bool have_same_type(char **table, const char *value, const char *other) {
     return has_closure ? is_same_placed(table, value, other, true) : type == other_type;
 }
 
-static bool is_same_open(char **table, const char *value, const char *other, bool only_types) {
+static RARE bool is_same_open(char **table, const char *value, const char *other, bool only_types) {
     return only_types ? have_same_type(table, value, other) : is_same_value(table, value, other);
 }
 
