@@ -1094,7 +1094,9 @@ programs used the computer. The answers of all five runs have the same bytes.
 In the first row, the process that waits for the machine code has 4,043 MB. Each of the four copies that make it adds 704 to 834 MB, and only 50 to 100 MB of this are the memory of LLVM. The rest is garbage of the server: the process that waits does no search, and a copy
 starts with the late limit of the large program. So fewer copies alone do not help. The owner approved the land of the two changes on 2026-12-29:
 
-- A process searches one time and gives its free pages back to the system before it makes copies of itself and waits for them. It does this only when it wrote 256 MB or more. The number is a proposal: a small request never comes to it, so it does no search more.
+- A process searches one time and gives its free pages back to the system before it makes copies of itself and waits for them. It does this only when its garbage and its free pages have 256 MB or more. The number is a proposal: a small request never comes to it, so it does no search more.
+  The first form counted all written pages, and the table has its numbers. But a copy gets the pages of its holder, and the holder of the whole ProjecturEd has 1,284 MB. So each repeated test would search one time more, which takes 0.4 to 0.7 s there.
+  The condition of now counts what the process took since its last search, and the written pages without a value (`get_spare_memory` in [Machine.c](../../runtime/Machine.c)). The living values do not count. The measurement of the complete check with this condition is open.
 - A copy that makes machine code compiles each block in an arena of its own, so the garbage of a block goes away with the block. Then each copy adds 47 to 141 MB, and the process that waits has 2,203 MB.
 
 About 200 s of the 466 s go to the list of the callers for the answer (`list_callers!`). That is fault 319, which has its own repair.
