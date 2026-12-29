@@ -85,6 +85,13 @@ const LIST_BODIES = [
         # The loop and the call give the items in one order.
         "string(Tuple(Set(numbers)) == Tuple([x for x in Set(numbers)]), Tuple(Dict(x => 1 for x in numbers)) == Tuple([x for x in Dict(x => 1 for x in numbers)]))")];
     # All values come before the first item of a rule, as in Julia.
+    # A list of pairs behind the `;` gives keywords and the parts of a tuple with names. The last value of a name wins, at the place of the first one.
+    ["return $call" for call in (
+        "draw(0; (name => 3 for name in (:size,))...)", "draw(0; Dict(:size => 4)...)", "draw(0, numbers...; [(:size, \"a\")]...)", "draw(0; ((:size => numbers,)...,)...)", "draw(0; Pair{Symbol,Int}[]...)",
+        "draw(0; open_value([:size => 5])...)", "draw(0; open_value((size = 6,))...)", "draw(0; open_value(name => 7 for name in (:size,))...)", "draw(0; size = 8, (name => 9 for name in (:size,))...)",
+        "string((; a = 1, (name => 2 for name in (:a, :b))..., c = 3), (; (name => string(name) for name in (:x, :y, :x))...), (; take([:a => 1, :b => 2], 1)..., (b = 3,)...))",
+        "string((; [:a => 1, :b => 2.5, :a => \"last\"]...), typeof((; (:a => 1, :b => nothing)...)), (; Any[]...))",
+        "draw(0; [\"size\" => 1]...)", "draw(0; [1]...)", "draw(0; [:size => 1, 2 => 3]...)")];
     ["visits = Any[]\ntext = gather((note!(visits, x) for x in (note!(visits, \"list\"), 1))..., note!(visits, \"last\"))\nreturn string(visits, text)",
     "try\n    return gather(open_value(nothing)...)\ncatch exception\n    return string(exception isa MethodError)\nend"]]
 

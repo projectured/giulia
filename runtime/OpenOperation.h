@@ -1079,15 +1079,6 @@ static char *make_named_parts(char **table, int64_t type, const NamedPart *parts
 static char *collect_names(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types) {
     int64_t limit = 0, part_count = 0;
     for (int64_t source = 0; source < count; source++) {
-        if (are_lists[source]) {
-            Operand list = read_operand(table, values[source]);
-            if (!is_open_tuple_kind(list.kind) || !is_named_tuple(table, values[source])) {
-                char name[TYPE_NAME_ROOM];
-                write_type_name(table, name, &list);
-                snprintf(fault_text, sizeof fault_text, "`...` behind a `;` takes the parts of a tuple with names, and this value has the type %s", name);
-                stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-            }
-        }
         limit += are_lists[source] ? ((const Tuple *)values[source])->count : 1;
     }
     NamedPart parts[limit + 1];

@@ -1618,7 +1618,7 @@ end
 
 | Construct | Form |
 | --- | --- |
-| a call with keywords from a value | `draw(text; options...)`, with other keywords and lists before and behind it. The value is a tuple with names. |
+| a call with keywords from a value | `draw(text; options...)`, with other keywords and lists before and behind it. The value is a tuple with names, or a list of pairs such as `(name => 1 for name in names)...`. |
 | a method that takes each other keyword | `options...` as the last keyword. In the body it stands for the keywords that have no name in the method. |
 | a tuple with names from lists | `(; width = 3, options...)` |
 
@@ -1630,7 +1630,9 @@ end
   run throws when the method that fits does not have the keyword.
 - **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. The language has no such type, so each other use
   is an error. `(; options...)` gives the tuple with names.
-- **Not in the language yet:** a list of pairs or a dictionary behind the `;`, `name => value` there, and a list of keywords in a call of a function of the language.
+- **A list of pairs behind the `;`** gives the keywords, as `merge(NamedTuple(), items)` of Julia does: an array, a tuple, a `Dict`, a [rule](#a-rule-without-brackets) or another value with an `iterate`, whose elements are pairs or tuples of a symbol and a value.
+  The last value of a name wins, at the place of the first one. A name that is no symbol throws a `TypeError`. Only the run knows these names, so the keywords and the parts of `(; items...)` have the type `Any`.
+- **Not in the language yet:** `name => value` behind the `;`, and a list of keywords in a call of a function of the language.
 
 ## Constants
 
@@ -2783,7 +2785,7 @@ end
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
 | ``` `=>` in a tuple with names is not in the language yet; …``` | `(; name => value)` |
 | ``` write a list of names behind a `;`, …``` | `(width = 3, options...)` |
-| ``` `...` behind a `;` needs a tuple with names, x gives Int``` | `(; x...)` or `draw(text; x...)` with another value |
+| ``` `...` behind a `;` needs a tuple with names or a list of pairs, x gives Int``` | `(; x...)` or `draw(text; x...)` with another value |
 | ``the call of `length` with keywords from a value is not in the language yet; …`` | `length(items; options...)` |
 | ``there are two parts with the name width`` | `(width = 3, width = 4)` |
 | ``write the type of a tuple with names as `@NamedTuple{width::Int, height::Int}`, …`` | `NamedTuple{(:width,),Tuple{Int}}` |

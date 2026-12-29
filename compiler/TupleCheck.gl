@@ -104,6 +104,9 @@ function find_splat_named_tuple_type!(checker::FunctionChecker, node::Node)
     for part in node.children
         value = get_argument(part.children[1])
         type = get_checked_type(checker, value, find_value_type!(checker, value))
+        if part.name == 0
+            drop_elements_call!(part.children[1])
+        end
         if type == 0
             has_error = true
         elseif part.name != 0
@@ -120,10 +123,13 @@ function find_splat_named_tuple_type!(checker::FunctionChecker, node::Node)
             elseif !is_exact_type(program, get_parts_tuple(names, type))
                 has_written = true
             end
-        elseif is_open_type(program, type) && can_meet(program, type, NAME_NAMED_TUPLE)
+        elseif type == NAME_NAMED_TUPLE
+            knows_names = false
+        elseif can_give_names(program, type)
+            put_names_call!(checker, part.children[1])
             knows_names = false
         else
-            add_check_error!(checker, value, combine_texts(["`...` behind a `;` needs a tuple with names, ", describe_value(checker, value), " gives ", get_text(names, type)]))
+            add_check_error!(checker, value, combine_texts(["`...` behind a `;` needs a tuple with names or a list of pairs, ", describe_value(checker, value), " gives ", get_text(names, type)]))
             has_error = true
         end
     end

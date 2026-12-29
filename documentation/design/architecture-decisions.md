@@ -6847,6 +6847,8 @@ So the compiler refuses a call such as `measure(value)` with `value::Any` when a
 - **The elements come at the moment of Julia:** the code computes each value of the call, and then it asks the first list for its elements. A test notes the order in which a rule and a call compute.
 - **The compiler gives the elements the type `Any`.** So a call with such a list selects its method in the run, and [a list whose count only the run knows](../package/compiler/language.md#a-method-with-any-number-of-values-and-the-elements-of-a-list) can not go to each function. The exact type
   is in the value, so `typeof(Tuple(x for x in items))` is the one of Julia.
+- **Behind a `;`, the elements are pairs of a name and a value.** `f(; items...)` calls the hidden function `%name_elements`, which gives a tuple with names, as `merge(NamedTuple(), items)` of Julia does. A value of the type `Any` calls it too, and it gives a
+  tuple with names back as it is. A value whose type is a tuple with names needs no call.
 - **The order is the one of the loop.** `f(set...)` and `for item in set` call the same `iterate`, so both give one order, in each store and in each run. It is the order of insertion, where Julia has the order of its hash table.
 - **Rejected: a method of `Tuple` in the library,** such as `Tuple(items) = (items...,)`. `Tuple` is a type of the language, and each program that uses it would take the function and its result `Any`, also for `Tuple(pair)`, whose type the compiler knows.
 - **Rejected: a rule as the parts of a list with brackets.** `f((g(x) for x in items)...)` could make the list `[g(x) for x in items]` without a call of `iterate`. This is the faster code for the form with the rule as the last value. It gives the same result, so it can come later.

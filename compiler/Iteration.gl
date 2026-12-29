@@ -486,9 +486,12 @@ end
 # an own `iterate`, or a list from a rule without brackets.
 const LIST_ELEMENTS = "%list_elements"
 
-# Whether a slot is that of the call. Nobody writes it, so no message names it.
+# The value of `f(; items...)` whose names only the run knows has the call `%name_elements(items)`, which gives a tuple with names.
+const NAME_ELEMENTS = "%name_elements"
+
+# Whether a slot is that of one of the two calls. Nobody writes them, so no message names them.
 function is_elements_slot(names::TextTable, slot::Int)
-    return has_slot_start(names, slot, "language %list_elements(")
+    return has_slot_start(names, slot, "language %list_elements(") || has_slot_start(names, slot, "language %name_elements(")
 end
 
 # Whether a method of `iterate` can take a value of an open type that the run process does not walk through.
@@ -529,9 +532,7 @@ end
 
 # Give a node the call for its value of the type `type`, or take the call of an earlier check out of it. The node takes `count` elements, or all of them when this is 0.
 function put_elements_call!(checker::FunctionChecker, node::Node, type::Int, count::Int)
-    if has_elements_call(node)
-        node.children = copy_nodes(node.children, 1, get_elements_place(node) - 1)
-    end
+    drop_elements_call!(node)
     can_call = can_have_own_elements(checker.program, type)
     if node.kind == NODE_SPLAT
         can_call = has_own_elements(checker.program, type)
@@ -546,6 +547,25 @@ function put_elements_call!(checker::FunctionChecker, node::Node, type::Int, cou
     push!(node.children, call)
 end
 
+function drop_elements_call!(node::Node)
+    if has_elements_call(node)
+        node.children = copy_nodes(node.children, 1, get_elements_place(node) - 1)
+    end
+end
+
+# Whether a value behind a `;` can give pairs of a name and a value. A text, a number and a pair can not.
+function can_give_names(program::Program, type::Int)
+    names = program.names
+    return is_array_type(names, type) || holds_tuples(names, type) || has_own_elements(program, type) || is_open_type(program, type) && can_meet(program, type, NAME_NAMED_TUPLE)
+end
+
+# Give the `items...` behind a `;` its call.
+function put_names_call!(checker::FunctionChecker, node::Node)
+    call = make_inner_node(node, NODE_CALL, get_number!(checker.program.names, NAME_ELEMENTS), [make_part_source(NAME_ANY)])
+    call.type = find_helper_type!(checker, call, [NAME_ANY])
+    push!(node.children, call)
+end
+
 # Add the call of a node with the value `value` of the type `type`, and return the array that it gives, or 0 without a call.
 function add_elements_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, value::Int, type::Int)
     if !has_elements_call(node)
@@ -555,7 +575,11 @@ function add_elements_step!(facts::LocalFacts, checker::FunctionChecker, node::N
     if call.target == 0
         return 0
     end
-    return add_call_step!(facts, checker, call, checker.called_slots[call.target], [place_value!(facts, checker, value, type, NAME_ANY, node), 0])
+    arguments = [place_value!(facts, checker, value, type, NAME_ANY, node)]
+    if length(call.children) == 2
+        push!(arguments, 0)                  # the count of the elements
+    end
+    return add_call_step!(facts, checker, call, checker.called_slots[call.target], arguments)
 end
 
 # The value through which the run process walks for a node: the value of an open type itself, or the array that the call gives.
@@ -564,6 +588,9 @@ function write_walked_value!(writer::LlvmWriter, node::Node, value::String)
         return value
     end
     call = node.children[get_elements_place(node)]
+    if length(call.children) == 1
+        return write_call_of!(writer, call, [combine_texts(["ptr ", value])])
+    end
     is_walked = write_walk_test!(writer, value)
     number = make_label_number!(writer)
     start = writer.label
