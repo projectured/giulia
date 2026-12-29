@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-28, 22:32. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-28, 23:37. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 40 open plans in the pictures have 225 steps: 96 are done and on `main`, and 129 are open. The port of the editor is a
+The 40 open plans in the pictures have 227 steps: 96 are done and on `main`, and 131 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -81,7 +81,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), [a fault in an executable names its place](../../plan/pending/a-fault-in-an-executable-names-its-place.md) |
 | New code in a program | [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), as `eval` does in Julia: a formula in a document, the code of a person, and the code of the assistant in the editor. The executable holds the compiler, and the store is a file beside it. The owner approved the plan on 2026-12-28. Its step 6 needs `parse_code` of the macros. It is only in the first two pictures. |
-| Options for the machine code | [the options decide the code, and the facts make it faster](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): ten options, such as direct calls and no check for Ctrl-C, and more conditions in the source of the compiler and the server. The owner approved the plan on 2026-12-28, and each step starts with the word of the owner. Its steps 6 to 8 wait until `exact-codes-for-each-method` and `open-arenas` are on `main`. It is only in the first two pictures. |
+| Options for the machine code | [the options decide the code, and the facts make it faster](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): ten options, such as direct calls and no check for Ctrl-C, more conditions in the source of the compiler and the server, and proofs that leave out a check which can not fail. The owner approved the plan on 2026-12-28, and each step starts with the word of the owner. Step 4 is in work. Its steps 6 to 8 wait until `exact-codes-for-each-method` and `open-arenas` are on `main`. It is only in the first two pictures. |
 
 ## A live program
 
