@@ -1,0 +1,76 @@
+# Scoped values in the store: which tests an edit runs again, how each command names a scoped value, and the facts of a method that reads one.
+
+const SCOPED_PROGRAM = """
+    const DEPTH = ScopedValue(1)
+
+    const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+    function read_depth()
+        return DEPTH[]
+    end
+
+    function add_name!(name::String)
+        names = NAMES[]
+        if names isa Vector{String}
+            push!(names, name)
+        end
+    end
+
+    function test_first()
+        return read_depth() == 1
+    end
+
+    function test_with()
+        return with(() -> read_depth() + 1, DEPTH => 6) == 7
+    end
+
+    function test_names()
+        names = String[]
+        with(NAMES => names) do
+            add_name!("a")
+        end
+        add_name!("b")
+        return length(names) == 1
+    end
+
+    function test_other()
+        return 1 + 1 == 2
+    end
+    """
+
+function test_scoped_value_in_queries()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, SCOPED_PROGRAM)
+    shown = ask_server(server, ["show", "main", "DEPTH", "test_with"])
+    depth = ask_server(server, ["uses", "main", "DEPTH"])
+    names = ask_server(server, ["uses", "main", "NAMES"])
+    end_test_server(server)
+    return find_missing_part(answer, ["\"errors\": []", "\"passed\": 4", "\"ran_count\": 4"]) == "" &&
+        find_missing_part(shown, ["return with(() -> read_depth() + 1, DEPTH => 6) == 7"]) == "" &&
+        find_missing_part(depth, ["{\"slot\": \"read_depth()\", \"lines\": [\"return DEPTH[]\"]}, {\"slot\": \"test_with()\", \"lines\": [\"return with(() -> read_depth() + 1, DEPTH => 6) == 7\"]}"]) == "" &&
+        find_missing_part(names, ["{\"slot\": \"add_name!(String)\", \"lines\": [\"names = NAMES[]\"]}, {\"slot\": \"test_names()\", \"lines\": [\"with(NAMES => names) do\"]}"]) == ""
+end
+
+# Only `test_first` reads the first value of DEPTH, and no code holds a copy of it.
+function test_edit_of_first_value()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    answer = set_main(server, "const DEPTH = ScopedValue(2)")
+    reason = ask_server(server, ["explain", "main", "test_first()"])
+    end_test_server(server)
+    return find_missing_part(answer, ["\"compiled_count\": 1", "\"ran_count\": 1", "{\"test\": \"test_first()\", \"outcome\": \"failed\""]) == "" &&
+        find_missing_part(reason, ["\"first_difference\": {\"call\": \"first DEPTH()\", \"place\": \"result\", \"before\": \"1\", \"now\": \"2\""]) == ""
+end
+
+function test_messages_of_scoped_values()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    text_value = set_main(server, "const DEPTH = ScopedValue(\"a\")")
+    no_scoped_value = set_main(server, "const DEPTH = 1")
+    end_test_server(server)
+    return list_field_values(text_value, "message") == "`+` needs two numbers, it gets String and Int\nthe scoped value DEPTH needs String, the value gives Int" &&
+        list_field_values(no_scoped_value, "message") == "DEPTH is no type\nDEPTH is no scoped value"
+end

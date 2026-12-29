@@ -1,0 +1,138 @@
+# The helpers of the tests of the server: a test makes a store in a folder of its own and calls the function that answers a request, with no other process.
+# Such a test calls C, so it needs `declares(outside_effect)`.
+
+# A store in a new folder, which is the working folder of the test.
+struct TestServer
+    store::Store
+    folder::String
+end
+
+# Make a new folder with a name that no other process has, and make it the working folder.
+function make_test_folder()::String
+    path = UInt8[]
+    append_text!(path, "/tmp/giulia-server-test-XXXXXX")
+    append_byte!(path, 0)
+    if ccall((:mkdtemp, LIBC), Int, (Ptr{UInt8},), path) == 0
+        error("the test gets no folder")
+    end
+    folder = read_c_text(get_address(path))
+    if ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), folder) != Int32(0)
+        error("the test can not go into its folder")
+    end
+    return folder
+end
+
+# Delete a folder with all that it holds. A link goes away, and what it names stays.
+function delete_test_folder(folder::String)
+    for entry in list_folder(folder)
+        path = combine_texts([folder, "/", entry.name])
+        if entry.is_folder && !entry.is_link
+            delete_test_folder(path)
+        else
+            delete_file(path)
+        end
+    end
+    delete_folder(folder)
+end
+
+# Make a server with an empty program in the branch `main`, as `prepare_store` does it. A test has no folder with a seed, so the compiler has a name in the place of its hash.
+function make_test_server()::TestServer
+    folder = make_test_folder()
+    open_llvm()
+    database = open_database(STORE_FILE)
+    run_commands!(database, "PRAGMA journal_mode = WAL")
+    store = connect_to_store()
+    start_reading!(store)
+    start_writing!(store)
+    run_commands!(store.database, MADE_TABLES)
+    make_computed_tables!(store, compute_tables_number())
+    store.compiler = store_compiler_hash!(store, "test")
+    store.machine = store_text!(store, describe_machine(find_processor(), "test"))
+    store.general_machine = store_text!(store, describe_machine(make_general_processor(), "test"))
+    store.maker = store_text!(store, describe_maker("test"))
+    number = add_program!(store, ProgramLine(Int[], Int[]), Int[], 0)
+    add_check!(store, ProgramLine(Int[], Int[]), number, 0)
+    add_branch!(store, "main", number)
+    give_waited_programs!(store)
+    close_file(check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_WRITE | OPEN_CREATE), "make the code file"))
+    end_writing!(store)
+    store.agent_folder = folder
+    return TestServer(store, folder)
+end
+
+# End the server of a test and delete its folder.
+function end_test_server(server::TestServer)
+    disconnect_store!(server.store)
+    delete_test_folder(server.folder)
+end
+
+# The answer of a request with its words and its input, as a new connection of an agent gets it.
+function send_request(server::TestServer, words::Vector{String}, input::String)::Answer
+    store = server.store
+    disconnect_store!(store)
+    connect_again!(store)
+    start_reading!(store)
+    return answer_request(store, make_holder(), words, input)
+end
+
+# The text of the answer of a request that has no input.
+function ask_server(server::TestServer, words::Vector{String})::String
+    return send_request(server, words, "").text
+end
+
+# Give definitions to the branch `main`, on top of its newest program. Return the text of the answer.
+function set_main(server::TestServer, input::String)::String
+    number = make_number_text(find_branch(server.store, "main"))
+    return send_request(server, ["set", "main", "--from", number], input).text
+end
+
+# Whether a text holds each of some parts. Return the first part that is missing, or "".
+function find_missing_part(text::String, parts::Vector{String})::String
+    for part in parts
+        if !has_text_part(text, part)
+            return combine_texts(["missing: ", part, "\nin: ", text])
+        end
+    end
+    return ""
+end
+
+# The number behind the first field with a name in an answer, or -1 when the answer has no such field.
+function read_number_field(answer::String, name::String)::Int
+    start = combine_texts(["\"", name, "\": "])
+    for first in 1:ncodeunits(answer)
+        if has_text_at(answer, first, start)
+            place = first + ncodeunits(start)
+            number = 0
+            while place <= ncodeunits(answer) && get_byte(answer, place) >= 48 && get_byte(answer, place) <= 57
+                number = 10 * number + get_byte(answer, place) - 48
+                place = place + 1
+            end
+            return number
+        end
+    end
+    return -1
+end
+
+# The text up to the next `"` that ends a value in JSON, from a place on. The signs `\` stay as they are in the answer.
+function read_value_text(answer::String, first::Int)::String
+    place = first
+    while place <= ncodeunits(answer) && get_byte(answer, place) != 34
+        if get_byte(answer, place) == 92
+            place = place + 1
+        end
+        place = place + 1
+    end
+    return get_text_part(answer, first, place - 1)
+end
+
+# The values of each field with a name in an answer, with a new line between two of them.
+function list_field_values(answer::String, name::String)::String
+    start = combine_texts(["\"", name, "\": \""])
+    values = String[]
+    for first in 1:ncodeunits(answer)
+        if has_text_at(answer, first, start)
+            push!(values, read_value_text(answer, first + ncodeunits(start)))
+        end
+    end
+    return join_texts(values, "\n")
+end

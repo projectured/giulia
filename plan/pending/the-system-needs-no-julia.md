@@ -1065,6 +1065,11 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 
 - [ ] **Part 1: the frame.** The two branches, the helpers of both forms, `find_wrong_test`, the kind `programs` of `comparison/`, and one Julia file that runs the two branches until part 6. The first tests are those of
   `QueryTest.jl` and `SaveTest.jl`. Then the rule holds.
+  - *In work since 2026-12-29*, on the word of the owner of that day: "Continue with the bootstrap, no switch to the store yet, but we can remove the Julia dependency". The first tests come from `ScopedValueServerTest.jl`, because
+    open branches change `QueryTest.jl` and `SaveTest.jl`. These two follow when the entry of the team is on `main`.
+  - The helpers of the direct form are in [Serving.gl](../../test/Serving.gl), and the list is [server-groups](../../test/server-groups).
+  - **The first measure, with three tests on two cores of a busy machine, one run each:** the first edit with the tests compiles 5,783 functions in 24.8 s. An edit of a function that no test reaches runs no test and needs 52 to 67 ms,
+    because an edit now runs only the tests that it reaches. An edit of `get_outcome_name`, which the three tests reach, compiles 5 functions and needs 0.48 s. So the first risk below holds only for an edit of code that many tests reach.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
   D do not need them. The tasks for agents get the server in Giulia. The random comparison `servers` goes away. The nine others that use this server (`proof`, `programs`, `agents`, `collect`, `tasks`, `store`, `forms`, `field-renames` and `exchange`) use the server in Giulia.
