@@ -1,0 +1,61 @@
+# The easy form of a test of a program that runs: the text of a program with tests of its own, and the tests of it that must not pass. The kind `programs` of `comparison/` reads
+# the same texts, and stock Julia runs their tests.
+
+# How a test of a program ends when it does not pass: the type of the exception, such as `BoundsError`, or an outcome of the server without one, such as `failed` or `time_over`.
+struct Ending
+    test::String
+    ending::String
+end
+
+# The endings of the tests that did not pass, from the answer of an edit.
+function read_endings(answer::String)::Vector{Ending}
+    start = "{\"test\": \""
+    outcome_start = "\", \"outcome\": \""
+    exception_start = "\", \"exception\": \""
+    endings = Ending[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        test = read_value_text(answer, place + ncodeunits(start))
+        place = place + ncodeunits(start) + ncodeunits(test)
+        if has_text_at(answer, place, outcome_start)
+            ending = read_value_text(answer, place + ncodeunits(outcome_start))
+            place = place + ncodeunits(outcome_start) + ncodeunits(ending)
+            if has_text_at(answer, place, exception_start)
+                ending = read_value_text(answer, place + ncodeunits(exception_start))
+            end
+            push!(endings, Ending(test, ending))
+        end
+        place = find_text_place(answer, start, place)
+    end
+    return endings
+end
+
+# Run the tests of a program in a new store. Return what is not as expected as a text, or "": each test passes but for the named ones, which end as `endings` says. A program
+# with an error or without a test is wrong.
+function find_wrong_test(program::String, endings::Vector{Ending})::String
+    server = make_test_server()
+    answer = set_main(server, program)
+    end_test_server(server)
+    if !has_text_part(answer, "\"errors\": [], \"blocked_count\": 0")
+        return combine_texts(["the program has an error: ", answer])
+    end
+    found = read_endings(answer)
+    for ending in found
+        expected = "passed"
+        for entry in endings
+            if entry.test == ending.test
+                expected = entry.ending
+            end
+        end
+        if ending.ending != expected
+            return combine_texts([ending.test, " ends with ", ending.ending, " and not with ", expected])
+        end
+    end
+    if length(found) < length(endings)
+        return "a test passes that must not pass"
+    end
+    if length(found) + read_number_field(answer, "passed") < 1
+        return "the program has no test"
+    end
+    return ""
+end

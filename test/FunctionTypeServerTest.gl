@@ -1,0 +1,134 @@
+# A method that selects by a function, such as `change(::typeof(insert), …)`, in the store: what each edit of the function compiles, which tests it runs again, and what
+# each command calls the method.
+
+const VERB_PROGRAM = """
+    function insert(items::Vector{Int}, value::Int)
+        push!(items, value)
+        return items
+    end
+
+    function remove(items::Vector{Int}, value::Int)
+        pop!(items)
+        return items
+    end
+
+    function change(::typeof(insert), items::Vector{Int}, value::Int)
+        return insert(items, value)
+    end
+
+    function change(::typeof(remove), items::Vector{Int}, value::Int)
+        return remove(items, value)
+    end
+
+    struct Held
+        verb::Union{Nothing,typeof(insert)}
+    end
+
+    @noinline function hide(value)
+        return value
+    end
+
+    function test_insert()
+        return length(change(insert, [1, 2], 3)) == 3
+    end
+
+    function test_remove()
+        return length(change(remove, [1, 2], 3)) == 1
+    end
+
+    function test_open()
+        return length(change(hide(insert), [1, 2], 3)) == 3
+    end
+
+    function test_held()
+        return Held(insert).verb isa typeof(insert)
+    end
+    """
+
+function test_rename_of_selecting_function()
+    declares(outside_effect)
+    server = make_test_server()
+    first = set_main(server, VERB_PROGRAM)
+    before = ask_server(server, ["show", "main", "change(typeof(insert), Vector{Int}, Int)"])
+    renamed = change_main(server, "rename", ["insert", "add"], "")
+    tested = ask_server(server, ["test", "main"])
+    method = ask_server(server, ["show", "main", "change(typeof(add), Vector{Int}, Int)"])
+    held = ask_server(server, ["show", "main", "Held"])
+    held_test = ask_server(server, ["show", "main", "test_held"])
+    users = ask_server(server, ["uses", "main", "add"])
+    end_test_server(server)
+    return find_missing_part(first, ["\"passed\": 4"]) == "" && find_missing_part(before, ["function change(::typeof(insert), items::Vector{Int}, value::Int)"]) == "" &&
+        find_missing_part(renamed, ["\"old_name\": \"insert\"}], \"errors\": []"]) == "" && !has_text_part(renamed, "compiled_count") &&
+        find_missing_part(tested, ["\"passed\": 4", "\"compiled\": [], \"ran\": []"]) == "" &&
+        find_missing_part(method, ["function change(::typeof(add), items::Vector{Int}, value::Int)\\n    return add(items, value)"]) == "" &&
+        find_missing_part(held, ["verb::Union{Nothing,typeof(add)}"]) == "" && find_missing_part(held_test, ["isa typeof(add)"]) == "" &&
+        find_missing_part(users, ["change(typeof(add), Vector{Int}, Int)", "Held", "test_held()", "test_open()"]) == ""
+end
+
+# Both methods stay after the delete, and only the tests that can call the one with the error are blocked. A new function with the old name is another thing, so the error
+# stays until `bind`.
+function test_delete_and_bind_of_selecting_function()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, VERB_PROGRAM)
+    deleted = change_main(server, "delete", ["remove"], "")
+    shown = ask_server(server, ["show", "main", "change"])
+    old_name = find_numbered_name(shown, "remove")
+    again = set_main(server, "function remove(items::Vector{Int}, value::Int)\n    return items\nend")
+    set_main(server, "function take(items::Vector{Int}, value::Int)\n    pop!(items)\n    return items\nend")
+    bound = change_main(server, "bind", [old_name, "take"], "")
+    method = ask_server(server, ["show", "main", "change(typeof(take), Vector{Int}, Int)"])
+    end_test_server(server)
+    return find_missing_part(hide_numbers(deleted), ["removeₙ was deleted", "\"passed\": 2, \"problems\": [], \"blocked\": [{\"test\": \"test_open()\"", "\"compiled_count\": 0, \"ran_count\": 0"]) == "" &&
+        find_missing_part(hide_numbers(shown), ["[\"change(typeof(insert), Vector{Int}, Int)\", \"change(typeof(removeₙ), Vector{Int}, Int)\"]"]) == "" &&
+        find_missing_part(again, [combine_texts(["\"message\": \"", old_name, " was deleted\""]), "\"compiled_count\": 0, \"ran_count\": 0"]) == "" &&
+        find_missing_part(bound, ["\"passed\": 4"]) == "" && find_missing_part(method, ["return take(items, value)"]) == ""
+end
+
+# The type of the function stays with a new method, so no method that selects by the function compiles. Without a method, `insert` is still a function: only a call of it has
+# an error.
+function test_methods_of_selecting_function()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, VERB_PROGRAM)
+    added = set_main(server, "function insert(items::Vector{String}, value::String)\n    push!(items, value)\n    return items\nend")
+    set_main(server, "function pick(::typeof(insert))\n    return 1\nend\nfunction test_pick()\n    return pick(insert) == 1\nend")
+    change_main(server, "delete", ["insert(Vector{String}, String)"], "")
+    deleted = change_main(server, "delete", ["insert(Vector{Int}, Int)"], "")
+    end_test_server(server)
+    return find_missing_part(added, ["\"passed\": 4", "\"compiled_count\": 0, \"ran_count\": 0"]) == "" && !has_text_part(hide_numbers(deleted), "insertₙ was deleted")
+end
+
+# A type of a function that is wrong, and the message about it.
+struct WrongFunctionType
+    type::String
+    message::String
+end
+
+# The first type whose use as an argument and in a field does not give its message, or "".
+function find_wrong_function_type(server::TestServer, cases::Vector{WrongFunctionType})::String
+    for case in cases
+        argument = set_main(server, combine_texts(["function wrong(::", case.type, ")\n    return 1\nend"]))
+        field = set_main(server, combine_texts(["struct Wrong\n    verbs::Vector{", case.type, "}\nend"]))
+        if !has_text_part(argument, case.message) || !has_text_part(field, case.message)
+            return case.type
+        end
+    end
+    return ""
+end
+
+function test_messages_of_function_types()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([VERB_PROGRAM, "\nconst LIMIT = 3\n"]))
+    wrong = find_wrong_function_type(server, [WrongFunctionType("typeof(Held)", "Held is a type; write `DataType`, or `Type{Held}` for an argument that takes only this type"),
+        WrongFunctionType("typeof(LIMIT)", "LIMIT is another value; write the type of the value"), WrongFunctionType("typeof(gone)", "there is no function gone"),
+        WrongFunctionType("typeof(string)", "string is a function of the language that is no value"), WrongFunctionType("typeof(Int)", "Int is a type")])
+    argument = set_main(server, "function same(first, second::typeof(first))\n    return 1\nend")
+    # The name has its meaning when the function comes.
+    set_main(server, "function gone()\n    return 1\nend")
+    set_main(server, "function wrong(::typeof(gone))\n    return 1\nend")
+    shown = ask_server(server, ["show", "main", "wrong(typeof(gone))"])
+    end_test_server(server)
+    return wrong == "" && find_missing_part(argument, ["there is no function first; no type sees an argument"]) == "" && find_missing_part(shown, ["::typeof(gone)"]) == ""
+end

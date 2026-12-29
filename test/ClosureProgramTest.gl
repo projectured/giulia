@@ -1,0 +1,50 @@
+# Programs with closures.
+
+const CLOSURE_IN_STRUCT = """
+    struct Action
+        name::String
+        run::Function
+    end
+
+    function make_adder(step::Int)
+        return value -> value + step
+    end
+
+    function run_action(action::Action, value::Int)
+        return action.run(value)
+    end
+
+    function get_item(items::Vector{Int}, index::Int)
+        return Action("get", place -> items[place]).run(index)
+    end
+
+    function test_adder()
+        return run_action(Action("add", make_adder(3)), 4) == 7
+    end
+
+    function test_item()
+        return get_item([5, 6], 2) == 6
+    end
+
+    function test_no_item()
+        return get_item([5, 6], 3) == 0
+    end
+
+    function test_wrong_number()
+        return run_action(Action("add", make_adder(3)), 4) == 8
+    end
+    """
+
+function test_closure_in_struct()
+    declares(outside_effect)
+    return find_wrong_test(CLOSURE_IN_STRUCT, [Ending("test_no_item()", "BoundsError"), Ending("test_wrong_number()", "failed")]) == ""
+end
+
+# The helper itself: it names a test that ends in another way, a missing fault, an error of the program and a program without a test.
+function test_wrong_endings()
+    declares(outside_effect)
+    return find_wrong_test(CLOSURE_IN_STRUCT, [Ending("test_no_item()", "BoundsError")]) == "test_wrong_number() ends with failed and not with passed" &&
+        find_wrong_test("function test_one()\n    return true\nend", [Ending("test_one()", "failed")]) == "a test passes that must not pass" &&
+        has_text_part(find_wrong_test("function test_one()\n    return missing_function()\nend", Ending[]), "the program has an error") &&
+        find_wrong_test("function get_one()\n    return 1\nend", Ending[]) == "the program has no test"
+end
