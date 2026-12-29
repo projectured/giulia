@@ -54,6 +54,11 @@ full, the system ends a process. Such a file runs again when there is room, at m
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
+Each process also has a folder of its own for temporary files, `/var/tmp/giulia-<namespace>-<number>-<start>-…`, with the namespace, the number and the start time of the command as the system gives them. The process gets it as `TMPDIR`, so
+`mktempdir()` and `tempname()` of a test make their files there. The command removes the folder after the end of the process, also when it stopped the process. When a signal ended the command itself, the next run of any
+test or comparison removes the folder. A run in a sandbox or a container with processes of its own removes only the folders of its own namespace, because it does not see whether the others are in use. So only two things of the tests and the comparisons can stay in `/tmp`: the texts that a run writes for a person, whose paths it prints, and the folder with the sockets of `InstanceRequest.jl`, when a signal ended
+its process ([decision 313](../design/architecture-decisions.md#313-a-test-process-gets-a-folder-on-the-disk-and-its-parent-removes-it)).
+
 The runner switches off the report that the system writes of a crash. On GitHub, a program reads all the memory of the process for it, and the end of the process waits.
 
 The command builds the server in a process of its own before the files, when one of them uses it. The build needs up to 3 GB, so a file that made it could reach its
@@ -170,7 +175,7 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
   entry in front of yours, or in a green entry stop nothing.
 - **A job can stop without an answer,** for example when its processes fill the memory of the machine on GitHub. The entries behind it wait too. When a job works longer than
-  its limit of 20 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
+  its limit of 30 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
   comparison stops two times, look for the cause before the next start.
 - **No kind with an open fault on `main` is in `--compare`,** because its result would be red without a fault of the branch.
 - **GitHub refuses each other push to `main`,** also from the owner. So nobody commits on `main` or merges a branch there by hand.
@@ -182,14 +187,14 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
 [tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then four jobs run the test files at
-the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 20 minutes.
+the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 30 minutes, for a runner that is much slower than the others.
 
 | It starts | What it runs |
 | --- | --- |
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `builds`, has parts in different jobs. Each kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has a job of its own, with three processes for 300 s. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `proof`, has parts in different jobs. Each kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has a job of its own, with three processes for 300 s. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -300,6 +305,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it, and the machine code of single functions in `build/machine-code`, with at most 512 MB on the disk |
+| `ProcessFolder.jl` | not a helper of a test: the folder for the temporary files of a process of the tests or of a comparison, and the removal of the folders whose command has ended ([above](#how-the-test-command-works)) |
 | `KnownDifferences.jl` | not a helper of a comparison: the runners of the comparisons read with it which causes of differences a plan names already ([above](#a-difference-with-a-known-cause)) |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |

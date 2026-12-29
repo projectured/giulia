@@ -17,7 +17,7 @@ include("TestFiles.jl")
 const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(2 * 2^30), limit = 180, memory = 3500, part = ""))
 check_names(NAMES)
 const CHOSEN_FILES = choose_files(NAMES, OPTIONS.part)
-const REPORT_FOLDER = mktempdir()
+const REPORT_FOLDER = make_process_folder()
 
 get_report_path(name) = joinpath(REPORT_FOLDER, replace(name, '/' => '_'))
 
