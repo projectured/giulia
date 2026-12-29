@@ -86,3 +86,4 @@ Measured on 2026-12-29 in the same store, with 3 cores, on a machine with much o
 - **A repeated request spends its time so:** 26 % in the walk over the 123,000 names that the test reaches, 42 % in the names of these functions for the report of an error (`make_run_names`), and the rest in the run and its start. 39 % of all
   samples are in the system, which copies the pages that the request writes: 372,000 pages, a third of them in `find_answer!`. It wrote `is_open` into each question, also into one with a valid answer. Now it does not: the branch with the build that sorts only its new records has this change
   too, and its form stays. The numbers in the table are from before this change.
+- **The near tests pass:** 42 files with 19,594 checks, with the merge of the build that sorts only its new records and the seed of both.
