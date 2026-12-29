@@ -508,18 +508,11 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
     return NULL;
 }
 
-// The size of a block, which stands in the 8 bytes before it.
-static int64_t get_block_size(const char *block) {
-    int64_t size;
-    memcpy(&size, block - sizeof size, sizeof size);
-    return size;
-}
-
 // The address of the block of an entry. A value of `DataType` is the address of the description of its type, so a type keeps its description when the new block
 // has the same bytes. The store makes such a block again when a `collect` deleted its row, because no program needs a type that only an instance has.
 static const char *choose_block(int64_t slot, int64_t offset) {
     const char *block = get_code(&program, offset), *old = program.table[slot];
-    bool is_same = program.names[slot] && old && get_block_size(old) == get_block_size(block) && memcmp(old, block, get_block_size(block)) == 0;
+    bool is_same = program.names[slot] && old && read_block_sizes(old).code_size == read_block_sizes(block).code_size && memcmp(old, block, read_block_sizes(block).code_size) == 0;
     return is_same ? old : block;
 }
 

@@ -45,6 +45,10 @@ const ERROR_HELPERS = """
     function fail(name::String)
         throw(ArgumentError(name))
     end
+    function stop_at(item::Item)
+        item isa Item && throw(ArgumentError("an item"))
+        return item
+    end
     function note(item::Item)
         push!(item.inner, item.size)
         return nothing
@@ -73,6 +77,9 @@ const ERROR_HELPERS = """
     end
     function take_names(names::Vector{String})
         return length(names)
+    end
+    function take_number(number::Int)
+        return number
     end
     function take_name(name::String)
         return ncodeunits(name)
@@ -135,6 +142,12 @@ const ERROR_FORMS = [
     "shapeNUMBER = make_shape(count)\nif shapeNUMBER isa Item\n    count = count + take_item(shapeNUMBER)\nend",
     "shapeNUMBER = make_shape(count)\nshapeNUMBER isa Item || fail(\"a dot\")\ncount = count + take_item(shapeNUMBER)",
     "try\n    count = count + scale(count)\n    fail(\"always\")\ncatch exception\n    exception isa ArgumentError || rethrow()\n    count = count + take_item(item)\nend",
+    "if count > 90\n    count = count + stop_at(item).size\nend",
+    "if is_wide(item)\n    count = count + take_number(stop_at(item).inner[PLACE])\nend",
+    "if count > 90\n    stoppedNUMBER = stop_at(item)\n    count = count + take_item(stoppedNUMBER)\nend",
+    "keptNUMBER = item\nwhile count < 3\n    count = count + take_item(keptNUMBER)\n    is_wide(item) && (keptNUMBER = stop_at(item))\nend",
+    "stopNUMBER = () -> stop_at(item).size\nif count > 90\n    count = count + stopNUMBER()\nend",
+    "for other in items\n    is_wide(other) && (count = count + stop_at(other).size)\nend",
     "pairNUMBER = (scale(count), give_name(item))\nsizeNUMBER, nameNUMBER = pairNUMBER\ncount = count + sizeNUMBER + take_name(nameNUMBER)"]
 "The heads of the methods. In one with a type parameter, the check of the method knows less, and each exact code has a check of its own."
 const ERROR_HEADS = ["(items::Vector{Item}, names::Vector{String}, item::Item, count::Int)", "(items::Vector{Item}, names::Vector{String}, item::Item, count::Int, other::T) where {T}",
@@ -205,6 +218,8 @@ function compare_errors_of(random, text; function_count)
     set_text(slot, text) = Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
     slots = sort!([slot for (slot, text) in texts if contains(text, '\n') && !startswith(slot, "test_")])
     for slot in shuffle(random, slots)[1:min(end, function_count)]
+        # The answers after each error leave their memory in the region of the program.
+        Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > 2^30 && (program = move_program!(program))
         # Without its written result type, an error in the function hides the result type from the callers. Some functions need this type.
         open_text = replace(texts[slot], r"^(.*\))::[^() ]+(?=\n| where )" => s"\1")
         if open_text != texts[slot]

@@ -141,6 +141,8 @@ function last₇₁₇₆(range::R)::T where {T, R<:AbstractRange{T}}
     return range.stop
 end
 
+function step₇₂₁₅ end
+
 function step₇₂₁₅(range::StepRange{T,S})::S where {T, S}
     return range.step
 end
@@ -258,7 +260,7 @@ function Base.copy(range::R)::R where {R<:AbstractRange}
 end
 
 function reverse₇₁₇₇(range::R)::StepRange{T,Int} where {T, R<:OrdinalRange{T,Int}}
-    return last(range):(-step(range)):first(range)
+    return StepRange{T,Int}(last(range), -step(range), first(range))
 end
 
 function Base.show(io::IO, range::UnitRange{T}) where {T}
@@ -400,9 +402,9 @@ end
 # The range with a start, a step and a count of items.
 function find_part₇₂₁₉(start::T, step::Int, count::Int)::StepRange{T,Int} where {T}
     if count == 0
-        return start:step:(start - sign(step))
+        return StepRange{T,Int}(start, step, start - sign(step))
     end
-    return start:step:(start + (count - 1) * step)
+    return StepRange{T,Int}(start, step, start + (count - 1) * step)
 end
 
 # The characters of a text from the one that starts at the first place to the one that starts at the last place. A part of a text gives a part.

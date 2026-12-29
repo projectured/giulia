@@ -166,6 +166,7 @@ const CHAIN_BODIES = [
     "all = string(1 ≤ count ≤ 3 ≠ note!(log, \"a \", 4) ≥ 4)";
     "all = string(1 < note!(log, \"a \", 0) < note!(log, \"b \", 2) || 0 < note!(log, \"c \", 1) < 2)";
     "all = string(!(1 < note!(log, \"a \", 2) < 3), 1 < 2 < 3 == (2 < note!(log, \"b \", 3) < 4))";
+    "all = \"\$(1 < note!(log, \"a \", 2) < 3) \$(3 < note!(log, \"b \", 2) < 5) \$(1 < note!(log, \"c \", 4) < 5)\"";
     "while 0 < note!(log, \"while \", count) <= 3\ncount -= 1\nend\nall = string(count)";
     "if 0 < note!(log, \"if \", count) < 3\nall = \"small\"\nelseif 2 < note!(log, \"elseif \", count) < 4\nall = \"large\"\nend";
     "all = string(length(filter(item -> 3 < note!(log, \"item \", item) < 7, items)))";

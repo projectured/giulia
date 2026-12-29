@@ -326,6 +326,23 @@ A function with another LLVM text compiles one time again after the land.
 
 **The constants.** The merge of 2026-12-28 with `main` 41dedcc6d brought the constants with a computed value, so `const MASK = 0xff` and `const WIDE = 2LIMIT` are right. `const LIMIT += 1` stays an error, as in Julia.
 
+**The short forms in code for a macro.** The merge of 2026-12-29 with `main` d882775dc brought the macros, the lists from a rule and `parse_code`. `NODE_KEPT` has the number 72 since then. Four rules were agreed with the plan
+[the macros](the-macros-are-a-program-of-their-own.md) on 2026-12-27:
+
+1. The value of a `$` in a chain or in an index is kept, because it can be a call.
+2. An update whose place is a `$`, as `$name += 1`, is an error.
+3. The code of a `quote` counts its kept values for itself, because it stands in another function. The value of a `$` in it belongs to the function of the `quote`.
+4. A `$` or a macro call as a statement in a loop with more than one variable is an error, because a `break` from it would end only the inner loop.
+
+These rules are proposals of the assistant, from the merge:
+
+- **A function with a mark is the last part of a macro call.** In `@name @inline function f(x) … end other`, Julia gives `other` to the `@inline`. `main` has this fault for `@noinline`.
+- **`f(x) = x` in code for a macro is a function in another one,** as on `main`. A method in a struct of such code can have this form.
+- **`parse_code` gives the long form.** A kept value is `Code(:kept, Any[1, value])` at its first use and `Code(:kept, Any[1])` at its second one. A `break` that ends two loops is `Code(:break, Any[2])`. A mark is not in the code.
+- **A mark or an `@async` that ends a part of a macro call** has parentheses when another part follows, as `@name (x = @inline f(a)) b`. The same holds for the values of a loop in a list from a rule.
+
+[RandomMacro.jl](../../test/RandomMacro.jl) makes random programs with these forms. The parser of Julia agrees with the reader and with `parse_code`.
+
 **What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. This holds when the value that stands two times in the long form is a name or a literal. For another value, no long text
 has the same tree. The content of the definition has the form, so the history shows the edit and a merge keeps it.
 
@@ -443,7 +460,7 @@ A `return` without a value stands in 227 other places, and the converter writes 
 | `@assert`, `@isdefined`, a default value of a field | A macro makes them. | [the macros](the-macros-are-a-program-of-their-own.md) for a macro of a program and for the default value; no plan for the macros of `Base` |
 | `@atomic` before a field | It has an effect with threads. | step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |
 | a name with other letters, such as `α` or `x₀` | It needs the table of the letters of Unicode, and a rule for two texts of one name. The editor has no such name, and 2,850 of the 16,651 files of the packages use such a letter. | no plan |
-| a closure with a default value or a keyword | It needs more than one method for a closure. | no plan |
+| a closure with a keyword | A closure has a code for each set of keywords. | step 10 of [more code of Julia](the-language-takes-more-code-of-julia-as-it-is.md) |
 | `missing`, `Some` | They are values of the library. | no plan names `missing` |
 
 ## 8. Risks

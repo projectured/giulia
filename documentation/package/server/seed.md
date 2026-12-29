@@ -39,8 +39,8 @@ An old compiler can make other code than a new one, also when both are correct. 
    into `server/runtime-version`. When the compiler that made the code has another hash than the new compiler, the new one compiles the branch again.
 4. When the result has the bytes of the code before it, the server is ready. Else it starts one more time, and the third result must have the bytes of the second one.
 
-The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl` and
-`CallTable.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
+The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl`,
+`CallTable.gl` and `FrameSizes.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
 
 A new function of the server can give other numbers to the functions of the compiler. The compiler then has another hash, so the second round makes the code once more and compares it, until git
 has a new seed. On 2026-12-27, a change with four new functions did this: a first start needed 414 G instructions in place of 354 G, and 355 G with a new seed.
@@ -73,6 +73,8 @@ two reach, in three files ([decision 81](../../design/architecture-decisions.md#
 | `code` | a [block](../compiler/machine-code.md), which is the machine code of one function, for each of these functions, in the order of their slots |
 | `table` | the header, the slot and the place of each block, and the names of the types and of the methods |
 | `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
+
+With `--profile`, `write-seed` also puts the table of its calls behind each block, and writes a fourth file `slots` with the name of each function in the store. This server can take samples of itself ([profile.md](../runtime/profile.md#the-profile-of-the-server)).
 
 A slot is the number of a function in a store. A block holds the slots that it calls, so a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
 

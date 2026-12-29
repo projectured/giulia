@@ -54,8 +54,8 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
     return checked
 end
 
-# What changes the text for LLVM into a block of code: three files, the version of LLVM, and the processor.
-const BLOCK_SOURCE = bytes2hex(sha256(string((read(joinpath(@__DIR__, "..", file), String) for file in ("src/Llvm.jl", "server/CodeBlock.gl", "server/CallTable.gl"))...)))
+# What changes the text for LLVM into a block of code: four files, the version of LLVM, and the processor.
+const BLOCK_SOURCE = bytes2hex(sha256(string((read(joinpath(@__DIR__, "..", file), String) for file in ("src/Llvm.jl", "server/CodeBlock.gl", "server/CallTable.gl", "server/FrameSizes.gl"))...)))
 
 compute_key(text::String) = bytes2hex(sha256(join((BLOCK_SOURCE, get_llvm_version(), get_processor()..., text), '\n')))
 
@@ -96,7 +96,7 @@ depends_only_on_arguments(checked::CheckedProgram, slot::String) = !is_c_slot(sl
     Compiler.is_c_function_pure(program, Compiler.get_number!(program.names, slot))
 end
 
-"Whether a method declares `outside_effect`. A test that does has the clocks of the system, and it runs each time."
+"Whether a method declares `outside_effect`. A test that does has the clocks of the system."
 declares_outside_effect(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
     Compiler.declares_outside_effect(program, Compiler.get_number!(program.names, slot))

@@ -30,13 +30,21 @@ static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 // 1 µs, and it jumps to the time of the next task that sleeps when no task can run. Each other run has the clocks of the system.
 static const int64_t TEST_START = 1767225600 * INT64_C(1000000000), TEST_STEP = 1000;
 static bool has_test_clock;
+static bool has_used_outside;           // whether a run of the process read a clock, the random numbers or a file of the system, or used another program
 
 // Says which clock the next runs have.
 void use_test_clock(bool is_test) { has_test_clock = is_test; }
 
+// The same program can give another result after such a use. So the server says that the kept result of a test with one can be old.
+void note_outside_use(void) { has_used_outside = true; }
+bool was_outside_used(void) { return has_used_outside; }
+
 // The nanoseconds of the clock that the waits use: since 1970 in a test, and of a clock that nobody sets in each other run.
 int64_t read_run_clock(TaskLine *tasks) {
-    if (!tasks->test_time) return read_steady_time();
+    if (!tasks->test_time) {
+        note_outside_use();
+        return read_steady_time();
+    }
     int64_t now = tasks->test_time;
     if (now < INT64_MAX - TEST_STEP) tasks->test_time = now + TEST_STEP;
     return now;
@@ -48,6 +56,12 @@ static RandomState *find_random_state(TaskLine *tasks) {
     const uint64_t *words = tasks->random.words;
     if (!(words[0] | words[1] | words[2] | words[3])) start_random_state(&tasks->random);
     return &tasks->random;
+}
+
+// The same for a run that takes a number. Each new task gets a state from its maker, also when it never takes one.
+static RandomState *use_random_state(TaskLine *tasks) {
+    if (!tasks->test_time) note_outside_use();
+    return find_random_state(tasks);
 }
 
 // Lets the run wait until a time of this clock. The last time never comes, so a test waits for it until its limit.
@@ -180,7 +194,7 @@ static const char **get_base(TaskRecord *record) { return (const char **)record 
 static void prepare_start(TaskRecord *record) {
     const char **frame = get_base(record);
     *frame = NULL;
-    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}};
+    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}, .before = 1};
     record->words.handler = &record->base;
     record->entry_stack = frame;
     *--frame = begin_task;
@@ -690,6 +704,7 @@ double read_time(char **table) {
         int64_t time = read_run_clock(tasks) / 1000;
         now = (struct timeval){time / 1000000, time % 1000000};
     } else {
+        note_outside_use();
         gettimeofday(&now, NULL);
     }
     return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
@@ -709,7 +724,7 @@ int64_t draw_number(char **table, int64_t first, int64_t last, const int64_t *ty
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     if (last < first) throw_argument_error(table, "collection must be non-empty");
-    return (int64_t)((uint64_t)first + draw_below(find_random_state(tasks), (uint64_t)last - (uint64_t)first + 1));
+    return (int64_t)((uint64_t)first + draw_below(use_random_state(tasks), (uint64_t)last - (uint64_t)first + 1));
 }
 
 // `rand(count)`, `rand(first:last, count)` and `rand(values, count)`. The array is new, and its elements are 0.
@@ -717,7 +732,7 @@ void fill_array(char **table, Array *array, const Array *values, int64_t first, 
     check_task_use(table, "rand", true);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
-    RandomState *state = find_random_state(tasks);
+    RandomState *state = use_random_state(tasks);
     if (!values && has_floats(table, array)) {
         draw_floats(state, (double *)array->elements, array->count);
         return;

@@ -40,3 +40,34 @@ function sort_shown_texts(texts::Vector{String})
     end
     return sorted
 end
+
+# The same numbers from the smallest one on.
+function sort_numbers(numbers::Vector{Int})
+    sorted = copy(numbers)
+    size = 1
+    while size < length(sorted)
+        merged = Int[]
+        start = 1
+        while start <= length(sorted)
+            left = start
+            right = start + size
+            while left < start + size && left <= length(sorted) || right < start + 2 * size && right <= length(sorted)
+                is_right = left >= start + size || left > length(sorted)
+                if !is_right && right < start + 2 * size && right <= length(sorted)
+                    is_right = sorted[right] < sorted[left]
+                end
+                if is_right
+                    push!(merged, sorted[right])
+                    right = right + 1
+                else
+                    push!(merged, sorted[left])
+                    left = left + 1
+                end
+            end
+            start = start + 2 * size
+        end
+        sorted = merged
+        size = 2 * size
+    end
+    return sorted
+end

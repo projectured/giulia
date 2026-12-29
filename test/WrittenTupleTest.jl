@@ -118,9 +118,9 @@ const WRITTEN_TUPLE_VALUES = ["make_values((:left, :right))", "make_values(())",
     @test issetequal(differences, type == "NamedTuple" ? changes : [])
 end
 
-@testset "a type parameter whose value is a tuple in the place of an open type stays without a type" begin
-    calls = ["test_type(hide($value), 1)" for value in ("(1, 2)", "()", "(left = 1,)", "make_values((:left, :right))")]
-    text, runs = make_call_program(WRITTEN_TUPLE_TYPES * "function test_type(value::T, other)::String where {T}\n    return answer(other isa T)\nend\n", calls)
-    reason = "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet"
-    @test [(result.outcome, result.text) for result in run_calls(compile_program(text), runs)] == fill((Giulia.stopped, reason), 4)
+@testset "a type parameter whose value is a tuple in the place of an open type is the exact type of the tuple" begin
+    tuples = ["(1, 2)", "()", "(left = 1,)", "make_values((:left, :right))"]
+    calls = ["test_type(hide($value), hide($other))" for value in tuples for other in ("1", "(3, 4)", tuples...)]
+    text = WRITTEN_TUPLE_TYPES * "function test_type(value::T, other)::String where {T}\n    return answer(other isa T)\nend\n"
+    @test find_call_differences(text, calls) == []
 end

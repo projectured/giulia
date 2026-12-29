@@ -112,7 +112,7 @@ end
 # Run the tests of the program `number`, which is a candidate, and say what the setting finds.
 function check_candidate(bound::BoundProgram, number::Int, candidate::Candidate, lost_uses::Vector{LostUse}, room::Int)
     part = get_change_room(room, true)
-    answer = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], part, candidate, lost_uses))
+    answer = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, false, Int[], part, candidate, lost_uses))
     refusal = make_json_writer()
     open_object!(refusal)
     write_text_field!(refusal, "setting", combine_texts([TESTS_SETTING, "=", candidate.rule]))

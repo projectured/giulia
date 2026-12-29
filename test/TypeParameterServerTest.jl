@@ -1296,3 +1296,49 @@ end
         end
     end
 end
+
+# Only the run knows the type in the braces of `Box{V}(value)`. The first own method turns this call into a selection, and the last one that goes turns it back.
+@testset "an edit adds and deletes the methods beside the constructor of a struct in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            struct Stop
+                number::Int
+            end
+            struct Box{T}
+                value::T
+            end
+            function hide(value)::Any
+                return value
+            end
+            function make_box(::Type{V}, value) where {V}
+                return Box{V}(value)
+            end
+            function show_box(type, value)
+                return string(make_box(type, value).value)
+            end
+            function test_number()
+                return show_box(hide(Float64)::Type, hide(3)) == "3.0"
+            end
+            function test_text()
+                return show_box(hide(String)::Type, hide("a")) == "a"
+            end
+            function test_stop()
+                return show_box(hide(Any)::Type, hide(Stop(1))) == "Stop(1)"
+            end
+            """)
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 3,")
+        failed(answer) = [found.captures[1] for found in eachmatch(r"\{\"test\": \"(\w+)\(\)\", \"outcome\": \"(?:failed|stopped)\"", answer)]
+        check_edit(tests, arguments...; options...) = @test failed(ask(arguments...; options...)) == tests
+        check_edit(["test_stop"], "set"; input = "function Box{T}(value::Stop) where {T}\n    return Box{T}(\"a stop\")\nend")
+        # A method for one type in the braces, which the run finds only for this type.
+        check_edit(["test_number", "test_stop"], "set"; input = "function Box{Float64}(value::Int)\n    return Box{Float64}(value + 0.5)\nend")
+        check_edit(["test_stop"], "delete", "Box{Float64}(Int)")
+        check_edit(String[], "delete", "Box{#1}(Stop)")
+        # With a method that calls `new`, the struct has no other constructor.
+        check_edit(["test_number", "test_stop", "test_text"], "set"; input = "function Box{T}(value::Stop) where {T}\n    return new{T}(\"a stop\")\nend")
+        check_edit(String[], "delete", "Box{#1}(Stop)")
+        answer = ask("set"; input = "struct Box{T}\n    value::T\n    count::Int\nend")
+        @test contains(answer, "\"message\": \"there is no Box{V}(Any); Box{V} exists as Box{V}(V, Int)\"")
+        @test all(contains(answer, "{\"test\": \"$test()\", \"error_in\": \"make_box(Type, Any)\"}") for test in ("test_number", "test_stop", "test_text"))
+    end
+end

@@ -342,7 +342,8 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 
 - **Closures.** In Julia, each variable from outside that a closure uses is a field of it. The language does not have these fields, so a use that finds one ends the run without a `catch`.
 - **Tuples.** A field with a tuple type holds the parts in the struct. A read by a name gives the open tuple, and a write by a name compares the types of the parts and puts each part into its
-  place. A tuple itself has no field with a name. The run ends there without a `catch`, because the language has no `typeof` of a tuple in the place of an open type.
+  place. A tuple itself has no field with a name, and the run ended there without a `catch`. Since step 2 of [part 6.2b](the-language-gets-the-values-of-julia.md#how-step-2-of-part-62b-is-built), it throws the `FieldError` of Julia, when the
+  program of the run can not change.
 - **`WeakRef`.** Its field `value` is found by its name too. So the fact "the same result each time" is unknown for a method with a use such as `item.value`, and the method can declare it. The run then ends at the read of a `WeakRef`.
 - **The calls that waited.** The list of a run that ended has the expression of the use, such as `item.size`, when the value does not have the field.
 - **A write marks the slot of the type** *(decided and done 2026-12-23, with the merge of `supertype-results`)*. The servers put each marked type into the record of a test as `type Item`.

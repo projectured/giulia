@@ -41,10 +41,23 @@ typedef struct {
                                         // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes,
                                         // and for a slot `field X` the name of the field
     struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
-    // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
-    // table of its calls behind it. An executable has no tables, so its run process does not have this code.
+    // The code that reads the tables of the calls, or NULL without tables. The code file of a store has the table of the calls of each block
+    // behind its code (`BlockSizes`). An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.h`).
     AddWaitingCalls *add_waiting_calls;
+    bool lists_each_fault;              // the end of a run also has the calls that waited when no exception was the cause
 } Program;
+
+// The two numbers before each block in the code file of a store: the size of its code, and the size of the sizes of its frames for an executable, which lie
+// behind the code. The table of its calls lies behind them. `server/CodeBlock.gl` writes these parts.
+typedef struct {
+    uint32_t code_size, frame_size;
+} BlockSizes;
+
+static inline BlockSizes read_block_sizes(const char *block) {
+    BlockSizes sizes;
+    memcpy(&sizes, block - sizeof sizes, sizeof sizes);
+    return sizes;
+}
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
 // the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold
@@ -266,8 +279,11 @@ typedef struct Call {
 // reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
-    struct Handler *before;
+    uintptr_t before;                   // the address of this handler, plus 1 for the handler of a `finally` and of a task, which have no `catch`
 } Handler;
+
+static inline bool has_catch(const Handler *handler) { return !(handler->before & 1); }
+static inline Handler *get_handler_before(const Handler *handler) { return (Handler *)(handler->before & ~(uintptr_t)1); }
 
 // The calls that waited at a throw, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of the
 // method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first ones
@@ -278,6 +294,31 @@ typedef struct WaitingCalls {
     int64_t count;                      // of all calls
     struct { int32_t slot, call; } calls[WAITING_CALL_LIMIT];
 } WaitingCalls;
+
+// The index of the call at a place of a list, in the order of the calls.
+static inline int64_t find_call_index(int64_t count, int64_t place) {
+    int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
+    return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
+}
+
+// Adds a call to a list. Behind a full list, it takes the place of the first of the last calls. A call of a made slot has the number 0, because it belongs to no expression.
+static inline void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
+    if (slot == 0 || call == 0) return;
+    int64_t index = list->count < WAITING_CALL_LIMIT ? list->count : WAITING_CALL_LIMIT - LAST_CALL_COUNT + list->count % LAST_CALL_COUNT;
+    list->calls[index].slot = (int32_t)slot;
+    list->calls[index].call = (int32_t)call;
+    list->count++;
+}
+
+// Reads a number with 7 bits in each byte, the lowest bits first. The highest bit of a byte says that the number goes on.
+static inline int64_t read_packed_number(const unsigned char **bytes) {
+    int64_t number = 0;
+    for (int shift = 0;; shift += 7) {
+        unsigned char byte = *(*bytes)++;
+        number |= (int64_t)(byte & 127) << shift;
+        if (byte < 128) return number;
+    }
+}
 
 // The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
 enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
@@ -696,17 +737,19 @@ typedef struct Machine {
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
     // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
-    // symbols, or with the names of the properties of the value `asked`.
+    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`. It is 0 in a loop, which takes
+    // only symbols.
     char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t form);
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
-    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value);
+    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type);
     // `getfield(x, i)` and `isdefined(x, i)` with a number use the next one. It gives the field at this place, as `enum FieldUse` says: as a value of an open type, as
     // its address, or NULL for a field that Julia calls undefined. `slot` is the slot `field ()`.
     char *(*take_field_at)(char **table, int64_t slot, char *value, int64_t number, int64_t use);
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
     // values of open types, with the `types` of `convert_value`. When a field has no value, the value `nothing` stands behind them. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // For a list from a rule whose elements only the run knows, `collect_values` gets the type of an empty list as a negative number, and the array with the elements as `values`.
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
@@ -856,7 +899,15 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
 // address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
 // others.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST };
+//
+// `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
+// of the tuple with the keywords. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry of the called value for such a call, so only a value without this entry refuses it.
+//
+// `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
+
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -908,8 +959,8 @@ void prepare_calls(size_t memory_size);
 void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
-bool has_made_types(void);
-bool has_unnamed_selection(void);
+void record_made_types(void);
+bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
@@ -965,6 +1016,8 @@ void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 bool has_type_name(char **table, const char *value, const char *type_name);
+// Puts the name of a type into the record of a test, because a text of the run has it.
+void record_type_name(char **table, int64_t type);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
 
@@ -976,6 +1029,8 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void use_test_clock(bool is_test);
+void note_outside_use(void);
+bool was_outside_used(void);
 int64_t read_run_clock(TaskLine *tasks);
 void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
@@ -1127,6 +1182,9 @@ typedef struct {
 
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
+void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t bytes));
+void start_value_samples(char **table);
+void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
@@ -1256,4 +1314,5 @@ extern bool has_log;
 void write_log(const char *text, int64_t size);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
+void clear_near_rows(void);
 void record_selections(int64_t *record, int64_t size);

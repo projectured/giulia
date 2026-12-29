@@ -171,16 +171,22 @@ function join_types(program::Program, type::Int, other::Int)::Int
         return type
     elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
         return make_union_type(program.names, [type, other])
+    end
+    # `Nothing` stays beside the type of the other parts: `Vector` and `Union{Nothing,Vector{Int}}` give `Union{Nothing,Vector}`.
+    needed = get_needed_type(program.names, type)
+    other_needed = get_needed_type(program.names, other)
+    if needed != type || other_needed != other
+        joined = join_types(program, needed, other_needed)
+        if joined == 0
+            return 0
+        end
+        return make_union_type(program.names, [joined, NAME_NOTHING_TYPE])
     elseif holds_tuples(program.names, type) && holds_tuples(program.names, other)
         return join_tuple_types(program, type, other)
     end
     for above in [NAME_FUNCTION_TYPE, NAME_NAMED_TUPLE, NAME_TUPLE]
         if holds_only(program, type, above) && holds_only(program, other, above)
-            joined = [above]
-            if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
-                push!(joined, NAME_NOTHING_TYPE)
-            end
-            return make_union_type(program.names, joined)
+            return above
         end
     end
     return 0

@@ -99,7 +99,7 @@ INSERT INTO code_file VALUES (1);
 CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NULL, slots BLOB NOT NULL);
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 -- Each result is that of a run whose machine code and names came from one state of the store.
-CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
+CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, can_be_old INTEGER NOT NULL, ending BLOB NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;"
 
 const LIST_GROUPS = 1                        # things that were a group
@@ -242,7 +242,8 @@ const QUERY_ADD_LINE = 130
 const QUERY_COUNT_LINE_CHANGES = 131
 const QUERY_TAKE_CHANGES = 132
 const QUERY_LINE_STARTS = 133
-const QUERY_COUNT = 133
+const QUERY_BLOCK_SIZE = 134
+const QUERY_COUNT = 134
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -266,10 +267,11 @@ mutable struct Store
     move::BranchMove                         # what the request knows about the move of its branch
     agent_folder::String                     # the working folder of the agent, where a relative path of a test starts
     input_keys::NumberMap                    # the number of the key of each input of a test that the request looked at, plus 1, by the number of its name
+    float_marks::NumberMap                   # of the code with a number: 2 when it gives C a float or takes one from it, 1 when not, for the codes that a search looked at
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map())
+    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map(), make_number_map())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -304,15 +306,15 @@ function open_store()
     check_database(database, Int(ccall((:sqlite3_db_config, SQLITE), Int32, (Int, Int32, Int, Int32, Int32), database, Int32(SQLITE_DBCONFIG_LOOKASIDE), 0,
                                        Int32(POOL_PLACE_SIZE), Int32(POOL_PLACE_COUNT))))
     ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), database, Int32(600000))
-    # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
-    # when it is larger than 16 MB.
+    # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. The next write then starts the log again, and makes it
+    # smaller when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
     return database
 end
 
 function connect_to_store()
     return Store(0, open_store(), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
-                 make_branch_move(), "/", make_number_map())
+                 make_branch_move(), "/", make_number_map(), make_number_map())
 end
 
 # Close the connections of this process. A holder keeps no connection between two requests, so a copy of it has no connection of another process, and no

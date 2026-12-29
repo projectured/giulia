@@ -136,7 +136,7 @@ function run_state_tests!(server::Server, state::BranchState)
     (; new_results, compiled, ran, unmade, faults) = run_waiting_tests(server, checked, waiting)
     @lock store.lock begin
         add_results!(server, checked, new_results)
-        foreach(result -> is_kept(checked, result) && isempty(result.inputs) && (results[result.test] = result), new_results)
+        foreach(result -> is_kept(result) && isempty(result.inputs) && (results[result.test] = result), new_results)
     end
     foreach(result -> known_results[result.test] = result, new_results)
     filter!(test -> !haskey(unmade, test), tests)

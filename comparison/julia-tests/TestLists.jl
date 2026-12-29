@@ -57,7 +57,7 @@ const PLANS = [
     r"@(inline|inbounds|simd|propagate_inbounds|nospecialize|noinline)\b" => "simple forms decided against it",
     r"@(atomic\w*|spawn|threads)\b|an `@atomic`" => "tasks, step 5",
     r"@(isdefined|goto|label|__MODULE__|enum|generated)\b" => "",
-    r"^form: (the macro @|a definition of a macro|a default value of a field)|^function: @|`@(lock|sync)`" => "macros, step 2",
+    r"^form: (the macro @|a definition of a macro|a `quote`|a default value of a field)|^function: @|`@(lock|sync)`" => "macros, step 4",
     r"^form: (write a number with decimal digits|write `\*` between|a loop with more than one variable|`≤`, `≥` and `≠` stand|a text stands only above|Julia takes a `where` behind)" =>
         "simple forms decided against it",
     r"^form: (a path through|nothing uses this value)" => "simple forms, step 2",

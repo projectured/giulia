@@ -105,7 +105,7 @@ comparison then takes the next program, because the uses of a field in a program
 function make_field_program(random)
     while true
         text = join([make_tested_program(random), OPEN_WRITE_PROGRAM, FIELD_NAME_PROGRAM, FOUND_FIELD_PROGRAM], "\n")
-        any(((_, _, message),) -> endswith(message, "calls itself and has no written result type"), find_errors(ask_about(text))) || return text
+        any(((_, _, message),) -> endswith(message, r" calls itself (and has no|through .*, and none of them has a) written result type"), find_errors(ask_about(text))) || return text
     end
 end
 

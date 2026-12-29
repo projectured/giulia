@@ -172,6 +172,9 @@ branch with own `==` and `hash` (bead666e):
   session whose land made it so moves edits to the comparison `questions`, or divides the file.
 - **`KeptAnswerTest` is two files since 2026-12-26.** It needed 451 G instructions on `main` 34d4f2231, 105 % of its limit. `KeptBoundTest` took 4 of its 8 seeds. The two files need 257 G and 274 G
   instructions, 60 % and 64 % of the limit. Each one has a peak of about 4,800 MB, because each one holds the program of the whole compiler, so both have the memory limit of 5,000 MB.
+- **The program of the compiler has a region of its own since 2026-12-29.** The calls that find its answers left 2,580 MB in its region, and the program holds 86 MB. After the move, the peaks are 2,881 MB for
+  `KeptBoundTest`, 2,876 MB for `KeptAnswerTest`, 2,766 MB for `SelfCompileTest` and 2,938 MB for `QuestionTest`. Before it, `main` needed 4,891, 4,390, 4,498 and 3,880 MB. The limits stay, and the common limit
+  of 3,500 MB is enough for each of these files now.
 
 **The machine code of the tests has a folder of its own in each worktree.** Julia keeps the machine code of single functions in one file for all projects of the machine. This file reached its largest size, 17.2 GB, on
 2026-12-24, and `BuildTest` was over its limit without a change. The shares of the limit of a file, on the branch of step 1:
