@@ -485,7 +485,7 @@ typedef struct {
 
 // Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
 // another task, or for a time.
-enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME, WAIT_FILE };
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME, WAIT_FILE, WAIT_END };
 
 // A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
 typedef struct Task {
@@ -542,6 +542,7 @@ typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
     TaskList polling;                   // the tasks that wait for an open file, in the order of their calls
+    TaskList ending;                    // the tasks whose functions the process calls at the end of the run, the last one first
     int64_t look_time;                  // when the run looked at the files of these tasks for the last time, on the clock of `read_steady_time`
     int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
     struct TestFolder *folder;          // the files of a test, from its first use of one on
@@ -865,7 +866,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
-//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, and the machine has the text
+//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, or an `exit`, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
@@ -963,6 +964,7 @@ bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
+int64_t call_end_functions(void);
 bool was_stack_full(void);
 // Each run after this one calls the function before its code starts, and at each way out of the run.
 void follow_runs(void (*follow)(const Program *program, bool is_start));
@@ -1037,6 +1039,9 @@ void save_task_words(const Machine *machine, TaskWords *words);
 void load_task_words(Machine *machine, const TaskWords *words);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
+void return_to_first_task(char **table);
+bool has_end_function(char **table);
+char *take_end_function(char **table);
 void find_task_values(char **table);
 void list_task_values(char **table);
 void free_lost_tasks(char **table);
@@ -1091,6 +1096,8 @@ _Noreturn void throw_task_failure(char **table, Task *task);
 void check_task_use(char **table, const char *function_name, bool is_wait);
 void check_outside_effect(char **table, const char *function_name);
 _Noreturn void stop_at_file(char **table, const char *text);
+_Noreturn void stop_at_exit(char **table, int64_t code);
+int64_t take_exit_code(void);
 void write_task_failure(char **table, const Task *task);
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value);
 _Noreturn void throw_argument_error(char **table, const char *message);
@@ -1180,6 +1187,7 @@ typedef struct {
 } OldReport;
 
 void start_run(Program *program, const CallStack *stack);
+void restart_after_end(char **table);
 void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only

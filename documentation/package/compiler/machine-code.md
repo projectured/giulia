@@ -295,7 +295,7 @@ the 123rd is the number of the blocks that delay a stop ([Exceptions](#exception
 | `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
-| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
+| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)`, also with `nothing` in the place of the task, and `errormonitor(task)` |
 | `draw_number`, `fill_array`, `seed_numbers` | gives a random number of a range, from which the code makes the float of `rand()`; writes random elements into a new array; for `Random.seed!(number)` |
 | `call_system` | calls a function of Linux for files, and gives its number or that of its error below 0 |
 
@@ -945,6 +945,7 @@ fetch(task)                   wait_for_task(table, task, types), and a load of t
 wait(condition)               wait_for_notice(table, condition)
 Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
 sleep(seconds)                sleep_task(table, null, seconds, value, types)
+Base._wait2(nothing, waiter)  add_waiter(table, null, waiter, types)
 Base._wait2(seconds, waiter)  sleep_task(table, waiter, seconds, value, types)
 Base.isempty(condition)       a load of the first task that waits, and a comparison with 0
 errormonitor(task)            monitor_task(table, task)
