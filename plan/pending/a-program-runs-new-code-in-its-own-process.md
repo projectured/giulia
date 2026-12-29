@@ -204,12 +204,52 @@ What the trial and the code show about the way:
   both had to compile again. In 900 random rounds, this happened once.
 - **What the file has needs no look.** When the process has a function already, it has all that this function calls, except the methods that the build left out (step 4).
 
+### 6.1 A function gets its machine code at its first call
+
+This is a proposal of the assistant from step 1. The owner decides about it with the report of step 1.
+
+**The problem.** `sum` with a closure can reach 1,611 functions that the file of the small program does not have: the forms of a range, the texts of the errors, and others. The formula calls few of them. A program that compiles all of them
+before the formula runs needs 3.9 s for `sum(x -> x * rho, 1:3)`.
+
+**The way.** The program compiles the text of the formula. Each function that the file does not have gets a small entry in the table. The first call of this entry makes the machine code, puts it into the table, and goes on
+with the same arguments. The types are checked before any of the code runs, as decided. Only the machine code comes later. The descriptions of the types do not wait, because the run reads them as data.
+
+| The small program, one run, other work on the computer | All functions before the run | Each function at its first call |
+|---|---:|---:|
+| `rho * 2`, the first formula | 7.7 ms | 5.8 ms, after 3.3 ms for the first entry |
+| `sum(x -> x * rho, 1:3)`, the first time | 3,890 ms | 40 ms |
+| functions that compile for it | 1,611 | 16 |
+| memory that the program has alone after it | 189 MB | 13 MB |
+
+What the trials show:
+
+- **The results are the same.** 600 formulas and the checks of the numbers of the types give the same results in both ways.
+- **The arguments stay.** A function with 18 arguments, some in registers and some on the stack, gets all of them, also when a search for free memory runs before its first call.
+- **A compile that fails is an exception of the call.** A person sees the reason in the place of the result, and the program goes on. The next call tries again. The trial lets the compile fail on purpose, so the message is that of the trial.
+  Code that calls a function with an error never gets so far: the check refuses it before it runs. When the system has no memory left, LLVM ends the process, as the lack of memory ends each program today.
+
+- **A stop also ends a compile that runs.** Ctrl-C sends the same signal as a hook would use. The part of the compiler in Giulia looks for a stop as each other code does. LLVM is a C library, so the stop waits until LLVM is ready with
+  its function. In nine runs, 1,530 stops arrived while 600 formulas compiled or ran. After each stop, the formula ran again, and all runs gave the same 600 results.
+- **The stop needs two rules,** and without them a run failed with `the store has no text 181153`. The program changes its table and its list of numbers inside of `disable_sigint`, so a stop sees all of a change or nothing.
+  After a stop, the compiler closes the open queries of the store and forgets what it read. The server never needed this, because each request of the server is a process of its own.
+
 ## 7. The memory of the compiler
 
 The compiler held 0.93 GB after the first check of the whole editor. One formula needs a small part of this program, so it must not need such an amount.
 
 - The compiler of a program loads a definition only when a question needs it. It does not load each definition, as a holder of the server does.
-- When `run_code` ends, the compiler gives back what it read. The next code reads it again from the store, or from the memory of the system that holds the file.
+- When `run_code` ends, the compiler gives back what it read. The next code reads it again from the store, or from the memory of the system that holds the file. Step 1 shows that this is necessary, and what it costs:
+
+  | The small program, functions at their first call | The compiler keeps all | The compiler forgets after each formula |
+  |---|---:|---:|
+  | memory that the program has alone, before the first formula | 9 MB | 9 MB |
+  | after 100 formulas | 102 MB | 76 MB |
+  | after 1,000 formulas | 285 MB | 79 MB |
+  | values that are still in use then, after a search for free memory | 28 MB | 2 MB |
+  | the median time of one formula | 8.8 ms | 9.2 ms |
+
+  A compiler that keeps all is over the limit of 100 MB in step 1. A compiler that forgets is under it, and it does not grow from 100 to 1,000 formulas. Most of the 79 MB are free pages that the program keeps for later.
+  The machine code of the 1,000 formulas has 0.5 MB.
 - When [a task has a memory of its own](a-task-has-a-memory-of-its-own.md) is built, the compiler works in such a memory, and its end gives back everything at once.
 - The machine code of a session stays until the program ends, because a value of the program can hold one of its closures.
 
@@ -280,7 +320,8 @@ Steps 5 and 6 can go in any order.
 
 - **Read in the code:** the table, the load of the code of an executable and of an instance, the checks and the stop, the reads of the store at the first use, and the parts of the file of an executable.
 - **Measured, by a read of a finished store:** the sizes of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit) and the equal names.
-- **Tried with a small program (step 1):** the numbers of the types, in [section 6](#6-the-main-risk-the-types-that-the-run-makes).
+- **Tried with a small program (step 1):** the numbers of the types ([section 6](#6-the-main-risk-the-types-that-the-run-makes)), machine code at the first call, a compile that fails and a stop
+  ([section 6.1](#61-a-function-gets-its-machine-code-at-its-first-call)), and the memory of 1,000 formulas ([section 7](#7-the-memory-of-the-compiler)).
 - **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, and that a function of the program can run at a check. Step 1 looks
   at the first two and at the last one, and step 5 at the size.
 - **Not looked at yet:** the names of the fields of a type are in a file only when the program uses them (`field X`), and code that selects a method of an open call names all methods of this call. Both can

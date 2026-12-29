@@ -21,8 +21,11 @@ mutable struct NewCode
     from_run::Int                            # the slots whose number comes from the run
     from_store::Int                          # the blocks that came from the store
     compiled::Int                            # the blocks that the program compiled
+    code_size::Int                           # the bytes of the machine code that the process got
     compiled_again::Int                      # among them, those that the store has with other numbers
-    waiting::NumberMap                       # the slot of each function that waits for its first call, by its number in the process
+    kept_names::TextTable                    # the names of the slots that must stay when the compiler forgets the program
+    kept_numbers::NumberMap                  # the number in the process of each slot that the store does not have, by the number of its kept name
+    waiting::NumberMap                       # the number of the kept name of each function that waits for its first call, by its number in the process
     waits_for_calls::Bool                    # a function gets its machine code at its first call
     shows_slots::Bool                        # print each slot that the process gets, with the slot that needs it
 end
@@ -36,6 +39,12 @@ function open_new_code(folder::String, number::Int, asks_run::Bool)
     store.compiler = read_first_number(store.database, combine_texts(["SELECT compiler FROM checks WHERE program = ", text, " ORDER BY number DESC LIMIT 1"]))
     store.machine = read_first_number(store.database, "SELECT machine FROM code JOIN texts ON texts.number = code.machine WHERE texts.text NOT LIKE '%x86-64%' LIMIT 1")
     last = read_first_number(store.database, "SELECT MAX(number) FROM slots")
+    state = InstanceState(0, 0, number, 0, 0, false, 0, "", "", "", String[], String[], KeptType[])
+    return NewCode(read_stored_program(store, number), state, make_code_machine(find_processor()), make_number_map(), asks_run, last + 1, 0, 0, 0, 0, 0, make_text_table(), make_number_map(), make_number_map(), false, false)
+end
+
+# The program with a number, of which the memory has nothing yet. Each question reads what it needs.
+function read_stored_program(store::Store, number::Int)
     program = make_program()
     link = program.store
     link.store = store
@@ -43,8 +52,26 @@ function open_new_code(folder::String, number::Int, asks_run::Bool)
     link.collect_count = read_collect_count(store)
     link.last_text = read_last_text_number(store)
     set_check_number!(link, find_check(store, number))
-    state = InstanceState(0, 0, number, 0, 0, false, 0, "", "", "", String[], String[], KeptType[])
-    return NewCode(make_bound_program(program), state, make_code_machine(find_processor()), make_number_map(), asks_run, last + 1, 0, 0, 0, 0, make_number_map(), false, false)
+    return make_bound_program(program)
+end
+
+# Forget what the compiler read and computed. The process keeps the machine code, and the numbers of the slots that the store does not have.
+function forget_program!(new_code::NewCode)
+    new_code.bound = read_stored_program(new_code.bound.program.store.store, new_code.state.program)
+    new_code.numbers = make_number_map()
+    return
+end
+
+# The same after a stop in the middle of a compile. The stop can leave a query of the store in the middle of its rows, and such a query takes no new values.
+function forget_after_stop!(new_code::NewCode)
+    database = new_code.bound.program.store.store.database
+    statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), database, 0)
+    while statement != 0
+        ccall((:sqlite3_reset, SQLITE), Int32, (Int,), statement)
+        statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), database, statement)
+    end
+    forget_program!(new_code)
+    return
 end
 
 function has_process_slot(number::Int)
@@ -82,11 +109,41 @@ function get_process_number!(new_code::NewCode, slot::Int)::Int
         end
     end
     if number == 0
-        number = new_code.next_number
-        new_code.next_number = number + 1
+        number = disable_sigint(() -> find_kept_number!(new_code, get_text(program.names, slot)))
     end
     set_value!(new_code.numbers, slot, number)
     return number
+end
+
+# The number of a slot that the store does not have, by its name.
+function find_kept_number!(new_code::NewCode, text::String)
+    name = get_number!(new_code.kept_names, text)
+    number = find_value(new_code.kept_numbers, name)
+    if number == 0
+        number = new_code.next_number
+        new_code.next_number = number + 1
+        set_value!(new_code.kept_numbers, name, number)
+    end
+    return number
+end
+
+# Give a function an entry that makes its machine code at the first call.
+function wait_for_call!(new_code::NewCode, number::Int, text::String)
+    set_value!(new_code.waiting, number, get_number!(new_code.kept_names, text))
+    ccall((:set_waiting_entry, RUNTIME), Cvoid, (Int,), number)
+    return
+end
+
+# Give the process the entries and the names of some slots, all of them or none.
+function set_process_entries!(numbers::Vector{Int}, addresses::Vector{Int}, shown::SlotNames)
+    for index in 1:length(numbers)
+        ccall((:set_new_entry, RUNTIME), Cvoid, (Int, Int), numbers[index], addresses[index])
+    end
+    for index in 1:length(shown.numbers)
+        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
+    end
+    ccall((:forget_known_types, RUNTIME), Cvoid, ())
+    return
 end
 
 function get_process_type_number!(new_code::NewCode, type::Int)::Int
@@ -221,7 +278,13 @@ end
 function add_waiting_code!()
     new_code = get_new_code_values()[5]::NewCode
     number = ccall((:get_asked_slot, RUNTIME), Int, ())
-    add_process_slots!(new_code, [find_value(new_code.waiting, number)], true)
+    if get_new_code_values()[4] === true
+        GC.gc()
+    elseif get_new_code_values()[4] === false
+        error("LLVM: the trial lets this compile fail")
+    end
+    name = get_text(new_code.kept_names, find_value(new_code.waiting, number))
+    add_process_slots!(new_code, [get_number!(new_code.bound.program.names, name)], true)
     return
 end
 
@@ -254,8 +317,7 @@ function add_process_slots!(new_code::NewCode, slots::Vector{Int}, is_first_call
             if !is_asked && has_process_slot(number)
                 continue
             elseif !is_asked && new_code.waits_for_calls && is_called_slot(program.names, slot)
-                set_value!(new_code.waiting, number, slot)
-                ccall((:set_waiting_entry, RUNTIME), Cvoid, (Int,), number)
+                disable_sigint(() -> wait_for_call!(new_code, number, get_text(program.names, slot)))
             else
                 push!(added, slot)
                 if new_code.shows_slots
@@ -306,15 +368,10 @@ function add_process_slots!(new_code::NewCode, slots::Vector{Int}, is_first_call
         end
         push!(numbers, get_process_number!(new_code, slot))
         push!(addresses, add_process_code(block))
-    end
-    for index in 1:length(added)
-        ccall((:set_new_entry, RUNTIME), Cvoid, (Int, Int), numbers[index], addresses[index])
+        new_code.code_size = new_code.code_size + length(block)
     end
     shown = make_shown_names(bound, added, numbers)
-    for index in 1:length(shown.numbers)
-        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
-    end
-    ccall((:forget_known_types, RUNTIME), Cvoid, ())
+    disable_sigint(() -> set_process_entries!(numbers, addresses, shown))
     return length(added)
 end
 

@@ -107,6 +107,9 @@ end
 
 function run_random_rounds(arguments::Vector{String})
     new_code = open_new_code(arguments[1], read_program_number(arguments[2]), arguments[3] == "run")
+    if length(arguments) > 5
+        wait_for_calls!(new_code)
+    end
     random = TrialRandom(UInt64(read_program_number(arguments[4])))
     rounds = read_program_number(arguments[5])
     wrong = 0

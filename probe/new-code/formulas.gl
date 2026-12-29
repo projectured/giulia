@@ -21,7 +21,7 @@ function write_formula(number::Int)
     elseif form == 7
         return combine_texts(["round(rho * ", k, ")"])
     elseif form == 8
-        return combine_texts(["sum(map(x -> x * rho, [1.0, 2.0, ", k, ".0]))"])
+        return combine_texts(["sum(x -> x * rho, [1.0, 2.0, ", k, ".0])"])
     end
     return combine_texts(["rho > ", k, " || rho < -", k, ".0"])
 end
@@ -53,9 +53,28 @@ function read_measure_time()
     return ccall((:read_steady_time, RUNTIME), Int, ())
 end
 
+function write_megabytes(bytes::Int)
+    return string(round(bytes / 1048576; digits = 1))
+end
+
+# What holds the memory: the values of the program, the database and the new machine code.
+function describe_memory_parts(new_code::NewCode)
+    return combine_texts(["values ", write_megabytes(ccall((:get_used_memory, RUNTIME), Int, ())), ", database ", write_megabytes(ccall((:sqlite3_memory_used, SQLITE), Int, ())), ", new code ",
+                          write_megabytes(new_code.code_size)])
+end
+
+function has_word_in(words::Vector{String}, word::String)
+    for other in words
+        if other == word
+            return true
+        end
+    end
+    return false
+end
+
 function show_formula_row(name::String, start::Int, new_code::NewCode)
     time = round((read_measure_time() - start) / 1000000; digits = 2)
-    println(name, "\t", time, " ms\tmemory ", read_own_memory("VmRSS"), " MB, of its own ", read_own_memory("RssAnon"), " MB\tblocks from the store ", new_code.from_store, ", compiled ", new_code.compiled)
+    println(name, "\t", time, " ms\tmemory ", read_own_memory("VmRSS"), " MB, of its own ", read_own_memory("RssAnon"), " MB (", describe_memory_parts(new_code), ")\tblocks from the store ", new_code.from_store, ", compiled ", new_code.compiled)
 end
 
 function sort_times(times::Vector{Int})
@@ -87,12 +106,13 @@ function measure_formulas(arguments::Vector{String})
     show_formula_row("open the compiler", start, new_code)
     count = read_program_number(arguments[3])
     get_new_code_values()[1] = 0.8
-    if length(arguments) > 3 && arguments[4] == "calls"
+    if has_word_in(arguments, "calls")
         start = read_measure_time()
         wait_for_calls!(new_code)
         show_formula_row("prepare the first calls", start, new_code)
     end
-    new_code.shows_slots = length(arguments) > 4
+    new_code.shows_slots = has_word_in(arguments, "slots")
+    forgets = has_word_in(arguments, "forget")
     for text in ["rho * 2", "rho * 3", "sum(x -> x * rho, 1:3)", "sum(x -> x * rho, 1:4)"]
         start = read_measure_time()
         result = run_formula!(new_code, text)
@@ -102,32 +122,69 @@ function measure_formulas(arguments::Vector{String})
     slowest = 0
     slowest_text = ""
     times = Int[]
+    stops = 0
+    prints = has_word_in(arguments, "results")
     for number in 1:count
         first = read_measure_time()
-        text = write_formula(number)
-        result = run_formula!(new_code, text)
-        time = read_measure_time() - first
-        push!(times, time)
-        if number <= 10
-            println("    ", text, " = ", result, "\t", round(time / 1000000; digits = 2), " ms")
-        end
-        if time > slowest
-            slowest = time
-            slowest_text = text
-        end
-        if number == 100 || number == 1000 || number == count
-            show_formula_row(combine_texts([make_number_text(number), " formulas"]), start, new_code)
-            GC.gc()
-            show_formula_row("    after a search for free memory", start, new_code)
+        text = ""
+        result = ""
+        while result == ""
+            # A stop waits during a `finally`, so it arrives only while a formula compiles or runs. Then the formula runs again.
+            try
+                text = write_formula(number)
+                result = run_formula!(new_code, text)
+            catch exception
+                if !(exception isa InterruptException)
+                    rethrow()
+                end
+            finally
+                if result == ""
+                    stops = stops + 1
+                    forget_after_stop!(new_code)
+                else
+                    if forgets
+                        forget_program!(new_code)
+                    end
+                    time = read_measure_time() - first
+                    push!(times, time)
+                    if time > slowest
+                        slowest = time
+                        slowest_text = text
+                    end
+                    show_formula_result(new_code, number, count, prints, text, result, time, start)
+                end
+            end
         end
     end
+    disable_sigint() do
+        show_formula_times(times, slowest, slowest_text, stops)
+    end
+end
+
+function show_formula_result(new_code::NewCode, number::Int, count::Int, prints::Bool, text::String, result::String, time::Int, start::Int)
+    if prints
+        println("RESULT\t", text, "\t", result)
+    elseif number <= 10
+        println("    ", text, " = ", result, "\t", round(time / 1000000; digits = 2), " ms")
+    end
+    if !prints && (number == 100 || number == 1000 || number == count)
+        show_formula_row(combine_texts([make_number_text(number), " formulas"]), start, new_code)
+        GC.gc()
+        show_formula_row("    after a search for free memory", start, new_code)
+    end
+    return
+end
+
+function show_formula_times(times::Vector{Int}, slowest::Int, slowest_text::String, stops::Int)
     times = sort_times(times)
     println("one formula: the median ", round(times[div(length(times) + 1, 2)] / 1000000; digits = 2), " ms, the slowest ", round(slowest / 1000000; digits = 2), " ms: ", slowest_text)
+    println("stops: ", stops)
+    return
 end
 
 # The first formulas of the measure as finished code, to compare what they need.
 function run_finished_formula(arguments::Vector{String})
     rho = Float64(length(arguments))
     println(sum(x -> x * rho, 1:3))
-    return nothing
+    return
 end
