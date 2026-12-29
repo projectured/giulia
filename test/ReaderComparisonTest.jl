@@ -16,6 +16,26 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
         texts = ["macro m(x)\n return quote\n @log y a $sign $call\n end\nend" for call in calls for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "a number with a base as the last part of a guard is a call" begin
+        texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(["function f(a)\n a && 0x1f\n return a\nend"]) == (; accepted = 0, rejected = 1, stricter = 0, different = 0)
+    end
+    @testset "a macro call in a value of a loop with two variables is no statement of the loop" begin
+        make_text(statement) = "macro m(b, d)\n y = b\n for a in b, c in d\n $statement\n end\n return y\nend"
+        values = ["y = b && @log(c)", "y += (b || c && @log c)", "f(a && @log(c))"]
+        statements = ["b && @log(c)", "a || b && @log c", "@log(c)", "if a\n b || @log(c)\n end"]
+        @test compare_readers(make_text.(values)) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(statements)) == (; accepted = 0, rejected = length(statements), stricter = 0, different = 0)
+    end
+    @testset "behind the `for` of a list, `begin` starts a block and `end` is no place" begin
+        block, place = "begin\n a\n end", "end"
+        make_text(value) = "macro m(x)\n return quote\n y = $value\n end\nend"
+        blocks = ["Int[x for x in f($block)]", "Int[x for x in b if f($block)]", "Int[x for x in b for y in f($block)]", "a[Int[x for x in f($block)]]", "a[[x for x in f($block)]]", "a[b[end], [x for x in b[end]], end]"]
+        places = ["a[[x for x in 1:$place]]", "a[Int[x for x in b if x > $place]]", "a[[x for x in b for y in 1:$place]]"]
+        @test compare_readers(make_text.(blocks)) == (; accepted = length(blocks), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(places)) == (; accepted = 0, rejected = length(places), stricter = 0, different = 0)
+    end
     @testset "a return, a break and a continue end with their line, also in parentheses" begin
         places = ["a || (@)", "(@)", "g = y -> (@)", "x = [@]", "x = f(@)", "x = b ? (@) : a", "x = :(@)", "x = :(a || (@))"]
         jumps = ["return b", "return", "return b, a", "return f(b)", "return b + a", "break", "continue"]
