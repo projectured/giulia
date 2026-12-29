@@ -390,10 +390,3 @@ function compare_open_property_edits(random, count, edit_count)
         return compare_edited_answers(random, "", write_program(), edit!, edit_count; types = ASKED_TYPES)
     end; init = Any[])
 end
-
-"Compare random programs with own properties with stock Julia, and random edits of their methods with new programs."
-function compare_properties(random, program_count, edited_count, edit_count)
-    found = [compare_property_programs(random, program_count); compare_property_edits(random, edited_count, edit_count); compare_open_property_edits(random, edited_count, edit_count)]
-    foreach(((text, differences),) -> println("These differ: ", join(differences, '\n'), "\nin the program:\n$text\n"), found)
-    return (; programs = program_count, edits = 2 * edited_count * edit_count, different = length(found))
-end

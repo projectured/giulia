@@ -1,7 +1,7 @@
 # The own methods of `getproperty` and `setproperty!`, for a struct that the compiler knows and for one that only the run knows. Each run is compared with stock Julia. The programs have the four forms
 # of the editor: a cell for each field, the same with an exception for one name, a struct that hands on each name that it does not have, and a view that makes a value.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep", "PropertyComparison")
+load_helpers("LanguageRun", "LanguageText", "OpenStep", "PropertyComparison", "DocumentComparison")
 
 using Random: Xoshiro, shuffle
 
@@ -1383,6 +1383,11 @@ end
     @test compare_property_programs(Xoshiro(5), 12) == []
     @test compare_property_edits(Xoshiro(6), 3, 12) == []
     @test compare_open_property_edits(Xoshiro(7), 4, 10) == []
+end
+
+@testset "random programs with the property methods of an editor give the results of stock Julia, and random edits give the answers of a new program" begin
+    @test compare_document_programs(Xoshiro(8), 3) == []
+    @test compare_document_edits(Xoshiro(9), 2, 6) == []
 end
 
 # The answer for one name reads the answer for all names, which waits for the calls that the lines `precompile` name.
