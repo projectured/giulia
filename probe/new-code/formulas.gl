@@ -179,6 +179,14 @@ function show_formula_times(times::Vector{Int}, slowest::Int, slowest_text::Stri
     times = sort_times(times)
     println("one formula: the median ", round(times[div(length(times) + 1, 2)] / 1000000; digits = 2), " ms, the slowest ", round(slowest / 1000000; digits = 2), " ms: ", slowest_text)
     println("stops: ", stops)
+    show_first_calls(get_new_code_values()[5])
+    return
+end
+
+function show_first_calls(new_code)
+    if new_code isa NewCode
+        println("first calls: ", new_code.first_calls, " in ", round(new_code.first_call_time / 1000000; digits = 2), " ms, the longest ", round(new_code.longest_first_call / 1000000; digits = 2), " ms: ", new_code.longest_first_name)
+    end
     return
 end
 

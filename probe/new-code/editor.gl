@@ -12,5 +12,5 @@ function run_editor_with_new_code(arguments::Vector{String})
     else
         run_editor_work(arguments)
     end
-    return nothing
+    return
 end

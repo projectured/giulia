@@ -26,7 +26,14 @@ mutable struct NewCode
     kept_names::TextTable                    # the names of the slots that must stay when the compiler forgets the program
     kept_numbers::NumberMap                  # the number in the process of each slot that the store does not have, by the number of its kept name
     waiting::NumberMap                       # the number of the kept name of each function that waits for its first call, by its number in the process
+    definitions::Vector{String}              # the definitions of the session, in their order
+    edit_times::Vector{Int}                  # of the last edit: the time to read and bind the text, and the time to check it, in nanoseconds
+    first_short_number::Int                  # the last short number of a name that the store had at the first definition
     waits_for_calls::Bool                    # a function gets its machine code at its first call
+    first_calls::Int                         # the functions that got their machine code at their first call
+    first_call_time::Int                     # the time of all these first calls, in nanoseconds
+    longest_first_call::Int                  # the time of the longest one
+    longest_first_name::String               # and its name
     shows_slots::Bool                        # print each slot that the process gets, with the slot that needs it
 end
 
@@ -40,7 +47,7 @@ function open_new_code(folder::String, number::Int, asks_run::Bool)
     store.machine = read_first_number(store.database, "SELECT machine FROM code JOIN texts ON texts.number = code.machine WHERE texts.text NOT LIKE '%x86-64%' LIMIT 1")
     last = read_first_number(store.database, "SELECT MAX(number) FROM slots")
     state = InstanceState(0, 0, number, 0, 0, false, 0, "", "", "", String[], String[], KeptType[])
-    return NewCode(read_stored_program(store, number), state, make_code_machine(find_processor()), make_number_map(), asks_run, last + 1, 0, 0, 0, 0, 0, make_text_table(), make_number_map(), make_number_map(), false, false)
+    return NewCode(read_stored_program(store, number), state, make_code_machine(find_processor()), make_number_map(), asks_run, last + 1, 0, 0, 0, 0, 0, make_text_table(), make_number_map(), make_number_map(), String[], Int[], 0, false, 0, 0, 0, "", false)
 end
 
 # The program with a number, of which the memory has nothing yet. Each question reads what it needs.
@@ -59,6 +66,39 @@ end
 function forget_program!(new_code::NewCode)
     new_code.bound = read_stored_program(new_code.bound.program.store.store, new_code.state.program)
     new_code.numbers = make_number_map()
+    if length(new_code.definitions) > 0
+        apply_definitions!(new_code, UInt64(1000003), new_code.first_short_number, combine_texts(new_code.definitions))
+    end
+    return
+end
+
+# Add a definition to the session. The program in memory gets it, and the store does not. A session keeps only the text, so the compiler can forget it and read all definitions again as one
+# edit. The new names of an edit come from a seed, and the next definition goes on with the seed that the last one left. So a function has the same name each time, and the process still has
+# its machine code.
+function define_new_code!(new_code::NewCode, text::String)
+    bound = new_code.bound
+    if length(new_code.definitions) == 0
+        new_code.first_short_number = find_last_short_number(bound.program.store.store)
+        apply_definitions!(new_code, UInt64(1000003), new_code.first_short_number, text)
+    else
+        apply_definitions!(new_code, bound.chance, bound.last_short_number, text)
+    end
+    push!(new_code.definitions, text)
+    return
+end
+
+function apply_definitions!(new_code::NewCode, seed::UInt64, last_short_number::Int, text::String)
+    bound = new_code.bound
+    first = read_measure_time()
+    start_edit!(bound, seed, last_short_number)
+    set_text!(bound, text, "")
+    second = read_measure_time()
+    finish_edit!(bound)
+    new_code.edit_times = [second - first, read_measure_time() - second]
+    refusal = find_edit_refusal(bound)
+    if !refusal.is_good
+        error(combine_texts(["the definition: ", refusal.text]))
+    end
     return
 end
 
@@ -284,7 +324,15 @@ function add_waiting_code!()
         error("LLVM: the trial lets this compile fail")
     end
     name = get_text(new_code.kept_names, find_value(new_code.waiting, number))
+    start = read_measure_time()
     add_process_slots!(new_code, [get_number!(new_code.bound.program.names, name)], true)
+    time = read_measure_time() - start
+    new_code.first_calls = new_code.first_calls + 1
+    new_code.first_call_time = new_code.first_call_time + time
+    if time > new_code.longest_first_call
+        new_code.longest_first_call = time
+        new_code.longest_first_name = show_names(new_code.bound, name)
+    end
     return
 end
 
@@ -422,5 +470,5 @@ function get_new_code_values()
 end
 
 function make_new_code_values()
-    return Any[nothing, nothing, nothing, nothing, nothing]
+    return Any[nothing, nothing, nothing, nothing, nothing, nothing]
 end

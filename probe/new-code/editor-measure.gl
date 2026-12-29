@@ -2,7 +2,7 @@
 # instructions of runs with other counts give the cost of the start, of a key and of a draw.
 
 function run_editor_work(arguments::Vector{String})
-    return with(_FONT_FACES_AT_START => _FONT_FACES(), _FONT_FACE_PATHS_AT_START => _FONT_FACE_PATHS(), _FRAME_PART_MEASUREMENT_NAMES_AT_START => _FRAME_PART_MEASUREMENT_NAMES()) do
+    with(_FONT_FACES_AT_START => _FONT_FACES(), _FONT_FACE_PATHS_AT_START => _FONT_FACE_PATHS(), _FRAME_PART_MEASUREMENT_NAMES_AT_START => _FRAME_PART_MEASUREMENT_NAMES()) do
         projection = make_example_projection()
         for round_number in 1:parse(Int, arguments[1])
             host = open_example(projection)
@@ -17,4 +17,5 @@ function run_editor_work(arguments::Vector{String})
         end
         return nothing
     end
+    return
 end

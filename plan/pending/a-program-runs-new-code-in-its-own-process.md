@@ -129,8 +129,14 @@ Its size is 150 MB. The program opens it at the first new code, and not at the s
 It calls `run_code`. The build then finds that the program reaches the compiler, and puts it into the file. The compiler comes as a part of the library, as `parse_code` does. A program that does not
 call `run_code` has the same bytes as today, and a test shows this.
 
-**The names of the compiler.** The compiler and the program share one space of names. The compiler and the server have 252 structs and 5,071 names of functions. The converted editor has 3,206 and 9,528. One struct (`Parser`) and
-5 names of functions are in both. The assistant proposes other names for these 6 in the compiler.
+**The names of the compiler.** The compiler and the program share one space of names. The compiler and the server have 252 structs and 5,071 names of functions. The converted editor has 3,206 and 9,528. The compiler shares 39 names with
+the JSON editor and its library, and 43 with the whole editor and its library, such as `Parser`, `peek`, `open_file` and `find_part`. A first count found only 6, because the text of the editor has numbers behind its names.
+
+A shared name does harm in two ways. With the same types of the arguments, one function replaces the other. With other types, both are methods of one function, so an open call of the program also reaches the method of the compiler. In
+the first trial with the JSON editor, `find_part` came into a program that does not use the compiler in this way.
+
+In the trial, a script gave each shared name of the compiler a prefix, such as `compiler_find_part`. Then a program that does not use the compiler got the same machine code. A program can define any name, so a list of shared names is
+not enough. The assistant proposes that the part of the library with the compiler has a prefix on **each** name, which the making of this part writes and a test checks.
 
 ### 4.6 Do new code and finished code give the same result?
 
@@ -227,7 +233,9 @@ What the trials show:
 - **The results are the same.** 600 formulas and the checks of the numbers of the types give the same results in both ways.
 - **The arguments stay.** A function with 18 arguments, some in registers and some on the stack, gets all of them, also when a search for free memory runs before its first call.
 - **A compile that fails is an exception of the call.** A person sees the reason in the place of the result, and the program goes on. The next call tries again. The trial lets the compile fail on purpose, so the message is that of the trial.
-  Code that calls a function with an error never gets so far: the check refuses it before it runs. When the system has no memory left, LLVM ends the process, as the lack of memory ends each program today.
+  Code that calls a function with an error never gets so far: the check refuses it before it runs.
+- **A limit: when the system has no memory left while LLVM compiles, the program ends.** LLVM is a C++ library that ends the process when it gets no memory, and no `catch` can take this. So this is the one known case where a compile of new
+  code can end the program and lose what is not saved. No test shows it: the assistant read it in the way that LLVM works. Before new code, only the lack of memory in the program itself did this.
 
 - **A stop also ends a compile that runs.** Ctrl-C sends the same signal as a hook would use. The part of the compiler in Giulia looks for a stop as each other code does. LLVM is a C library, so the stop waits until LLVM is ready with
   its function. In nine runs, 1,530 stops arrived while 600 formulas compiled or ran. After each stop, the formula ran again, and all runs gave the same 600 results.
@@ -251,6 +259,14 @@ The compiler held 0.93 GB after the first check of the whole editor. One formula
 
   A compiler that keeps all is over the limit of 100 MB in step 1. A compiler that forgets is under it, and it does not grow from 100 to 1,000 formulas. Most of the 79 MB are free pages that the program keeps for later.
   The machine code of the 1,000 formulas has 0.5 MB.
+
+  **Definitions of a session.** `twice(x) = 2x` in one code and `twice(21)` in a later code works, also when the compiler forgets between them. The session keeps the text of its definitions, and the compiler reads all of them
+  again as one edit of the program in memory. A name that a definition makes comes from a seed, so `twice` has the same name each time, and the process still has its machine code. The next code that calls it compiles only itself.
+  The price: 0.19 s to 0.25 s for 6 definitions, and 0.23 s to 0.25 s for 100. Most of it, 0.17 s, does not depend on the count. So the compiler must not forget after each code of a session with definitions. The
+  proposal of the assistant: it forgets when it holds more than a limit, such as 50 MB. After 100 formulas it held about 90 MB.
+
+  A type of a session and its values work in the same way. **A closure that the program keeps,** such as the handler of a button, needs nothing from the session: its name holds the text of its code. In the trial, the finished
+  program called such a closure after the compiler forgot, and the closure called a function of the session.
 - When [a task has a memory of its own](a-task-has-a-memory-of-its-own.md) is built, the compiler works in such a memory, and its end gives back everything at once.
 - The machine code of a session stays until the program ends, because a value of the program can hold one of its closures.
 
@@ -264,16 +280,44 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   1, 100 and 1,000 formulas. Two more rows for the whole editor came on 2026-12-29: a text as an agent writes it, which opens a tab or changes a document with an operation, and the longest pause at a first call.
 
   - [x] The small program: the numbers of the types, machine code at the first call, a compile that fails, a stop, and the memory.
-  - [ ] The JSON editor.
+  - [x] The JSON editor.
   - [ ] The whole editor.
 
   | Result | What it means |
   |---|---|
   | one formula after the first one needs more than 100 ms in the whole editor | The plan stops, and the owner decides again about an interpreter. |
   | the program holds more than 100 MB more after 1,000 formulas | The plan stops until the compiler can give back its memory. |
-  | a program without `run_code` changes by one byte | The way into the build is wrong, and step 1 is not done. |
+  | a program without `run_code` changes by one byte | The way into the build is wrong, and step 1 is not done. **It holds (2026-12-29):** the base commit and the branch without the option built a small program, with and without `--small`. Both files have the same bytes, 397,400 and 356,440. The text of the version of the run process was the same for this comparison, because it is a hash of all sources of the run process. |
   | the start or a key of the editor needs more than 2 % more, before any new code comes | The plan stops, and the cause comes first. |
   | the numbers of section 6 can not be the same | The plan stops, and the owner sees the other ways. |
+
+  **The JSON editor (2026-12-29).** One run on a computer with other work. A count of instructions is the middle one of three, a time of the start is the median of 21 starts, in three rounds.
+
+  | | without the compiler | with the compiler |
+  |---|---|---|
+  | functions in the file | 16,851 | 20,841 |
+  | size of the file | 8.73 MB | 12.69 MB |
+  | start | 131.5 million instructions, 15.9 to 17.1 ms | 133.6 million instructions, 17.7 to 18.6 ms |
+  | a key | 2.99 million instructions | 2.97 million instructions |
+  | a draw of the whole picture | 110.3 million instructions | 110.4 million instructions |
+  | own memory before the compiler opens | 35.7 MB | 35.7 MB |
+
+  | new code in the JSON editor | time | own memory after it |
+  |---|---|---|
+  | open the compiler, and prepare the first calls | 18 ms | 47 MB |
+  | the first formula, `rho * 2` | 6.5 ms | 48 MB |
+  | the next one, `rho * 3` | 5.3 ms | 48 MB |
+  | the first `sum(x -> x * rho, 1:3)` | 32 ms | 52 MB |
+  | the next one | 25 ms | 54 MB |
+  | 100 different formulas | 1.2 s, the median 7.1 ms, the slowest 30 ms | 85 to 102 MB |
+  | 1,000 different formulas, the compiler forgets | 12.6 s, the median 7.6 ms, the slowest 51 ms | 87 to 97 MB |
+  | 1,000 different formulas, the compiler keeps all | 11.3 s, the median 6.2 ms, the slowest 39 ms | 298 MB |
+
+  - The editor with the compiler gives the same output after 101 keys.
+  - An editor that does not use the compiler, but whose program has it, has the same machine code and the same names, byte for byte. Only the name of the branch and the number of the program in the file are different.
+  - **The start is slower by about 1.5 ms (9 %), and this is over the limit of 2 %.** The instructions grow only by 1.6 %. The cause is found: at the start, the run process reads the names of all functions and types with two small
+    reads of the file for each name, 26,141 reads without the compiler and 34,123 with it. A trial read all names in one piece. Then the start needs 12.3 ms without the compiler and 12.8 ms with it, against 15.2 ms and 17.1 ms in the
+    same run. So this change makes the start of **each** executable faster by about 20 %, and the compiler then costs 0.5 ms. The assistant proposes this change for `main`, apart from this plan.
 
 - [ ] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
   cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
@@ -327,6 +371,7 @@ Steps 5 and 6 can go in any order.
 - **Measured, by a read of a finished store:** the sizes of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit) and the equal names.
 - **Tried with a small program (step 1):** the numbers of the types ([section 6](#6-the-main-risk-the-types-that-the-run-makes)), machine code at the first call, a compile that fails and a stop
   ([section 6.1](#61-a-function-gets-its-machine-code-at-its-first-call)), and the memory of 1,000 formulas ([section 7](#7-the-memory-of-the-compiler)).
+- **Tried with the JSON editor (step 1):** the size, the start, a key, a draw, and the time and the memory of 1,000 formulas.
 - **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, and that a function of the program can run at a check. Step 1 looks
   at the first two and at the last one, and step 5 at the size.
 - **Not looked at yet:** the names of the fields of a type are in a file only when the program uses them (`field X`), and code that selects a method of an open call names all methods of this call. Both can
