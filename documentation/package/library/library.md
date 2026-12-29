@@ -65,7 +65,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
 | | `zero` | the types `Int`, `Float64`, `Int32`, `UInt8` and `Bool`, and a value of the first two |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
-| | `eltype` | a type, or a value. A tuple and a pair are an error. |
+| | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
 | | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
@@ -98,6 +98,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| | `isempty` | a tuple, a number and a character |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
 | | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
@@ -534,7 +535,7 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`foldr(join, items; init = last)`** joins from the end: `join(items[1], join(items[2], last))`. The result of `foldl`, `foldr` and `reduce` is open. `init` can also be `nothing`.
 - **`reduce` joins a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
 - **A type is no function here:** write `foldr((step, rest) -> Path(step, rest), steps; init = nothing)` and not `foldr(Path, steps; init = nothing)`. The compiler has no call of a type that is a value yet.
-- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; the empty lists of `reduce(+, Int[])` and `foldl(*, Int[])`, for which Julia has a value; and each of these functions for a set or a dictionary.
+- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; the empty lists of `reduce(+, Int[])` and `foldl(*, Int[])`, also of a rule, for which Julia has a value; and each of these functions for a set or a dictionary.
 
 ## A function from functions
 
@@ -561,8 +562,10 @@ The language makes a call from [a rule without brackets](../compiler/language.md
 - **`Dict(rule)` takes pairs, and tuples with two parts.** When a later key or value does not fit the types of the entries before it, the dictionary gets the nearest types above all of them, as in Julia.
 - **The result has the type `Any`, `Vector`, `Set` or `Dict` for the compiler,** and the value has its exact type. A method that gives a closure of its own to another one needs a written result type there, so write the type where the
   code after it needs it: `sum(x * x for x in items)::Int`.
-- **The sum of no items** is a zero when no function changes the items, as in `sum(x for x in numbers if x > 1)`, or when `init` gives it. Else it throws an `ArgumentError`, as in Julia.
-- **`last(rule)` calls the function of the rule only for the last item.** With an `if`, the loop goes through all items, and Julia goes from the last one back to the first one that stays.
+- **The sum of no items** is a zero when no function changes the items, as in `sum(x for x in numbers if x > 1)`, or when `init` gives it. Else it throws an `ArgumentError`, as in Julia. Julia has a second
+  text for this exception when it does not know the type of the items, as in `sum(take((f(x) for x in items), 2))`, and here all of them have one text.
+- **`last(rule)` calls the function of the rule only for the last item.** With an `if`, the loop goes through all items, and Julia goes from the last one back to the first one that stays. So this call
+  also takes a rule over a `take` or a `drop`, for which Julia has no method.
 - **What differs from Julia:** a generator with a function has the type `Generator{I,F}` without the name `Base` in front of it.
 - **What takes a rule too, because it takes each value with a loop:** `join`, `foreach`, `append!`, `union!`, `merge!`, `Set{T}(rule)`, `Dict{K,V}(rule)`, `IdSet{T}(rule)` and `IdDict{K,V}(rule)`.
 - **What is missing:** `Tuple(rule)`, `f(rule...)`, `prod`, `extrema`, `allequal`, `IdDict(rule)`, and `length` of a rule with two `for`.

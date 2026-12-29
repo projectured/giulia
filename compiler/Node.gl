@@ -121,12 +121,14 @@ mutable struct Node
     target::Int
 end
 
-# The statement that adds the elements of a list from a rule. In a tree with a stop, the stop can have its place, and then the result is the stop.
+# The statement that adds the elements of a list from a rule. In a tree with a stop, the stop can have its place, and then the result is the stop. A test that the types decide is a
+# statement of its own before the inner part, so the inner part is the last one of its block (`cut_statement!`).
 function get_added_element(loop::Node)::Node
     node = loop
     while (node.kind == NODE_FOR || node.kind == NODE_IF) && node.children[2].kind == NODE_BLOCK && length(node.children[2].children) > 0
         # The block of a loop and that of an `if` are the second child.
-        node = node.children[2].children[1]
+        statements = node.children[2].children
+        node = statements[length(statements)]
     end
     return node
 end

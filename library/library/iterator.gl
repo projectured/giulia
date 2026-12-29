@@ -36,6 +36,15 @@ function continue_loop₈₈₂₅(value::V, state::Nothing)::Nothing where {V<:
     return nothing
 end
 
+# Whether a value gives no item to a loop. A number and a character always give one.
+function isempty₆(parts::T)::Bool where {T<:Union{NamedTuple,Tuple}}
+    return length(parts) == 0
+end
+
+function isempty₆(value::V)::Bool where {V<:Union{Char,Number}}
+    return false
+end
+
 # The first items of a collection. The loop takes no more items from the collection than it gives.
 struct Take₈₈₂₆{I} <: ComputedItems
     xs₈₈₃₈::I
@@ -204,4 +213,44 @@ end
 
 function get_part₈₈₃₇(items::R, places::UnitRange{Int}) where {R<:AbstractRange}
     return items[places]
+end
+
+# The type of the items, by the type of the collection that they come from.
+function eltype₇₁₉₃(::Type{Take{I}})::Type where {I}
+    return eltype(I)
+end
+
+function eltype₇₁₉₃(::Type{Drop{I}})::Type where {I}
+    return eltype(I)
+end
+
+function eltype₇₁₉₃(::Type{Flatten{I}})::Type where {I}
+    return eltype(eltype(I))
+end
+
+function eltype₇₁₉₃(::Type{Count})::Type
+    return Int
+end
+
+function eltype₇₁₉₃(items::R)::Type where {R<:ComputedItems}
+    return eltype(R)
+end
+
+function has_item_type₉₀₅₃ end
+
+# Whether `eltype` knows the type of the items. As in Julia, a value of a rule and an item of an `Any` have no known type.
+function has_item_type₉₀₅₃(::Type{T})::Bool where {T}
+    return T !== Any
+end
+
+function has_item_type₉₀₅₃(::Type{Take{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₀₅₃(::Type{Drop{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₀₅₃(::Type{Flatten{I}})::Bool where {I}
+    return has_item_type(I) && has_item_type(eltype(I))
 end

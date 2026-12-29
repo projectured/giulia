@@ -5,14 +5,14 @@
 # The method that makes a closure can call only a function with a written result type. So each function here that a program calls with a list has one, and the functions behind it find the
 # exact types.
 
-struct Generator₉₀₅₆{I, F} <: ComputedItems
-    f₉₀₇₂::F
-    iter₉₀₇₃::I
+struct Generator₉₀₅₇{I, F} <: ComputedItems
+    f₉₀₇₃::F
+    iter₉₀₇₄::I
 end
 
-struct Filter₉₀₅₇{F, I} <: ComputedItems
-    flt₉₀₇₄::F
-    itr₉₀₇₅::I
+struct Filter₉₀₅₈{F, I} <: ComputedItems
+    flt₉₀₇₅::F
+    itr₉₀₇₆::I
 end
 
 function Base.Generator(change::F, items::I)::Generator{I,F} where {F, I}
@@ -26,6 +26,19 @@ end
 
 function Base.Filter(test::F, items::I)::Filter{F,I} where {F, I}
     return Filter{F,I}(test, items)
+end
+
+# A test changes no item. The items of a generator have no type before it computes them, so its `eltype` is `Any`, as in Julia.
+function eltype₇₁₉₃(::Type{Filter{F,I}})::Type where {F, I}
+    return eltype(I)
+end
+
+function has_item_type₉₀₅₃(::Type{Filter{F,I}})::Bool where {F, I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₀₅₃(::Type{Generator{I,F}})::Bool where {I, F}
+    return false
 end
 
 function Base.Flatten(lists::I)::Flatten{I} where {I}
@@ -99,7 +112,7 @@ function collect₇₁₂₅(rule::R)::Vector where {R<:ComputedItems}
     return [item for item in rule]
 end
 
-const NO_FIRST_ITEM₉₀₅₈ = "collection must be non-empty"
+const NO_FIRST_ITEM₉₀₅₉ = "collection must be non-empty"
 
 function first₇₁₇₅(rule::R)::Any where {R<:ComputedItems}
     return get_first_item(rule)
@@ -170,7 +183,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ one value
 #
 # Join the results of a function for the items to one value, from the first one to the last one. `init` comes before them, and it is the value of a rule without items.
-function fold_rule₉₀₅₉(join::F, measure::G, rule::R, init)::Any where {F, G, R}
+function fold_rule₉₀₆₀(join::F, measure::G, rule::R, init)::Any where {F, G, R}
     if init === use_first_item
         next = iterate(rule)
         if next === nothing
@@ -185,7 +198,7 @@ function fold_rule₉₀₅₉(join::F, measure::G, rule::R, init)::Any where {F
     return total
 end
 
-function fold_later_items₉₀₆₀(join::F, measure::G, rule::R, state::S, start)::Any where {F, G, R, S}
+function fold_later_items₉₀₆₁(join::F, measure::G, rule::R, state::S, start)::Any where {F, G, R, S}
     total = start
     next = iterate(rule, state)
     while next !== nothing
@@ -195,7 +208,7 @@ function fold_later_items₉₀₆₀(join::F, measure::G, rule::R, state::S, st
     return total
 end
 
-const NO_ITEMS₉₀₆₁ = "reducing over an empty collection is not allowed; consider supplying `init` to the reducer"
+const NO_ITEMS₉₀₆₂ = "reducing over an empty collection is not allowed; consider supplying `init` to the reducer"
 
 function foldl₈₃₁₄(join::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
     return fold_rule(join, identity, rule, init)
@@ -232,7 +245,7 @@ function sum₈₂₆₅(change::F, rule::R; init = use_first_item)::Any where {
     return add_results(change, rule, init)
 end
 
-function add_results₉₀₆₂(change::F, rule::R, init)::Any where {F, R}
+function add_results₉₀₆₃(change::F, rule::R, init)::Any where {F, R}
     if init !== use_first_item
         return fold_rule(add_numbers, change, rule, init)
     end
@@ -246,27 +259,30 @@ function add_results₉₀₆₂(change::F, rule::R, init)::Any where {F, R}
 end
 
 # The sum of a rule without items. It is known only when no function changes the items, and when they are numbers.
-function add_nothing₉₀₆₃(rule::Generator{I,F})::Any where {I, F}
+function add_nothing₉₀₆₄(rule::Generator{I,F})::Any where {I, F}
     if rule.f === identity
         return add_nothing(rule.iter)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function add_nothing₉₀₆₃(rule::Filter{F,I})::Any where {F, I}
+function add_nothing₉₀₆₄(rule::Filter{F,I})::Any where {F, I}
     return add_nothing(rule.itr)
 end
 
-function add_nothing₉₀₆₃(rule::Flatten{I})::Any where {I}
+function add_nothing₉₀₆₄(rule::R)::Any where {R<:ComputedItems}
+    if has_item_type(R)
+        return find_zero(eltype(R))
+    end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function add_nothing₉₀₆₃(items::A)::Any where {A}
+function add_nothing₉₀₆₄(items::A)::Any where {A}
     return find_zero(eltype(items))
 end
 
 # Julia has the type of the items of a tuple from its type. Here the parts give it, and an empty tuple gives no type.
-function add_nothing₉₀₆₃(items::T)::Any where {T<:Tuple}
+function add_nothing₉₀₆₄(items::T)::Any where {T<:Tuple}
     return find_zero(eltype([item for item in items]))
 end
 
@@ -311,11 +327,11 @@ function Dict₇₁₄₁(rule::R)::Dict where {R<:ComputedItems}
 end
 
 # An empty array whose type is the one that the compiler knows for an item.
-function list_no_items₉₀₆₄(rule::R) where {R}
+function list_no_items₉₀₆₅(rule::R) where {R}
     return [get_first_item(rule) for place in 1:0]
 end
 
-function get_first_item₉₀₆₅(rule::R) where {R}
+function get_first_item₉₀₆₆(rule::R) where {R}
     next = iterate(rule)
     if next === nothing
         throw(ArgumentError(NO_FIRST_ITEM))
@@ -323,32 +339,32 @@ function get_first_item₉₀₆₅(rule::R) where {R}
     return next[1]
 end
 
-function make_empty_dictionary₉₀₆₆(entries::Vector{Pair{K,V}})::Dict{K,V} where {K, V}
+function make_empty_dictionary₉₀₆₇(entries::Vector{Pair{K,V}})::Dict{K,V} where {K, V}
     return Dict{K,V}()
 end
 
-function make_empty_dictionary₉₀₆₆(entries::Vector{Tuple{K,V}})::Dict{K,V} where {K, V}
+function make_empty_dictionary₉₀₆₇(entries::Vector{Tuple{K,V}})::Dict{K,V} where {K, V}
     return Dict{K,V}()
 end
 
-function make_empty_dictionary₉₀₆₆(entries::Vector)::Dict{Any,Any}
+function make_empty_dictionary₉₀₆₇(entries::Vector)::Dict{Any,Any}
     return Dict{Any,Any}()
 end
 
-function check_entry₉₀₆₇(entry::E) where {E}
+function check_entry₉₀₆₈(entry::E) where {E}
     if !(entry isa Pair || entry isa Tuple{Any,Any})
         throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
     end
     return nothing
 end
 
-function start_dictionary₉₀₆₈(key::K, value::V)::Dict{K,V} where {K, V}
+function start_dictionary₉₀₆₉(key::K, value::V)::Dict{K,V} where {K, V}
     dictionary = Dict{K,V}()
     dictionary[key] = value
     return dictionary
 end
 
-function fill_dictionary₉₀₆₉(rule::R, state::S, dictionary::Dict{K,V})::Dict where {R, S, K, V}
+function fill_dictionary₉₀₇₀(rule::R, state::S, dictionary::Dict{K,V})::Dict where {R, S, K, V}
     next = iterate(rule, state)
     while next !== nothing
         entry = next[1]
@@ -363,7 +379,7 @@ function fill_dictionary₉₀₆₉(rule::R, state::S, dictionary::Dict{K,V})::
     return dictionary
 end
 
-function widen_dictionary₉₀₇₀(rule::R, state::S, dictionary::Dict{K,V}, later_key,
+function widen_dictionary₉₀₇₁(rule::R, state::S, dictionary::Dict{K,V}, later_key,
                               later_value)::Dict where {R, S, K, V}
     keys = Any[]
     values = Any[]
@@ -385,7 +401,7 @@ function widen_dictionary₉₀₇₀(rule::R, state::S, dictionary::Dict{K,V}, 
     return join_entries([key for key in keys], [value for value in values])
 end
 
-function join_entries₉₀₇₁(keys::Vector{K}, values::Vector{V})::Dict{K,V} where {K, V}
+function join_entries₉₀₇₂(keys::Vector{K}, values::Vector{V})::Dict{K,V} where {K, V}
     dictionary = Dict{K,V}()
     for place in 1:length(keys)
         dictionary[keys[place]] = values[place]

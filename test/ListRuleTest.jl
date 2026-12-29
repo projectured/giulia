@@ -21,6 +21,8 @@ const EMPTY_LISTS = [
     "[x.text for x in items if x isa Label]" => "Vector{String}",
     "[x for x in items if x isa Real]" => "Vector{Real}",
     "[x for x in Union{Nothing, Int}[] if x !== nothing]" => "Vector{Int64}",
+    "[x for x in Union{Nothing, Int}[] if 3 !== nothing]" => "Vector{Union{Nothing, Int64}}",
+    "[string(x) for x in items if 3 !== nothing for y in 1:2 if y > 1]" => "Vector{String}",
     "[x for x in items for y in 1:2 if x isa Int]" => "Vector{Int64}",
     "[(x, y) for x in items for y in 1:2 if y != x]" => "Vector{Tuple{Any, Int64}}",
     "[x.text for x in Label[]]" => "Vector{String}",

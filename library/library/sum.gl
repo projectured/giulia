@@ -57,7 +57,7 @@ function widen_number₈₂₆₆(number::Union{UInt16,UInt32,UInt8})::UInt64
 end
 
 # The sum of no items with the type `T`. The sum of small whole numbers is an `Int` or a `UInt64`.
-function find_zero₉₀₅₃(::Type{T})::Any where {T}
+function find_zero₉₀₅₄(::Type{T})::Any where {T}
     if T === Float32
         return 0.0f0
     elseif T <: AbstractFloat
@@ -71,16 +71,16 @@ function find_zero₉₀₅₃(::Type{T})::Any where {T}
 end
 
 # The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.
-function add_numbers₉₀₅₄(a::A, b::B) where {A, B}
+function add_numbers₉₀₅₅(a::A, b::B) where {A, B}
     return a + b
 end
 
-function add_numbers₉₀₅₄(a::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8},
+function add_numbers₉₀₅₅(a::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8},
                          b::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8})::Int
     return Int(a) + Int(b)
 end
 
-function add_numbers₉₀₅₄(a::Union{UInt16,UInt32,UInt8}, b::Union{UInt16,UInt32,UInt8})::UInt64
+function add_numbers₉₀₅₅(a::Union{UInt16,UInt32,UInt8}, b::Union{UInt16,UInt32,UInt8})::UInt64
     return UInt64(a) + UInt64(b)
 end
 
