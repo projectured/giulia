@@ -60,6 +60,7 @@ const UNUSED_BODIES = [
     "count = 0\nfor _ in 1:3\n    count = count + 1\nend\nreturn string(count)",
     "count = 0\nfor _ in numbers\n    for _ in \"ab\"\n        for __ in (1, \"a\", nothing)\n            count = count + 1\n        end\n    end\nend\nreturn string(count)",
     "count = 0\nfor _ in open_value(numbers)\n    count = count + 1\n    count == 2 && break\nend\nfor _ in Dict(1 => 2)\n    count = count + 10\nend\nreturn string(count)",
+    "count = 0\nfor _ = 1:2, _ in numbers\n    count += 1\nend\nreturn string(count)",
     "found = Any[]\nfor _ in 1:2\n    push!(found, () -> length(found))\nend\nreturn string(found[1](), found[2]())",
     "count = 0\nfor _ in enumerate(numbers)\n    count = count + 1\nend\nfor _ in zip(numbers, numbers)\n    count = count + 10\nend\nreturn string(count)",
     "visits = Any[]\n_ = note!(visits, 1)\n_ = \"a\"\n_, __ = note!(visits, 2), 3\nfirst, _ = visits\nreturn string(first, visits)",

@@ -131,6 +131,30 @@ const LIST_CALLS = ["F(1; O...)", "F(1; E...)", "F(1; W...)", "F(1; Z...)", "F(1
     @test !any(is_open_call ∘ first, refused)
 end
 
+# All callable structs of the program have keywords here, and a function or a closure without keywords can still be the value.
+@testset "a list of keywords that only the run knows can be empty" begin
+    methods = """
+        struct Pen
+            n::Int
+        end
+        function (pen::Pen)(others...; width = 1)
+            return (pen.n, length(others), width)
+        end
+        function plain(x)
+            return x
+        end
+        function hide_names(names::NamedTuple)::NamedTuple
+            return names
+        end
+        """
+    functions = ["plain" => "    draw = plain", "a closure" => "    kept = \"kept \"\n    function draw()\n        return string(kept, 1)\n    end", "a struct" => "    draw = Pen(2)",
+                 "a closure with keywords" => "    draw = (x = 5; width = 2) -> (x, width)", "a number" => "    draw = 5"]
+    calls = ["F($(arguments)hide_names($names)...)" for arguments in ("; ", "1; ") for names in ("(;)", "(width = 3,)", "(other = 3,)")]
+    refused = Pair{String,String}[]
+    @test find_call_differences(methods, functions, calls; refused) == []
+    @test !any(is_open_call ∘ first, refused)
+end
+
 # --------------------------------------------------------------------------------------------------------------------------------------- closures
 
 const KEYWORD_CLOSURES = ["one" => "    draw = (x; size = 1) -> (x, size)", "types" => "    draw = (x; size::Int = 1, name::String = \"n\") -> string(x, size, name)",

@@ -880,6 +880,15 @@ end
     slots = String.(split(get_answer(program, Compiler.ASK_METHODS, "precompile"), '\n'))
     @test length(slots) == 6 && all(slot -> read_function(program, slot).warning_messages == (contains(slot, "count_parts") ? [] : [expected]), slots)
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "count_parts(Any)") == "count_parts(NamedTuple{:a,Tuple{Int}})\n count_parts(NamedTuple)\ncount_parts(Tuple{Int,Int})\n count_parts(Tuple)"
+    # An error in another function blocks the code for the types of the run, here because `==` of two values of open types can run this function. The line has no warning about it.
+    compare(body) = ask_about("struct Box\n    size::Int\nend\nfunction Base.:(==)(one::Box, other::Box)\n$(body)    return one.size == other.size\nend\n" *
+                              "function is_same(value::T) where {T}\n    return string(value == value)\nend\nprecompile(is_same, (Tuple{Int,Int},))\n")
+    for (body, calls) in ("" => "is_same(Tuple{Int,Int})\n is_same(Tuple)", "    missing_function()\n" => "is_same(Tuple{Int,Int})")
+        program = compare(body)
+        @test first.(find_errors(program)) == (body == "" ? [] : ["==(Box, Box)"])
+        @test read_function(program, "precompile(is_same, Tuple{Int,Int})").warning_messages == []
+        @test get_answer(program, Compiler.ASK_LINE_CALLS, "is_same(Any)") == calls
+    end
     # A tuple inside another type, and a tuple in a place that is no type parameter, give the code.
     lines = ["precompile(peek, (Cell{Tuple{Int,Int}},))\n", "precompile(find_later, (Cell{Int}, Tuple{Int,Int}))\n"]
     calls = ["string(peek(hide(Cell{Tuple{Int,Int}}((1, 2)))))", "find_later(hide(Cell{Int}(1)), hide((1, 2)))"]
@@ -924,6 +933,18 @@ end
     line = read_function(program, "precompile(describe, Cell{Int})")
     @test line.result_type != 0 && isempty(line.warning_messages)
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "describe(Cell)") == ""
+    # The same holds for an error in the method of the line itself.
+    program = ask_about(LINE_PROGRAM * "function describe(cell::Cell{T})::String where {T}\n    missing_function(1)\n    return \"a\"\nend\nprecompile(describe, (Cell{Int},))\n")
+    @test first.(find_errors(program)) == ["describe(Cell)"]
+    line = read_function(program, "precompile(describe, Cell{Int})")
+    @test line.result_type != 0 && isempty(line.warning_messages)
+    # Without an error in the program, the line keeps its warning, also when it is a call of another function that takes no value of these types.
+    program = ask_about(LINE_PROGRAM * "function take_text(text::String)\n    return text\nend\nfunction describe(cell::Cell{T})::String where {T}\n    return take_text(cell.value)\nend\n" *
+                        "precompile(describe, (Cell{Int},))\nprecompile(describe, (Cell{String},))\n")
+    @test find_errors(program) == []
+    @test read_function(program, "precompile(describe, Cell{Int})").warning_messages ==
+          ["the code for these types has a step that stops the run, so a call that selects its method in the run keeps the general code"]
+    @test read_function(program, "precompile(describe, Cell{String})").warning_messages == []
 end
 
 @testset "at most $(Compiler.LINE_CODE_LIMIT) lines give a method an exact code" begin

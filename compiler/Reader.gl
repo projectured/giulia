@@ -1354,7 +1354,7 @@ end
 function get_form_message(reading::Reading, node::Node, message::String)
     if node.kind == NODE_OTHER
         text = get_text(reading.names, node.name)
-        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD
+        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM
             return text
         end
     end
@@ -1830,7 +1830,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL
         check_expression!(reader, node, assigned)
-    elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name))
+    elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name)) && !is_based_number(reader.reading.text, node)
         check_call!(reader, node, assigned)
         return node.name != NAME_ERROR && node.name != NAME_THROW && node.name != NAME_RETHROW
     elseif node.kind == NODE_OTHER
@@ -1894,7 +1894,7 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
     elseif target.kind == NODE_SPLAT_TUPLE
         add_code_error!(reader.reading, node, "`...` before the `=` is not in the language yet; give each part a name, as in `first, second = value`")
     else
-        add_code_error!(reader.reading, node, "only a variable, a field or an element can get a value, as `name = value`")
+        add_code_error!(reader.reading, node, PLACE_FORM)
     end
 end
 
@@ -2253,7 +2253,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             check_expression!(reader, part.children[1], assigned)
         end
     elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT ||
-           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND
+           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_KEPT
         for value in node.children
             check_expression!(reader, value, assigned)
         end
@@ -2300,7 +2300,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     elseif node.kind == NODE_OTHER
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_ASSIGNMENT
-        add_code_error!(reader.reading, node, "an assignment is a statement and gives no value")
+        add_code_error!(reader.reading, node, ASSIGNMENT_GIVES_NO_VALUE)
     elseif !is_literal(node) && node.kind != NODE_LAST_INDEX
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end

@@ -45,10 +45,13 @@ end
 function make_macro_value(place, depth)
     if depth <= 0 || is_chosen(place, 0.25)
         place.is_in_quote && is_chosen(place, 0.4) && return make_dollar(place, 0)
-        return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", "`log 'a \$1' \$c`", ":name", "'x'", "nothing"))
+        return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", "`log 'a \$1' \$c`", ":name", "'x'", "nothing", "0x1f", "0x0102", "2a", "2.5b"))
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
-    choice = choose(place, 1:(place.is_in_code ? 17 : 15))
+    choice = choose(place, 1:(place.is_in_code ? 20 : 18))
+    choice == 16 && return make_chain(place, depth)
+    choice == 17 && return string(choose(place, VARIABLES), choose(place, (" ≤ ", " ≥ ", " ≠ ")), make(0))
+    choice == 18 && return string(choose(place, ("@inline", "@inbounds")), "(", choose(place, ("f1(a)", "a[1]", "a + b", "f2(a)[b]")), ")")
     choice == 3 && is_chosen(place, 0.2) && return string("f(x)(", make_values(place, depth, choose(place, 0:2)), "; size = ", make(0), choose(place, ("", ", options...")), ")")
     choice <= 3 && return string("f", choose(place, 1:3), "(", make_values(place, depth, choose(place, 0:3)), ")")
     choice == 4 && is_chosen(place, 0.2) && return string("(", choose(place, ("+", "-", "*", "==", "<=", "!")), ")(", choose(place, VARIABLES), "..., ", make_values(place, depth, 1), ")")
@@ -64,13 +67,37 @@ function make_macro_value(place, depth)
     choice == 11 && return string("f(", choose(place, VARIABLES), ") do x\n", make_macro_block(place, depth - 1), "\nend")
     choice in (12, 13) && return make_enclosed_call(place, depth - 1)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
-    choice == 16 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
+    choice == 19 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
     return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+end
+
+"Three or four values with a comparison between each two of them."
+function make_chain(place, depth)
+    make() = is_chosen(place, 0.5) ? make_macro_value(place, 0) : string("f", choose(place, 1:3), "(", make_values(place, depth, 1), ")")
+    signs = [choose(place, (" < ", " <= ", " > ", " == ", " != ", " ≤ ", " ≠ ")) for _ in 1:choose(place, 2:3)]
+    return string(make(), map(sign -> sign * make(), signs)...)
+end
+
+"An assignment such as `a += 1`, whose place can be a variable, a field or an element."
+function make_update(place, depth)
+    index() = choose(place, ("1", "end", "end - 1", "b, c", make_macro_value(place, 0), string("f1(", make_macro_value(place, 0), ")")))
+    owner() = place.is_in_quote && is_chosen(place, 0.3) ? make_dollar(place, 1) : choose(place, (VARIABLES..., "f2(a)"))
+    target = choose(place, (() -> choose(place, VARIABLES), () -> string(owner(), ".", make_name(place)), () -> string(owner(), "[", index(), "]")))()
+    return string(target, choose(place, (" += ", " -= ", " *= ", " |= ", " >>>= ", " ÷= ")), make_macro_value(place, depth))
+end
+
+"A loop with `=`, with more than one variable, or with a mark."
+function make_short_loop(place, depth)
+    list() = make_macro_value(place, 0)
+    head = choose(place, (() -> string("for x = ", list()), () -> string("for x in ", list(), ", y in ", list()), () -> string("for x = ", list(), ", (y, z) = ", list(), ", i in 1:3"), () -> string("@simd for x in ", list())))()
+    can_leave = !startswith(head, "@")
+    block = join([make_update(place, depth - 1); can_leave && is_chosen(place, 0.5) ? choose(place, ("break", "a && break", "if a\n continue\n end")) : "f1(x)"], "\n")
+    return string(head, "\n", block, "\nend")
 end
 
 "A list from a rule with one loop or two, each with or without an `if`. It has brackets, or it is an argument of a call, or a value in parentheses."
 function make_list_rule(place, depth)
-    make_loop() = string(" for ", choose(place, ("x", "(x, y)", "_", make_name(place))), " in ", make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
+    make_loop() = string(" for ", choose(place, ("x", "(x, y)", "_", make_name(place))), choose(place, (" in ", " = ")), make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
     rule = string(make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]))
     is_chosen(place, 0.4) && return string(choose(place, ("(", "f1(", "f2(1, ")), rule, ")")
     return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", rule, "]")
@@ -99,16 +126,19 @@ end
 
 function make_macro_statement(place, depth)
     value() = make_macro_value(place, depth)
-    choice = choose(place, 1:(place.is_in_code ? 12 : 9))
+    choice = choose(place, 1:(place.is_in_code ? 15 : 12))
+    choice == 10 && return make_update(place, depth)
+    choice == 11 && return make_short_loop(place, depth)
+    choice == 12 && return string(choose(place, ("@inline ", "@inbounds ")), choose(place, ("a = f1(b)", "f1(a, b)", "a[1] = b", "a.name += 1")))
     choice <= 2 && return string(place.is_in_quote && is_chosen(place, 0.3) ? make_dollar(place, 0) : choose(place, VARIABLES),
                                  place.is_in_code && is_chosen(place, 0.2) ? "::$(make_macro_type(place)) = " : " = ", value())
     choice <= 5 && return make_line_call(place, depth)
     choice == 6 && return string("if ", make_macro_value(place, 0), "\n", choose(place, VARIABLES), " = ", value(), "\nend")
     choice == 7 && return string("for x in ", choose(place, VARIABLES), "\n", make_line_call(place, depth - 1), "\nend")
     choice == 8 && return string("f(", make_values(place, depth, 2), ")")
-    choice == 9 && return string(choose(place, VARIABLES), choose(place, (" && ", " || ")), choose(place, (make_line_call(place, 0), "f(1)", "(a = 1)")))
-    choice == 10 && return string(choose(place, ("(a, b)", "(a, _)", "_")), " = ", value())
-    choice == 11 && return string("return ", value())
+    choice == 9 && return string(choose(place, VARIABLES), choose(place, (" && ", " || ")), choose(place, (make_line_call(place, 0), "f(1)", "(a = 1)", "(a += 1)")))
+    choice == 13 && return string(choose(place, ("(a, b)", "(a, _)", "_")), " = ", value())
+    choice == 14 && return string("return ", value())
     return value()
 end
 
@@ -124,13 +154,13 @@ function make_macro_definition(place, depth)
     name, type = make_name(place, ("Item", "Entry")), () -> make_macro_type(place)
     choice = choose(place, 1:6)
     if choice <= 2
-        fields = [choose(place, ("$(make_name(place)) # note", "$(make_name(place))::$(type())", "$(make_name(place))::$(type()) = $(make_macro_value(place, depth - 1))", "\"the text of a field\"\nz$index::Int")) for index in 1:choose(place, 0:4)]
+        fields = [choose(place, ("$(make_name(place)) # note", "$(make_name(place))::$(type())", "$(make_name(place))::$(type()) = $(make_macro_value(place, depth - 1))", "\"the text of a field\"\nz$index::Int", (startswith(name, "\$(") ? () : ("$name(x) = new(x)", "@inline $name(@nospecialize(x), y) = new(x)"))...)) for index in 1:choose(place, 0:4)]
         place.is_in_quote && is_chosen(place, 0.3) && push!(fields, "\$(list...)")
         # Two fields of one struct have two names.
         fields = unique(field -> first(split(field, r"::| ")), fields)
         return string(choose(place, ("struct ", "mutable struct ")), name, choose(place, ("", " <: Document", "{T}")), "\n", join(fields, "\n"), "\nend")
     end
-    choice == 3 && return string("function ", name, "(x::", type(), ", y", choose(place, ("", " = 1", "...")), ")\n", make_macro_block(place, depth - 1), "\nend")
+    choice == 3 && return string(choose(place, ("", "", "@inline ")), "function ", name, "(x::", type(), choose(place, ("", ", @nospecialize(z)")), ", y", choose(place, ("", " = 1", "...")), ")\n", make_macro_block(place, depth - 1), "\nend")
     choice == 4 && return string("const ", name, is_chosen(place, 0.2) ? "::$(type()) = $(make_macro_value(place, depth))" : " = $(make_first_value(place, make_macro_value(place, depth)))")
     choice == 5 && return string("abstract type ", name, " end")
     return string("function ", name, " end")
@@ -155,10 +185,10 @@ make_macro_name(place) = choose(place, ("@document", "@wrap_at", "@log", "@n"))
 make_line_call(place, depth) = join([make_macro_name(place); make_parts(place, depth)], " ")
 make_enclosed_call(place, depth) = string(make_macro_name(place), "(", join(make_parts(place, depth), ", "), ")")
 
-"The parts of a call. Only the last one can be a constant."
+"The parts of a call. Only the last one can be a constant or a function with a mark."
 function make_parts(place, depth)
     parts = [make_part(place, depth) for _ in 1:choose(place, 0:3)]
-    return [part for (index, part) in enumerate(parts) if index == length(parts) || !startswith(part, "const")]
+    return [part for (index, part) in enumerate(parts) if index == length(parts) || !startswith(part, r"const|@inline function")]
 end
 
 "A random text with one to four definitions, each with a macro."

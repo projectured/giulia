@@ -6,13 +6,13 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
-# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `LibraryFunctionTest` has `Ref`,
+# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `SocketTest` has the connections, `MonitorTest` has the watched folders, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
 # `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `FlagListTest`, `IteratorFunctionTest`,
 # `DeepCopyTest`, `EncodingFunctionTest`, `ClockTest`, `FloatRangeTest` and `LogTest` have the groups that their names say.
 # `PatternTest` has the regular expressions.
-const OTHER_GROUPS = ("library/generator.gl", "library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/floatrange.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
+const OTHER_GROUPS = ("library/generator.gl", "library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/pipe.gl", "library/process.gl", "library/address.gl", "library/socket.gl", "library/monitor.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/floatrange.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
                       "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl", "library/log.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
@@ -179,7 +179,7 @@ describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", 
 
 """
 The kinds of calls that the library has a method for, by the heads of its methods. A type below `AbstractString` counts as `String`, and `PartFunctionTest` has the parts of texts. A helper has no function
-that Julia exports, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of
+that Julia exports, `OrderFunctionTest`, `TypeFunctionTest` and `TextFunctionTest` have the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of
 any type `V`, those for items of the type `I`, those with a `Float32`, and the keywords. `GeneratorTest` has the methods of `max` and `min` with the type `V` and with a `Float32`.
 """
 function list_library_methods()
@@ -187,7 +187,7 @@ function list_library_methods()
     write_type(argument, limits) = replace(last(split(argument, "::")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
     methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
     typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
-    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && types != ["N"] && !(first(types) in ("F", "I", "V")) && !("Float32" in types))
+    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && last(types) != "N" && !(first(types) in ("F", "I", "V")) && !("Float32" in types))
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
@@ -472,7 +472,10 @@ function compare_characters()
     return (; changes = div(ncodeunits(expected), 39), is_different = answer.text != expected)
 end
 
-const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]
+"Whether a call shows the sign of a `NaN`. A random program can give it a `NaN` that an operation makes, and no compiler promises the sign of such a `NaN`."
+shows_nan_sign(call) = call.name in ("signbit", "copysign") && "Float64" in call.argument_types
+
+const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short && !shows_nan_sign(call)]
 const KNOWN_LIBRARY_TEXT = TEXT_FUNCTIONS * "\n" * LIBRARY_TEXT
 const KNOWN_LIBRARY_MODULE = define_in_julia(KNOWN_LIBRARY_TEXT)
 

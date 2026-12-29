@@ -86,9 +86,9 @@ end
     @test contains(only(last.(find_errors(ask_about(methods * "function run(text::String)\n return string(pick(double, 1))\nend")))), "none of them accepts fewer types")
     open_call = "function run(text::String)\n return string(pick(hide(half), 1), pick(hide(double), text), pick(hide(double), 1))\nend"
     @test find_differences(methods * open_call, ["run" => "a"]) == []
-    # Here Julia takes the union. The language finds no winner, as for each union beside a type that is above only one of its members.
-    text = FUNCTION_PROGRAM * "function pick(verb::Function)\n return 1\nend\nfunction pick(::Union{typeof(half),Int})\n return 2\nend\nfunction run(text::String)\n return pick(half)\nend"
-    @test contains(only(last.(find_errors(ask_about(text)))), "none of them accepts fewer types")
+    # The union wins, because one of its members is below the other type.
+    text = FUNCTION_PROGRAM * "function pick(verb::Function)\n return 1\nend\nfunction pick(::Union{typeof(half),Int})\n return 2\nend\nfunction run(text::String)\n return string(pick(half), pick(double), pick(hide(half)))\nend"
+    @test find_differences(text, ["run" => ""]) == []
 end
 
 # Each place where a type can stand, with a call that shows its meaning.
