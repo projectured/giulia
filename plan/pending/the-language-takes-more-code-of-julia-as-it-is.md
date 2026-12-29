@@ -958,6 +958,21 @@ method one of the codes knows is still a use of this method only.
 
 `compare_error_uses` in [QueryComparison.jl](../../test/QueryComparison.jl) writes a random method with an error between its calls, once with a type and twice with a type parameter. Before the repair, 106 of 240 programs had a difference, and none has one now. `GeneralAnswerServerTest` has four forms, in both servers.
 
+### The facts of a method left out its general code
+
+**`explain pass --facts` said that no exception leaves `pass`, and a run got a `MethodError` out of it** (fault 302):
+
+```julia
+function pass(value::P) where {P}
+    return wrap(value)              # `wrap` has a method for `Int` and one for `String`
+end
+```
+
+The call `pass("a")` gives `pass` an exact code for `String`, and `pass(value)` with an open value selects it in the run, which then runs its general code. The answer had only `pass(Any) where {String}`, with a yes for each fact. When only the run selected the method, each fact was "unknown", because "no call gives them types".
+
+`list_fact_slots` in [FactsAnswer.gl](../../server/FactsAnswer.gl) now takes the general code too when a run can come to it, as the search for the open uses of a field does. Its entry is `pass(Any) where {*}`. The steps that can break the condition of a struct come from the same list, so they name the general code too. The
+server in Julia has no `--facts`. `GeneralAnswerServerTest` checks the answer with both codes, with each one alone and with none.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.

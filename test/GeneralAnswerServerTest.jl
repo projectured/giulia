@@ -1,4 +1,4 @@
-# The answers about a method with type parameters when a call gives it an exact code: `uses` of a call behind an error.
+# The answers about a method with type parameters when a call gives it an exact code: `uses` of a call behind an error, and the facts of the code that a run selects.
 
 load_helpers("NamedProgram", "NewServerUse", "ServerUse")
 
@@ -30,5 +30,71 @@ const TWO_WRAPS = """
         # Without an error, the exact code knows the method.
         ask("set"; input = "function count_first(count::P) where {P}\n    return wrap(count)\nend\n")
         @test find_lines("wrap(Int)") == ["return wrap(count)"] && isempty(find_lines("wrap(String)"))
+    end
+end
+
+# `use_text` and `fill_text!` give each method an exact code. `use_open` and `fill_open!` select it in the run, which then runs its general code.
+const SELECTED_PROGRAM = """
+    function pass(value::P) where {P}
+        return wrap(value)
+    end
+    function use_text()
+        return pass("a")
+    end
+    function use_open(values::Vector{Any})
+        total = 0
+        for value in values
+            total = total + pass(value)
+        end
+        return total
+    end
+    mutable struct List
+        items::Vector{Any}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    function add!(list::List, item::T) where {T}
+        push!(list.items, item)
+        list.count = list.count + 1
+        return nothing
+    end
+    function fill_text!(list::List)
+        return add!(list, "a")
+    end
+    function fill_open!(list::List, values::Vector{Any})
+        for value in values
+            add!(list, value)
+        end
+        return nothing
+    end
+    function test_open()
+        return use_open(Any[1, "a"]) == 1
+    end
+    function test_number()
+        return use_open(Any[1.5]) == 1
+    end
+    """
+
+@testset "the facts of a method name its general code when a call selects it in the run" begin
+    with_new_server(mktempdir()) do send
+        ask(command, arguments...; options...) = last(send(command, "main", arguments...; options...))
+        "The codes of a method, each one with the fact that no exception leaves it."
+        list_codes(method) = [String(found[1]) => String(found[2]) for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\": .*?\"throws_nothing\": \{\"value\": \"(\w+)\"", ask("explain", method, "--facts"))]
+        "The codes that can break the condition of a struct."
+        list_breakers(type) = unique(String(found[1]) for found in eachmatch(r"\"method\": \"([^\"]*)\"", ask("explain", type, "--facts")))
+        answer = ask("set"; input = TWO_WRAPS * SELECTED_PROGRAM)
+        # The exact code throws nothing, and the general code does.
+        @test contains(answer, "\"test\": \"test_number()\"") && contains(answer, "MethodError") && !contains(answer, "\"test\": \"test_open()\"")
+        @test list_codes("pass") == ["pass(Any) where {*}" => "unknown", "pass(Any) where {String}" => "yes"]
+        @test contains(ask("explain", "pass", "--facts"), "{\"method\": \"pass(Any) where {*}\", \"line\": 2, \"step\": \"calls select wrap(Any)\"}")
+        @test list_breakers("List") == ["add!(List, Any) where {*}", "add!(List, Any) where {String}"]
+        # When only the run selects the method, the general code is the only one.
+        ask("delete", "use_text"), ask("delete", "fill_text!")
+        @test list_codes("pass") == ["pass(Any) where {*}" => "unknown"] && list_breakers("List") == ["add!(List, Any) where {*}"]
+        # When no call selects it, no run comes to the general code.
+        foreach(name -> ask("delete", name), ("test_open", "test_number", "use_open", "fill_open!"))
+        @test list_codes("pass") == ["pass(Any)" => "unknown"] && contains(ask("explain", "pass", "--facts"), "has type parameters, and no call gives them types")
+        ask("set"; input = "function use_text()\n    return pass(\"a\")\nend\nfunction fill_text!(list::List)\n    return add!(list, \"a\")\nend\n")
+        @test list_codes("pass") == ["pass(Any) where {String}" => "yes"] && list_breakers("List") == ["add!(List, Any) where {String}"]
     end
 end
