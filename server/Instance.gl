@@ -39,6 +39,7 @@ struct InstanceState
     age::Int                                 # seconds
     has_backup::Bool
     safety_level::Int                        # the level of each check that its code has
+    search_threads::Int                      # the largest number of the threads of a search for free memory that a person set, or 0
     name::String
     branch::String
     origin::String                           # the name of the instance that this one is a copy of, or ""
@@ -81,7 +82,7 @@ end
 
 # Start an instance with the program of a branch, at a safety level or at that of the process. The server gets its process and the end of a pair of sockets, so
 # it ends the instance after the pause and at its own end. The process waits for its start, which it gets after the server made its socket file.
-function answer_start(store::Store, holder::Holder, branch::String, name::String, has_backup::Bool, level::Int)
+function answer_start(store::Store, holder::Holder, branch::String, name::String, has_backup::Bool, level::Int, search_threads::Int)
     reason = check_instance_name(name)
     if reason != ""
         refuse_request(store, reason)
@@ -110,7 +111,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     close_file(listener)
     bytes = UInt8[]
     level = get_request_level(level)
-    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), pair[2], listener, program, file, level, 0]
+    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), pair[2], listener, program, file, level, search_threads, 0]
         append_word!(bytes, word)
     end
     append_instance_text!(bytes, name)
@@ -138,8 +139,17 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     write_key!(writer, "backup")
     append_text!(writer.bytes, show_flag(has_backup))
     write_number_field!(writer, "safety", level)
+    write_search_threads!(writer, search_threads)
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Write the number of the option `--search-threads` of an instance, when a person set it.
+function write_search_threads!(writer::JsonWriter, count::Int)
+    if count > 0
+        write_number_field!(writer, "search_threads", count)
+    end
+    return nothing
 end
 
 # Run the request that gives a new instance the variable `program`. When it fails, the instance ends, so a `start` that fails leaves none.
@@ -1044,6 +1054,7 @@ function write_instance_state!(writer::JsonWriter, store::Store, programs::Vecto
     write_key!(writer, "backup")
     append_text!(writer.bytes, show_flag(state.has_backup))
     write_number_field!(writer, "safety", state.safety_level)
+    write_search_threads!(writer, state.search_threads)
     write_key!(writer, "variables")
     open_list!(writer)
     for index in 1:length(state.names)
@@ -1495,6 +1506,7 @@ function read_instance_state(answer::Vector{UInt8})
     age = take_instance_number!(reader)
     has_backup = take_instance_number!(reader) == 1
     safety_level = take_instance_number!(reader)
+    search_threads = take_instance_number!(reader)
     name = take_instance_text!(reader)
     branch = take_instance_text!(reader)
     origin = take_instance_text!(reader)
@@ -1509,7 +1521,7 @@ function read_instance_state(answer::Vector{UInt8})
         slot = take_instance_number!(reader)
         push!(kept_types, KeptType(slot, take_instance_number!(reader) == 1))
     end
-    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, name, branch, origin, names, types, kept_types)
+    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, search_threads, name, branch, origin, names, types, kept_types)
 end
 
 # Send a request to an instance and read its answer. Return no bytes when the instance ended before its whole answer.

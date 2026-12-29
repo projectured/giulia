@@ -81,7 +81,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
     // They are a part of the test, but only its function says whether it passed.
-    call_end_functions();
+    call_end_functions(true);
     record_made_types();
     if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
     else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;

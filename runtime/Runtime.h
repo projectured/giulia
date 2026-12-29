@@ -17,6 +17,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
+
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
 
@@ -966,14 +970,13 @@ bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
-int64_t call_end_functions(void);
+int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
 // Each run after this one calls the function before its code starts, and at each way out of the run.
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
-bool hold_time_limit(void);
-void release_time_limit(bool was_held);
+_Noreturn void end_at_time_limit(void);
 struct pollfd;
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count);
 
@@ -994,6 +997,9 @@ void hold_touched_values(char **table, const TouchedList *list);
 const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
+void set_search_threads(int64_t count);
+void note_copy(void);
+int64_t get_search_threads(void);
 void set_value_print(PrintValue *print_value);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
@@ -1031,6 +1037,7 @@ extern TaskLine main_tasks;
 extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
+extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
 void use_test_clock(bool is_test);
 void note_outside_use(void);
 bool was_outside_used(void);
@@ -1112,6 +1119,7 @@ int64_t get_task_type(const TaskLine *tasks);
 void note_task_failure(char **table, Task *task);
 void stop_at_check(char **table);
 char *make_interrupt(char **table);
+void ask_for_check(void);
 void ask_for_stop(void);
 bool has_stop_ended_run(void);
 char *call_function_value(char **table, char *function);

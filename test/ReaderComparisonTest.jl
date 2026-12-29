@@ -61,6 +61,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # The name of a keyword is no variable, also without a `;` before it.
     keywords = ["function f(items)\n return $value\nend" for value in ("draw(width = width)", "draw(width = 4) + width", "draw(length = 4) + length(items)", "draw(items..., width = width)", "Item(width = width).width")]
     @test compare_readers(keywords) == (; accepted = length(keywords), rejected = 0, stricter = 0, different = 0)
+    # A pointer has one value, which the reader also takes with a name. The check of the types refuses the name.
+    pointers = ["function f(items)\n return $value\nend" for value in ("Ptr{Cvoid}(command = 1)", "Ptr{Cvoid}(; command = 1)", "items > 5 &&Ptr{Cvoid}(command = 1)", "Ptr{Cvoid}(items; command = 1)", "Ptr{Cvoid}(a = 1, b = 2)", "Ptr{Cvoid}(; a = 1, b = 2)")]
+    @test compare_readers(pointers) == (; accepted = 3, rejected = 3, stricter = 0, different = 0)
+    # Julia reads each value here as a product of a quoted operator with `!` or `-` before it and of the name, and the language writes a product with its `*`.
+    products = ["function f(items)\n $statement\nend" for statement in ("return !:.size", "return -:+size(items)", "return g(!:<size, 1)", "x = (!:*size)", "while :(x = 1) !:.size\n  g(items)\n end")]
+    @test compare_readers(products) == (; accepted = 0, rejected = 0, stricter = length(products), different = 0)
     # Behind the head of a struct, `in` is an operator in the same line, and the name of a field after a new line or a `;`.
     heads = ("struct Size", "struct Size{T}", "struct Size <: Item", "mutable struct Size{T, S<:Item} <: Item{T}")
     @test compare_readers(["$head$(gap)in::IO\nend" for head in heads for gap in ("\n", ";", " ; ", " # c\n")]) == (; accepted = 16, rejected = 0, stricter = 0, different = 0)

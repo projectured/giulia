@@ -307,9 +307,8 @@ static void add_old_values(Writer *answer, const OldReport *report) {
 }
 
 // Send a question, and keep its answer for `giulia_read_answer`. Return the number of bytes of the answer, or -1 when none came. The limit of a request
-// counts processor time, so the wait for the answer does not count. Its signal waits until the end of the exchange, so no message stays half written.
+// counts processor time, so the wait for the answer does not count. A run ends only at a check, so no message stays half written.
 int64_t giulia_send_question(const char *bytes, int64_t size) {
-    bool was_held = hold_time_limit();
     free(answer_bytes);
     answer_bytes = NULL;
     answer_size = -1;
@@ -332,7 +331,6 @@ int64_t giulia_send_question(const char *bytes, int64_t size) {
             free((char *)reader.bytes);
         }
     }
-    release_time_limit(was_held);
     return answer_size;
 }
 
@@ -1053,6 +1051,7 @@ static void answer_state(int connection) {
     add_number(&answer, measure_microseconds(&start_time) / 1000000);
     add_number(&answer, has_backup);
     add_number(&answer, safety_level);
+    add_number(&answer, get_search_threads());
     add_text(&answer, instance_name->bytes, instance_name->count);
     add_text(&answer, branch->bytes, branch->count);
     add_text(&answer, origin ? origin->bytes : "", origin ? origin->count : 0);
@@ -1238,12 +1237,13 @@ static bool serve_connection(int connection) {
 _Noreturn void run_instance(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
     signal(SIGPIPE, SIG_IGN);           // a client or a copy that is gone is no fault of the instance
-    int64_t header[9];
+    int64_t header[10];
     read_request(header, sizeof header);
     program = open_program(code_path, header[0]);
     read_entries(&program, STDIN_FILENO, header[1]);
     read_names(&program, STDIN_FILENO);
     prepare_calls(header[2]);
+    if (header[9]) set_search_threads(header[9]);       // the option `--search-threads`
     map_output();
     set_output(keep_request_output, keep_request_error_output, NULL);
     has_backup = header[3] != 0;
@@ -1266,6 +1266,6 @@ _Noreturn void run_instance(const char *code_path) {
         forget_ended_copies();
         if (!serve_connection(connection)) break;
     }
-    call_end_functions();
+    call_end_functions(false);
     _exit(0);
 }

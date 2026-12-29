@@ -2507,7 +2507,7 @@ end
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** A computation that needs an
 answer of a chain stops, and a loop finds that answer and starts the computation again
 ([decision 27](#27-a-question-that-waits-stops-and-a-loop-continues)). `ask_each` asks a list of questions of one kind. When answers are missing,
-the computation gives the loop all of their questions: `program.needed` has the first one, and `program.also_needed` the others. `find_answer!`
+the computation gives the loop all of their questions: `needed` of the `Worker` has the first one, and `also_needed` the others. `search_answer!`
 finds each of them, one after the other, and then starts the computation again.
 
 - **Why:** the question of the cycles reads the calls of each method, and the facts of a cycle read the local facts of each of its methods and the
@@ -4280,6 +4280,11 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
   room for them before the page where the code starts.
 - **The default keeps the names.** A person who looks at a crash in C with a debugger, or at the time of a run with a profiler, reads them. The names of the program of
   the build, which the lines at the end of a run show, are in both files.
+- **No executable has the tables for a walk of the stack,** with or without `--small`: `compile.sh` gives `cc` the options `-fno-asynchronous-unwind-tables` and `-fno-unwind-tables`. **The owner** decided it on 2026-12-29, when the threads of
+  [a long search](#293-a-long-search-uses-many-threads) made each executable 3 to 5 % larger. The tables need 37 kB of the smallest executable, which has 331,867 bytes without them and 368,731 with them. Only an outside debugger or profiler reads
+  them. `giulia profile` and the report of a fault find the callers with data of their own. **Cost:** `gdb` and `perf` still show the function that runs, but they can lose the callers of a C function.
+  `sh runtime/compile.sh giulia -fasynchronous-unwind-tables` gives the tables back, in `giulia` and in each executable that it builds. **Rejected: an option of `giulia build`,** because the tables are inside the run process that `giulia`
+  carries, so `giulia` would carry it two times.
 - **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
@@ -6762,6 +6767,42 @@ Giulia takes the type that its compiler knows. So the two can differ:
 
 **Rejected:** `Vector{Any}` for each empty list of an open type. It is not the type of Julia for `[(x, 1) for x in items]`.
 
+## 290. The store does not depend on the order of the work
+
+**Built** ([StateOrder.gl](../../server/StateOrder.gl)). **The owner** agreed on 2026-12-27 that this step of [the check on many processors](../../plan/pending/the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory) comes first. **The form: a proposal.**
+When many threads check a program, the answers come in another order each time. The store must be the same each time, because the numbers in it choose the numbers of the slots and the bytes of the code file.
+
+- **The rule:** a check writes its states in the order of a walk. The walk starts at the questions that the store must have, in the order of the numbers of their names in the store. The names without a number come after these, in the order of their hashes. From each question the walk goes to all that it reads, in the order of the records. These orders come from the program and the store alone.
+- **Three kinds of questions must be in the store:** each one that the request asked, each input with a text, and each one that has a state in the store before the edit. Without a new state for the last kind, the next request would read the answer from before the edit.
+- **An answer that nobody reads gets no state.** A computation that stops at a missing answer can ask a question that its last run does not ask. Which questions these are depends on the order of the work. In a program of about 5,500 functions, 17 and 29 of 122,800 states differed for this reason
+  in two mixed orders. The next request that needs such an answer computes it.
+- **The memory of a holder keeps an answer without a state,** and the question keeps its mark. When a record of a later write names the question, it gets its state. Without this state, a new process would not see that a change reaches the reader through this question, and it would keep an old answer.
+- **In a circle, `ask` gives no answer of a chain after the first missing one.** A computation of a circle goes on after this place, and `ask_each` then names more questions, such as the summaries of all methods that a method calls. The answer of the circle does not use them. But the order of the work decides which of them
+  are known, and the record of the circle named the known ones with their answers.
+- **The order in which the request asks has no effect.** After an edit, the server asks for the callers of a function in the order of a list of readers, and this list comes from the order of the work. The numbers of the names can not give the order either, because a name that the compiler makes gets its number
+  in the order of the work.
+- **The records of a build have an order of their own.** A build writes no states ([decision 292](#292-a-build-keeps-its-answers-as-records)). It walks from the questions that it asked, and writes the new records that it finds in the order of the names. An answer that comes from a record of the store gets a mark for this (`MARK_RECORDED`). So a build without an edit sorts and writes nothing. A check that needs a question with this mark later still writes its state.
+- **An edit does no work for an answer that it does not change.** A question gets a mark when it gets a new answer, and only a question with a mark counts as asked. An edit whose test reaches 10,000 functions asks 40,000 questions, and 14 of them have a new answer.
+- **Rejected:** a sort of all states by their names. It needs the texts of all names, and the walk needs only the records.
+- **Shown by:** the random comparison `work-orders` ([WorkOrderComparison.jl](../../test/WorkOrderComparison.jl)). The variable `GIULIA_ORDER_SEED` mixes the order in which a request finds its answers, and the list of the new answers before a write. After each command, the
+  comparison also looks for a state whose record reads a question without a state.
+
+## 291. The time limit of a run ends it at a check
+
+**Built** (`note_time_limit` in [Call.c](../../runtime/Call.c), `arrive_at_check` in [Machine.c](../../runtime/Machine.c)). **The owner** chose this way on 2026-12-28. **The form: a proposal.** The signal of the time limit came at any instruction and ended the run there. Now it only sets a mark, and the
+run ends at its next [check](../package/compiler/machine-code.md#the-checks), the place where Ctrl-C stops a run too ([decision 59](#59-a-thread-stops-at-a-check)).
+
+- **Why:** an instance without a backup continues after a run that ended. When the signal came in the middle of `malloc`, the lists of the free memory of the process stayed half changed. The same is true for the table of the symbols and for each other list of the run process. A later request then ended the
+  instance with all its variables.
+- **What was before:** the signal waited during three kinds of work: a search, the exchange of a question, and a line of the answer. Each other function of the run process needed the same words, and nothing found a place that forgot them.
+- **The differences from Ctrl-C:** no `catch` takes the end at the limit, and no `finally` runs.
+- **The signal comes again** after each millisecond of processor time, because a check can lose the mark ([tasks.md](../package/runtime/tasks.md#the-stop-by-a-person)).
+- **A C function without an end never comes to a check.** So the signal ends such a run itself, after one more second of processor time. What the C function did then stays half done, as before. A search can need more than a second, and it always ends, so the signal does not end a run in one.
+- **Rejected:** the signal waits in each function of the run process that asks for memory. A new function could forget it, and the code of a program calls C functions too. **Rejected:** the instance ends after a run that came to its limit. A person who works without a backup loses all variables then.
+- **Cost:** no exact measure changes by more than its own variation, and the small run process has the same size to 50 bytes. A request with a limit of 50 ms, whose loop makes texts or calls functions, ends after 50.8 ms in the median, as before, and at most 4 ms later. An endless loop with an almost empty body ends
+  after 52 to 53 ms in the median and after 60 ms at most, against 51 ms before. Such a loop does little more than its check, so it loses the mark often, and the next signal brings it back. These are 82 requests of each kind on each side.
+- **Shown by:** [InstanceTest.jl](../../test/InstanceTest.jl). It stops 60 requests in a loop that makes symbols and compares the next request each time. Before the change, the instance ended in this test. It also stops a C function that reads a file without an end.
+
 ## 292. A build keeps its answers as records
 
 **Built** ([Build.gl](../../server/Build.gl), [StoreWrite.gl](../../server/StoreWrite.gl)). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. A build needs answers that the check of a program does not ask for:
@@ -6776,6 +6817,38 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
+
+## 293. A long search uses many threads
+
+**Built** (`follow_with_helpers`, `correct_together` and `run_together` in [Machine.c](../../runtime/Machine.c)). **The owner** ordered on 2026-12-28 that each program uses many threads by default, and that a person can set the number.
+**The form: a proposal,** in [section 11 of the plan](../../plan/pending/a-task-has-a-memory-of-its-own.md#11-the-search-on-many-threads). Two steps of a search for free memory took most of its time: the marks, which follow each pointer, and the corrections, which write the new address
+of each value that moved. Helper threads now share these two steps with the thread of the program. The other steps stay on one thread. The program itself waits, as before.
+
+- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. The runs came in turns, on 8 processors of a computer with a load of 7 to 11:
+
+  | | 1 thread | the rule of the search |
+  | --- | --- | --- |
+  | the marks | 8.70 s and 8.36 s | 1.68 s and 1.73 s |
+  | the corrections | 8.15 s and 8.02 s | 1.20 s and 1.24 s |
+  | the pages that a copy still shares, on one thread | 2.89 s and 2.80 s | 2.90 s and 2.73 s |
+  | all 124 searches | 20.6 s and 20.0 s | 6.7 s and 6.6 s |
+  | the longest search | 0.251 s and 0.236 s | 0.095 s and 0.077 s |
+  | the check | 83.1 s and 78.4 s | 64.3 s and 67.1 s |
+
+- **The result of a search does not change.** The helpers mark the same values, and the moves walk over the pages on one thread. So each value gets the same address with each number of threads. The store of the whole editor had the same 448,786 states in all runs.
+- **When it uses helpers:** one thread marks the first 4 MB of values alone, because the start of the helpers costs about as much as this. Most searches of a small program end before that. Then the first long search takes at most 8 threads, and at most as many as the process has processors.
+- **Fewer threads when other programs work:** a thread of a step always has work or looks for some, so it waits only for a processor. So the processor time of all threads, divided by the time of the step, is the number of the processors that the process got: 7.9 on 8 free processors, 6.9 when another
+  program used one of them, and 1.0 to 1.5 with two threads beside busy programs. The next step has so many threads, rounded, and one more when no thread waited. A search on one thread measures nothing, so after 8 of them, one search tries a helper.
+- **A helper lives only during a step.** So a copy of the process never misses a thread, and a program that runs has none. A helper blocks all signals.
+- **The number:** the variable `GIULIA_SEARCH_THREADS`, or `--search-threads` of `giulia run`, `giulia start` and `giulia build`, sets the largest number of threads, from 1 to 64. With 1, no search starts a helper. The number is not a part of a stored result, because it changes only the time.
+- **The time limit of a run counts the time of the thread of the program,** and not that of the helpers. Before, it counted the process, so 8 threads would use the limit 8 times as fast during a search.
+- **With no free processor:** four checks at the same time on 4 processors need 99.7 s and 97.8 s on average, against 102.4 s and 96.3 s with one thread. The single runs differ from 78 to 116 s, because other programs used the same processors. One check beside three programs that always work needs 84.5 s and 83.9 s,
+  against 84.8 s and 86.2 s.
+- **Rejected, because a measurement showed it:** the count of the threads that run in `/proc/loadavg` as the limit. It is for the whole computer. Four checks that shared 4 of its 32 processors each saw 24 free ones, and became 12 % and 7 % slower than with one thread.
+- **Rejected:** only the compiler uses helpers, and another program asks for them. **Rejected:** helpers that wait between two searches, because a copy of the process has only the thread that made it.
+- **Cost:** the run process of an executable has 365,280 bytes, 13.5 kB more (3.8 %), and `giulia` 945,736 bytes, 26 kB more (2.8 %). [Decision 171](#171-a-small-build-leaves-out-the-names-for-a-debugger) then takes more away than this: 327,936 and 851,528 bytes. The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
+- **Shown by:** [SearchThreadsTest.jl](../../test/SearchThreadsTest.jl), where a program in C makes the same random values with 1, 2, 3 and 8 threads and compares each place after each search. With `GIULIA_CHECK_MEMORY`, each search with helpers marks again on one thread and compares. The comparison
+  `memory` runs its random programs also with three threads. The check for data races of the C compiler found nothing in runs with 8 threads.
 
 ## 295. The log has one scoped value, which the start of a program gives
 
@@ -6845,7 +6918,7 @@ end
 
 - **The rules are those of Julia:** the last action runs first, the exception of an action goes to the standard error and the others still run, and `exit` keeps its code when no action calls `exit` too.
 - **An action runs in the first task,** after the run ended. So it can wait, and the other tasks go on then.
-- **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions. A signal that ends the process at once, such as `SIGKILL`, runs none.
+- **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions, which have the time that the run left. So an action that calls `atexit` for itself does not hold a test without an end. A signal that ends the process at once, such as `SIGKILL`, runs none.
 - **Not built: the actions after `SIGTERM`.** Julia runs them, and here the process ends at once. The handler of the signal can not call code of the program, so the run must first stop at its next check, as at Ctrl-C.
 - **Rejected: a list of actions in the library,** which `main` calls at its end. The library does not see an exception that no `catch` takes, a full stack or Ctrl-C, and it can not change the start function of the program.
 - **Rejected: `atexit` of C.** C calls such a function after the run process gave its memory back, and a function of a server ends without the end of its process.

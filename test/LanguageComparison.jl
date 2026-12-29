@@ -24,6 +24,10 @@ const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
 # In a struct of a macro call, the text about a field stands in a line of its own.
 const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?[\w\"]"
 
+# Behind `!` or `-`, Julia reads a quoted operator and the name after it as a product: `!:.size` is `(!:.) * size`. In the language, a product has its `*`, so the value ends before the name.
+const NAME_BEHIND_QUOTED_OPERATOR = r"[!-]\s*:(\.\.?|[-+*/÷%∘<>=!&|^~]+)(?=[\p{L}_])"
+const VALUE_ENDS_BEFORE_NAME = r"^(a new line or `;` is missing between two statements|(`,` or )?`\)` is missing)$"
+
 # A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
 # the question.
 const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
@@ -59,7 +63,8 @@ is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> o
                               any(message -> occursin(ENCLOSED_DEFINITION, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
-                              occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages)
+                              occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages) ||
+                              occursin(NAME_BEHIND_QUOTED_OPERATOR, text) && any(contains(VALUE_ENDS_BEFORE_NAME), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
@@ -434,12 +439,14 @@ end
 
 """
 The settings of the run process for the proof of the search. With the first one, a search starts only when the memory is full. The second one has
-the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, and the fourth one
-at each check of the code, or after as many as values were alive after the last search when this is more. The fifth one is the normal start.
+the settings of the tests: a search after each 100 values, each move, and the check. The third one does the same with three threads in each search. The
+fourth one searches after each value, and the fifth one at each check of the code, or after as many as values were alive after the last search when this is
+more. The sixth one is the normal start.
 """
 const MEMORY_SETTINGS = (
     ("no search", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)),
     ("the tests", ("GIULIA_SEARCH_EACH" => "100", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("three threads", ("GIULIA_SEARCH_THREADS" => "3", "GIULIA_SEARCH_EACH" => "100", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
     ("each value", ("GIULIA_SEARCH_EACH" => "1", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
     ("each check", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
     ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))

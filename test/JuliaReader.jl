@@ -974,9 +974,11 @@ function describe_value(value)
             return join_parts(describe_type(args[1]), describe_value(args[3]))
         end
         family === :NamedTuple && return describe_computed_names(args)
-        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
+        # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
+        value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
+        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-        return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
+        return describe_call(describe_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]))
         return describe_call("call", args; has_keywords = true)
