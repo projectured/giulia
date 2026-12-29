@@ -216,32 +216,24 @@ function test_end_of_compile_process()
     return true
 end
 
-# A program that runs has a request of its own, which makes a copy for each message. Without the copy, the run gets a refusal and takes the next program. Without the request, the
-# program ends with the fault.
+# A program that runs has a request of its own, which makes a copy for each message. When the copy ends, the program goes on with its code and takes the next edit. When the request
+# ends, the program ends with the fault.
 function test_end_of_processes_of_run()
     declares(outside_effect)
     server = start_test_server()
-    set_main(server, make_example_text())
-    ask_server(server, ["show", "main"])
+    change_good(server, "main", "set", String[], RUN_PROGRAM)
     known = list_children(server.process)
     run = start_run(server, "main", "2")
-    check_parts(read_line_bytes(run.output), ["{\"program\": "])
+    check_parts(read_line_bytes(run.output), ["{\"program\": 2, "])
     runner = wait_for_new_processes(server, known, 1)[1]
+    # The program has no test, so only the copy for the message writes the machine code of the edit.
     make_slow_write(server, "INSERT ON code")
-    set_main(server, "const OTHER = 1")
+    change_good(server, "main", "set", String[], replace_text(RUN_PROGRAM, "< 100", "< 50"))
+    end_writer(runner)
+    check_text(read_other_line(run), "{\"program\": 3, \"refused\": \"a fault in the server: the process of the update ended with the signal 9\"}")
     end_slow_write(server)
-    check_parts(read_other_line(run), ["\"changed\": []}"])
-    # The copy that makes the message stops at the lock of the branch or of the store, so it is there when this test ends it.
-    store = open_test_store(server)
-    start_writing!(store)
-    waiting = Int[]
-    add_sleeping_processes!(waiting, server.process)
-    edit = start_edit(server, "main", find_main_program(server), "const OTHER = 2")
-    wait_for_sleeping_process(server.process, waiting)
-    end_writing!(store)
-    disconnect_store!(store)
-    finish_any_edit(edit)
-    check_parts(read_other_line(run), ["\"changed\": []}"])
+    change_good(server, "main", "set", String[], "const OTHER = 2")
+    check_text(read_other_line(run), "{\"program\": 4, \"changed\": [\"advance(State)\", \"wrap(Int)\"]}")
     send_signal(runner, 9)
     check_text(read_other_line(run), combine_texts(["{\"error\": \"", REQUEST_ENDED, "\"}"]))
     check_number(wait_for_process(run.process), 1)
