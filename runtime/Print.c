@@ -95,6 +95,7 @@ static void put_name(Printer *printer, int64_t type) {
     const Text *name = names ? names[type] : NULL;
     if (!name) fail("the print meets a type that has no name in the program");
     if (printer->name_counts) printer->name_counts[type]++;
+    record_type_name(printer->table, type);
     put_bytes(printer, name->bytes, name->count);
 }
 

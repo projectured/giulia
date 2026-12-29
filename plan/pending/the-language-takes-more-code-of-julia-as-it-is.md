@@ -802,6 +802,21 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
   `%placed` around the value. A later one knew only `Any`, chose the call whose method the run selects, and left `%placed` in the tree. Now each owner of a place asks for the type of its value with `find_child_type!` in [PlacedValue.gl](../../compiler/PlacedValue.gl), which first takes the
   call of an earlier check away. `ConvertPlaceTest` compares ten forms with stock Julia, with a number and with a tuple, and with and without own methods of `push!`, `setindex!` and `setproperty!`.
 
+### Two faults that the comparisons of a night found
+
+**A struct with a field of a wrong type stopped the edit or its tests** (faults 286 and 287, one cause). A correct struct can have a field of a type with an error, because the field needs only the name of the type. The description of this type
+named the limit of its type parameter and the types above it, and the error can be one of these names:
+
+| The wrong type, with a field `a::T` in a correct struct | What the server in the language said |
+|---|---|
+| `abstract type T{P<:B} end` without a type `B` (287) | "the machine code of type B: the machine code has no function", for each test that needs the struct |
+| `abstract type T{P<:Val{:f}} end` (286) | "the index 1 is outside, the number of elements is 0", and no edit went into the store: `Val{:f}` has no layout, so its text is empty |
+| `abstract type T <: Parent{B} end`, and the same with `Val{:f}` | the same two messages, for the type above |
+
+Now the description of a type with an error names only what has a description (`has_description` in [Description.gl](../../compiler/Description.gl)): another limit is `Any` there, and another type above is not in the list. Only a description that stopped the server before is different now. The description
+of a type without an error stays the same, byte by byte, for 30 types of all forms. A store that had the description of a struct once answers this question again after each edit, also when no definition names the struct any more. So one store kept fault 286 after its definitions were
+deleted, and a new store with the same text did not have it. `TypeParameterServerTest` has 15 wrong types in one program and an edit that makes a used limit wrong, in both servers.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
@@ -1021,6 +1036,50 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
+- [ ] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
+  - *Why:* the converter of ProjecturEd translates the test sets of the editor. 12 sets stop only for one of these gaps. Each part compares its runs with stock Julia, and the converter does not change.
+  - [x] *Part 1, `atexit(action)` and `exit(code)`* (6 sets). The editor ends the programs of its terminals and removes its folder with `atexit`. Its rules are those of Julia:
+    - The action of the last call runs first. The exception of an action goes to the standard error, and the others still run.
+    - The actions also run after an exception that no `catch` takes, behind its text, and after `exit(code)`, which keeps its code. An action that calls `exit` changes the code.
+    - `exit` runs no `catch` and no `finally`.
+
+    | The end of the run | Do the actions run? |
+    |---|---|
+    | the function returns | yes |
+    | an exception, a full stack, no more memory, or a limit of the language | yes, after the text of the error |
+    | Ctrl-C, when no `catch` takes the `InterruptException` | yes. A second Ctrl-C ends the action that runs, and the next one starts. |
+    | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions |
+    | the limit of the memory of a test | yes, because this is the end by an error |
+    | `SIGHUP`, `SIGKILL`, a crash of C, or `exit` of C | no |
+    | `SIGTERM` | no, and this differs from Julia, which runs them. The repair is small, but it is no part of this step. |
+
+    *The way:* the run process keeps a list of tasks that did not start, `Base._wait2(nothing, task)`, which is a third form of a function that exists. It calls their functions in the first task after the run ended. So an action can wait, and the other tasks go on then.
+    A test must declare `outside_effect` before it can call `exit`, as for each other effect outside of the program.
+  - [x] *Part 2, `deepcopy` of a struct of the program* (2 sets). It needs a new way to make a value of a struct without its constructor. The owner chose way B on 2026-12-28 ("Yes").
+    - *Way A:* the compiler writes a copy method for each struct. The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
+    - *Way B, which the owner chose:* one new function of the run process makes a struct with the same type and the same field values, without the constructor. The library then replaces each field with its deep copy, as `deepcopy_internal` of Julia does. One method serves all structs, and an own method of the program still wins.
+    - *Way C:* the run process makes the whole copy. It is the fastest way, but the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call an own method.
+    - *What it also repairs:* fault 255, `deepcopy` of a tuple with names.
+  - [x] *Part 3, `invoke` with a written `Val{:type}`* (1 set): `invoke(f, Tuple{Page,Val{:type}}, page, name)`. The code compares the value with the written one, because each `Val` has the same type in a place.
+  - [x] *Part 4, a union wins as in Julia* (1 set): `f(::List, ::Union{Nothing,List})` wins against `f(::Doc...)` and against `f(::Doc, ::Doc)` for two lists, because a member of the union is below `Doc`. For two unions, such as `Union{Int,Nothing}` beside `Union{Integer,String}`, Julia can also have a winner. There the run still stops and says so.
+  - [x] *Part 5, `intersect` of lists and tuples* (1 set). A tuple with items of different types, an empty tuple, and two ranges with steps have no method yet, and the run says so.
+  - [x] *Part 6, `supertype(UnionAll)`* (1 set). In Julia 1.14 it is `Core.AnyType`, and in Julia 1.12 it was `Type`.
+  - *Also on the branch, fault 284:* `draw(; options...)` for a value and keywords that only the run knows. The compiler wrote the test for an empty list only when a callable struct of the program had a method without keywords. When all of them had keywords, a function or a closure
+    without keywords got a `MethodError`. Now each value that can be a function has the test (`can_select_plain_method`). The new testset of `KeywordValueTest` fails without the repair, and the random programs with the seeds 202612281244 and 202612290055 of `keyword-lists` have no difference with it.
+  - *Also on the branch, fault 283:* a line `precompile` had the warning "the code for these types has a step that stops the run" when its method has an error of its own. This error has its own message, so the line has no warning now (`is_line_code_blocked`). The user approved the repair on the branch
+    on 2026-12-29. When the program has no error, and only the types of the line stop its code, the warning stays. 9 random programs of the night of 2026-12-29 that had the wrong warning have no difference now.
+  - *What is still open before the question about a land:* the merge of the lands before it, one seed, the random comparisons, and the measures of the builds and the runs.
+  - *What can go away in the converter.* It does not change with this step.
+
+    | Part | What the converter has for it today |
+    |---|---|
+    | 1, `atexit` and `exit` | no form. The 6 sets are on the list of the sets that stop. |
+    | 2, `deepcopy` | no form. 2 sets are on the list. |
+    | 3, `invoke` with a `Val` | no form. `@invoke f(a::Val{:type})` already becomes `invoke(f, Tuple{Val{:type}}, a)`, and this text now runs. |
+    | 4, a union wins | no form. 1 set is on the list. |
+    | 5, `intersect` | the support function `intersect(first::Vector{T}, second)` in `LibraryMethods.gl` |
+    | 6, `supertype(UnionAll)` | no form. The loop of the support function `find_shared_type` over `supertype` now also ends for a list with the types of types. |
+  - *Done when* each part gives what stock Julia gives, no build and no run is more than 2 % slower, and this plan names for each part the form of the converter that can go away.
 
 ## 10. The tests
 

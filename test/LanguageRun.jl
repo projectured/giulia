@@ -45,6 +45,17 @@ end
 "Free the memory of a program of the compiler. The garbage collector does not see how large it is."
 free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
 
+"""
+Move a program of the compiler into a region of its own, and return it there. The calls that find the answers about a large program leave much more memory than the program holds, and
+the system gets this memory back. The caller has no other value of the program.
+"""
+function move_program!(program)
+    region = Giulia.CompilerMemory.get_region(program)
+    program = Giulia.CompilerMemory.move_value!(program, Giulia.CompilerMemory.Region())
+    Giulia.CompilerMemory.free_memory!(region)
+    return program
+end
+
 function get_answer(program, kind, slot)
     name = Compiler.get_number!(program.names, slot)
     Compiler.find_answer!(program, Compiler.get_question!(program, kind, name))

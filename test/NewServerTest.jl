@@ -191,15 +191,204 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a test runs each time when a search made one of its weak references empty" begin
+    @testset "the result of a test can be old when a search made one of its weak references empty" begin
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = WEAK_REFERENCE_TESTS)
-                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 2}}\n")
-                for _ in 1:2
-                    code, answer = send("test", "main")
-                    @test code == 0 && startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": [\"test_empty()\"]}\n")
+                @test code == 0 && contains(answer, "\"passed\": 2, \"problems\"") && endswith(answer, "\"ran_count\": 2}}\n")
+                @test send("test", "main") == (0, "{\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+                @test last(send("test", "main", "--again-outside")) ==
+                      "{\"passed\": 1, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_empty()\"]}\n"
+            end
+        end
+    end
+
+    # `test_nothing_outside` and `test_nothing_outside_again` declare the effect, and their runs have none. Each other test uses one thing outside of the program.
+    @testset "a result stays until a name of its record changes, and the answer counts those that something outside of the program can change" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function test_time()
+                declares(outside_effect)
+                return time() > 1.78e9
+            end
+            function test_clock()
+                declares(outside_effect)
+                return time_ns() > 0
+            end
+            function test_sleep()
+                declares(outside_effect)
+                sleep(0.001)
+                return true
+            end
+            function test_random()
+                declares(outside_effect)
+                return rand(1:3) < 4
+            end
+            function test_c_function()
+                declares(outside_effect)
+                return ccall((:getppid, LIBC), Int32, ()) == Int32(0)
+            end
+            function test_nothing_outside()
+                declares(outside_effect)
+                return length([1, 2]) == 2
+            end
+            function test_nothing_outside_again()
+                declares(outside_effect)
+                return fetch(@async 3) == 3
+            end
+            function test_plain()
+                return time() == 1.7672256e9
+            end
+            """
+        touching = ["test_c_function()", "test_clock()", "test_random()", "test_sleep()", "test_time()"]
+        list(names) = string("[", join(repr.(names), ", "), "]")
+        ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = "function test_more()\n    return true\nend"),
+                        ask("set", "main"; input = "function test_time()\n    declares(outside_effect)\n    return time() > 1.79e9\nend"), ask("test", "main")]
+        function check_answers(answers)
+            problem = "{\"test\": \"test_c_function()\", \"outcome\": \"failed\", "
+            @test contains(answers[1], "\"passed\": 7, \"problems\": [$problem\"signal\"") && contains(answers[1], "\"ran_count\": 8")
+            @test startswith(answers[2], "{\"passed\": 7, \"can_be_old_count\": 5, \"problems\": [$problem\"signal\": 0, \"can_be_old\": true, ") && endswith(answers[2], "\"ran\": []}\n")
+            @test contains(answers[3], "\"passed\": 8, \"can_be_old_count\": 5, ") && contains(answers[3], "\"ran_count\": 1")
+            @test contains(answers[4], "\"can_be_old_count\": 4, ") && contains(answers[4], "\"ran_count\": 1")
+            @test contains(answers[5], "\"can_be_old_count\": 5, ") && endswith(answers[5], "\"ran\": []}\n")
+        end
+        check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
+                code, answer = send("test", "main", "--again-outside")
+                @test code == 1 && contains(answer, "\"changed\": [], \"problems\": [{\"test\": \"test_c_function()\"") && endswith(answer, "\"ran\": $(list(touching))}\n")
+                send("set", "main"; input = join(("function $test\n    return true\nend\n" for test in touching)))
+                @test send("test", "main", "--again-outside") == (0, "{\"passed\": 0, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+            end
+        end
+    end
+
+    @testset "the store keeps the end of a test that an error of the program stopped, with its reason, the calls and the tasks" begin
+        program = """
+            struct Limited
+                size::Int
+            end
+            maintains(Limited, limited -> limited.size < 10)
+            struct OwnError <: Exception
+                size::Int
+            end
+            function make_limited(size::Int)
+                return Limited(size)
+            end
+            function test_condition()
+                return make_limited(12).size == 12
+            end
+            function test_error()::Bool
+                error("a \\\"text\\\"\\nin two lines")
+            end
+            function test_index()
+                return Int[][1] == 1
+            end
+            function test_own_error()::Bool
+                throw(OwnError(3))
+            end
+            function test_tuple()::Bool
+                throw((1, "a"))
+            end
+            function test_wait()
+                condition = Base.Condition()
+                wait(@async wait(condition))
+                return true
+            end
+            """
+        ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = "function test_error()\n    return true\nend"), ask("test", "main")]
+        get_problems(answer) = answer[findfirst("\"problems\": ", answer)[1]:findfirst("\"blocked\": ", answer)[1]-1]
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                for found in (julia_answers, answers)
+                    @test contains(found[1], "\"passed\": 0, ") && contains(found[1], "\"ran_count\": 6")
+                    @test contains(found[2], "{\"passed\": 0, \"problems\": [") && endswith(found[2], "\"ran\": []}\n") && count("\"outcome\": \"stopped\"", found[2]) == 6
+                    @test get_problems(found[1]) == get_problems(found[2])
+                    @test contains(found[4], "\"passed\": 1, ") && endswith(found[4], "\"ran\": []}\n")
                 end
+                @test get_problems(answers[2]) == get_problems(julia_answers[2])
+                # A new run gives the same answer as the kept one.
+                again = last(send("test", "main", "--again"))
+                @test contains(again, "\"changed\": [], ") && get_problems(again) == get_problems(answers[4])
+                explained = last(send("explain", "main", "test_index()"))
+                @test contains(explained, "\"outcome\": \"stopped\"") && contains(explained, "BoundsError")
+            end
+        end
+    end
+
+    @testset "a test that ended at a limit, in a crash or at a missing C function, or whose record can not name a symbol or a missing type, runs each time" begin
+        program = """
+            const LIBC = "libc.so.6"
+            const LIBC_no_such_function_is_pure = true
+            function test_time_over()
+                values = [1]
+                while length(values) == 1
+                    values[1] = rem(values[1] + 1, 1000)
+                end
+                return true
+            end
+            function hide(value::Any)::Any
+                return value
+            end
+            function count_parts(value::T) where {T}
+                return length(value)
+            end
+            function test_crash()
+                declares(outside_effect)
+                count_parts(hide((hide(1), hide("one"), hide(1.5))))
+                return ccall((:abort, LIBC), Int32, ()) == Int32(0)
+            end
+            function test_end()
+                declares(outside_effect)
+                count_parts(hide((hide(1), hide("one"), hide(1.5))))
+                return ccall((:exit, LIBC), Int32, (Int32,), Int32(1)) == Int32(0)
+            end
+            function test_missing()
+                return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
+            end
+            function read_kind(value::Val)
+                return 1
+            end
+            function read_kind(value::Val{:dark})
+                return 2
+            end
+            function test_named_symbol()
+                return read_kind(hide(Val(Symbol(string("a", "-b"))))) == 2
+            end
+            function test_symbol()
+                count_parts(hide((hide(1), hide("one"), hide(1.5))))
+                return read_kind(hide(Val(Symbol(string("a", ",b"))))) == 2
+            end
+            struct Label
+                size::Int
+            end
+            struct Couple{S,T}
+                first::S
+                second::T
+            end
+            function make_open_couples(::T) where {T}
+                return Couple{T}[]
+            end
+            function get_part(::Vector{T}) where {T}
+                return T
+            end
+            function test_open_field()
+                return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+            end
+            function test_memory()
+                return length(Vector{Int}(undef, 1000000000000)) == 1
+            end
+            """
+        tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]"
+        ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
+        check_answers(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
             end
         end
     end
@@ -208,7 +397,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "a test runs again with --again, and the answer names each kept outcome that is not the new one" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                first_file, second_file = joinpath(folder, "first"), joinpath(folder, "second")
+                first_file, second_file, third_file = joinpath.(folder, ("first", "second", "third"))
                 touch(first_file)
                 send("set", "main"; input = """
                     const LIBC = "libc.so.6"
@@ -216,14 +405,20 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     function has_file(path::String)
                         return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
                     end
+                    const LIBC_abort_is_pure = true
                     function check_file()
                         return true
+                    end
+                    function end_process()
+                        return ccall((:abort, LIBC), Int32, ()) == Int32(0)
                     end
                     function test_file()::Bool
                         if has_file("$first_file")
                             return check_file()
                         elseif has_file("$second_file")
                             return false
+                        elseif has_file("$third_file")
+                            return end_process()
                         end
                         error("there is no file")
                     end
@@ -252,9 +447,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "passed", "now": "failed"}], """)
                 @test endswith(last(test()), """"used": ["ccall((:access, LIBC))", "has_file(String)", "test_file()"]}, $wrong], "blocked": [], "compiled": [], "ran": []}\n""")
                 @test read_row_counts(folder, ["results"]) == [2]
-                # A new outcome that the store does not keep also takes the old one away.
                 rm(second_file)
                 @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "failed", "now": "stopped"}], """)
+                @test read_row_counts(folder, ["results"]) == [2]
+                # A new outcome that the store does not keep also takes the old one away.
+                touch(third_file)
+                @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "stopped", "now": "crashed"}], """)
                 @test read_row_counts(folder, ["results"]) == [1]
                 @test contains(last(test("--again")), "\"changed\": [], ")
                 @test endswith(last(test()), "\"ran\": [\"test_file()\"]}\n")
@@ -917,6 +1115,99 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # No text of the program names the types that these tests make. Each method takes one of them.
+    @testset "a test that makes a type keeps its result, and only a method that takes the type runs it again" begin
+        made = ["number" => ("wrap(find_number())", "Box{Float64}"),
+                "list" => ("[wrap(find_number())]", "Vector{Box{Float64}}"),
+                "pair" => ("wrap((find_number(), 1))", "Box{Tuple{Float64,Int}}"),
+                "named" => ("wrap((size = find_number(), name = 1))", "Box{@NamedTuple{size::Float64,name::Int}}"),
+                "nested" => ("wrap(wrap(find_text()))", "Box{Box{String}}"),
+                "union" => ("make_places(find_text())", "Vector{Union{Nothing,Box{String}}}"),
+                "type" => ("wrap(typeof(wrap(find_text())))", "Box{DataType}"),
+                "symbol" => ("find_symbol()", "Val{Symbol(\"no-name\")}")]
+        program = """
+            struct Box{T}
+                value::T
+            end
+            function wrap(value::T) where {T}
+                return Box{T}(value)
+            end
+            function make_places(value::T) where {T}
+                return Union{Nothing,Box{T}}[nothing]
+            end
+            function find_number()::Any
+                return 2.5
+            end
+            function find_text()::Any
+                return "a"
+            end
+            function find_symbol()::Any
+                return Val(Symbol(string("no", "-name")))
+            end
+            function describe(value)
+                return 1
+            end
+            """
+        tests = join("function test_$name()\n    value::Any = $value\n    return describe(value) == 1\nend\n" for (name, (value, _)) in made)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program * tests)
+                @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && contains(answer, "\"problems\": []")
+                @test send("test", "main") == (0, """{"passed": $(length(made)), "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": $(length(made)), "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                for (name, (_, type)) in made
+                    send("branch", name, "main")
+                    code, answer = send("set", name; input = "function describe(value::$type)\n    return 2\nend\n")
+                    @test code == 0 && contains(answer, "\"test\": \"test_$name()\", \"outcome\": \"failed\"") && endswith(answer, "\"ran_count\": 1}}\n")
+                end
+                # Each test makes a `Box`, but that of the symbol.
+                code, answer = send("set", "main"; input = "struct Box{T}\n    value::T\n    is_new::Bool\nend\nfunction wrap(value::T) where {T}\n    return Box{T}(value, true)\nend\n")
+                @test code == 0 && contains(answer, "\"passed\": $(length(made)), ") && endswith(answer, "\"ran_count\": $(length(made) - 1)}}\n")
+            end
+        end
+    end
+
+    # The text of the call leaves `T` open, and only the run knows that it is `Float64` or `Int`.
+    @testset "a method of a type in braces runs again only the tests whose call it takes" begin
+        program = """
+            struct Wrap{T}
+                size::Int
+                item::Vector{T}
+            end
+            function Wrap{T}(value) where {T}
+                return Wrap{T}(1, T[])
+            end
+            function wrap_as(item::Vector{T}, value) where {T}
+                return Wrap{T}(value)
+            end
+            function make_numbers()::Any
+                return [2.5]
+            end
+            function make_counts()::Any
+                return [2]
+            end
+            function get_size(value)
+                return value.size
+            end
+            function test_same()
+                return get_size(wrap_as(make_numbers(), make_numbers())) == 1
+            end
+            function test_other()
+                return get_size(wrap_as(make_counts(), make_numbers())) == 1
+            end
+            """
+        with_new_server(mktempdir()) do send
+            code, answer = send("set", "main"; input = program)
+            @test code == 0 && contains(answer, "\"passed\": 2, ")
+            code, answer = send("set", "main"; input = "function Wrap{T}(value::Vector{T}) where {T}\n    return Wrap{T}(2, value)\nend\n")
+            @test code == 0 && contains(answer, "\"test\": \"test_same()\", \"outcome\": \"failed\"") && endswith(answer, "\"ran_count\": 1}}\n")
+            code, answer = send("test", "main", "--again")
+            @test contains(answer, "\"passed\": 1, \"changed\": [], ")
+        end
+    end
+
     @testset "a new version of a library of C runs the tests that call it again" begin
         mktempdir() do folder
             library = joinpath(folder, "libvalues.so")
@@ -950,7 +1241,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a test that uses the memory of C runs each time" begin
+    @testset "the result of a test that uses the memory of C can be old" begin
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = C_MEMORY_PROGRAM)
@@ -1227,9 +1518,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
                 @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
                 # What a test writes to the standard output is not in the answers of the processes that run it.
-                @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"outside_count\": 3, \"problems\": [], \"blocked\": []")
+                @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"problems\": [], \"blocked\": []")
                 answer = last(send("set", "output"; input = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0)" => "< Int32(0)")))
-                @test contains(answer, "\"passed\": 2, \"outside_count\": 3, \"problems\": [{\"test\": ")
+                @test contains(answer, "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [{\"test\": ")
                 @test contains(last(send("explain", "output", "test_write()")), "\"first_difference\": {\"call\": " *
                                "\"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
                 @test contains(last(send("explain", "output", "test_puts()")), "{\"call\": \"test_puts()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
@@ -2225,13 +2516,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
                                          "\"a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}]")
         @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
-        @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"outside_count\": 1, \"problems\": [], \"blocked\": []")
+        @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": []")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
                 @test answers[[1, 3]] == julia_answers[[1, 3]]
                 @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
-                @test contains(answers[4], "\"passed\": 2, \"outside_count\": 1, \"problems\": [], \"blocked\": []")
+                @test contains(answers[4], "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": []")
             end
         end
     end
@@ -2270,25 +2561,35 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             function test_condition()
                 return find_key(["a"], "bad") == 1
             end
+            mutable struct Cell
+                value::String
+                function Cell()
+                    return new()
+                end
+            end
+            function test_field()
+                return Cell().value == "a"
+            end
             """
         list_ends(answer) = Dict(found[1] => (something(found[2], ""), found[3]) for found in
                                  eachmatch(r"\"test\": \"test_(\w+)\(\)\", \"outcome\": \"stopped\", (?:\"exception\": \"([^\"]*)\", )?\"reason\": \"((?:[^\"\\]|\\.)*)\"", answer))
-        list_expected(type, name) = Dict(
+        list_expected(type, name, field) = Dict(
             "thrown" => (type, "$type(\\\"b\\\")"), "number" => ("Int", "7"), "domain" => ("DomainError", "DomainError(3, \\\"the domain\\\")"),
             "index" => ("BoundsError", "the index 2 is outside, the number of elements is 1"),
             "limit" => ("", "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have"),
-            "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"))
+            "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"),
+            "field" => ("UndefRefError", "the program reads the field `$field` of Cell before its first write"))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_thrown()"),
-                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"), ask("test", "main"),
-                               ask("explain", "main", "test_thrown()")])
+                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"),
+                               ask("rename", "main", "Cell.value", "content"), ask("test", "main"), ask("explain", "main", "test_thrown()")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key")
-        @test list_ends(julia_answers[6]) == list_expected("Missing", "search_key")
-        @test contains(julia_answers[7], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
+        @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key", "value")
+        @test list_ends(julia_answers[7]) == list_expected("Missing", "search_key", "content")
+        @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[2:3] == julia_answers[2:3] && answers[6:7] == julia_answers[6:7]
+                @test answers[2:3] == julia_answers[2:3] && answers[7:8] == julia_answers[7:8]
             end
         end
     end
@@ -2363,9 +2664,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 level_1 = last(send("test", "main", "--safety", "1"))
                 @test contains(level_1, "\"passed\": 2, \"problems\": []")
                 @test contains(level_1, "\"compiled\": [\"ccall((:getppid, LIBC))\", \"sum_sources(Vector{Source})\", \"test_sources()\", \"test_sum()\"]")
-                # A C function without the pure declaration can give something else each time, so the results are not kept.
-                @test contains(last(send("test", "main", "--safety", "1")), "\"compiled\": [], \"ran\": [\"test_sources()\", \"test_sum()\"]")
-                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": []")
+                # A C function without the pure declaration can give something else each time, so the answer counts the kept results. The level 0 has the same code.
+                for level in ("1", "0")
+                    @test last(send("test", "main", "--safety", level)) == "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n"
+                end
                 # A request declares nothing. A run that stopped leaves no declaration active for the next request.
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_method\"")
@@ -2385,7 +2687,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a test has a clock of its own and keeps its result, and one that declares the effect has the clocks of the system and runs each time" begin
+    @testset "a test has a clock of its own and keeps its result, and one that declares the effect has the clocks of the system and a result that can be old" begin
         program = """
             const LIBC = "libc.so.6"
             function wait_long(seconds::Float64)
@@ -2410,10 +2712,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("test", "main"), ask("set", "main"; input = "function test_start()\n    return time() == 1.0\nend"),
                                ask("set", "main"; input = "function test_start()\n    declares(outside_effect)\n    sleep(3600)\n    return true\nend")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        again = "\"passed\": 3, \"outside_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_system()\"]"
-        check_answers(answers) = contains(answers[1], "\"passed\": 3, \"outside_count\": 1, \"problems\": []") && contains(answers[2], again) && contains(answers[3], again) &&
+        again = "\"passed\": 3, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []"
+        check_answers(answers) = contains(answers[1], "\"passed\": 3, \"problems\": []") && contains(answers[2], again) && contains(answers[3], again) &&
                                  contains(answers[4], "\"test\": \"test_start()\", \"outcome\": \"failed\"") && contains(answers[5], "\"test\": \"test_start()\", \"outcome\": \"time_over\"") &&
-                                 contains(answers[5], "\"passed\": 2, \"outside_count\": 2")
+                                 contains(answers[5], "\"passed\": 2, \"can_be_old_count\": 1")
         @test check_answers(julia_answers)
         mktempdir() do folder
             with_new_server(folder) do send
@@ -2425,13 +2727,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # A result that the store keeps at a safety level does not hold for the same test with the declaration.
                 send("set", "main"; input = "function test_start()\n    return time() == 1.7672256e9\nend")
                 for level in 0:2
-                    @test contains(last(send("test", "main", "--safety", string(level))), "\"passed\": 3, \"outside_count\": 1, \"problems\": []")
+                    @test contains(last(send("test", "main", "--safety", string(level))), r"\"passed\": 3, (\"can_be_old_count\": 1, )?\"problems\": \[\]")
                 end
                 send("set", "main"; input = "function test_start()\n    declares(outside_effect)\n    return time() == 1.7672256e9\nend")
                 for level in 0:2
                     answer = last(send("test", "main", "--safety", string(level)))
-                    @test contains(answer, "\"passed\": 2, \"outside_count\": 2, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\"")
-                    @test contains(answer, "\"ran\": [\"test_start()\", \"test_system()\"]")
+                    @test contains(answer, "\"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\"")
                 end
             end
         end

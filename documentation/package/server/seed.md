@@ -74,6 +74,8 @@ two reach, in three files ([decision 81](../../design/architecture-decisions.md#
 | `table` | the header, the slot and the place of each block, and the names of the types and of the methods |
 | `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
 
+With `--profile`, `write-seed` also puts the table of its calls behind each block, and writes a fourth file `slots` with the name of each function in the store. This server can take samples of itself ([profile.md](../runtime/profile.md#the-profile-of-the-server)).
+
 A slot is the number of a function in a store. A block holds the slots that it calls, so a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
 
 ## When git needs a new seed

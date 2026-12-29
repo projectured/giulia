@@ -218,6 +218,16 @@ const TYPE_FACTS = """
     @test find_missing_facts(TUPLE_TYPES, calls) == []
 end
 
+@testset "the code of the type of a tuple grows with the count of its parts, and not with the square of the count" begin
+    program = ask_about(TUPLE_TYPES)
+    list_parts(part, count) = "Tuple{$(join(fill(part, count), ","))}"
+    read_size(type) = ncodeunits(Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "type $type")).text)
+    @testset "$form" for form in (count -> list_parts("String", count), count -> list_parts("Dot", count), count -> "Vector{$(list_parts("String", count))}")
+        @test read_size(form(200)) > 200
+        @test read_size(form(400)) < 2.2 * read_size(form(200))
+    end
+end
+
 "The text of a random tuple, whose parts can be tuples."
 function make_random_tuple(random, depth)
     parts = map(1:rand(random, 0:5)) do _

@@ -8,6 +8,7 @@
 // The server of a store needs the program `giulia` of its version, which the folder of the store has too. So each start of such a store goes on in this file.
 
 #include "File.h"
+#include "Samples.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -79,11 +80,8 @@ static void copy_file(const char *path, const char *new_path) {
     close(new_file);
 }
 
-// The first instance of a store reads the tools of an agent from the folder of the program that runs. So a start from a clone copies them into a store that has none.
 static void copy_tools(void) {
     char path[PATH_SIZE], new_path[PATH_SIZE];
-    find_program_path(path, "server/groups");
-    if (access(path, F_OK) < 0 || access("tools", F_OK) == 0) return;
     find_program_path(path, "tools/");
     FileNames names = read_file_names(open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (names.count == 0) return;
@@ -96,6 +94,39 @@ static void copy_tools(void) {
     }
     free_file_names(&names);
     if (rename("tools.new", "tools") < 0) fail("tools");
+}
+
+// Copies the files that `parser/groups` names, such as `compiler/Parser.gl`, to the same places in the store. The list comes last, so after a start that ended early,
+// the next one copies all of them again.
+static void copy_parser(void) {
+    char path[PATH_SIZE], name[PATH_SIZE];
+    find_program_path(path, "parser/groups");
+    FILE *names = fopen(path, "re");
+    if (!names) return;
+    while (fgets(name, sizeof name, names)) {
+        name[strcspn(name, "\n")] = 0;
+        char *end = strrchr(name, '/');
+        if (!end) continue;
+        *end = 0;
+        if (mkdir(name, 0755) < 0 && errno != EEXIST) fail(name);
+        *end = '/';
+        find_program_path(path, name);
+        copy_file(path, name);
+    }
+    fclose(names);
+    find_program_path(path, "parser/groups");
+    copy_file(path, "parser/groups.new");
+    if (rename("parser/groups.new", "parser/groups") < 0) fail("parser/groups");
+}
+
+// The server reads the tools of an agent and the files of the branch `giulia-parser` from the folder of the program that runs. A store has its own program after its
+// first start. So a start from a clone copies the files into a store that has none.
+static void copy_files_of_clone(void) {
+    char path[PATH_SIZE];
+    find_program_path(path, "server/groups");
+    if (access(path, F_OK) < 0) return;
+    if (access("tools", F_OK) < 0) copy_tools();
+    if (access("parser/groups", F_OK) < 0) copy_parser();
 }
 
 static bool has_same_bytes(const char *path, const char *other_path) {
@@ -198,10 +229,29 @@ static void open_code(void) {
     close(table);
 }
 
+// The settings `GIULIA_PROFILE` and `GIULIA_MEMORY_PROFILE` name a new folder for the samples of the server and of its copies. The file `slots` of the code, which `write-seed --profile` writes, says how
+// `giulia profile` finds the names of the functions, so the folder gets a copy of it.
+static void start_profile(void) {
+    const char *time_folder = getenv("GIULIA_PROFILE"), *folder = getenv("GIULIA_MEMORY_PROFILE");
+    if (!time_folder && !folder) return;
+    const bool is_memory = folder;
+    if (!folder) folder = time_folder;
+    char path[PATH_SIZE + 16], new_path[PATH_SIZE + 16];
+    snprintf(path, sizeof path, "%sslots", code_folder);
+    snprintf(new_path, sizeof new_path, "%s/slots", folder);
+    const bool has_slots = access(path, F_OK) == 0;
+    errno = 0;
+    if (!has_slots) fail("a profile needs the code that `giulia write-seed --profile` writes");
+    if (folder[0] != '/' || strlen(folder) > PATH_SIZE - 100) fail("the folder of a profile must be a whole path, which starts with /");
+    if (mkdir(folder, 0755) < 0) fail(folder);
+    copy_file(path, new_path);
+    sample_processes(folder, is_memory);
+}
+
 _Noreturn void start_server(const char *folder) {
     if (mkdir(folder, 0755) < 0 && errno != EEXIST) fail(folder);
     if (chdir(folder) < 0) fail(folder);
-    copy_tools();
+    copy_files_of_clone();
     check_clone_variable();
     run_program_of_store();
     open_code();
@@ -211,6 +261,8 @@ _Noreturn void start_server(const char *folder) {
     has_log = true;
     prepare_calls(SERVER_MEMORY_LIMIT);
     watch_free_memory(MEMORY_LIMIT, SYSTEM_RESERVE);
+    start_profile();
+    errno = 0;
     pid_t server = getpid();
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, 0);

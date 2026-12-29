@@ -161,6 +161,30 @@ function calls_only_constructor(program::Program, name::Int, count::Int)
     return constructor != 0
 end
 
+# `Base._new_struct(value, fields)` makes a struct of the type of a value, and no constructor runs. The array has the values of the first fields and `nothing` behind them. A program could break with this call what the
+# constructors of a struct promise, so only the method of `deepcopy_internal` for each value can have it.
+function find_copied_struct_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    find_value_type!(checker, node.children[1])
+    check_type_of!(checker, node.children[2], get_vector_type(names, NAME_ANY), get_text(names, node.name))
+    if !copies_each_value(checker)
+        add_check_error!(checker, node, "only the library can call `Base._new_struct`, in its method of `deepcopy_internal` for each value")
+    end
+    checker.uses_condition = length(list_made_conditions(checker, NAME_ANY)) > 0 || checker.uses_condition
+    return NAME_ANY
+end
+
+# Whether the checked function is the method of `deepcopy_internal` that takes each value. The library has the function, so the compiler finds it by its name of now.
+function copies_each_value(checker::FunctionChecker)::Bool
+    names = checker.program.names
+    name = find_function_name(checker.program, checker.slot)
+    if name == 0 || is_language_name(name) || ask_shown_name(checker.program, name) != "deepcopy_internal"
+        return false
+    end
+    types = get_selecting_types(names, checker.slot)
+    return length(types) == 2 && types[1] == NAME_ANY
+end
+
 # The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. When
 # a method of the program can take the call, the run process selects it. The last method of this selection is then the default constructor (`find_braces_constructor`).
 function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
@@ -456,6 +480,20 @@ function write_run_array!(writer::LlvmWriter, node::Node)
     return array
 end
 
+# The list from a rule whose elements only the run knows, from the hidden `Any[]` with its elements. A list without elements has the type that the compiler knows for them.
+function write_run_rule!(writer::LlvmWriter, node::Node, values::String)
+    names = writer.checker.program.names
+    element = get_added_element(node.children[2]).type
+    note_node!(writer, node)
+    add_named_types!(writer, element)
+    if !names_unknown_type(names, node.type)
+        # The builder of an executable finds in this type which arrays the program can make.
+        get_type_number!(writer, node.type)
+    end
+    number = add_value!(writer, ["sub i64 0, ", get_type_number!(writer, get_vector_type(names, element))])
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 0, ptr ", write_array_types!(writer, false), ")"])
+end
+
 # The run process finds the names of the parts of a tuple in the description of a type with the same names. So the code names the type of each such tuple in a value.
 function add_named_types!(writer::LlvmWriter, type::Int)
     names = writer.checker.program.names
@@ -570,6 +608,24 @@ function write_run_struct!(writer::LlvmWriter, node::Node, list::String)
         end
     end
     return value
+end
+
+# `Base._new_struct(value, fields)`. The type is that of the value in its box.
+function write_copied_struct!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    value = write_converted!(writer, write_value!(writer, node.children[1]), node.children[1].type, NAME_ANY)
+    list = write_value!(writer, node.children[2])
+    number = write_value_type_number!(writer, value)
+    count = add_value!(writer, ["sub i64 ", write_length!(writer, list), ", 1"])
+    values = add_value!(writer, ["load ptr, ptr ", list, HEADER_KIND])
+    note_node!(writer, node)
+    result = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ", write_language_types!(writer), ")"])
+    if writer.touch_mark != ""
+        for type in list_made_conditions(checker, node.type)
+            write_tested_touch!(writer, type, result, 0)
+        end
+    end
+    return result
 end
 
 # A list with some values as values of open types, and `last` behind them when it is not "". The code computes all values before it writes the first one, because one of them

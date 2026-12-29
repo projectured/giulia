@@ -185,7 +185,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
         function measure(shape::Union{Box, Nothing})
             return 1
         end
-        function measure(shape::Shape)
+        function measure(shape::Union{Box, Int})
             return 2
         end
         function run_other_question(text::String)
@@ -205,7 +205,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
     results = run_calls(compile_program(program), ["run_question" => "", "run_other_question" => ""])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "no")
     @test (results[2].outcome, results[2].text) ==
-          (Giulia.stopped, "the call measure(Shape) fits measure(Shape) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
+          (Giulia.stopped, "the call measure(Shape) fits measure(Union{Box,Int}) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
     @test find_differences(program, ["run_question" => ""]) == []
 end
 
@@ -252,13 +252,27 @@ end
         function add_part(first::Union{Box,Nothing}, second)
             return "a union"
         end
+        function get_sign(value::Union{Int,Nothing})
+            return "the smaller union"
+        end
+        function get_sign(value::Union{Integer,String})
+            return "the larger union"
+        end
+        function get_size(shape::Union{Box,Nothing}, count::Int)
+            return "the smaller union"
+        end
+        function get_size(shape::Union{Shape,Int}, count::Int)
+            return "the larger union"
+        end
         """
     calls = ["get_kind(hide(nothing))", "get_kind(hide(true))", "get_form(hide(nothing), 1)", "get_form(hide(Ball(1)), hide(true))", "get_label(hide(Box(1)), hide(\"a\"))",
              "get_label(hide(1), hide(1))", "add_part(hide(1), hide(\"a\"))", "add_part(hide(nothing), hide(\"a\"))",
+             # The union wins against a type that is no union and that has a member of the union below it.
+             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)",
              # Julia has no winner here.
              "get_form(hide(Ball(1)), 1)", "get_label(hide(nothing), hide(1))", "add_part(hide(1), hide(1))", "add_part(hide(\"a\"), hide(\"a\"))",
              # Only Julia has one here.
-             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)"]
+             "get_sign(hide(1))", "get_size(hide(Box(1)), 1)"]
     definitions = join("""
         function run_$index(text::String)
             try
@@ -3317,7 +3331,7 @@ end
 end
 
 @testset "the comparison knows a call for which only Julia can find a winner" begin
-    reason = "the call pick(Union{Nothing,Box}) fits pick(Shape) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
+    reason = "the call pick(Union{Nothing,Box}) fits pick(Union{Box,Int}) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
     # Without the second part of the text, the run threw a `MethodError`, and Julia must throw one too.
     @test is_no_winner(reason * HIDDEN_WINNER_TEXT) && !is_no_winner(reason)
 end

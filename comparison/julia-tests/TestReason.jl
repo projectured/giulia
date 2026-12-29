@@ -22,7 +22,6 @@ const REASONS_BY_CODE = [
     (r"^(write each field as|the top level holds only)", r"^[^=]*\)[^=]*=(?!=)", SHORT_FUNCTION),
     (r"^the top level holds only", r"^[^\s=(]*\(.*(\)\s*(=|wh)|…$)", SHORT_FUNCTION),
     (r"^the top level holds only", r"^\w+\{[^()]*\} = ", TYPE_WITH_PARAMETERS),
-    (r"^the top level holds only", r"^macro\b", "a definition of a macro"),
     (r"^the top level holds only", r"^@generated\b", "the macro @generated"),
     (r"^the top level holds only", r"^@enum\b", "the macro @enum"),
     (r"^the top level holds only", r"^[\w.]*@\w+", "a mark or a macro before a method"),
@@ -47,6 +46,10 @@ and each other reason is a form of the language.
 function read_reason(message::AbstractString)
     found = match(r"^there is no (?:function or struct|variable or constant|type) (@?[^\s{]+)", message)
     found === nothing || return describe_missing_name(String(found[1]))
+    occursin(r"^the macro `[^`]*` can not run yet", message) && return TestReason("form", "a definition of a macro")
+    found = match(r"^`(@[^`]+)` is a macro, and Giulia can not run a macro call", message)
+    found === nothing || return TestReason("form", string("the macro ", found[1]))
+    startswith(message, "a `quote` makes code for a macro") && return TestReason("form", "a `quote`")
     text = replace(message, r"^`(?:[^`]|``)*`: " => "")                    # the code that the message is about
     text == "this is not in the language" && return TestReason("form", describe_form(message))
     code = match(r"^`((?:[^`]|``)*)`: ", message)

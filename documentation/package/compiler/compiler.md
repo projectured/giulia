@@ -69,7 +69,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number |
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
-| [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
+| [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names of functions, types and macros that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
 | [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
 | [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slots of an exact code and of a general code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
@@ -78,6 +78,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Val.gl](../../../compiler/Val.gl) | `Val(x)` and `Val{K}`: the type of such a call, the value that a type parameter stands for, and the 8 bytes of a `Val` |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
+| [Macro.gl](../../../compiler/Macro.gl) | the forms of [a macro](language.md#macros), from the tokens to the text: its definition, its call, and a `quote` with a name for the value of each `$` |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
 | [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls; the methods of a name with the default constructor of a struct; the methods that can fit a call with values of open types, and the names of the record of a test |
@@ -140,6 +141,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler uses no macros, because the language has none ([language.md](language.md#what-the-language-does-not-have)), and no type parameters. So its files repeat some code for each type of
+- The compiler uses no macros, because no macro runs yet ([language.md](language.md#macros)), and no type parameters. So its files repeat some code for each type of
   element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.

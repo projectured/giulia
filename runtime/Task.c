@@ -30,13 +30,21 @@ static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 // 1 µs, and it jumps to the time of the next task that sleeps when no task can run. Each other run has the clocks of the system.
 static const int64_t TEST_START = 1767225600 * INT64_C(1000000000), TEST_STEP = 1000;
 static bool has_test_clock;
+static bool has_used_outside;           // whether a run of the process read a clock, the random numbers or a file of the system, or used another program
 
 // Says which clock the next runs have.
 void use_test_clock(bool is_test) { has_test_clock = is_test; }
 
+// The same program can give another result after such a use. So the server says that the kept result of a test with one can be old.
+void note_outside_use(void) { has_used_outside = true; }
+bool was_outside_used(void) { return has_used_outside; }
+
 // The nanoseconds of the clock that the waits use: since 1970 in a test, and of a clock that nobody sets in each other run.
 int64_t read_run_clock(TaskLine *tasks) {
-    if (!tasks->test_time) return read_steady_time();
+    if (!tasks->test_time) {
+        note_outside_use();
+        return read_steady_time();
+    }
     int64_t now = tasks->test_time;
     if (now < INT64_MAX - TEST_STEP) tasks->test_time = now + TEST_STEP;
     return now;
@@ -48,6 +56,12 @@ static RandomState *find_random_state(TaskLine *tasks) {
     const uint64_t *words = tasks->random.words;
     if (!(words[0] | words[1] | words[2] | words[3])) start_random_state(&tasks->random);
     return &tasks->random;
+}
+
+// The same for a run that takes a number. Each new task gets a state from its maker, also when it never takes one.
+static RandomState *use_random_state(TaskLine *tasks) {
+    if (!tasks->test_time) note_outside_use();
+    return find_random_state(tasks);
 }
 
 // Lets the run wait until a time of this clock. The last time never comes, so a test waits for it until its limit.
@@ -254,6 +268,7 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     give_back_records(tasks);
     tasks->first = tasks->last = NULL;
     tasks->sleeping = tasks->polling = (TaskList){0};
+    if (!has_run_before()) tasks->ending = (TaskList){0};
     tasks->look_time = 0;
     tasks->test_time = has_test_clock ? TEST_START : 0;
     tasks->folder = NULL;
@@ -271,8 +286,8 @@ void start_tasks(Machine *machine, const CallStack *stack) {
 void find_task_values(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     const TaskRecord *first = &tasks->first_record;
-    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->polling.first, tasks->polling.last, tasks->current->task,
-                          first->task};
+    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->polling.first, tasks->polling.last, tasks->ending.first,
+                          tasks->ending.last, tasks->current->task, first->task};
     hold_task_words(table, (const char *const *)held, sizeof held / sizeof *held, NULL, 0);
     if (tasks->current == first) return;
     hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
@@ -329,6 +344,7 @@ static TaskList *get_list(TaskLine *tasks, const Task *task) {
     if (task->wait == WAIT_LINE) return (TaskList *)&tasks->first;
     if (task->wait == WAIT_TIME) return &tasks->sleeping;
     if (task->wait == WAIT_FILE) return &tasks->polling;
+    if (task->wait == WAIT_END) return &tasks->ending;
     return task->wait == WAIT_TASK ? &((Task *)task->holder)->waiting : (TaskList *)task->holder;
 }
 
@@ -537,6 +553,40 @@ void end_tasks(char **table, bool is_complete) {
     for (TaskRecord *record = main_tasks.records; record; record = record->next) stop_open_task(table, record->task);
 }
 
+// The run ended, and a function for its end goes on in its first task. A fault can have ended the run in each task and at each place. The task that ran then fails as
+// if a person stopped it, and each other task that did not end goes on when this function waits.
+void return_to_first_task(char **table) {
+    Machine *machine = get_machine(table);
+    TaskLine *tasks = machine->tasks;
+    TaskRecord *record = tasks->current, *first = &tasks->first_record;
+    Task *task = first->task;
+    if (task && task->wait != WAIT_NONE) take_from_list(tasks, task);
+    if (task) task->is_exception = false;
+    if (record != first) {
+        record->touched = machine->touched_values->list;
+        machine->touched_values->list = first->touched;
+        Task *stopped = record->task;
+        stop_open_task(table, stopped);
+        while (stopped->waiting.first) add_to_line(tasks, take_first(&stopped->waiting));
+        stopped->record = NULL;
+        unlink_record(tasks, record);
+        record->next = tasks->free;
+        tasks->free = record;
+    }
+    clear_touched_values(machine->touched_values);
+    finish_switch(tasks);
+    *first = (TaskRecord){.stack = first->stack, .task = task};
+    tasks->current = first;
+    machine->scoped_values->changes = machine->scoped_values->first_changes;
+    machine->scoped_values->change_count = 0;
+    machine->scoped_values->change_room = SCOPED_CHANGE_ROOM;
+    set_stack(&first->stack, NULL);
+}
+
+// Whether a function of `atexit` did not run yet, and the one of the last call among them.
+bool has_end_function(char **table) { return get_machine(table)->tasks->ending.first; }
+char *take_end_function(char **table) { return take_first(&get_machine(table)->tasks->ending)->code; }
+
 // ---------------------------------------------------------------------------------------------------------------- the functions of the language
 
 // `Task(f)`. The task gets the declarations and the scoped values of the task that makes it.
@@ -613,12 +663,32 @@ static void check_waiter(char **table, const Task *waiter) {
     if (waiter->is_ended || waiter->wait != WAIT_NONE || waiter == get_machine(table)->tasks->current->task) throw_error(table, "schedule: Task not runnable");
 }
 
-// `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it.
+// `Base._wait2(nothing, waiter)`: the process calls the function of the task at the end of the run, the one of the last call first. The function runs in the first task
+// of the run then, without the scoped values of this place, so the task needs no record.
+static void add_end_task(TaskLine *tasks, Task *waiter) {
+    TaskRecord *record = waiter->record;
+    if (record) {
+        waiter->record = NULL;
+        unlink_record(tasks, record);
+        record->next = tasks->free;
+        tasks->free = record;
+    }
+    waiter->wait = WAIT_END;
+    waiter->next = tasks->ending.first;
+    tasks->ending.first = waiter;
+    if (!tasks->ending.last) tasks->ending.last = waiter;
+}
+
+// `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it. Without a first task, it is one for the end of the run.
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types) {
     check_task_use(table, "Base._wait2", false);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     check_waiter(table, waiter);
+    if (!task) {
+        add_end_task(tasks, waiter);
+        return;
+    }
     if (task->is_ended) {
         add_to_line(tasks, waiter);
         return;
@@ -690,6 +760,7 @@ double read_time(char **table) {
         int64_t time = read_run_clock(tasks) / 1000;
         now = (struct timeval){time / 1000000, time % 1000000};
     } else {
+        note_outside_use();
         gettimeofday(&now, NULL);
     }
     return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
@@ -709,7 +780,7 @@ int64_t draw_number(char **table, int64_t first, int64_t last, const int64_t *ty
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     if (last < first) throw_argument_error(table, "collection must be non-empty");
-    return (int64_t)((uint64_t)first + draw_below(find_random_state(tasks), (uint64_t)last - (uint64_t)first + 1));
+    return (int64_t)((uint64_t)first + draw_below(use_random_state(tasks), (uint64_t)last - (uint64_t)first + 1));
 }
 
 // `rand(count)`, `rand(first:last, count)` and `rand(values, count)`. The array is new, and its elements are 0.
@@ -717,7 +788,7 @@ void fill_array(char **table, Array *array, const Array *values, int64_t first, 
     check_task_use(table, "rand", true);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
-    RandomState *state = find_random_state(tasks);
+    RandomState *state = use_random_state(tasks);
     if (!values && has_floats(table, array)) {
         draw_floats(state, (double *)array->elements, array->count);
         return;
