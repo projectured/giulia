@@ -265,6 +265,8 @@ Giulia refuses this call, or ends the run with "Julia can prefer one of them, an
 - [x] *Part 3:* the same for types that only the run knows: the value `N` in a general code, the match and the made types in the run process.
 - [x] *Part 4:* the random comparison with 10,000 structs and calls, with pairs of methods from its first day; the documents and the decision. On 2026-12-29, 46 random programs with 920 structs and 12,426 calls had no difference from stock Julia. The run
   stopped in 842 of these calls with "is not in the language yet". The compiler refused 2,294 more calls: 1,724 of them throw in Julia too, and 570 have a limit that the next list names. The kind `type-parameters` makes 10 more such structs in each round.
+- [x] *Part 5:* the questions about a type, such as `nameof(kind(x))`, take a value that only the run knows ([decision 316](../../documentation/design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). On 2026-12-29, 40 more random
+  programs with 800 structs and 10,797 calls had no difference from stock Julia, also with uses of a `K` that can be a type and a number. Of 87 texts that use the `K` of a `Tag{K}` in a general code, none is worse than before step 1.
 - [ ] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner.
 
 **What the build showed,** beside the design:
