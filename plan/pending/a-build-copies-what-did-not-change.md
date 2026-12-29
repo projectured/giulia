@@ -174,6 +174,11 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **More careful than step 1:** a new method of an old function, a deleted definition, a new name and each change of a struct or a constant lead to a new search. Step 1 changed only bodies and added functions, so its numbers stay.
   - **Two lists never stay,** because their size depends on more than the reasons: a build that left out the function for the text of a value, and one in which `ended Any` came after other slots `ended …`.
   - **A fault of step 2, found while step 3 was written:** a row of a kept build named only the compiler. The rules for the texts and for the list are code of the server, so a new server with the same compiler would have taken the parts of an old row. A row names the program of the server now.
+  - **The tests on 2026-12-29:** the comparisons `build-texts` with 24 rounds (647 files) and `builds` with 12 rounds (175 files) found no difference. `BuildTest` and `ExecutableSlotsTest` passed.
+  - **The proof of the tests:** each rule of the list was broken on purpose, and a test must find it. The tests found 7 of 10. New edits in [KeptBuildTest.jl](../../test/KeptBuildTest.jl) are for the others: a method behind an open call that gives another type, a text for the end of a run that
+    becomes valid, and two such texts that a search finds in the other order.
+  - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are
+    corrected. No comparison found a file with other bytes.
   - **The functions for the texts of values** lie in the order of the numbers of their types in the file. Before, they had the order of the search.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 

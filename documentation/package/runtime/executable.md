@@ -102,6 +102,7 @@ end
 | it calls a new function `shorten` | gets `shorten`, and what the code of `shorten` calls |
 | it does not call `trim` any more | a new search, because perhaps no other code needs `trim` |
 | it makes a value of a type that is not in the list, or it has a new open call | a new search, because each open call can then need more methods |
+| it gives a value of another type | a new search, because an open call of `show_title` counts the type of its result as made |
 
 - **Only a slot whose own code says all that it needs can change.** The code of an open call, a block of methods and the description of a type have rules of their own ([the methods in the file](#the-methods-in-the-file)), so another code of one of them needs a new search.
 - **Two lists never stay.** In the first one, the build left out the function for the text of a value, because it can reach an own `show` with an error: another body can repair this `show`. In the second one, the slot `ended Any` came after other slots `ended …`, whose functions the file then has too.

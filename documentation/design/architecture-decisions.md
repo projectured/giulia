@@ -6937,6 +6937,7 @@ assistant. A build of the whole editor searched 130,000 functions, and made the 
 - **Why not the file of the last build:** a person can move it, strip it or delete it, and a build would have to check each byte that it takes. The rows of the store change only together with the store.
 - **Two programs are compared, and not their numbers.** So the kept build can come from another branch or from a program that is no parent.
 - **The list keeps one reason for each function and each type.** When a code does not name any more what it brought, the build searches again, also when another code needs the same function. In 100 edits of the whole editor, a second reason would save one search of 25.
+- **Another type of a result needs a new search.** An open call counts the type of the result of each method as made. These types have no reason of their own, because they stay as long as the code of the open call and the result types of its methods stay.
 - **A new method of an old function needs a new search,** although most of them change no open call of the file. The rule needs no knowledge of the selection.
 - **A change that can reach the text of another function makes all texts again:** a new name, another content of a struct or a constant, another signature, and a name that two definitions have. These edits are rare beside those of a body, and a rule for each of them would be a second place that knows how the server
   writes a text.
@@ -6946,4 +6947,4 @@ assistant. A build of the whole editor searched 130,000 functions, and made the 
 - **Rejected: a record for the texts of each function,** as for the answers of a question. The records of 130,000 functions need more time to read than the parts of the file.
 - **Rejected: to continue the search after a new type or a new open call.** The store must then keep each method that waits for a type.
 - **Shown by:** the random comparisons `build-texts` and `builds` ([ExecutableComparison.jl](../../test/ExecutableComparison.jl)), and "a build takes the names and the texts of the last build" and "a build keeps the list of the functions when an edit changes only bodies or adds functions" in
-  [BuildTest.jl](../../test/BuildTest.jl).
+  [KeptBuildTest.jl](../../test/KeptBuildTest.jl).
