@@ -29,7 +29,7 @@ total=$(sed -nE 's/^.* checks, .* s, ([0-9,]+) G instructions$/\1/p' "$folder/ru
 [ -n "$total" ] || fail "the run gave no count of the instructions: $folder/run.txt"
 day=$(date +%F)
 { sed -nE 's/^(\w+Test) .* ([0-9]+) % of the limit$/\1\t\2/p' "$folder/run.txt"; printf 'all\t%s\n' "$total"; } | sed "s/^/$day\t$commit\t/" >> "$history"
-failed=$(grep -E ' files did not pass, ' "$folder/run.txt" || true)
+failed=$(grep -E ' files did not pass, |^the store .* did not pass: ' "$folder/run.txt" | paste -sd' ' || true)
 echo "all test files of main $commit need $total G instructions. ${failed:-All files passed}"
 [ -n "$failed" ] || exit 0
 

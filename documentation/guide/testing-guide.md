@@ -42,12 +42,11 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 14 get the setting `copy limit=0`. 12 of them say which
-functions an edit compiles, so they hold only when no function is copied into another. `TestProgramTest` and `ReaderProgramTest` compile most of the compiler as a program under
-test, and without copies `TestProgramTest` needs 89 % of its limit in place of 99 %. The command gives the files the setting in the variable
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 12 get the setting `copy limit=0`. They say which
+functions an edit compiles, so they hold only when no function is copied into another. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
-[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` and `TestProgramTest` can use 490 G instructions, because they compile the whole compiler and grow with it. `ServerProgramTest` compiles the whole server and can use 1,200 G. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
+[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole server and grows with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
@@ -65,9 +64,23 @@ The runner switches off the report that the system writes of a crash. On GitHub,
 The command builds the server in a process of its own before the files, when one of them uses it. The build needs up to 3 GB, so a file that made it could reach its
 memory limit. The command finds these files by the names in `load_helpers`: each one loads `NewServerUse`, also through another helper.
 
+### The prepared store
+
+`TestProgramTest`, `ReaderProgramTest` and `ServerProgramTest` run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
+store before the files, in a process of its own ([prepare-store.jl](../../test/prepare-store.jl)), and each of these files starts with a copy ([PreparedStore.jl](../../test/PreparedStore.jl)):
+
+- The store has the branch `server` with all files of `server/groups`. It also has the helpers of `test/server-groups` and the first file with tests there, whose run makes the machine code of the server.
+- Each program of tests is a branch that starts with `server`. The program of the compiler takes the place of the server in one edit, and the functions that both have keep their machine code.
+- The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor and the settings. So only the first run after a change of one of them makes the store again.
+- The line `the store with the server: 1.4 s, made with 547 G instructions, 91 % of the limit` shows what the store cost when it was made. The limit is 600 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
+- With `--part`, all three files are in one part, because each machine makes a store of its own.
+- An error in the program of the server makes `ServerProgramTest` fail. The next run then makes the store again, because a busy machine can also give an error.
+
+A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
+
 ## The limit of a test file
 
-An agent runs the files that its change reaches, and waits for the longest one. So each file has a limit of 429 G instructions in user mode, and `CloneTest` and `TestProgramTest` have 490 G. `ServerProgramTest` has 1,200 G. A file near its limit needs about 40 s when it runs alone. The limit
+An agent runs the files that its change reaches, and waits for the longest one. So each file has a limit of 429 G instructions in user mode, and `CloneTest` has 490 G. A file near its limit needs about 40 s when it runs alone. The limit
 counts instructions, because their count does not change with the work of other processes on the machine, and the clock does. `INSTRUCTION_LIMIT` and `INSTRUCTIONS_OF_FILES` in
 [TestFiles.jl](../../test/TestFiles.jl) have the numbers.
 
@@ -84,8 +97,9 @@ CloneTest           over the limit of 490 G instructions  43.0 s  104 % of the l
 1 of 2 files did not pass, 339 checks, 41.9 s, 738 G instructions
 ```
 
-The first run of new code costs up to 13 points of the limit more, because Julia compiles this code and keeps it for later runs in `build/machine-code`. A source file of the package that changes during a run costs much more: the next test
-process builds the package, and one build needs 624 G instructions. So when a file is over its limit, run it a second time, without an edit beside it, and take this count.
+The first run of new code costs up to 17 points of the limit more, because Julia compiles this code and keeps it for later runs in `build/machine-code`. For example, `TupleTypeTest` needed 373 G in its first run and 298 G in each later one.
+So the command runs a file that is over its limit one more time, and the second run counts. A source file of the package that changes during a run costs much more: the next test process builds the package, and one build needs 624 G
+instructions. So when a file is still over its limit, run it again without an edit beside it.
 
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
@@ -358,11 +372,11 @@ file leaves the list, start with an empty store. The script does not set how oft
 
 - A file `<Name>Test.gl` holds the tests of one subject, and mostly takes the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as
   `Reading.gl`.
-- [TestProgramTest.jl](../../test/TestProgramTest.jl) gives the first program to its branch in a server with an empty store, runs `giulia test`, and checks that
+- [TestProgramTest.jl](../../test/TestProgramTest.jl) gives the first program to its branch in a copy of [the prepared store](#the-prepared-store), runs `giulia test`, and checks that
   each test passed. For each test that does not pass, it prints the answer of `giulia explain`. [LanguageProgramTest.jl](../../test/LanguageProgramTest.jl)
-  does this with the two other programs, at the same time.
+  does this with the two other programs in empty stores, at the same time.
 - [ReaderProgramTest.jl](../../test/ReaderProgramTest.jl) runs the tests of the reader, the printer and the names of the first program, and `TestProgramTest.jl` leaves
-  these files out. So each file needs less than one file can use. Both have the compiler and all helpers. A new file with tests of the reader, the printer or the names
+  these files out, so the two run at the same time. Both have the compiler and all helpers. A new file with tests of the reader, the printer or the names
   goes into `READER_TEST_FILES` in [TestPrograms.jl](../../test/TestPrograms.jl). No file with tests uses another file with tests, because the two can be in different parts.
 - The files of the compiler go into the branch in one edit, and then each other file goes in with an edit of its own. So a file of the tests uses only the files before it
   in the list.
@@ -376,7 +390,7 @@ file leaves the list, start with an empty store. The script does not set how oft
 - A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
   `find_wrong_row` has the results for each value of the last byte of the argument.
 - Each test has 1 s of processor time. A test with many texts gets split, as the test of the printer for each place of `make_places`.
-- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two programs with the server in one store. Both start with a branch that has the server, so the store compiles it one time.
+- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two programs with the server in one copy of the prepared store. A second file can take some of its test files, because each file pays only for its own tests.
 - The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The other programs search after each
   1,000,000 values: the compiler makes many values, and a search reads the whole stack.
 - A test that reaches a C function needs `declares(outside_effect)`.

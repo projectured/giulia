@@ -24,9 +24,9 @@ function replace_program(path, bytes)
     chmod(path, 0o700)
 end
 
-"The run process for the tests of each process. The first process builds it, and it stays in the folder `build` until a file of `runtime/` changes."
+"The run process for the tests of each process, which is also the program of the server. The first process builds it, and it stays in the folder `build` until a file of `runtime/` changes."
 const get_runtime_path = OncePerProcess{String}() do
-    folder = joinpath(dirname(@__DIR__), "build", "runtime")
+    folder = joinpath(dirname(@__DIR__), "build")
     Giulia.with_folder_lock(() -> build_runtime(joinpath(folder, "giulia")), folder)
 end
 
