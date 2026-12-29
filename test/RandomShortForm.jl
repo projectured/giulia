@@ -58,6 +58,7 @@ mutable struct FormWriter
     step::Int                                # the last number for the log
     loop_count::Int                          # the variables of the loops of this program, so each one has its own name
     local_count::Int                         # the variables of each `let` and of each `local`
+    value_depth::Int                         # how many values are around the statements of a block; there, a value can stand in an index
 end
 
 form_chance(writer, part) = rand(writer.random) < part
@@ -89,7 +90,12 @@ of the steps. No `begin` is in it, because `begin` in an index is the first plac
 function write_form_block_value(writer, place, depth)
     random = writer.random
     value(inner = place) = write_form_number(writer, inner, depth - 1)
-    statement(inner = place) = write_form_block(writer, inner, 0, 0, 1)
+    function statement(inner = place)
+        writer.value_depth += 1
+        text = write_form_block(writer, inner, 0, 0, 1)
+        writer.value_depth -= 1
+        return text
+    end
     kind = rand(random, 1:9)
     kind <= 2 && return "($(write_form_condition(writer, place, 0)) ? $(value()) : $(value()))"
     kind <= 4 && return "($(rand(random, place.variables)) = $(value());)"
@@ -214,7 +220,7 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
     kind = rand(random, 1:9)
     if kind == 1
         push!(lines, "$name = if $(write_form_condition(writer, place, 1))", block(), value(), "elseif $(write_form_condition(writer, place, 0))", value(), "else", block(), value(), "end")
-    elseif kind == 2
+    elseif kind == 2 && writer.value_depth == 0
         push!(lines, "$name = $(rand(random, ("", "@inbounds ")))begin", block(), value(), "end")
     elseif kind == 3
         push!(lines, "$name = $(rand(random, place.variables)) = $(value())")
@@ -239,7 +245,7 @@ end
 
 "The definitions with the short forms, and the run `name`, which gives the log and the last values."
 function make_short_forms(random, name)
-    writer = FormWriter(random, 0, 0, 0)
+    writer = FormWriter(random, 0, 0, 0, 0)
     block = write_form_block(writer, FormPlace(["x", "y"], ["z"], false), 2, 3, rand(random, 3:8))
     return SHORT_FORM_DEFINITIONS * """
 
