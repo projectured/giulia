@@ -103,7 +103,7 @@ The last program with the chat has 83 of these bodies. A program can not make a 
    - **A small leak stays:** a stop inside of the work on a form can leave some lists of C memory, some hundred bytes at each throw.
 4. [x] **The tests:** a new file `MissingFormTest.jl` with one executable. For each kind in section 4: a `catch` takes it and the program goes on, `finally` runs, the text is written one time for each
    place, an end without a `catch` has the text and the exit code of today, a task that fails gives it to its `wait`, and the variable brings the old stop back. A test and `evaluate` still stop.
-5. [ ] **The comparisons** that run executables set the variable.
+5. [x] **The comparisons** that run executables set the variable.
 6. [ ] **The documents:** decision 317, a note at decision 174 and decision 50, [language.md](../../documentation/package/compiler/language.md),
    [runtime.md](../../documentation/package/runtime/runtime.md), [executable.md](../../documentation/package/runtime/executable.md).
 7. [ ] **The checks:** the near test files, a few rounds of the comparisons `executables`, `executable-tasks` and `language`, and the size of a small executable before and after. The seed, the exact measures
