@@ -625,7 +625,9 @@ total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` i
 - **`a ? b : c` as a statement** needs a statement in each path: `is_open ? close!(box) : open!(box)`.
 - **Behind the `?`, a macro has its parentheses,** as in `is_large ? @async(sort(items)) : nothing`. Without them, the macro takes the `:` too, as in Julia, and the text is an error.
 - **A condition of a method and the default value of an argument** are stricter. A `requires`, a `provides`, a `declares` and a `maintains` hold no block and no `?`. A default value assigns no variable.
-- **A block behind `->` or `=` with lines of its own** is the block of the closure, so an `if`, a `try` or a `begin` there needs a `return` for its value. `x -> x > 0 ? x : -x`, `x -> (y = 2 * x; y + 1)`, `x -> let y = 2 * x` … `end` and `x -> @inbounds begin` … `end` give their value.
+- **A block behind `->` or `=` with lines of its own** is the block of the closure, so an `if`, a `try`, a `begin` or a `let` there needs a `return` for its value, as in `area(box) = let width = box.width` … `return width * box.height` … `end`. A mark before the block changes nothing.
+  `x -> x > 0 ? x : -x` and `x -> (y = 2 * x; y + 1)` are one expression and give their value. A block that is a part of an expression keeps its last value, as in `x -> x > 0 && (let y = 2 * x; y > 9 end)`, `x -> x > 0 ? (let y = 2 * x; y end) : 0` and
+  `f(x) = return let y = 2 * x; y end`.
 
 ### `let` and `local`
 
@@ -1421,7 +1423,7 @@ end
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
 
-- **The value.** The value after `->` is the value of the closure. A block with lines of its own gives a value only with `return`, as a method does. A [`let`, a `?` and `(a; b)`](#a-block-with-a-value) behind the `->` give their value.
+- **The value.** The value after `->` is the value of the closure. A block with lines of its own gives a value only with `return`, as a method does. A [`?` and `(a; b)`](#a-block-with-a-value) behind the `->` give their value.
 - **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
   are statements. A closure with such a statement gives no value. So does `x -> show!(x)` when no method of `show!` gives a value.
 - **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
@@ -2642,6 +2644,7 @@ end
 | ``the default value makes a second method f(Int)`` | a default value that gives a method with the types of another method of the function |
 | ``draw(String) has no keyword weight`` | a keyword of a call that the method does not have |
 | ``the keyword size of draw(String) needs Int, the call gives Float64`` | a value of a keyword that does not fit the type of the keyword |
+| ``add_line!(Shop) gives no value; a block of lines gives a value only with `return` `` | a use of the result of a function that gives none |
 | ``visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value`` | a use of the result of a call with a value of an open type, when one of the methods that can fit comes back without a value |
 | ``draw(String) needs the keyword size`` | a call that gives no value for a keyword without a default value |
 | ``the keyword size needs Int, color gives Float64`` | a default value of a keyword that does not fit the type of the keyword |
@@ -3105,7 +3108,7 @@ Each of them has a plan:
 - A whole number with another base has at most 64 bits. Julia has `UInt128` and `BigInt` for more digits.
 - `@nospecialize(x) = value` for an argument is an error, and Julia takes it. Write `@nospecialize(x = value)`.
 - An `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is refused. Julia reads a sum there.
-- An `if`, a `try` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses. In Julia, they do.
+- An `if`, a `try`, a `let` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses and with a mark before them. In Julia, they do.
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its

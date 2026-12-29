@@ -6284,6 +6284,48 @@ const NAMES::Vector{String} = String[]
 - **Shown by:** [SimpleFormTest.jl](../../test/SimpleFormTest.jl), which runs each form in Giulia and in stock Julia, [PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) for the order of a place and its new value, [ShortFormServerTest.jl](../../test/ShortFormServerTest.jl), where an edit of the form alone compiles nothing, the tests of the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), and the random
   comparisons `reader`, `printer` and `language`.
 
+## 242. One expression gives its value, and a block of lines gives a value only with `return`
+
+**Built** in step 3 of [the plan of the simple forms](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) ([Parser.gl](../../compiler/Parser.gl), [Note.gl](../../compiler/Note.gl)). **The owner** decided it. On 2026-12-22, about a method:
+"ok, I agree, keep the Giulia way" ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)). On 2026-12-29, the question was: "one expression behind `=` or `->` is the value, and a block of lines, also a `let`, needs `return`?", and the
+answer was: "Yes, I agree with the proposed return rule".
+
+```julia
+double(count) = 2 * count                       # one expression gives its value
+name_size(count) = count > 9 ? "many" : "few"
+add_line = line -> (push!(lines, line); length(lines))
+
+area(box) = let width = box.width               # a block of lines needs a `return`
+    return width * box.height
+end
+
+function find_cost(order)
+    rate = let day = order.day                  # at another place of a value, the last statement gives the value
+        find_rate(day)
+    end
+    return rate * order.size
+end
+```
+
+- **A block of lines** is the block of a `function` and of a `do`. It is also a `begin`, an `if`, a `try` or a `let` directly behind a `=` of a function or a `->`, in parentheses too, in one line too, and with a mark such as `@inbounds` before it.
+- **One expression** is each other value there, also `a ? b : c` and `(a; b)`.
+- **A block that is a part of an expression is no block of the function,** so it keeps its last value:
+
+```julia
+is_wide(box) = box.width > 0 && (let half = div(box.width, 2); half > 10 end)
+find_half(box) = box.width > 0 ? (let half = div(box.width, 2); half end) : 0
+get_half(box) = return let half = div(box.width, 2); half end
+```
+
+- **Why:** a forgotten `return` is an error with its line: "nothing uses this value; write `return` before it". A function that runs for its effect gets no value by accident. The arrow functions of JavaScript, the lambdas of C# and the functions of Kotlin have the same rule: one
+  expression gives its value, and a block needs a `return`.
+- **Rejected: the last value is the result, as in Julia.** It was step 2 of the plan. Each function that ends with a call then depends on the result of this call. 34 functions of the compiler end with a call that leads back to them, only for the effect, and one of
+  the functions in each such circle then needs a written result type.
+- **Rejected: a `let` behind a `=` gives its last value.** Then a `let` and a `begin` at the same place have two rules.
+- **Cost:** a program of Julia needs a `return` in such a block. The use of a value that does not exist is an error before the run, which names the `return`. Giulia never gives another value than Julia.
+- **Shown by:** `test_reader_takes_a_block_behind_an_arrow_with_a_return` of [ReaderTest.gl](../../test/ReaderTest.gl), `test_checker_names_the_return_of_a_block_without_a_value` of [CheckerTest.gl](../../test/CheckerTest.gl), and [BlockValueTest.jl](../../test/BlockValueTest.jl), which
+  runs both forms in Giulia and in stock Julia.
+
 ## 243. A block as a value is some steps before a hidden variable
 
 **Built** in step 3 of [the plan of the simple forms](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) ([BlockValue.gl](../../compiler/BlockValue.gl), [Checker.gl](../../compiler/Checker.gl), [Parser.gl](../../compiler/Parser.gl),
@@ -6298,7 +6340,7 @@ const NAMES::Vector{String} = String[]
 - **An assignment in a call, a tuple, an array or an index needs a `;`,** as in `f((a = 1;))`. Both languages read this form in the same way. **Rejected: `f((a = 1))`.** One pair of parentheses less makes it a keyword, and a reader does not see it.
 - **A `let` and a `local` make new variables, and the check gives each one a place of its own.** `let count = count + 1` reads the older `count` first. A `local` stands before each use of its name in its block, so one name has one meaning in a block.
   **Rejected: each order that Julia takes.** Julia looks at the whole block for a `local`, so a use before it reads a variable without a value.
-- **A block behind `->` or `=` with lines of its own stays the block of the closure,** and it needs a `return` for its value until the last value of a function is its result. A block with a mark there gives its value, because the mark stands before a value.
+- **A block behind `->` or `=` with lines of its own is the block of the closure,** and it needs a `return` for its value ([decision 242](#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)).
 - **Shown by:** [BlockValueTest.jl](../../test/BlockValueTest.jl), which runs the forms in Giulia and in stock Julia, the tests of the blocks in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [RequestTest.gl](../../test/RequestTest.gl), and
   the random comparisons `reader`, `printer` and `language`.
 

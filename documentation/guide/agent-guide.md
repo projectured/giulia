@@ -106,7 +106,7 @@ END
 
 The language is a subset of Julia, so some Julia code does not work. The error message tells you which form to use instead.
 
-- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`: in the long form, the last value is not returned without it.
+- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`. A block of lines gives a value only with `return`. This also holds for `do`, and for `begin`, `if`, `try` and `let` directly after the `=` of a function or after `->`. A block inside an expression keeps its last value: `x > 0 && (let y = 2x; y > 9 end)`, `x > 0 ? (let y = 2x; y end) : 0`, `return let y = 2x; y end`.
 - `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia.
 - `a ? b : c`, `size = if …`, `x = begin … end`, `count = try …`, `(a; b)`, `let`, `local` and `a = b = 1` give the values that they have in Julia. The paths must give one type: `test ? 1 : "a"` is an error. In a call, an assignment as a value needs a `;`, as in `f((a = 1;))`.
 - You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
