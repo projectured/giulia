@@ -39,6 +39,12 @@ text that its author wrote, and a program without them pays nothing?**
 - The simple cases get a plan.
 - A program of Giulia can have the short function `f(x) = x`, which the guide of the agent forbids today (P3).
 
+**The owner,** 2026-12-29, about step 1:
+
+- `parse_code` gives a kept value as `Code(:kept, …)`, and a `break` that ends two loops as `Code(:break, Any[2])` ([section 4.6](#46-the-details-of-step-1)).
+- A function with a mark such as `@inline` must be the last part of the call of a macro. Each other place is an error.
+- Step 1 lands with rows of the exact measures that are up to about 3 % worse, because the source of the compiler is larger. A row over 3.2 % needs a new question.
+
 All other rows are proposals of the assistant, which the owner approved with the plan.
 
 | | Proposal | Rejected |
@@ -334,7 +340,7 @@ A function with another LLVM text compiles one time again after the land.
 3. The code of a `quote` counts its kept values for itself, because it stands in another function. The value of a `$` in it belongs to the function of the `quote`.
 4. A `$` or a macro call as a statement in a loop with more than one variable is an error, because a `break` from it would end only the inner loop.
 
-These rules are proposals of the assistant, from the merge:
+These rules are proposals of the assistant, from the merge. The owner approved the first and the third one on 2026-12-29:
 
 - **A function with a mark is the last part of a macro call.** In `@name @inline function f(x) … end other`, Julia gives `other` to the `@inline`. `main` has this fault for `@noinline`.
 - **`f(x) = x` in code for a macro is a function in another one,** as on `main`. A method in a struct of such code can have this form.
