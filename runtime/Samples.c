@@ -22,9 +22,6 @@
 #include <ucontext.h>
 #include <unistd.h>
 
-#ifndef sigev_notify_thread_id
-#define sigev_notify_thread_id _sigev_un._tid
-#endif
 
 #define SAMPLE_SIGNAL SIGRTMIN
 enum { SAMPLE_STEP = 1000000 };         // in ns
@@ -247,16 +244,15 @@ void prepare_samples(Samples *shared_samples) {
 
 // ------------------------------------------------------------------------------------------------------------------------------ the memory
 
-// The machine calls this when it gives a value, so the run left its code at an entry of the machine. The time limit must not end the run while the lists change.
+// The machine calls this when it gives a value, so the run left its code at an entry of the machine. The time limit only sets a mark, so it does not end the run
+// while the lists change.
 static void take_value_sample(int64_t bytes) {
-    const bool was_held = hold_time_limit();
     const char *instruction = NULL;
     const char *const *stack = __builtin_frame_address(0);
     enum SampledPart part;
     const bool is_known = !is_switching && find_code_place(&instruction, &stack, &part) && list_sampled_calls(&calls, instruction, true, stack) && add_amount(bytes);
     if (!is_known) samples->unknown_amount += bytes;
     samples->sample_count++;
-    release_time_limit(was_held);
 }
 
 static void follow_memory(const Program *run_program, bool is_start) {
