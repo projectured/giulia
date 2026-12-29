@@ -15,9 +15,6 @@ const SIGCHLD₈₃₉₄ = 17
 const SIGCONT₈₃₉₅ = 18
 const SIGWINCH₈₃₉₆ = 28
 
-# The number of Linux for a copy of an open file that no program gets: `F_DUPFD_CLOEXEC`.
-const COPY_FILE₈₄₀₃ = 1030
-
 # The numbers for the start of a program: `POSIX_SPAWN_SETSIGDEF` with `POSIX_SPAWN_SETSIGMASK`, `POSIX_SPAWN_SETSID`, and the flag of a `Cmd` for a session of its own.
 const NEW_SIGNALS₈₄₀₄ = 12
 const NEW_SESSION₈₄₀₅ = 128

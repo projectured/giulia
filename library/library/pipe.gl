@@ -10,6 +10,9 @@ const CLOSE_AT_START₈₄₀₀ = 524288
 const NEVER_WAIT₈₄₀₁ = 2048
 const SET_FILE_FLAGS₈₄₀₂ = 4
 
+# The number of Linux for a copy of an open file that no program gets: `F_DUPFD_CLOEXEC`.
+const COPY_FILE₈₄₀₃ = 1030
+
 # The number of `shutdown` of C that ends only the writes, and the error of a write that nobody can read.
 const END_OF_WRITES₉₀₇₉ = 1
 const BROKEN_PIPE₉₀₈₀ = 32
