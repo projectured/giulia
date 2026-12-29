@@ -58,11 +58,13 @@ function add_block!(chain, tokens, index, before)
         JS.kind(JS.children(chain[end])[end]) == JS.K"do" && push!(chain, JS.children(chain[end])[end])
         push!(chain, JS.children(chain[end])[end])
     end
-    (JS.is_leaf(chain[end]) || isempty(JS.children(chain[end])) || JS.kind(chain[end]) == JS.K"block") && return
-    children = JS.children(chain[end])
-    if next !== nothing && JS.kind(tokens[next]) in (JS.K"end", JS.K"else", JS.K"elseif", JS.K"catch", JS.K"finally")
-        block = findlast(child -> JS.kind(child) == JS.K"block" && last(JS.byte_range(child)) < first(tokens[index].range), children)
-        block !== nothing && last(tokens[before].range) <= last(JS.byte_range(children[block])) && push!(chain, children[block])
+    next !== nothing && JS.kind(tokens[next]) in (JS.K"end", JS.K"else", JS.K"elseif", JS.K"catch", JS.K"finally") || return
+    # The `else` belongs to the last `elseif`.
+    while !JS.is_leaf(chain[end]) && JS.kind(chain[end]) != JS.K"block"
+        children = JS.children(chain[end])
+        place = findlast(child -> JS.kind(child) in (JS.K"block", JS.K"elseif") && last(JS.byte_range(child)) < first(tokens[index].range), children)
+        (place === nothing || last(tokens[before].range) > last(JS.byte_range(children[place]))) && return
+        push!(chain, children[place])
     end
 end
 

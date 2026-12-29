@@ -847,11 +847,14 @@ end
 
 # The value of an `@async`, or its `begin` block.
 function make_task_code(maker::WrittenMaker, block::Node)::Any
-    code = make_body_code(maker, block)
     if is_word_at(get_code_text(maker), block.first, "begin")
-        return code
+        return make_body_code(maker, block)
     end
-    return code.args[1]
+    statement = block.children[1]
+    if statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
+        return make_code(maker, statement.children[1])
+    end
+    return make_code(maker, statement)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- closures and statements
