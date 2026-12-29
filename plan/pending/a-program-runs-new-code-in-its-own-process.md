@@ -393,6 +393,23 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Not tested: a loss of power between the write of the file and the write of the row. The file then has no row, and the program says to build it again.
 - [ ] **Step 3: `run_code` for an expression with given values.** Check, compile, load, call, the hook and the stop. *Done when* 1,000 random expressions give the same result as a finished executable and as stock Julia, a loop without an
   end stops in less than 100 ms with its `finally`, and an error in new code leaves the program in work. *Needs* step 2.
+  **The forms that the formulas of the editor use,** read in the tests and in the examples of the editor on 2026-12-29. A script counted 46 test sets that compute a formula. The count of the editor in Giulia names 44 sets that wait for `run_code`.
+  Its list has no names, so the two lists are not compared.
+
+  | Order | Form | Example | Test sets that need nothing harder |
+  | --- | --- | --- | --- |
+  | 1 | numbers, texts, names of given values, operators, and functions of the library | `principal * monthly_rate / (1 - (1 + monthly_rate)^(-months))`, `sqrt(rho)` | 31 |
+  | 2 | the value is a function. Another formula calls it, and finished code calls it later. | `G -> G * exp(-2 * G)`, then `S_pure(0.5)` | 6 |
+  | 3 | a function as an argument, with a range | `sum(x -> x * A, 1:3)`, `count(i -> rand()^2 + rand()^2 < 1, 1:N)` | 2 |
+  | 4 | a list, a keyword argument | `[1, 2, 3]`, `round(D5 * 0.2; digits = 2)` | 4 |
+  | 5 | two statements, a tuple, a name with its module | `(sleep(1.0); 2)`, `(A, Base.current_task())` | 2 |
+  | 6 | an operator with a point | `V .* A` | 1. The parser refuses it today. |
+
+  What these sets also need from `run_code`:
+  - A given value wins over a global name: with `pi = 3`, the code `pi * 2` gives 6. The given values have any type, and the program knows the types only in the run.
+  - A name that nobody gives is an `UndefVarError`, because the test looks for this text. The compiler finds it before the code runs, so `run_code` must throw this exception and not a general one.
+  - The code runs on another task than the loop of the editor.
+  - The value of one new code goes into another one, also when it is a function.
   What step 2 leaves for this step: `run_code` must check that the compiler in the program is the one of the row in `builds`. A `collect` can write a new code file and delete the old one, so the program must find the number of the code file in the same read
   transaction as the places in it. The trial takes each number of a slot from the store, and the new rule of the numbers above the last slot must come into it.
   `parse_code` gives `Code(:toplevel, …)` for a text with more than one statement. The proposal of the assistant for `run_code`: it checks all statements before the first one runs, runs them in their order as one code, and gives the value of the last one.
