@@ -1691,6 +1691,9 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
     The compile of the compiler by itself had the limit of 2 % more. `CompilerRounds` in `run-measures.jl exact` needs 18,101,538,370 instructions with parts 3 to 5, and its record has 18,175,335,127, so it is 0.4 % less.
     Parts 1 and 2 needed 0.02 % more for the same source, and 4.3 % more for the longer source of the compiler.
+  - [x] **Large data between tasks is 1.16 to 1.44 times slower than in Julia.** For the 400 MB of the table, Giulia needs 379 ms of processor time and Julia 308 ms. About 265 ms of both are the loop that adds up the bytes.
+    Giulia needs 43 ms more in the system: a read takes at most 32,768 bytes (`STREAM_PART_SIZE`), so there are about 13,000 reads, and Julia has about 6,000 with up to 100,003 bytes. The other 28 ms are in the program, where `memset` fills each new array for a read with zeros.
+    So the likely cause is the size of a read. No larger size was tried. It is a proposal of the assistant for a step of its own, and it needs more memory for each connection.
   - [x] **A write that comes too late is rare in both systems.** When `true` gets a small text, it ended before the write in 42 of 6,000 runs in Giulia and in 9 of 4,000 runs in Julia.
   - [ ] **The two limits for programs,** 0.19 ms and 1.0 ms, need one run on a computer without other work. One of the four runs is inside both, with 0.17 and 0.79 ms. The other three are above both, and Julia is so too in the same runs.
 

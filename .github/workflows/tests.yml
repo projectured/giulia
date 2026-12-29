@@ -42,7 +42,7 @@ jobs:
           # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
           # than 450 s alone has parts of at most 300 s, such as `proof:2/2`, and together they make all its rounds. A kind of `comparison/compare.jl` has a job
           # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s.
-          # All kinds need 31 jobs, and with the test files there are 35.
+          # All kinds together need about 30 jobs, beside the four of the test files.
           # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
           # The numbers are the medians of nine entries of one day.
           times=' questions 780 proof 550 type-parameters 500 memory 490 executables 485 prints 370 builds 365 orders 295 loads 265 collect 235 binder 210 reports 210
