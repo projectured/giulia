@@ -111,13 +111,25 @@ for it. A result that is wrong without a message is not acceptable. So the compi
 
 ### 4.3 How do the file and the store prove that they fit?
 
-A build writes the same random number into the file and into the store. The program compares both when the first new code comes.
+A build writes the same number into the file and into the store. The program compares both when new code comes.
 
 - **Daily work:** the file names the store that built it. `collect` keeps the program of the last build of each file.
 - **Another computer:** `build --with-store` writes a small store beside the file, only for this program.
 - **No store, or another number:** the program works as before. `run_code` throws an exception that names the reason and the store.
 
 In the steps of this plan, the program only reads the store, so the agents that work in the same store do not wait for it.
+
+**The design (2026-12-29, choices of the assistant):**
+
+- **The number is a hash of the file, and not a random number.** A build of the same program in the same store gives the same bytes today, and a test checks this. A random number breaks it. The hash is as safe: a copy of a store that went on
+  alone has other programs behind the same numbers, and no build there gives this hash.
+- **In the file,** the part `source` gets three more lines: the folder of the store, the number of the build, and the number of the compiler in the store. Only a file whose program can open its store gets them, so each other file has the same bytes as today.
+- **In the store,** a table `builds` has the number, the path of the file and the program. It is one of the tables that a server with another form makes again, as the table with the numbers of the slots. So the row goes away together with the numbers that the file uses.
+- **`collect` keeps the program of a row** when the row is the last one of its path and the path has a file. It deletes each other row. So a program that runs can use the store after a new build at the same path, until the next `collect`.
+  A file that a person moved loses its store at the next `collect`. Then `run_code` names the reason, and a build at the new place helps.
+- **The program looks at the row before each new code,** inside of one read transaction that ends with this code. A transaction that stays open would let the file `store.sqlite-wal` of the store grow without an end.
+- **The numbers of the process.** Another agent can add slots to the store while the program runs. The process gives numbers of its own above the largest one that the store had when the program opened it. A number from the store that is larger is not
+  used: such a slot gets a number of the process. Else one number has two meanings.
 
 **The size of the small store.** The store of the whole editor had 1,583 MB after one check and one build, and 151 MB of machine code. The texts for LLVM and the answers with such a text have 1,028 MB of it.
 Without them, without the readers and without the records, about 100 MB stay, and the machine code. This is an estimate, and step 5 measures it.
