@@ -1,6 +1,6 @@
 # `parse_code` gives the text as it was written
 
-> **Status (2026-12-29):** a plan, and nothing is built. No step starts before the word of the owner. [Section 9](#9-the-questions-to-the-owner) has the questions.
+> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 starts now. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
 
 ## 1. The problem
 
@@ -38,8 +38,10 @@ total += area(box)
 | 1 | `Code` is a type of Giulia with the tree of `Expr`: "Yes, use our own type Code with the tree of Expr". | the owner, 2026-12-27 |
 | 2 | `module`, `using`, `import` and `export` never come into the parser: "that is not part of the language". | the owner, 2026-12-28 |
 | 3 | The package JuliaSyntax does not go into a program. | the owner, 2026-12-28 |
+| 4 | A statement that Giulia does not know, such as `using Dates`, stays in the written tree as its text. All other statements are code ([section 4.5](#45-a-statement-that-is-not-in-the-language), way A). | the owner, 2026-12-29 |
+| 5 | The parser takes only the forms that the language has. A local function with a `where` stays refused ([section 5](#5-the-five-formulas-and-the-forms-that-are-missing), way A). | the owner, 2026-12-29 |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant. The owner approved them with the plan on 2026-12-29.
 
 ## 3. What was measured
 
@@ -269,7 +271,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 2: the written tree** ([4.2](#42-the-written-tree)). *Done when* `parse_written_code` gives the tree of Julia, without a table of exceptions, for 10,000 random texts with each form of the language and for each statement of the 935 files that
   Giulia accepts; `parse_code` gives the same trees as before; and an executable that calls only `parse_code` is not larger. *Needs* `simple-spellings` on `main`, because `+=`, `a < b < c` and the text above a definition come from it.
 - [ ] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the
-  same lists as the reader of the editor in Julia; each refused statement is there with exactly its letters, and its end is the one of the parser of Julia for each of the 20,293 statements; and 10,000 texts that a random change broke keep all their letters. *Needs* step 2, the answer to question 1, and a new seed, because the rule for the end is in the parser of the compiler.
+  same lists as the reader of the editor in Julia; each refused statement is there with exactly its letters, and its end is the one of the parser of Julia for each of the 20,293 statements; and 10,000 texts that a random change broke keep all their letters. *Needs* step 2 and a new seed, because the rule for the end is in the parser of the compiler.
 - [ ] **Step 4: the editor uses it.** The replacement for `parse_julia` in the converter calls `parse_written_code`, and the source of the editor does not change. *Done when* the two formulas with another form give the document of Julia, the test sets with Julia
   code are counted again in a run, and this plan has the reason of each set that still fails. It also has the time and the memory for the largest file, against Julia. *Needs* step 3. The session "Giulia projectured" does this step.
 
@@ -291,9 +293,12 @@ that branch, and [the plan of the macros](the-macros-are-a-program-of-their-own.
   of a new form finds the gap.
 - **The document of a file changes with a version of Giulia.** A statement that is text today is code after the next step of the language. The saved file has the same letters in both cases.
 
-## 9. The questions to the owner
+## 9. The answers of the owner
 
-1. **What does a person see when a file has a statement that Giulia does not know?** The recommendation is way A of [section 4.5](#45-a-statement-that-is-not-in-the-language): this statement stays as its text, and all others are code. The other way is an error for the whole file.
-2. **Does the parser take only what the language has?** The recommendation is yes, and that a local function with a `where` stays refused ([section 5](#5-the-five-formulas-and-the-forms-that-are-missing)).
-3. **Can step 3 of the simple forms start after the land of `simple-spellings`?** It brings `let`, `(a; b)`, and `a ? b : c`, the form that 2,999 statements of the editor wait for. The session "Giulia compatibility" has this plan.
-4. **Can the steps of this plan start, in this order?** Each land gets a question of its own.
+The owner answered on 2026-12-29:
+
+1. **What does a person see when a file has a statement that Giulia does not know?** Way A of [section 4.5](#45-a-statement-that-is-not-in-the-language): this statement stays as its text, and all others are code.
+2. **Does the parser take only what the language has?** Yes, and a local function with a `where` stays refused ([section 5](#5-the-five-formulas-and-the-forms-that-are-missing)).
+3. **Can the steps of this plan start, in this order?** Yes. Each land gets a question of its own.
+
+**The start of step 3 of the simple forms is no part of these answers.** It brings `let`, `(a; b)`, and `a ? b : c`, the form that 2,999 statements of the editor wait for. Its own plan has its order.
