@@ -486,16 +486,26 @@ function check_unknown_call!(checker::FunctionChecker, node::Node)
             return
         end
     end
+    slot = get_unknown_call(checker, node)
+    if length(find_possible_methods(checker.program, slot)) == 0
+        add_missing_function!(checker, node, slot)
+    end
+end
+
+# The slot of a call without its keywords, with the hidden type for each value whose type is not known.
+function get_unknown_call(checker::FunctionChecker, node::Node)
     types = Int[]
     for argument in node.children
         if argument.kind != NODE_KEYWORD
             push!(types, hide_missing_type(checker, argument.type))
         end
     end
-    slot = get_slot!(names, node.name, types)
-    if length(find_possible_methods(checker.program, slot)) == 0
-        add_missing_function!(checker, node, slot)
-    end
+    return get_slot!(checker.program.names, node.name, types)
+end
+
+# Whether a method of the program can take a call because the type of a value is not known. The keywords of the call can then be those of this method.
+function can_take_unknown_call(checker::FunctionChecker, node::Node)
+    return has_hidden_value(checker, node) && length(find_possible_methods(checker.program, get_unknown_call(checker, node))) > 0
 end
 
 # The same for the call of a value that is no function, such as `box(1)` with `box::Box{T}`.

@@ -18,12 +18,14 @@ const ARRAY_BODIES = [
     "x = in", "x = f(in, a)", "x = [in, +]", "x = (in) === f", "x = f(; b = in)", "x = (a in b) in a", "x = a in (b in a)", "x = (a in b) == a", "x = a == (b in a)",
     "x = a in b |> a", "x = (a in b) |> a", "x = !(a in b)", "x = !in(a, b)" => "x = !(a in b)", "x = !a in b", "x = -a in b", "x = a + b in a", "x = a in b + a", "x = a && b in a",
     "x = (a && b) in a", "x = a in b || a", "x = a in [1, 2]", "x = a in b && a in a", "x = [a in b]", "x = a in y -> y" => "x = a in (y -> y)", "x = y -> y in a", "x = (a in b).c",
+    # A chain of comparisons, as `a < b < c`.
+    "x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int",
     "x = (a in b)::Bool", "x = a in b::Int", "x = f(a in b, a)", "x = \"\$(a in b)\"", "a in b && return a", "a in b || return a", "x = (a isa Int) in b", "x = (a in b) isa Bool",
     "for i in (a in b)\n end" => "for i in (a in b)\n    end", "while a in b\n end" => "while a in b\n    end", "for i in eachindex(a)\n end" => "for i in eachindex(a)\n    end",
     "for i in (eachindex(a))\n end" => "for i in eachindex(a)\n    end", "for i in eachindex(b.c[1])\n end" => "for i in eachindex(b.c[1])\n    end", "x = eachindex", "x = f(eachindex)", "eachindex = 1", "f(; eachindex)"]
 
 "The bodies that both readers refuse."
-const WRONG_ARRAY_BODIES = ["x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int", "x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
+const WRONG_ARRAY_BODIES = ["x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
     "x = a .in b", "x = a not in b", "x = in(a; b = 1)", "x = a\n in b", "x = in a", "(a in b) = 1"]
 
 @testset "both readers have `in` as an operator, and `eachindex(items)` as a call" begin
