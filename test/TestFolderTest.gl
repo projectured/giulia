@@ -1,0 +1,609 @@
+# The files of a test: a folder of its own whose names, times and numbers are the same in each run, and the end of a run that names another place. The programs call the system
+# themselves, as the functions of the library do, because a store of a test has no library.
+
+const FOLDER_PROGRAM = """
+    # The first bytes of an array as a text.
+    function get_start(bytes::Vector{UInt8}, count::Int)::String
+        text = UInt8[]
+        for index in 1:count
+            push!(text, bytes[index])
+        end
+        return String(copy(text))
+    end
+
+    function find_temporary()::String
+        bytes = Vector{UInt8}(undef, 1000)
+        return get_start(bytes, call_system(:tempdir, bytes))
+    end
+
+    function make_temporary(name::String)::String
+        pattern = string(find_temporary(), "/", name, "XXXXXX")
+        bytes = Vector{UInt8}(undef, ncodeunits(pattern))
+        return get_start(bytes, call_system(:mkdtemp, pattern, bytes))
+    end
+
+    function find_real_path(path::String)::String
+        bytes = Vector{UInt8}(undef, 1000)
+        return get_start(bytes, call_system(:realpath, path, bytes))
+    end
+
+    # Write a new text into a file. Return the first result that is an error, or the number of the bytes.
+    function write_text(path::String, text::String)::Int
+        file = call_system(:open, path, 577, 420)
+        if file < 0
+            return file
+        end
+        count = call_system(:pwrite, file, text, 0)
+        call_system(:close, file)
+        return count
+    end
+
+    # The names in a folder, with a `,` behind each one.
+    function list_names(path::String)::String
+        bytes = Vector{UInt8}(undef, 60000)
+        text = UInt8[]
+        for index in 1:call_system(:scandir, path, bytes)
+            if bytes[index] == UInt8(0)
+                push!(text, UInt8(44))
+            else
+                push!(text, bytes[index])
+            end
+        end
+        return String(copy(text))
+    end
+
+    # The numbers that `stat` gives for a path: the device, the inode, the mode, the links, the user, the group, the device of a device, the size, the size of a
+    # block, the blocks, and the seconds and the nanoseconds of the two times.
+    function show_numbers(path::String)::String
+        numbers = Vector{Int}(undef, 14)
+        text = string("; ", call_system(:lstat, path, numbers))
+        if call_system(:lstat, path, numbers) == 0
+            for number in numbers
+                text = string(text, " ", number)
+            end
+        end
+        return text
+    end
+
+    function use_folder(text::String)::String
+        lines = string(show_numbers("/tmp"), show_numbers(find_temporary()), show_numbers("/tmp/giulia-test/missing"))
+        folder = make_temporary("jl_")
+        letters = Vector{UInt8}(undef, 3)
+        call_system(:getrandom, letters)
+        lines = string(lines, "; ", find_temporary(), " ", folder, " ", make_temporary("other"), " ", letters[1], " ", letters[2], " ", letters[3])
+        path = string(folder, "/a.txt")
+        write_text(path, text)
+        call_system(:symlink, "a.txt", string(folder, "/link"))
+        lines = string(lines, show_numbers(folder), show_numbers(path), show_numbers(string(folder, "/link")))
+        sleep(1)
+        write_text(path, "")
+        # The write of a file that exists does not change its folder.
+        lines = string(lines, show_numbers(path), show_numbers(folder))
+        call_system(:unlink, path)
+        lines = string(lines, show_numbers(folder))
+        # A new file has a new inode.
+        write_text(path, text)
+        lines = string(lines, show_numbers(path))
+        call_system(:rename, path, string(folder, "/b.txt"))
+        lines = string(lines, show_numbers(string(folder, "/b.txt")), "; ", list_names(folder))
+        call_system(:symlink, "../jl_1/./b.txt", string(folder, "/second"))
+        return string(lines, " ", find_real_path(string(folder, "/../jl_1/second")), " ", find_real_path(string(folder, "/../")))
+    end
+
+    # The numbers of the open files are those of the test alone, and a file that has no name any more keeps its inode.
+    function use_open_files(text::String)::String
+        first = string(find_temporary(), "/first")
+        second = string(find_temporary(), "/second")
+        numbers = Vector{Int}(undef, 14)
+        shown = string(call_system(:open, first, 66, 420), ",", call_system(:open, second, 66, 420), ",", call_system(:close, 3), ",", call_system(:open, first, 0, 420), ",",
+                       call_system(:close, 3), ",", call_system(:close, 3))
+        for file in [0, 1, 2, 1003, -1]
+            shown = string(shown, ",", call_system(:close, file))
+        end
+        call_system(:fstat, 4, numbers)
+        shown = string(shown, ",", numbers[2])
+        call_system(:pwrite, 4, "abcdef", -1)
+        shown = string(shown, ",", call_system(:lseek, 4, -1), " ", call_system(:lseek, 4, 2), " ", call_system(:pread, 4, Vector{UInt8}(undef, 9), -1), " ", call_system(:lseek, 99, 0))
+        call_system(:unlink, second)
+        write_text(second, text)
+        call_system(:fstat, 4, numbers)
+        shown = string(shown, ",", numbers[2], " ", numbers[4])
+        call_system(:stat, second, numbers)
+        return string(shown, ",", numbers[2])
+    end
+
+    # Make a link and ask what it leads to: the mode of the place, or the number of an error.
+    function follow_link(target::String)::String
+        path = string(find_temporary(), "/link")
+        bytes = Vector{UInt8}(undef, 1000)
+        call_system(:symlink, target, path)
+        if get_start(bytes, call_system(:readlink, path, bytes)) != target || div(call_system(:getlinkmode, path), 4096) != 10
+            return "no link"
+        end
+        mode = call_system(:getmode, path)
+        if mode < 0
+            return string(mode)
+        end
+        return string(div(mode, 4096))
+    end
+
+    function make_in_link(target::String)::Int
+        call_system(:symlink, target, string(find_temporary(), "/link"))
+        return call_system(:mkdir, string(find_temporary(), "/link/folder"), 511)
+    end
+
+    function write_to_link(target::String)::Int
+        call_system(:symlink, target, string(find_temporary(), "/link"))
+        return write_text(string(find_temporary(), "/link"), "text")
+    end
+
+    # A test can delete its own folder and make it again. The function names this folder and no other one, so that a fault of the run process, which gives the test
+    # the files of the machine, deletes nothing there.
+    function make_folder_again()::String
+        folder = "/tmp/giulia-test"
+        if find_temporary() != folder
+            return "the call has the files of the machine"
+        end
+        shown = string(call_system(:rmdir, folder), " ", call_system(:getmode, folder))
+        return string(shown, " ", call_system(:mkdir, folder, 511), " ", call_system(:mkdir, string(folder, "/b"), 511), " ", list_names(folder))
+    end
+
+    # A write through a link changes the time of the folder where the file is.
+    function make_link_file(text::String)::String
+        folder = string(find_temporary(), "/folder")
+        call_system(:mkdir, folder, 511)
+        call_system(:symlink, "folder/made", string(find_temporary(), "/link"))
+        sleep(1)
+        write_text(string(find_temporary(), "/link"), text)
+        inner = Vector{Int}(undef, 14)
+        outer = Vector{Int}(undef, 14)
+        call_system(:stat, folder, inner)
+        call_system(:stat, find_temporary(), outer)
+        return string(inner[11] - outer[11], " ", call_system(:getsize, string(folder, "/made")))
+    end
+
+    function write_with_catch(path::String)::String
+        try
+            write_text(path, "text")
+        catch exception
+            return "caught"
+        end
+        return "written"
+    end
+
+    function write_without_end()::String
+        file = call_system(:open, string(find_temporary(), "/large"), 66, 420)
+        bytes = Vector{UInt8}(undef, 67108864)
+        while call_system(:pwrite, file, bytes, 0) > 0
+        end
+        return "a full disk"
+    end
+
+    function find_folder()::String
+        bytes = Vector{UInt8}(undef, 1000)
+        return get_start(bytes, call_system(:getcwd, bytes))
+    end
+    """
+
+# Make a server whose programs have the folder `temporary` of the test as the place of temporary files.
+function make_folder_server()::TestServer
+    server = make_test_server()
+    folder = combine_texts([server.folder, "/temporary"])
+    make_folder(folder)
+    set_environment("TMPDIR", folder)
+    return server
+end
+
+# Give the branch `main` a program without an error.
+function give_program(server::TestServer, program::String)
+    answer = set_main(server, program)
+    if !has_text_part(answer, "\"errors\": []")
+        error(answer)
+    end
+end
+
+# What a call in a test gives as a text, or why the run of the test ended.
+function show_call(server::TestServer, call::String)::String
+    answer = set_main(server, combine_texts(["function test_show()\n    text = string(", call, ")\n    if ncodeunits(text) >= 0\n        error(text)\n    end\n    return true\nend\n"]))
+    place = find_text_place(answer, "\"reason\": \"", 1)
+    if place == 0
+        error(answer)
+    end
+    return read_value_text(answer, place + 11)
+end
+
+# Check that no file of a test stays. The process that deletes them can end a short time after the test.
+function check_no_files(folder::String)
+    while length(list_folder(folder)) > 0
+        wait_shortly()
+    end
+end
+
+# Each change moves the clock of the test, and `sleep(1)` moves it by one second. The numbers of the files count from the root of the test on.
+function list_shown_numbers()
+    return [
+        "; 0 1 1 16877 1 0 0 0 4096 4096 8 1767225600 0 1767225600 0; 0 1 2 16877 1 0 0 0 4096 4096 8 1767225600 0 1767225600 0; -2",
+        "; /tmp/giulia-test /tmp/giulia-test/jl_1 /tmp/giulia-test/other2 18 89 178; 0 1 3 16832 1 0 0 0 4096 4096 8 1767225600 9000 1767225600 9000",
+        "; 0 1 4 33188 1 0 0 0 4 4096 8 1767225600 7000 1767225600 7000; 0 1 5 41471 1 0 0 0 5 4096 8 1767225600 8000 1767225600 8000",
+        "; 0 1 4 33188 1 0 0 0 0 4096 0 1767225601 11001 1767225601 11001; 0 1 3 16832 1 0 0 0 4096 4096 8 1767225600 9000 1767225600 9000",
+        "; 0 1 3 16832 1 0 0 0 4096 4096 8 1767225601 12001 1767225601 12001; 0 1 6 33188 1 0 0 0 4 4096 8 1767225601 15001 1767225601 15001",
+        "; 0 1 6 33188 1 0 0 0 4 4096 8 1767225601 15001 1767225601 15001; b.txt,link, /tmp/giulia-test/jl_1/b.txt /tmp/giulia-test"
+    ]
+end
+
+function test_same_numbers_of_files()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, FOLDER_PROGRAM)
+    check_text(show_call(server, "use_folder(\"text\")"), combine_texts(list_shown_numbers()))
+    # Another agent has other rights for a new file, and another place for temporary files.
+    ccall((:umask, LIBC), UInt32, (UInt32,), UInt32(63))
+    other_folder = combine_texts([server.folder, "/other"])
+    make_folder(other_folder)
+    set_environment("TMPDIR", other_folder)
+    check_text(show_call(server, "\"\", use_folder(\"text\")"), combine_texts(list_shown_numbers()))
+    check_no_files(combine_texts([server.folder, "/temporary"]))
+    check_no_files(other_folder)
+    end_test_server(server)
+    return true
+end
+
+function test_open_files_links_and_own_folder()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, FOLDER_PROGRAM)
+    check_text(show_call(server, "use_open_files(\"text\")"), "3,4,0,3,0,-9,-9,-9,-9,-9,-9,1,6 2 4 -9,1 0,2")
+    # No file (-2), a folder (4), and a link that names itself (-40, `ELOOP`).
+    check_text(show_call(server, "follow_link(\"/tmp/giulia-test/x\")"), "-2")
+    check_text(show_call(server, "follow_link(\"x\")"), "-2")
+    check_text(show_call(server, "follow_link(\".\")"), "4")
+    check_text(show_call(server, "follow_link(\"..\")"), "4")
+    check_text(show_call(server, "follow_link(\"/\")"), "4")
+    check_text(show_call(server, "follow_link(\"link\")"), "-40")
+    check_text(show_call(server, "make_folder_again()"), "0 -2 0 0 b,")
+    # The time of the inner folder is one second and some changes later.
+    check_text(show_call(server, "make_link_file(\"text\")"), "1 4")
+    # A link of the test can lead to the machine.
+    check_text(show_call(server, "follow_link(\"/etc/passwd\")"), "8")
+    check_text(show_call(server, "follow_link(\"../../../../etc/\")"), "4")
+    check_text(show_call(server, "follow_link(\"/etc/none\")"), "-2")
+    end_test_server(server)
+    return true
+end
+
+# A path of another place ends the run, and no `catch` takes this end.
+function test_change_of_another_place()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, FOLDER_PROGRAM)
+    check_refused_call(server, "write_text(\"/tmp/other\", \"text\")", "`open` with the path /tmp/other")
+    check_refused_call(server, "write_text(\"a.txt\", \"text\")", combine_texts(["`open` with the path ", server.folder, "/a.txt"]))
+    check_refused_call(server, "write_with_catch(\"/tmp/giulia-testing/a\")", "`open` with the path /tmp/giulia-testing/a")
+    check_refused_call(server, "call_system(:getmode, \"/dev/null\")", "`getmode` with the path /dev/null, which the kernel makes at each read")
+    check_refused_call(server, "write_text(\"/tmp/giulia-test/../other/../x\", \"text\")", "`open` with the path /tmp/other/../x")
+    check_refused_call(server, "follow_link(\"/proc/self/root\")", "`getmode` with the path /proc/self/root, which the kernel makes at each read")
+    check_refused_call(server, "make_in_link(\"..\")", "`mkdir` with the path /tmp/folder")
+    check_refused_call(server, "write_to_link(\"/tmp/other\")", "`open` with the path /tmp/other")
+    check_text(show_call(server, "write_without_end()"), "a test can write 1 GB into its files, and this run wrote more")
+    check_no_files(combine_texts([server.folder, "/temporary"]))
+    end_test_server(server)
+    return true
+end
+
+function check_refused_call(server::TestServer, call::String, reason::String)
+    check_text(show_call(server, call), combine_texts(["a test has no effect outside of the program unless it declares `outside_effect`, and its run called ", reason]))
+end
+
+# A question about another place goes to the machine.
+function test_question_about_another_place()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, FOLDER_PROGRAM)
+    write_file("here.txt", "text")
+    check_text(show_call(server, "find_folder()"), server.folder)
+    for path in ["/etc/passwd", "/tmp/giulia-test/../../etc/passwd", "here.txt"]
+        check_text(show_call(server, combine_texts(["div(call_system(:getmode, \"", path, "\"), 4096)"])), "8")
+    end
+    for path in ["/etc/none", "/tmp/giulia-test/etc/passwd", "none"]
+        check_text(show_call(server, combine_texts(["call_system(:getmode, \"", path, "\")"])), "-2")
+    end
+    end_test_server(server)
+    return true
+end
+
+# Tests that leave a folder without rights, and end in each way. The last one ends because somebody ends its run process.
+const LEFT_FILES = """
+    const LIBC = "libc.so.6"
+
+    function leave_files()::Int
+        folder = make_temporary("jl_")
+        call_system(:mkdir, string(folder, "/a"), 511)
+        call_system(:mkdir, string(folder, "/a/b"), 511)
+        write_text(string(folder, "/a/b/c"), "text")
+        return call_system(:chmod, string(folder, "/a/b"), 0)
+    end
+
+    function test_pass()
+        return leave_files() == 0
+    end
+
+    function test_stop()
+        if leave_files() == 0
+            error("too late")
+        end
+        return true
+    end
+
+    function test_stack()
+        return leave_files() == count_down(1)
+    end
+
+    function count_down(x::Int)::Int
+        return 0 - count_down(x + 1)
+    end
+    """
+
+const ENDLESS_TEST = """
+    function test_loop()
+        while leave_files() == 0
+        end
+        return true
+    end
+    """
+
+# Nothing stays of the files of a test, however its run ends.
+function test_no_files_stay()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, FOLDER_PROGRAM)
+    answer = set_main(server, LEFT_FILES)
+    check_parts(answer, ["\"passed\": 1, ", "\"test_stop()\", \"outcome\": \"stopped\"", "\"test_stack()\", \"outcome\": \"stack_full\""])
+    folder = combine_texts([server.folder, "/temporary"])
+    check_no_files(folder)
+    # The end of the time of a test.
+    check_parts(set_main(server, ENDLESS_TEST), ["\"test_loop()\", \"outcome\": \"time_over\""])
+    check_no_files(folder)
+    # Somebody ends the run process, which is a child of the copy that sends the request.
+    process = copy_process()
+    if process == 0
+        set_main(server, replace_text(ENDLESS_TEST, "== 0", ">= 0"))
+        end_process(0)
+    end
+    while length(list_folder(folder)) == 0
+        wait_shortly()
+    end
+    for child in list_children(process)
+        ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(child), Int32(9))
+    end
+    wait_for_process(process)
+    check_no_files(folder)
+    end_test_server(server)
+    return true
+end
+
+const MANY_FOLDERS = """
+    # Make folders inside each other, with a file in the last one. Each step puts the folder `top` into a new one, so no path is long.
+    function make_deep_folders(count::Int)::Int
+        call_system(:mkdir, "/tmp/giulia-test/top", 511)
+        write_text("/tmp/giulia-test/top/a.txt", "text")
+        for step in 1:count
+            call_system(:mkdir, "/tmp/giulia-test/next", 511)
+            call_system(:rename, "/tmp/giulia-test/top", "/tmp/giulia-test/next/a")
+            call_system(:rename, "/tmp/giulia-test/next", "/tmp/giulia-test/top")
+        end
+        return div(call_system(:getmode, "/tmp/giulia-test/top/a"), 4096)
+    end
+
+    # Make many folders in one folder, each with a folder without rights that has a file.
+    function make_many_folders(count::Int)::Int
+        call_system(:mkdir, "/tmp/giulia-test/wide", 511)
+        for index in 1:count
+            folder = string("/tmp/giulia-test/wide/", index)
+            call_system(:mkdir, folder, 511)
+            call_system(:mkdir, string(folder, "/a"), 511)
+            write_text(string(folder, "/a/b"), "text")
+            call_system(:chmod, string(folder, "/a"), 0)
+        end
+        return ncodeunits(list_names("/tmp/giulia-test/wide"))
+    end
+    """
+
+# The files of a test go away at any depth and in any number, with few open files.
+function test_deep_and_many_folders()
+    declares(outside_effect)
+    server = make_folder_server()
+    folder = combine_texts([server.folder, "/temporary"])
+    give_program(server, combine_texts([FOLDER_PROGRAM, "\n", MANY_FOLDERS]))
+    change_limit(get_process_number(), LIMIT_OF_FILE_NUMBERS, 256)
+    check_text(show_call(server, "make_deep_folders(1100)"), "4")
+    check_no_files(folder)
+    check_text(show_call(server, "make_deep_folders(5000)"), "4")
+    check_no_files(folder)
+    # The numbers from 1 to 2000 have 6893 digits, and each name has one more byte.
+    check_text(show_call(server, "make_many_folders(2000)"), "8893")
+    check_no_files(folder)
+    end_test_server(server)
+    return true
+end
+
+const PARENT_PROGRAM = """
+    # Ask for a file again and again with a path that has `..`, and count the answers that are an error.
+    function ask_through_parent(count::Int)::Int
+        write_text("/tmp/giulia-test/a.txt", "text")
+        call_system(:mkdir, "/tmp/giulia-test/folder", 511)
+        numbers = Vector{Int}(undef, 14)
+        error_count = 0
+        for step in 1:count
+            if call_system(:stat, "/tmp/giulia-test/folder/../a.txt", numbers) < 0
+                error_count = error_count + 1
+            end
+        end
+        return error_count
+    end
+    """
+
+# A path with `..` leads to its place while another process renames files.
+function test_path_with_parent_during_renames()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, combine_texts([FOLDER_PROGRAM, "\n", PARENT_PROGRAM]))
+    write_file("first", "")
+    process = copy_process()
+    if process == 0
+        # The limit of the processor time of a copy ends this loop, also when the test ends before it.
+        while true
+            ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), "first", "second")
+            ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), "second", "first")
+        end
+    end
+    check_text(show_call(server, "ask_through_parent(200000)"), "0")
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(9))
+    wait_for_process(process)
+    end_test_server(server)
+    return true
+end
+
+const SAVE_PROGRAM = """
+    function save_names(folder::String, first::String, second::String)::Int
+        path = string(folder, "/names.txt")
+        write_text(path, string(first, "\\n", second))
+        return call_system(:getsize, path)
+    end
+
+    function read_text(path::String)::String
+        file = call_system(:open, path, 0, 420)
+        bytes = Vector{UInt8}(undef, 1000)
+        count = call_system(:pread, file, bytes, 0)
+        call_system(:close, file)
+        return get_start(bytes, count)
+    end
+
+    function make_long(name::String)::String
+        return string(name, " Smith")
+    end
+
+    function test_save()
+        folder = make_temporary("jl_")
+        is_saved = save_names(folder, "Ann", make_long("Bob")) == 13 && read_text(string(folder, "/names.txt")) == "Ann\\nBob Smith"
+        return is_saved && list_names(folder) == "names.txt," && call_system(:getmode, string(folder, "/names.txt")) == 33188
+    end
+    """
+
+# The start of the first difference in the answer of `explain` for a program with another text in the place of a part of `SAVE_PROGRAM`.
+function explain_change(server::TestServer, old::String, new::String)::String
+    give_program(server, replace_text(SAVE_PROGRAM, old, new))
+    answer = ask_server(server, ["explain", "main", "test_save()"])
+    give_program(server, SAVE_PROGRAM)
+    first = find_text_place(answer, "\"first_difference\": ", 1)
+    if first == 0
+        return answer
+    end
+    return get_text_part(answer, first, ncodeunits(answer))
+end
+
+# `explain` finds what differs in the files of a test, also when each call gives the same value as before.
+function test_explained_files()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, combine_texts([FOLDER_PROGRAM, "\n", SAVE_PROGRAM]))
+    check_parts(ask_server(server, ["explain", "main", "test_save()"]), ["\"outcome\": \"passed\""])
+    check_parts(explain_change(server, "\" Smith\"", "\" Smyth\""), ["{\"call\": \"make_long(\\\"Bob\\\")\", \"place\": \"result, at byte 7\", \"before\": \"\\\"Bob Smith\\\"\", \"now\": \"\\\"Bob Smyth\\\"\""])
+    write_line = "write_text(path, string(first, \"\\n\", second))\n"
+    check_parts(explain_change(server, "\"\\n\"", "\";\""), ["\"place\": \"/tmp/giulia-test/jl_1/names.txt, at byte 4\", \"before\": "])
+    check_parts(explain_change(server, write_line, combine_texts([write_line, "call_system(:chmod, path, 384)\n"])),
+                ["{\"call\": \"save_names(", "\"place\": \"/tmp/giulia-test/jl_1/names.txt\", \"before\": \"mode 0o644\", \"now\": \"mode 0o600\""])
+    check_parts(explain_change(server, write_line, combine_texts([write_line, "call_system(:mkdir, string(folder, \"/more\"), 511)\n"])),
+                ["{\"call\": \"save_names(", "\"place\": \"/tmp/giulia-test/jl_1/more\", \"before\": \"nothing\", \"now\": \"a folder\""])
+    check_parts(explain_change(server, write_line, combine_texts(["path = string(folder, \"/others.txt\")\n", write_line])),
+                ["{\"call\": \"save_names(", "\"place\": \"/tmp/giulia-test/jl_1/names.txt\", \"before\": \"a file\", \"now\": \"nothing\""])
+    # The same files in another way are no difference.
+    check_parts(explain_change(server, write_line, combine_texts(["write_text(path, \"\")\n", write_line])), ["\"outcome\": \"passed\""])
+    check_no_files(combine_texts([server.folder, "/temporary"]))
+    end_test_server(server)
+    return true
+end
+
+const DEEP_FILE_PROGRAM = """
+    function make_deep(text::String)::Int
+        call_system(:mkdir, "/tmp/giulia-test/top", 511)
+        write_text("/tmp/giulia-test/top/a.txt", text)
+        call_system(:mkdir, "/tmp/giulia-test/locked", 511)
+        call_system(:mkdir, "/tmp/giulia-test/locked/a", 511)
+        call_system(:chmod, "/tmp/giulia-test/locked", 384)
+        for step in 1:600
+            call_system(:mkdir, "/tmp/giulia-test/next", 511)
+            call_system(:rename, "/tmp/giulia-test/top", "/tmp/giulia-test/next/a")
+            call_system(:rename, "/tmp/giulia-test/next", "/tmp/giulia-test/top")
+        end
+        return 1
+    end
+
+    function test_deep()
+        count = make_deep("Ann")
+        path = "/tmp/giulia-test/top"
+        for step in 1:600
+            path = string(path, "/a")
+        end
+        return count == 1 && call_system(:getsize, string(path, "/a.txt")) == 3
+    end
+    """
+
+# `explain` finds a difference deep in the files of a test, with few open files. `make_deep` gives the same number in the new version, and only the file differs. The names in the
+# folder `locked` can be read, but nobody can open what they name.
+function test_explained_deep_file()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, combine_texts([FOLDER_PROGRAM, "\n", DEEP_FILE_PROGRAM]))
+    change_limit(get_process_number(), LIMIT_OF_FILE_NUMBERS, 256)
+    give_program(server, replace_text(DEEP_FILE_PROGRAM, "a.txt\", text)", "a.txt\", \"Anne\")"))
+    parts = ["\"place\": \"/tmp/giulia-test/top"]
+    for step in 1:600
+        push!(parts, "/a")
+    end
+    push!(parts, "/a.txt, at byte 4\"")
+    check_parts(ask_server(server, ["explain", "main", "test_deep()"]), [combine_texts(parts)])
+    check_no_files(combine_texts([server.folder, "/temporary"]))
+    end_test_server(server)
+    return true
+end
+
+# A test that declares the effect uses the files of the machine, and its result can be old.
+function test_files_of_machine()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, combine_texts([FOLDER_PROGRAM, "\n", SAVE_PROGRAM]))
+    folder = combine_texts([server.folder, "/real"])
+    make_folder(folder)
+    give_program(server, combine_texts(["function test_real()\n    declares(outside_effect)\n    return save_names(\"", folder, "\", \"Ann\", \"Bob\") == 7 && find_temporary() == \"", server.folder,
+                                        "/temporary\"\nend\n"]))
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 2", "\"can_be_old_count\": 1", "\"ran\": []"])
+    check_text(read_file(combine_texts([folder, "/names.txt"])), "Ann\nBob")
+    check_parts(ask_server(server, ["test", "main", "--again-outside"]), ["\"ran\": [\"test_real()\"]"])
+    end_test_server(server)
+    return true
+end
+
+# The compiler knows that files are an effect of a method, and that a test has files of its own.
+function test_files_as_effect()
+    declares(outside_effect)
+    server = make_folder_server()
+    give_program(server, combine_texts([FOLDER_PROGRAM, "\n", SAVE_PROGRAM]))
+    call = "save_names(find_temporary(), \"\", \"\")"
+    check_parts(show_errors(set_main(server, combine_texts(["function f()\n    declares(no_outside_effect)\n    return ", call, "\nend\n"]))),
+                ["f(): save_names(String, String, String) can have an effect outside of the program, and the method declares `no_outside_effect`"])
+    check_parts(show_errors(set_main(server, combine_texts(["function f()\n    declares(same_result)\n    return ", call, "\nend\n"]))),
+                ["f(): find_temporary() can give another result each time, and the method declares `same_result`"])
+    check_parts(show_errors(set_main(server, "function g(x::Int)\n    requires(call_system(:ftruncate, x, 0) == 0)\n    return x\nend\n")),
+                ["g(Int): a `requires` keeps `no_outside_effect` of `condition`, and `call_system` has an effect outside of the program"])
+    give_program(server, "function f()\n    return 1\nend\n\nfunction g(x::Int)\n    return x\nend\n")
+    # A C function is the stronger effect, also behind a file and a print. A task of the test has the files of the test.
+    c_call = "ccall((:getppid, LIBC), Int32, ()) == Int32(1)"
+    check_parts(show_errors(set_main(server, combine_texts(["const LIBC = \"libc.so.6\"\n\nfunction test_f()\n    println(1)\n    ", call, "\n    return ", c_call, "\nend\n"]))),
+                ["test_f(): a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and `ccall((:getppid, LIBC))` has an effect outside of the program"])
+    answer = set_main(server, combine_texts(["function test_f()\n    println(1)\n    return fetch(@async ", call, ")::Int != 0\nend\n"]))
+    check_parts(answer, ["\"errors\": []", "\"passed\": 2, "])
+    # The statement of a test with files says that it means the files of the machine.
+    answer = set_main(server, combine_texts(["function test_f()\n    declares(outside_effect)\n    println(1)\n    return ", call, " != 0\nend\n"]))
+    end_test_server(server)
+    return !has_text_part(answer, "\"warnings\"") && check_parts(answer, ["\"errors\": []", "\"passed\": 2, "])
+end
