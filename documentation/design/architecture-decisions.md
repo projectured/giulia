@@ -6750,3 +6750,38 @@ descriptions of the types, to make the hash of their addresses and to compare th
   fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.
 - **An end of a run at any instruction leaves the rows in order** (fault 282). The time limit can end C code, and the process of a program goes on. Each write that makes a row or a room valid comes after what it needs. Rejected: to hold the
   time limit for each new row, because that needs two calls of the system. Shown by "a run that ends at any instruction leaves the rows in order" in the same file.
+
+## 301. The run process calls the actions of `atexit` after the end of the run
+
+**Built** ([Call.c](../../runtime/Call.c), [Task.gl](../../compiler/Task.gl), `library/standard.gl`). **The owner** approved the work on a branch on 2026-12-28. The points below are proposals of the assistant. `atexit(action)` of the library makes a task that does not
+start, and `Base._wait2(nothing, task)` gives it to the run process. This is a third form of a function that exists: a task that waits for the end of the run ([how it works](../package/runtime/tasks.md#the-functions-of-atexit)).
+
+```julia
+function main()
+    atexit(() -> println("second"))
+    atexit(() -> println("first"))
+    exit(3)                                  # prints "first" and "second", and the code stays 3
+end
+```
+
+- **The rules are those of Julia:** the last action runs first, the exception of an action goes to the standard error and the others still run, and `exit` keeps its code when no action calls `exit` too.
+- **An action runs in the first task,** after the run ended. So it can wait, and the other tasks go on then.
+- **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions. A signal that ends the process at once, such as `SIGKILL`, runs none.
+- **Not built: the actions after `SIGTERM`.** Julia runs them, and here the process ends at once. The handler of the signal can not call code of the program, so the run must first stop at its next check, as at Ctrl-C.
+- **Rejected: a list of actions in the library,** which `main` calls at its end. The library does not see an exception that no `catch` takes, a full stack or Ctrl-C, and it can not change the start function of the program.
+- **Rejected: `atexit` of C.** C calls such a function after the run process gave its memory back, and a function of a server ends without the end of its process.
+- **Shown by:** [EndTest.jl](../../test/EndTest.jl), which compares 13 kinds of ends of an executable with stock Julia.
+
+## 303. `deepcopy` copies the fields of a struct without its constructor
+
+**Built** ([MadeType.gl](../../compiler/MadeType.gl), [MadeType.h](../../runtime/MadeType.h), `library/deepcopy.gl`). **The owner** chose this way on 2026-12-28. The points below are proposals of the assistant. The library has one method of `deepcopy_internal` for each value that has no other
+method. It reads the fields by their names, copies each one, and gives them to a new function of the language: `Base._new_struct(value, fields)`. This function makes a struct of the type of `value` from the values of its first fields. The run process already had the entry for this, because
+`Box{T}(value)` with a type that only the run knows needs it.
+
+- **Only the library can call `Base._new_struct`.** The compiler takes it only in the method of `deepcopy_internal` that takes each value. A program could else make a value that the constructors of its struct refuse.
+- **A struct that can change goes into `copies` before its fields are copied.** So a circle ends, and two uses of one value stay one value.
+- **A struct that can not change is made at the end,** from all its copied fields. When no part of it can change, the copy is `===` to the old value, as in Julia.
+- **The condition of a struct holds in the copy.** At the safety level 2, the method checks the `maintains` of each copy at its end, as for a `new` that leaves a field empty.
+- **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
+- **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
+- **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
