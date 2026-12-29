@@ -7019,6 +7019,19 @@ get_size(point::Point{N,T}) where {N,T} = N      # 2 for Point((1, 2)), which is
 - **Rejected: a number of another type than `Int` or `Bool`,** such as the `0x01` of `Tag{0x01}`. It is another type than `Tag{1}` in Julia, and the word of a part has no room for the type of the number.
 - **Shown by:** [NumberParameterTest.jl](../../test/NumberParameterTest.jl), which compares each form with stock Julia, with a type that the compiler knows and with one that only the run knows, and the random structs and calls of [NumberParameterComparison.jl](../../test/NumberParameterComparison.jl).
 
+## 312. The days and the moments of Julia are a group of the library, without a module
+
+**Built** on 2026-12-29 ([date.gl](../../library/library/date.gl)). **The owner** approved on 2026-12-29 that a small part of the package `Dates` becomes a group of the library. **The points below are proposals of the assistant.**
+
+- **A program writes `Date("2026-11-24")` and not `Dates.Date("2026-11-24")`,** because the language has no modules. The converter of ProjecturEd takes the name of the module away.
+- **The group has what the packages of the editor call:** `Date`, `DateTime`, eight periods, a move by a period, the difference of two times, the comparisons, `format`, the read of a text, `now`, and the seconds since 1970.
+- **The code follows the package of Julia** where a rule decides the result: the count of the days, the parts of a day, and the codes of a format. [THIRD-PARTY.md](../../THIRD-PARTY.md) has the row.
+- **A code that is not there is an error,** and no letter goes into a text as it is. So a program that uses the name of a weekday stops, and it does not write a wrong text.
+- **`==` and `<` of two periods with different units compare counts,** as in Julia. Without own methods, `Week(1) == Day(7)` would be `false`, because the types differ.
+- **Rejected: `Dates` as a package that the converter reads.** It has 132 definitions that a loop with `@eval` makes, a parser that makes its code from the types of a format, and generated functions. 112 of its methods are needed, and each program would carry the rules for the others.
+- **Rejected: the names `Date` and `DateTime` in a branch that only some programs take.** The formats of ProjecturEd, its files of values and the package JSON all use them.
+- **Shown by:** [DateTest.jl](../../test/DateTest.jl), and [DateComparison.jl](../../test/DateComparison.jl) with random times in each round of the comparison `library`.
+
 ## 313. A test process gets a folder on the disk, and its parent removes it
 
 **Built** in [ProcessFolder.jl](../../test/ProcessFolder.jl) and [Workers.jl](../../test/Workers.jl). **The owner** approved the change on 2026-12-29, a proposal of the assistant. Each process of the tests gets a folder in `/var/tmp`

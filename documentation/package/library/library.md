@@ -147,6 +147,12 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `min_enabled_level`, `shouldlog`, `handle_message`, `catch_exceptions` | the functions that a logger of a program extends |
 | [library/exception.gl](../../../library/library/exception.gl) | `CapturedException(exception, calls)` | an exception and the value of `catch_backtrace()`, to throw it later |
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
+| [library/date.gl](../../../library/library/date.gl) | `Date`, `DateTime` | [a day and a moment](#days-and-moments), from numbers, from a text, or from one of each other. Julia has the names of this group in the package `Dates`. |
+| | `Year`, `Month`, `Week`, `Day`, `Hour`, `Minute`, `Second`, `Millisecond` | a period, such as `Month(3)`. `time + period`, `period + time` and `time - period` move a day or a moment, and `time - time` is a period. |
+| | `format(time, text)` | a day or a moment as a text, with the codes `y`, `Y`, `m`, `u`, `d`, `H`, `M`, `S` and `s` |
+| | `year`, `month`, `day`, `yearmonthday`, `dayofweek`, `firstdayofweek`, `hour`, `minute`, `second`, `millisecond` | a part of a day or a moment; the last four only for a `DateTime` |
+| | `value`, `days`, `UTD`, `UTM`, `totaldays`, `isleapyear`, `daysinmonth` | the number of a day or a moment, and the time of such a number; the last three take numbers |
+| | `now()`, `now(UTC)`, `unix2datetime`, `datetime2unix` | the time of the machine, and the seconds since the start of the year 1970 |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
@@ -392,6 +398,21 @@ deepcopy(ring).next === ring                 # false: the copy holds itself
 
 `strftime(format, time())` calls the function `wcsftime` of the C library, as Julia does, and `TmStruct(seconds)` calls `localtime_r`. The result depends on the time zone and on the language of the machine. So a call has an effect
 outside of the program, and a kept test must declare `outside_effect` to make one. The text is empty when it has more than 127 characters, as in Julia.
+
+## Days and moments
+
+A program writes the names of the package `Dates` without the module, as `Date("2026-11-24")` and `DateTime(2026, 1, 31) + Month(1)`, because the language has no modules. The results, the texts and the messages of the errors are those of Julia. A `Date` is the
+count of days from the last day before the year 1, and a `DateTime` is the count of milliseconds from the same start.
+
+- **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
+- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English.
+- **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
+- **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
+- **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
+- **The print of an array of days, moments or periods shows the type,** as `Date[Date("2026-11-24")]` and `Hour[Hour(3)]`. Julia leaves the type out before the bracket.
+- **`now()` depends on the clock and on the time zone of the machine,** so a kept test must declare `outside_effect` to call it.
+- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `DateFormat` and `dateformat"…"`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, and the other functions that find a day, such as `lastdayofmonth`.
+- **`format` and `value` are common names.** A program with functions of these names for its own types calls its own ones, and the ones of the library stay beside them.
 
 ## The power of two floats
 
@@ -1185,10 +1206,10 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Ten tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
+Eleven tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) for the items of each collection that `append!`, `prepend!` and `pushfirst!` add,
-[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, wrong patterns, and the classes and the cases of each character. A random pattern also

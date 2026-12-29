@@ -293,6 +293,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `RandomTypeParameter.jl` | the structs and methods with type parameters of `RandomLanguageProgram.jl` |
 | `SmallFunctionUse.jl` | the programs of `SmallFunctionTest`, `OrderFunctionTest`, `PartFunctionTest` and `CollectionFunctionTest`: random calls in a text, and the first difference of each kind from stock Julia |
 | `PatternComparison.jl` | the regular expressions of the library against stock Julia: random patterns that draw the texts which they find, and PCRE2 without the parts that change a result |
+| `DateComparison.jl` | the days and the moments of the library against the package `Dates` of stock Julia: random days, moments, periods, formats and texts, many of them on the last day of a month, on the 29th of February or before 1970 |
 | `RandomListCall.jl` | the methods of `RandomLanguageProgram.jl` that take each number of values, and their calls with lists |
 | `RandomShortForm.jl` | the short forms of `RandomLanguageProgram.jl`, such as `items[f(x)] += 1`, with a log of the steps that ran |
 | `RandomConstant.jl` | the constants of `RandomLanguageProgram.jl` whose values a run computes, and the run that reads them |
