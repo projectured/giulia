@@ -171,6 +171,19 @@ const TYPE_PARAMETER_PROGRAM = """
         end
     end
 
+    # The count of the parts is a type parameter, and a number is a part of a type.
+    struct Point{N,T} <: Shape{N,true}
+        parts::NTuple{N,T}
+        others::Tuple{String,Vararg{Vector{T},N}}
+    end
+
+    function rebuild(point::Point{N,T}, other::Point{2,<:Real}, tag::Tag{-3}) where {N, T}
+        for index in 1:N
+            point isa Point{N,Int} && return Tag{false}(index + N)
+        end
+        return Point{N,T}(point.parts)::Point{N,T}
+    end
+
     @noinline function wrap(a, b::Vector{<:Vector{<:Any}}, c::Couple{Int,<:Any}, d::Tuple{S,NTuple{2,T}}) where S<:T where {T<:Any}
         return Box{Couple{<:S,T}}(a)
     end

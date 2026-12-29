@@ -167,7 +167,14 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # A wrong part of a tuple type can be each value, and it gets an error as other wrong types do. Only the last part repeats.
     parts = ["Vararg", "Vararg{Int}", "Vararg{Int,2}", "Vararg{Int,x}", "Vararg{}", "Vararg{false}", "false", "x.f(1)", "\"a\$b\"", "Vector{Int}[]", "continue", " x -> Int", "return Int", "x.y = Int", "(a, b)", ":a"]
     texts = ["struct Line\n first::$(replace(place, "|" => part))\nend" for part in parts for place in ("Tuple{|}", "Tuple{|,Int}", "Tuple{Int,|}", "Vector{Tuple{String,|}}", "NTuple{|,Int}", "NTuple{1,|}")]
-    @test compare_readers(texts) == (; accepted = 9, rejected = 87, stricter = 0, different = 0)
+    @test compare_readers(texts) == (; accepted = 9, rejected = 84, stricter = 3, different = 0)
+    # A type parameter as the count of the parts. The method keeps it when another place names it. Only the reader of the compiler sees a name that is no type parameter.
+    counts = ["function f(x::$type) where {N,T}\n return $value\nend" for type in ("NTuple{N,T}", "Tuple{Vararg{T,N}}", "Tuple{String,Vararg{T,N}}", "Point{N,T}", "Vector{NTuple{N,T}}") for value in ("1", "N", "Point{N,T}(x)", "NTuple{N,T}[]")]
+    @test compare_readers(counts) == (; accepted = length(counts), rejected = 0, stricter = 0, different = 0)
+    values = ["function f(x::$type)\n return Tag{$value}(1)\nend" for type in ("Tag{3}", "Tag{-3}", "Tag{true}", "Point{2,Int}", "Point{2,<:Real}") for value in ("3", "false", "-1")]
+    @test compare_readers(values) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(["struct Point{N,T}\n parts::NTuple{N,T}\nend", "struct Line{N}\n first::Tuple{Int,Vararg{Int,N}}\nend", "function f(x::NTuple{N,Int}, y::Tag{N}) where {N<:Any}\n return 1\nend"]).accepted == 3
+    @test compare_readers(["struct Point\n parts::NTuple{N,Int}\nend", "function f(x::Vector{3})\n return 1\nend", "function f(x::Tag{:a})\n return 1\nend"]) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
     # A symbol can have the name of a keyword or of an operator, and Julia also has `:...`, which the language does not have.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
     @test compare_readers(texts) == (; accepted = 10, rejected = 0, stricter = 2, different = 0)

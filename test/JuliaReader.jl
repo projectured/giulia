@@ -286,6 +286,26 @@ function split_where(signature)
     return signature, parameters
 end
 
+count_name(expression, name) = expression === name ? 1 : expression isa Expr ? sum(part -> count_name(part, name), expression.args; init = 0) : 0
+has_count(expression, name) = expression isa Expr && (Meta.isexpr(expression, :curly, 3) && expression.args[1:2] == [:NTuple, name] || any(part -> has_count(part, name), expression.args))
+remove_count(expression, name) = !(expression isa Expr) ? expression : Meta.isexpr(expression, :curly, 3) && expression.args[1:2] == [:NTuple, name] ?
+                                 Expr(:curly, :Tuple, Expr(:curly, :Vararg, expression.args[3])) : Expr(expression.head, map(part -> remove_count(part, name), expression.args)...)
+
+"""
+The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`.
+"""
+function remove_counts(args)
+    parameters = last(split_where(args[1]))
+    parameters === nothing && return args, nothing
+    left = filter(parameters) do parameter
+        name = Meta.isexpr(parameter, :(<:), 2) && parameter.args[2] === :Any ? parameter.args[1] : parameter
+        is_count = name isa Symbol && sum(part -> count_name(part, name), args) == 2 && any(part -> has_count(part, name), args)
+        is_count && (args = map(part -> remove_count(part, name), args))
+        return !is_count
+    end
+    return args, isempty(left) && !isempty(parameters) ? nothing : left
+end
+
 "The type parameters of a definition as its last part: none, or one list."
 function describe_type_parameters(parameters)
     parameters === nothing && return String[]
@@ -338,7 +358,8 @@ function describe_definition(expression; has_values = false)
     elseif head === :function || is_short_method(expression)
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
         check(length(args) == 2)
-        signature, parameters = split_where(args[1])
+        args, parameters = remove_counts(args)
+        signature = first(split_where(args[1]))
         signature, result_type = Meta.isexpr(signature, :(::), 2) ? signature.args : (signature, nothing)
         check(Meta.isexpr(signature, :call))
         positional, keywords = split_keywords(signature.args[2:end])
@@ -563,14 +584,16 @@ end
 
 is_repeated(part) = part === :Vararg || Meta.isexpr(part, :curly) && part.args[1] === :Vararg
 
-"`Tuple{A,Vararg{B}}`, whose last part can repeat. `Vararg` is `Vararg{Any}`, `Vararg{Int,2}` is two parts, and `Tuple{Vararg{Any}}` is `Tuple`."
+"`Tuple{A,Vararg{B}}`, whose last part can repeat. `Vararg` is `Vararg{Any}`, `Vararg{Int,2}` is two parts, and `Tuple{Vararg{Any}}` is `Tuple`. `Vararg{Int,N}` keeps its type parameter."
 function describe_tuple_type(parts)
     check(!any(is_repeated, parts[1:end-1]))
     names = mapreduce(vcat, parts; init = String[]) do part
         is_repeated(part) || return [describe_type(part)]
         part === :Vararg && return ["Vararg{Any}"]
         length(part.args) == 2 && return [string("Vararg{", describe_type(part.args[2]), "}")]
-        check(length(part.args) == 3 && part.args[3] isa Int && 0 <= part.args[3] <= 100 && !is_repeated(part.args[2]))
+        check(length(part.args) == 3 && !any(is_repeated, part.args[2:3]))
+        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", part.args[3], "}")]
+        check(part.args[3] isa Int && 0 <= part.args[3] <= 100)
         return fill(describe_type(part.args[2]), part.args[3])
     end
     return names == ["Vararg{Any}"] ? "Tuple" : string("Tuple{", join(names, ","), "}")
@@ -585,7 +608,9 @@ function describe_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
     type.args[1] === :Tuple && return describe_tuple_type(type.args[2:end])
     if type.args[1] === :NTuple
-        check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100 && !is_repeated(type.args[3]))
+        check(length(type.args) == 3 && !any(is_repeated, type.args[2:3]))
+        type.args[2] isa Symbol && return describe_tuple_type([Expr(:curly, :Vararg, type.args[3], type.args[2])])
+        check(type.args[2] isa Int && 0 <= type.args[2] <= 100)
         return string("Tuple{", join(fill(describe_type(type.args[3]), type.args[2]), ","), "}")
     end
     check(length(type.args) > 1)
