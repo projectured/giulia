@@ -1116,7 +1116,7 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - `uses getproperty(Label, Symbol)` lists no caller that selects the method in the run. This is the rule for each function of the language, such as `length(Label)`, so it has no change.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
-  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, and the measures 1 to 3, 5 and 6 on a machine without other jobs.
+  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, and the measures 1 to 3 and the times of measure 6 on a machine without other jobs.
   **It is on `main` since 2026-12-25,** in the commit 83a85a973, with `dictionaries`, `union-as-a-value`, `closure-text-once`, `fault-126` and `first-check`. All 32 jobs of GitHub were green at the first try. The programs of the measures 2 and 3 are on the
   local branch `open-property-scripts`, until the measures are done.
   **The land came before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
@@ -1169,6 +1169,54 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
       a write to a name of the text; and a `getproperty` that gives its argument `name` another value.
     - **Three faults change no result of a program.** The code of a method for one name can have the type of its own results in place of the written `Any`, and two fixed tests find a fault in this rule. The two others put the code of a struct that
       no use selects into the list of an open use. A new fixed test compares this list.
+  - **The measures 5 and 6, on 2026-12-30,** as instructions of the server, which do not depend on other jobs. Each program has 1,000 structs with two cells, and each struct has one function that reads both. The times are rough.
+
+    | The first build of 1,000 structs | `getfield(x, :title)[]` | `x.title` | More |
+    |---|---|---|---|
+    | the cells have the type `Cell` | 72.4 G, 4.9 s | 104.1 G, 8.2 s | 43.7 % |
+    | each cell has a type parameter, as the converter writes it | 929.7 G, 62 s | 992.7 G, 68 s | 6.8 % |
+
+    | An edit with 1,000 functions that read `page.title` | Instructions | Compiled functions | Time |
+    |---|---|---|---|
+    | the own `getproperty`, with a new rule for a name that no function reads | 0.01 G | 0 | 9 ms |
+    | the own `getproperty`, with another value for each name | 17.8 G | 1,001 | 1.6 s |
+    | a small `getindex(Cell)` | 18.7 G | 1,002 | 1.7 s |
+    | one of the readers, for comparison | 1.4 G | 2 | 0.1 s |
+
+    - **Measure 5 misses its limit of 10 %,** which was a proposal of the assistant. Each name of a struct that a use reads gets a code of its own, about 16 million instructions. In this program each code has one use, so this is the worst case.
+    - **The second row has another cause, which the next section describes.** It does not come from the own properties.
+
+### The field of a struct with type parameters
+
+Written on 2026-12-30 by the assistant. These are facts, and one proposal that waits for a decision. Nothing is wrong in a result. It is about the time of a build.
+
+**The problem.** The check of a program with many structs with type parameters grows with the square of their number:
+
+```julia
+struct Page1{A, B} <: Document          # and Page2, Page3, …, each one with a field `title`
+    title::A
+    size::B
+end
+function read_1(page::Page1)
+    return getfield(page, :title)[]     # which type has the field `title` here?
+end
+```
+
+`Page1` has type parameters, so it is an open type for the compiler. For the type of `page.title`, `list_field_structs` in [OpenField.gl](../../compiler/OpenField.gl) gives all structs with a field `title`, and the compiler compares each one with `Page1`.
+But a value of `Page1` can be no other struct.
+
+| Structs with a field `title` | 100 | 200 | 400 |
+|---|---|---|---|
+| the check now | 0.4 s | 1.4 s | 6.1 s |
+| the check with the proposed rule | 0.1 s | 0.2 s | 0.4 s |
+
+These are times of the compiler as Julia code, the least of two runs. The own properties and the type above the structs do not matter: without them the times are the same.
+
+**What it means for the editor.** The converted text of 2026-12-29 has 679 structs with type parameters and 4,624 fields in them. 1,264 structs have a field `selection`. When each of these fields is used one time, there are 1.33 million comparisons. One
+needs about 29 µs in the server, so this is at most 38 s of the first build of the editor. The real number is lower and not measured.
+
+**The proposal:** for a type that is one struct, `list_field_structs` gives this struct when it has the field, and else no struct. A trial of this rule in one process gave the same 5,536 answers for three programs, with structs with type parameters, unions,
+abstract types and `Any`. It is a change of one function, and it needs a new seed.
 
 ### The open uses of documents in the editor
 
