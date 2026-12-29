@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-29, 10:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-29, 11:34. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 40 open plans in the pictures have 227 steps: 97 are done and on `main`, and 130 are open. The port of the editor is a
+The 42 open plans in the pictures have 234 steps: 98 are done and on `main`, and 136 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -18,7 +18,7 @@ picture does not show which other plan.
 ## What can start now
 
 The JSON editor is done since 2026-12-27: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia, and a person tested it in a real window. The owner decided that it gets no new
-feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 601 of 657 test sets of the kernel pass, and on 2026-12-28, 1,359 of 1,485 of the platform and 394 of 591 of the 16 formats. A new count of the platform and the formats runs on 2026-12-29. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
+feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 601 of 657 test sets of the kernel pass, 1,393 of 1,485 of the platform and 453 of 591 of the 16 formats. The next count uses one version of Giulia for all three parts. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
 
 | Step | Plan |
 | --- | --- |
@@ -78,6 +78,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Name | Plan |
 | --- | --- |
 | Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
+| Written text of code | [`parse_code` gives the text as it was written](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): a second function gives an editor the text of a person with its comments, and a statement that Giulia does not know stays as its text |
 | Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), [a fault in an executable names its place](../../plan/pending/a-fault-in-an-executable-names-its-place.md) |
 | New code in a program | [a program runs new code in its own process](../../plan/pending/a-program-runs-new-code-in-its-own-process.md), as `eval` does in Julia: a formula in a document, the code of a person, and the code of the assistant in the editor. The executable holds the compiler, and the store is a file beside it. The owner approved the plan on 2026-12-28. Its step 6 needs `parse_code` of the macros. It is only in the first two pictures. |
 | Options for the machine code | [the options decide the code, and the facts make it faster](../../plan/pending/the-options-decide-the-code-and-the-facts-make-it-faster.md): ten options, such as direct calls and no check for Ctrl-C, more conditions in the source of the compiler and the server, and proofs that leave out a check which can not fail. The owner approved the plan on 2026-12-28, and each step starts with the word of the owner. Step 4 is in work. Its steps 6 to 8 wait until `exact-codes-for-each-method` and `open-arenas` are on `main`. It is only in the first two pictures. |
@@ -116,7 +117,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the start of a holder, the tests of a land on GitHub, the limits of the tests, the tests of Julia, the simple forms of Julia, the loop over an array, and the smaller executables](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the start of a holder, the tests of a land on GitHub, the limits of the tests, the kept answers of a test request, the tests of Julia, the simple forms of Julia, the loop over an array, and the smaller executables](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -133,6 +134,7 @@ These plans are outside of the roadmap.
 | A holder again | [a holder starts again from the store](../../plan/pending/a-holder-starts-again-from-the-store.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
+| Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 1 s in place of 10 to 16 s |
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
 | Loop over an array | [a loop over an array is as fast as in Julia](../../plan/pending/a-loop-over-an-array-is-as-fast-as-in-julia.md) |
@@ -194,12 +196,12 @@ those of `main`.
 | `exact-codes-for-each-method` | B5 | The owner decided on 2026-12-28 that each method gets exact machine code without a mark in the text, as in Julia. A trial with the JSON editor: a draw needs 11 % fewer instructions and a key 8 % fewer, and the file is not larger. With the whole ProjecturEd, a key needs 8 % and a draw 11 % fewer instructions, and the first check needs 10 % more time. The branch is in work. |
 | `store-without-order` | Shared answers 2 | Built on the branch, and the owner approved the land: two preparations for a check with threads. The store has the same rows in each order of the work, and a check has an object of its own for what a thread needs. |
 | on `main` | Macros 2, A5 | Done: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`. No macro runs yet. It also brings a faster search for the row of a call (`selection-rows`): 16 % fewer cycles in three slow test sets of the editor. It also holds `String(bytes)`, `IOBuffer(text)` and the other functions for bytes. |
-| `lists-in-brackets` | A4 | Built on the branch, and the owner approved the land: `[f(x) for x in items if …]` makes a list as in Julia. `nameof(typeof(f))` and the log of Julia land with it, on the branches `names-of-function-types` and `library-log`. |
-| `library-log` | A5 | Built on the branch: the log of Julia with its levels, `ConsoleLogger`, `global_logger` and `with_logger`. The macros `@info` and `@warn` come after the macros of the language. The owner approved the land. |
-| `tests-after-a-change` | outside of the pictures | Built on the branch, and the owner approved the land: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |
+| on `main` | A4 | Done: `[f(x) for x in items if …]` makes a list as in Julia. `nameof(typeof(f))` and the log of Julia are on `main` too. |
+| on `main` | A5 | Done: the log of Julia with its levels, `ConsoleLogger`, `global_logger` and `with_logger`. The macros `@info` and `@warn` come after the macros of the language. |
+| on `main` | outside of the pictures | Done: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |
 | `time-limit-sets-a-mark` | Own memory 2 | Built on the branch: the search for free memory on many threads, and a repair of the time limit of a test. The owner approved the land. |
 | `open-arenas` | Own memory 2 | In work: the memory that one piece of work needs goes away in one step at its end. |
-| `memory-profile` | Profile 3 and 4 | Built on the branch: `giulia profile --memory` names the functions that take the memory, and a server writes a profile of its own. In the first check of the whole editor, 42 % of all bytes are short parts of texts. The list of the values that stay alive is a proposal. |
+| on `main` | Profile 3 and 4 | Done: `giulia profile --memory` names the functions that take the memory, and a server writes a profile of its own. In the first check of the whole editor, 42 % of all bytes are short parts of texts. The list of the values that stay alive is a proposal. |
 | `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, and `Union{}` as a type and as a value. |
 | on `main` | Shared answers 5 and 1 | Done: the sorted rows of the table that names the readers, and the probe. Copies of the process check the whole editor at most 3.6 times faster with 8 processors, and the limit was 4. The owner decided on 2026-12-27 that threads with one memory do this work, and not copies. A probe with limits comes first, and it does not wait for the open arenas. |
 | on `main` | Own memory 1 | Done: a model of the rules, which 1.5 million random programs did not break, and a small C program for the times. There, 8 threads with own memories are 4.7 times as fast as 8 threads with one memory and one search. A search on many threads would take most of this gain away, so the owner decides after the new measurement. |

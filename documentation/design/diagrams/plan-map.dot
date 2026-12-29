@@ -7,8 +7,10 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  WT [label="The written text of code\n0 of 4 steps\n(step 1 is in work)"];
+  KA [label="The kept answers of\na test request\n0 of 3 steps\n(step 2 is in work)"];
   OP [label="Options for the machine code\n0 of 12 steps\n(step 4 is in work)"];
-  PF [label="Profile of a program\n2 of 6 steps\n(step 3 is done on a branch)"];
+  PF [label="Profile of a program\n3 of 6 steps\n(step 4 is in work)"];
   MO [label="A task has a memory\nof its own\n1 of 7 steps\n(step 2 is in work)"];
   SF [label="The simple forms of Julia\n0 of 4 steps\n(step 1 is in work)"];
   M [label="Macros\n2 of 6 steps"];
@@ -35,7 +37,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps\n(step 3 can start now)"];
   SX [label="Smaller executables\n2 of 3 steps\n(step 3 can start now)"];
-  NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(step 1 starts on 2026-12-29)"];
+  NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(step 1 is in work)"];
   MX [label="Matrices\n0 of 6 steps\n(step 1 can start now)"];
 
   // waits for the steps that its arrows come from
@@ -73,6 +75,9 @@ digraph plan_map {
   E -> P;
   P -> M [style=dashed];
   M -> S6 [style=invis];
+  M -> WT [label="step 2"];
+  SF -> WT [label="step 1", constraint=false];
+  WT -> P [label="step 4", style=dashed, constraint=false];
   E -> X;
   X -> NC [style=invis];
   NC -> OP [style=invis];
@@ -101,6 +106,7 @@ digraph plan_map {
   SF -> LO [style=invis];
   SX -> C [label="step 2"];
   Y -> TL [style=invis];
+  TL -> KA [style=invis];
   N -> GA [style=invis];
   GA -> HO [style=invis];
   LO -> MJ [style=invis];
