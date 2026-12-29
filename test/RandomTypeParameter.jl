@@ -163,9 +163,15 @@ const LINE_FUNCTIONS = ["typeof(later1)" => "later1", "typeof(-)" => "-", "typeo
 
 """
 Some statements of a method that use a value of a type parameter. They add texts to `found`. With `takes_tuples`, they do not use the parameter as a type: the language does not
-have this yet for a tuple whose type only the run knows.
+have this yet for a tuple whose type only the run knows. A step with an operator of `closed_names` gives no statement: only the run knows the types of its values, and an own method of
+this operator has a tuple in its types.
 """
-function make_line_step(random, parameter, value, takes_tuples)
+function make_line_step(random, parameter, value, takes_tuples, closed_names)
+    step = choose_line_step(random, parameter, value, takes_tuples)
+    return any(name -> contains(step, " $name "), closed_names) ? "" : step
+end
+
+function choose_line_step(random, parameter, value, takes_tuples)
     takes_tuples && return rand(random, ["    push!(found, string($value))\n", "    if $value isa Int\n        push!(found, \"a number\")\n    end\n", "    push!(found, string($value == $value))\n",
                                          "    push!(found, string($value + 1))\n"])
     return rand(random, ["    push!(found, string($value))\n", "    if $value isa $parameter\n        push!(found, \"of the type\")\n    end\n", "    if $value isa Int\n        push!(found, \"a number\")\n    end\n",
@@ -183,9 +189,9 @@ end
 
 """
 Methods with type parameters, and the run `name` that calls them with values whose types only the run knows. About half of the lists of types have a line `precompile`, and
-some lines name types that no call has.
+some lines name types that no call has. The program calls the functions of `closed_names` only with values of exact types.
 """
-function make_line_calls(random, name)
+function make_line_calls(random, name, closed_names)
     parts = ["function later1(value::T) where {T}\n    if value isa T\n        return string(value)\n    end\n    return \"another\"\nend\n",
              "function later1(value::K1{T}) where {T}\n    return string(\"in \", value.x1)\nend\n"]
     lines, calls = Set{String}(), String[]
@@ -196,7 +202,7 @@ function make_line_calls(random, name)
         parameters = sort!(unique(first.(values)))
         # A parameter that stands at two places would select the method by the types in a tuple, which the language does not have yet.
         takes_tuples = rand(random) < 0.4 && allunique(first.(values))
-        steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)..., takes_tuples) for _ in 1:rand(random, 1:3))
+        steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)..., takes_tuples, closed_names) for _ in 1:rand(random, 1:3))
         steps *= join("    push!(found, string(a$place(4)))\n" for (place, (pattern, _)) in enumerate(patterns) if pattern == "Function")
         arguments = join(("a$place::$pattern" for (place, (pattern, _)) in enumerate(patterns)), ", ")
         push!(parts, "function lined$index($arguments)$(isempty(parameters) ? "" : " where {$(join(parameters, ","))}")\n    found = [\"$index\"]\n$(steps)    return join_texts(found, \" \")\nend\n")

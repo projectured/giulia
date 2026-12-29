@@ -700,6 +700,16 @@ const INSTANCE_TASKS = """
         stop_instance(instance)
     end
 
+    @testset "the variables of a list from a rule are none of the instance" begin
+        instance = start_instance(compiled)
+        evaluate!(instance, "count = 3\nplace = 10")
+        answer = evaluate!(instance, "[place * count for place in 1:count]")
+        @test (answer.changed, answer.text) == ([], "[3, 6, 9]")
+        @test evaluate!(instance, "[count + 1 for count in 1:count if count != 2]").text == "[2, 4]"
+        @test evaluate!(instance, "(place, count)").text == "(10, 3)"
+        stop_instance(instance)
+    end
+
     @testset "a second connection waits until the first one closes" begin
         instance = start_instance(compiled)
         second = Sockets.connect(instance.path)

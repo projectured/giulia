@@ -130,6 +130,8 @@ function make_code(maker::CodeMaker, node::Node)::Any
         return make_code(".", Any[make_code(maker, node.children[1]), make_symbol_code(maker, node.name)])
     elseif kind == NODE_INDEX || kind == NODE_EMPTY_ARRAY
         return make_code("ref", make_codes(maker, node.children))
+    elseif kind == NODE_LIST_RULE
+        return make_list_rule_code(maker, node)
     elseif kind == NODE_PARAMETERS || kind == NODE_SUPERTYPE
         return make_type_code(maker, node)
     elseif kind == NODE_TYPED_NAME || kind == NODE_TYPED_VALUE
@@ -440,6 +442,29 @@ function make_loop_place(maker::CodeMaker, node::Node)::Any
         return make_name_code(maker, node.name)
     end
     return make_code(maker, node.children[3])
+end
+
+# A list from a rule, such as `Int[f(x) for x in items if test]`.
+function make_list_rule_code(maker::CodeMaker, node::Node)
+    rule = make_rule_code(maker, node.children[2])
+    if node.children[1].kind == NODE_NONE
+        return make_code("comprehension", Any[rule])
+    end
+    return make_code("typed_comprehension", Any[make_code(maker, node.children[1]), rule])
+end
+
+# A loop of a list and what is in it. As in Julia, a loop that holds another one has the code of the inner loop in the place of the element, and a `flatten` around both.
+function make_rule_code(maker::CodeMaker, loop::Node)::Code
+    place = make_code("=", Any[make_loop_place(maker, loop), make_code(maker, loop.children[1])])
+    inner = loop.children[2].children[1]
+    if inner.kind == NODE_IF
+        place = make_code("filter", Any[make_code(maker, inner.children[1]), place])
+        inner = inner.children[2].children[1]
+    end
+    if inner.kind == NODE_ADD
+        return make_code("generator", Any[make_code(maker, inner.children[1]), place])
+    end
+    return make_code("flatten", Any[make_code("generator", Any[make_rule_code(maker, inner), place])])
 end
 
 # As in Julia, a part of a `try` that is not written is `false`, and the last one is not there.

@@ -1,6 +1,6 @@
 // The type of the elements of an array without a written type, such as `[a, b]`, when only the run knows the types of the values. `Machine.c` holds this file. It is the rule of
 // `compiler/ArrayType.gl`, `promote_type` of Julia: two types of numbers, of arrays and of pairs become one type, `Nothing` makes a union, and two other types have the nearest type above
-// both, as `runtime/JoinedType.h` finds it.
+// both, as `runtime/JoinedType.h` finds it. Below it stands the rule for a list from a rule, such as `[x for x in items]`, which changes no value.
 
 // Behind the types of the language, the code gives the types of `runtime/JoinedType.h`, and the name `Pair` with the slot of its forms, or two zeros (`write_array_types!`).
 enum { TYPES_JOINED = TAKES_NEEDED_TYPE + 1, TYPE_PAIR = TYPES_JOINED + JOINED_ABSTRACT_VECTOR + 1, FORMS_PAIR };
@@ -73,6 +73,16 @@ static int64_t find_type_beside_nothing(char **table, int64_t type, const int64_
 
 static bool holds_nothing(char **table, int64_t type, const int64_t *types) { return is_type_below(table, types[TYPES_JOINED + JOINED_NOTHING], type, NULL); }
 
+// The union of a type and `Nothing`.
+static int64_t add_nothing_type(char **table, int64_t type, const int64_t *types) {
+    FormTypes members = {0};
+    add_form_type(&members, false, types[TYPES_JOINED + JOINED_NOTHING]);
+    add_form_type(&members, false, type);
+    int64_t found = find_union(table, &members);
+    if (ready_count < made_count) complete_new_types(table);
+    return found;
+}
+
 // `promote_type` of Julia.
 static int64_t promote_types(char **table, int64_t type, int64_t other, const int64_t *types) {
     check_stack();
@@ -85,13 +95,15 @@ static int64_t promote_types(char **table, int64_t type, int64_t other, const in
     int64_t rest = find_type_beside_nothing(table, type, types), other_rest = find_type_beside_nothing(table, other, types);
     int64_t promoted = !rest ? other_rest : !other_rest ? rest : is_type_below(table, rest, other_rest, NULL) ? other_rest : is_type_below(table, other_rest, rest, NULL) ? rest
                      : promote_value_types(table, rest, other_rest, types);
-    if (!has_nothing || is_any_type(table, promoted)) return promoted;
-    FormTypes members = {0};
-    add_form_type(&members, false, types[TYPES_JOINED + JOINED_NOTHING]);
-    add_form_type(&members, false, promoted);
-    int64_t found = find_union(table, &members);
-    if (ready_count < made_count) complete_new_types(table);
-    return found;
+    return !has_nothing || is_any_type(table, promoted) ? promoted : add_nothing_type(table, promoted, types);
+}
+
+// `promote_typejoin` of Julia, for the type of a list from a rule: the nearest type above both, and `Nothing` makes a union.
+static int64_t widen_element_type(char **table, int64_t type, int64_t other, const int64_t *types) {
+    bool has_nothing = holds_nothing(table, type, types) || holds_nothing(table, other, types);
+    int64_t rest = find_type_beside_nothing(table, type, types), other_rest = find_type_beside_nothing(table, other, types);
+    int64_t joined = !rest ? other_rest : !other_rest ? rest : join_types(table, rest, other_rest, types + TYPES_JOINED);
+    return !has_nothing || is_any_type(table, joined) ? joined : add_nothing_type(table, joined, types);
 }
 
 static int64_t find_element_type(char **table, ElementTypes *found, const int64_t *types) {
