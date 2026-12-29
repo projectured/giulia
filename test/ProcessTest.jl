@@ -110,6 +110,28 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
                      describe_result(() -> read(addenv(setenv(`/bin/sh -c 'echo \$A \$B \$C'`, ["A=1", "B=2"]), ["C=3", "B=5"]), String)),
                      describe_result(() -> read(`sh -c 'echo \$0 "\$1"' 'a b' "\$folder x"`, String)), describe_result(() -> read(ignorestatus(`sh -c 'echo a; exit 3'`), String))], "\\n")
     end
+    # A program that gets the rest of an `IOBuffer`. One that ends before it reads a large input gives an exception of the task that writes.
+    function read_buffers(folder::String)::String
+        half = IOBuffer("abcdef")
+        read(half, 2)
+        written = IOBuffer()
+        write(written, "abc")
+        lines = [describe_result(() -> (read(pipeline(`cat`; stdin = half), String), position(half), eof(half))), describe_result(() -> read(pipeline(`cat`; stdin = half), String)),
+                 describe_result(() -> read(pipeline(`cat`; stdin = written), String))]
+        seekstart(written)
+        append!(lines, [describe_result(() -> read(pipeline(`cat`; stdin = written), String)), describe_result(() -> read(pipeline(`cat`; stdin = IOBuffer()), String)),
+                        describe_result(() -> success(pipeline(`true`; stdin = IOBuffer("abc")))), describe_result(() -> length(read(pipeline(`cat`; stdin = IOBuffer(repeat("abc", 1000000)))))),
+                        describe_result(() -> read(pipeline(IOBuffer("b\na\n"), `sort`, `tr a-z A-Z`), String)), describe_result(() -> run(`grep -q b`, IOBuffer("a\nb\n")).exitcode)])
+        process = open(`cat`, "r", IOBuffer("the input"))
+        push!(lines, describe_result(() -> read(process, String)))
+        wait(process)
+        try
+            push!(lines, string(success(pipeline(`true`; stdin = IOBuffer(repeat("abc", 1000000))))))
+        catch exception
+            push!(lines, string(exception isa TaskFailedException, " ", sprint(showerror, (exception::TaskFailedException).task.exception)))
+        end
+        return join(lines, "\n")
+    end
     function check_ends(folder::String)::String
         lines = [describe_result(() -> success(`true`)), describe_result(() -> success(`false`)), describe_result(() -> success(`sh -c 'kill -9 \$\$'`)),
                  describe_result(() -> success(pipeline(`true`, `false`))), describe_result(() -> success(pipeline(`false`, `true`))), describe_result(() -> success(pipeline(`true`, `true`)))]
@@ -475,7 +497,7 @@ end
     program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\nconst which = Sys.which\nconst path_separator = Base.Filesystem.path_separator\n" * PROCESS_CASES)
     names = list_case_names(PROCESS_CASES)
-    @test length(names) == 14
+    @test length(names) == 15
     @test list_different_cases(program, julia_module, names) == []
     @test mktempdir(folder -> only(run_calls(program, ["compare_searches" => folder]; time_limit = 20.0)).text) == ""
 end
@@ -651,6 +673,16 @@ const KILL_TEST = """
             @test run_code("run(`cat`); length(read(`cat`))") == ("passed", "0", "", "")
             # Stock Julia 1.14 throws `shutdown: socket operation on non-socket` here.
             @test run_code("process = open(`cat`, \"r+\"); write(process, \"text\"); closewrite(process); count = length(read(process)); wait(process); count") == ("passed", "4", "", "")
+            # The library names each type that these calls make, because an instance makes no other one.
+            for (code, value) in ["readlines(`printf 'a\\nb'`)" => "[\"a\", \"b\"]", "[line for line in eachline(`printf 'a\\nb'`; keep = true)]" => "[\"a\\n\", \"b\"]",
+                                  "readlines(pipeline(`printf 'b\\na'`, `sort`))" => "[\"a\", \"b\"]", "process = open(`echo a`, \"r\"); lines = [line for line in eachline(process)]; wait(process); lines" => "[\"a\"]",
+                                  "read(addenv(`/bin/sh -c 'echo \$A \$B'`, \"A\" => \"x\", \"B\" => 2), String)" => "\"x 2\\n\"", "setenv(`git`, Dict(\"A\" => 1)).env" => "[\"A=1\"]",
+                                  "Cmd(`git`; env = Dict(\"A\" => \"x\", \"B\" => \"y\")).env" => "[\"A=x\", \"B=y\"]", "read(pipeline(`cat`; stdin = IOBuffer(\"abc\")), String)" => "\"abc\""]
+                @test (code, run_code(code)) == (code, ("passed", value, "", ""))
+            end
+            # Stock Julia takes each stream here.
+            answer = ask_json(send, "evaluate", "first", "run(`cat`, IOContext(IOBuffer(\"a\"), :key => 1))")
+            @test (answer["outcome"], answer["reason"]) == ("stopped", "ArgumentError(\"a program can read only from a file, a pipe, a connection or an `IOBuffer`\")")
             # A program goes on at the place of a stream. Stock Julia gives it only the bytes that the process does not hold.
             write(joinpath(folder, "lines"), "a\nb\nc\n")
             @test run_code("stream = open(\"$folder/lines\"); line = readline(stream); rest = read(pipeline(`cat`; stdin = stream), String); string(line, rest, eof(stream))") ==
