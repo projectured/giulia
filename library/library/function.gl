@@ -88,6 +88,16 @@ function (waiting::Fix2{F,T})(value::S) where {F, T, S}
     return waiting.f(value, waiting.x)
 end
 
+# A function that has its first value already, and waits for the second one.
+struct Fix1₈₉₅₆{F, T} <: Function
+    f₈₉₅₇::F
+    x₈₉₅₈::T
+end
+
+function (waiting::Fix1{F,T})(value::S) where {F, T, S}
+    return waiting.f(waiting.x, value)
+end
+
 # `==(x)` is the function that compares each value with `x`, as in `findfirst(==(name), names)`.
 function Base.:(==)(x::T) where {T}
     return Fix2(==, x)

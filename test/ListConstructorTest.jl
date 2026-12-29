@@ -276,3 +276,162 @@ const KEYWORD_CONSTRUCTORS = """
     more_calls = ["Pack{Int}(hide(1)).count", "Pack{Int}(hide(1), hide(\"s\")).count", "Pack{Int}(hide(1), 2, 3; list = hide([4])).count", "Bin{String}(hide(1)).count", "Bin{Float64}(hide(1)).count"]
     @test find_call_differences(CONSTRUCTORS_START * KEYWORD_CONSTRUCTORS, show_calls([calls; more_calls])) == []
 end
+
+# Methods beside the constructor that each struct has. In a method such as `make_box(::Type{V}, value) where {V}`, only the run knows the type in the braces of `Box{V}(value)`. As in Julia, the constructor
+# of the struct takes the values for which no method accepts fewer types.
+const OWN_CONSTRUCTORS = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Computation
+        number::Int
+    end
+    abstract type AbstractBox{T} end
+    struct Box{T} <: AbstractBox{T}
+        value::T
+    end
+    function Box{T}(::Computation) where {T}
+        throw(ArgumentError("a box takes no computation"))
+    end
+    mutable struct Cell{T}
+        value::T
+        count::Int
+        text::String
+    end
+    function Cell{T}(value::Label, count::Int, text) where {T}
+        return Cell{T}(value.size, count + 100, text)
+    end
+    function Cell{T}(value) where {T}
+        return Cell{T}(value, 1, "one")
+    end
+    # Methods for one type in the braces. Each method can select another one, so all have a written result type.
+    struct Couple{S,T}
+        first::S
+        second::T
+    end
+    function Couple{Int,T}(first::String, second)::Couple{Int,T} where {T}
+        return Couple{Int,T}(length(first), second)
+    end
+    function Couple{S,String}(first, second::Int)::Couple{S,String} where {S}
+        return Couple{S,String}(first, string(second))
+    end
+    function Couple{S,T}(first::S, second::Vector{T})::Couple{S,T} where {S,T}
+        return Couple{S,T}(first, second[1])
+    end
+    # A limit, a field without a type parameter, and a type parameter without a field.
+    struct Named{T<:Number}
+        name::String
+        value::T
+    end
+    function Named{T}(name::Int, value) where {T<:Number}
+        return Named{T}(string(name), value)
+    end
+    struct Tag{T}
+        name::String
+    end
+    function Tag{T}(::Nothing) where {T}
+        return Tag{T}("none")
+    end
+    # A method that takes each number of values, and one that calls `new`, so the struct has no other constructor.
+    struct Many{T}
+        items::Vector{T}
+    end
+    function Many{T}(items...) where {T}
+        found = T[]
+        for item in items
+            push!(found, item)
+        end
+        return Many(found)
+    end
+    struct Total{T}
+        value::T
+    end
+    function Total{T}(items...)::Total{T} where {T}
+        return Total{T}(hide(length(items)))
+    end
+    struct Whole{T}
+        items::Vector{T}
+        function Whole{T}(item) where {T}
+            return new{T}(T[item, item])
+        end
+    end
+    function make_box(::Type{V}, value) where {V}
+        return Box{V}(value)
+    end
+    function make_box_of(::V, value) where {V}
+        box = Box{V}(value)
+        return string(box isa Box{V}, " ", box.value, " ", typeof(box))
+    end
+    function make_boxes(::Type{V}, items) where {V}
+        boxes = Box{V}[]
+        for item in items
+            push!(boxes, Box{V}(item))
+        end
+        return string(length(boxes), " ", typeof(boxes), " ", boxes[1].value)
+    end
+    function make_inner(::Type{V}, value) where {V}
+        make = () -> Box{V}(value)
+        return string(typeof(make()), " ", typeof(Box{Box{V}}(Box{V}(value))), " ", typeof(Box{Vector{V}}(V[value])))
+    end
+    function make_checked(::Type{V}, value)::Box{V} where {V}
+        return Box{V}(value)
+    end
+    function make_cell(::Type{V}, values...) where {V}
+        if length(values) == 1
+            return show_cell(Cell{V}(values[1]))
+        end
+        return show_cell(Cell{V}(values[1], values[2], values[3]))
+    end
+    function show_cell(cell::Cell)
+        return string(cell.value, " ", cell.count, " ", cell.text, " ", typeof(cell))
+    end
+    function make_couple(::Type{V}, ::Type{W}, first, second) where {V,W}
+        return Couple{V,W}(first, second)
+    end
+    function make_half(::Type{V}, first, second) where {V}
+        return string(Couple{Int,V}(first, second), " ", Couple{V,String}(second, first))
+    end
+    function make_named(::Type{V}, name, value) where {V<:Number}
+        return Named{V}(name, value)
+    end
+    function make_tag(::Type{V}, name) where {V}
+        return Tag{V}(name)
+    end
+    function make_many(::Type{V}, value) where {V}
+        return Many{V}(value)
+    end
+    function make_two(::Type{V}, first, second) where {V}
+        return Many{V}(first, second)
+    end
+    function make_total(::Type{V}, value) where {V}
+        return string(Total{V}(value), Total{V}(value, value), Total{V}())
+    end
+    function make_whole(::Type{V}, value) where {V}
+        return Whole{V}(value)
+    end
+    function show_own(value)
+        return string(value, " ", typeof(value))
+    end
+    """
+
+const OWN_CONSTRUCTOR_CALLS = [
+    "show_own(make_box(Float64, 3))", "show_own(make_box(Any, 3))", "show_own(make_box(Any, Computation(1)))", "show_own(make_box(Computation, Computation(1)))", "show_own(make_box(Int, \"a\"))",
+    "show_own(make_box(Union{Nothing,Int}, nothing))", "show_own(make_box(Item, Label(2)))", "show_own(make_box(Item, 2))", "show_own(make_box(DataType, Int))", "show_own(make_box(Symbol, :a))",
+    "show_own(make_box(String, \"a\"))", "show_own(make_box(Vector{Int}, [1]))", "make_box_of(1, 2.0)", "make_box_of(\"a\", \"b\")", "make_box_of(1, 2.5)", "make_box_of(Label(1), Label(2))",
+    "make_boxes(Float64, [1, 2])", "make_boxes(Any, [\"a\"])", "make_boxes(Any, Any[1, Computation(2)])", "make_inner(Int, 1.0)", "make_inner(Any, 1)", "make_inner(Any, Computation(1))",
+    "show_own(make_checked(Int, 1.0))", "show_own(make_checked(Any, Computation(1)))", "make_cell(Int, 1.0)", "make_cell(Any, Label(3))", "make_cell(Int, Label(3), 4, \"b\")",
+    "make_cell(String, Label(3), 4, \"b\")", "make_cell(Float64, 3, 4, \"b\")", "make_cell(Float64, 3, 4, 5)", "make_cell(Float64, 3, \"a\", \"b\")", "show_own(make_couple(Int, Float64, \"abc\", 2))",
+    "show_own(make_couple(Int, Float64, 1, 2))", "show_own(make_couple(Float64, Float64, 1, 2))", "show_own(make_couple(Float64, String, 1, 2))", "show_own(make_couple(Int, Any, 1, 2))",
+    "show_own(make_couple(Int, Int, 1, [5, 6]))", "show_own(make_couple(Any, Vector{Int}, 1, [5, 6]))", "show_own(make_couple(Float64, String, \"a\", 2))", "show_own(make_couple(Float64, Int, 1.5, \"a\"))",
+    "make_half(Int, 1, 2)", "make_half(Float64, 1, 2)", "make_half(Any, \"abc\", 2)", "show_own(make_named(Float64, \"a\", 1))", "show_own(make_named(Int, 7, 1.0))", "show_own(make_named(Int, 7, 1.5))",
+    "show_own(make_named(Int, :a, 1))", "show_own(make_tag(Int, \"a\"))", "show_own(make_tag(Int, nothing))", "show_own(make_tag(Vector{Int}, nothing))", "show_own(make_tag(Int, 1))",
+    "show_own(make_many(Int, [1, 2]).items)", "show_own(make_two(Int, 1, 2.0).items)", "make_total(Float64, 3)", "make_total(Any, 3)", "make_total(String, \"a\")", "show_own(make_whole(Float64, 1).items)", "show_own(make_whole(Any, [1]).items)"]
+
+@testset "methods beside the constructor of a struct whose type only the run knows" begin
+    # With a hidden value, the run selects the method that makes the struct, so its code does not know the type in the braces.
+    known = ["string(Total{Float64}(hide(3)), Total{Float64}(hide(3), hide(4)), Total{Any}(hide(\"a\")))", "string(Many{Int}(hide([1, 2])).items)"]
+    hidden = [replace(call, r"(make_\w+)\(((?:[^(){},]|\{[^{}]*\}|\([^()]*\))+)," => s"\1(hide(\2),") for call in OWN_CONSTRUCTOR_CALLS]
+    @test all(contains("hide("), hidden)
+    @test find_call_differences(CONSTRUCTORS_START * OWN_CONSTRUCTORS, [OWN_CONSTRUCTOR_CALLS; hidden; known]) == []
+end

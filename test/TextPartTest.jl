@@ -72,6 +72,20 @@ const PART_PROGRAM = """
         end
         return result
     end
+    function run_products(text::String)
+        values = Any["a", 'é', SubString("bcd", 2), ""]
+        results = String[]
+        for part in split(text, ' ')
+            push!(values, part)
+            append!(results, String[part * part, part * "x", "x" * part, part * 'y', 'z' * part, "(" * part * ")"])
+        end
+        for first in values
+            for second in values
+                push!(results, first * second)
+            end
+        end
+        return join_texts(results, "|")
+    end
     function run_parts(text::String)
         parts = String[]
         for first in 0:(ncodeunits(text) + 1)
@@ -88,7 +102,7 @@ const PART_TEXTS = let random = MersenneTwister(1)
 end
 
 @testset "a part of a text gives the results of stock Julia" begin
-    calls = [name => text for name in ["run_split", "run_limits", "run_open_split", "run_lines", "run_comparisons"] for text in PART_TEXTS]
+    calls = [name => text for name in ["run_split", "run_limits", "run_open_split", "run_lines", "run_comparisons", "run_products"] for text in PART_TEXTS]
     append!(calls, ["run_parts" => text for text in ("", "ab", "aé😀b", "a\xffb")])
     for is_direct in (false, true)
         @test find_differences(compile_program(string(PART_LIBRARY, TEXT_FUNCTIONS, PART_PROGRAM); is_direct), TEXT_FUNCTIONS * PART_PROGRAM, calls) == []

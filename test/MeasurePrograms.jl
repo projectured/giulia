@@ -77,6 +77,12 @@ function make_measure_text(program::MeasureProgram)
 end
 
 """
+The most seconds of a request that takes or builds a program of the measure. `CompilerRounds` has the source of the compiler, and its `set` alone needs 27 s when
+the processor runs at 2 GHz.
+"""
+const BUILD_LIMIT = 120
+
+"""
 Build each program in a branch of its own, with a server in the folder, and return the path of the executable of each one by its file. The
 server stops after the builds. It has a fixed seed, so each build gives the same numbers to the new things, and a program that selects its
 methods when it runs has the same tables in each build.
@@ -88,9 +94,9 @@ function build_measure_programs(folder, programs = MEASURE_PROGRAMS)
         for program in programs
             branch = lowercase(get_program_name(program))
             check_answer(send_command(folder, "branch", branch, "main"), "the branch $branch")
-            check_answer(send_command(folder, "set", branch; input = make_measure_text(program)), "the set of $(program.file)")
+            check_answer(send_command(folder, "set", branch; input = make_measure_text(program), limit = BUILD_LIMIT), "the set of $(program.file)")
             paths[program.file] = joinpath(folder, branch)
-            check_answer(send_command(folder, "build", branch, "$(program.start)(Vector{String})", paths[program.file]), "the build of $(program.file)")
+            check_answer(send_command(folder, "build", branch, "$(program.start)(Vector{String})", paths[program.file]; limit = BUILD_LIMIT), "the build of $(program.file)")
         end
         return paths
     finally

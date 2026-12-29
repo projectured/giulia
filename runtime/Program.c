@@ -110,8 +110,9 @@ void grow_table(Program *program, int64_t slot_count) {
     if (slot_count > program->slot_count) set_slot_count(program, slot_count);
 }
 
-// Reads a slot and an offset for each entry, and writes them into the table.
+// Reads a slot and an offset for each entry, and writes them into the table. A slot can get another method or another description of a type.
 void read_entries(Program *program, int file, int64_t entry_count) {
+    clear_near_rows();
     int64_t *entries = allocate(entry_count, 2 * sizeof(int64_t));
     if (!read_bytes(file, entries, entry_count * 2 * sizeof(int64_t))) fail("the request is not complete");
     for (int64_t index = 0; index < entry_count; index++) {

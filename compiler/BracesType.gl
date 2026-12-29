@@ -111,6 +111,11 @@ function leaves_part_open(program::Program, type::Int)
     return has_limit(names, parts) || length(parts) < length(list_type_parameters(program, get_type_family(names, type)))
 end
 
+# Whether a type is a struct of a definition that leaves a type parameter open, such as `Box` and `Pair{Int}`.
+function is_open_struct(program::Program, type::Int)
+    return get_type_name(program.names, type) != NAME_VECTOR && leaves_part_open(program, type) && get_definition_kind(program, type) != NODE_ABSTRACT_TYPE
+end
+
 # Whether a type gives only its first types in braces, without a limit, such as `Pair{Int}` for a `Pair{S,T}`. Julia prints it in this way. It is no such type when the limit of an open type
 # parameter names one that has its type: for `struct Row{S,T<:Vector{S}}`, Julia prints `Row{Int}` as `Row{Int64, T} where T<:Vector{Int64}`.
 function gives_first_types(program::Program, type::Int)

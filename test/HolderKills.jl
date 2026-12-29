@@ -10,7 +10,7 @@ using Mmap, Sockets
 @enum KillTarget HOLDER = 1 REQUEST_COPY NEXT_HOLDER SERVER_COPY
 
 "The place of each number that the tests and `KillAtCall.c` share."
-@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND FINISHED PARTNER
+@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND FINISHED PARTNER SECOND
 
 "Whether the partner of the target gets the signal too, as `KillAtCall.c` says: the process that made the target, or the copy that a holder made for the request."
 @enum PartnerKill NO_PARTNER = 0 PARTNER_AFTER PARTNER_BEFORE
@@ -128,7 +128,7 @@ end
 
 "Let the target of the next request get SIGKILL before its system call with the number `call`, and its partner as `partner` says."
 function order_kill!(server, target, call, partner)
-    foreach(place -> server.orders[Int(place)] = 0, (DONE, PROCESS, KILLED_CALL, COUNT, FOUND, FINISHED))
+    foreach(place -> server.orders[Int(place)] = 0, (DONE, PROCESS, KILLED_CALL, COUNT, FOUND, FINISHED, SECOND))
     server.orders[Int(TARGET)], server.orders[Int(CALL)], server.orders[Int(PARTNER)] = Int(target), call, Int(partner)
     Threads.atomic_fence()
     server.orders[Int(ORDER)] += 1
@@ -162,7 +162,7 @@ function check_kills(case; first_call = 1, step = 1, partner = NO_PARTNER)
             describe_answer(read_answer_bytes(server, "set", "main", "--from", "1"; input = make_marked_program(0, function_count))) == "a good answer" ||
                 error("the store does not take the program")
             file_count, answer_size = wait_for_holder(server), length(read_answer_bytes(server, "show", "main"))
-            program, ended = read_marked_program(server), Set{Int}()
+            program = read_marked_program(server)
             for (mark, call) in enumerate(Iterators.countfrom(first_call, step))
                 report(text) = push!(differences, "$case, $partner, call $call (system call $(server.orders[Int(KILLED_CALL)])): $text")
                 case == "start" && end_holders(server)
@@ -172,6 +172,8 @@ function check_kills(case; first_call = 1, step = 1, partner = NO_PARTNER)
                         case == "list" ? read_answer_bytes(server, "list", "main", "work_1") :
                         case == "save" ? read_answer_bytes(server, "save", "main", joinpath(folder, "files")) :
                         read_answer_bytes(server, "show", "main"; pause = is_slow ? 0.15 : 0.0)
+                # The next requests make processes too, so the count is that of now.
+                server.orders[Int(SECOND)] == 0 || report("two processes did the request")
                 case in ("next", "first") && sleep(0.03)
                 is_killed, answer = end_kill_order!(server, target), describe_answer(bytes)
                 counts[answer] = get(counts, answer, 0) + 1
@@ -192,10 +194,6 @@ function check_kills(case; first_call = 1, step = 1, partner = NO_PARTNER)
                 is_new = new_program.number != program.number
                 new_program == (is_new ? (; number = program.number + 1, marks = [mark, mark]) : program) || report("$program, and then $new_program")
                 is_edit && answer == "a good answer" && !is_new && report("a good answer to an edit that is not in the store")
-                # A copy that nobody waited for lost its holder before the server knew it. It did the request, so no other process must answer it.
-                new_ended = [process for process in list_server_processes(server) if process.state == 'Z' && !(process.id in ended)]
-                answer == "a good answer" && any(process -> process.name == "request", new_ended) && report("two processes did the request")
-                union!(ended, (process.id for process in new_ended))
                 program = new_program
                 is_killed || break
                 counts["kills"] = get(counts, "kills", 0) + 1

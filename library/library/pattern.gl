@@ -44,7 +44,7 @@ const STEP_CHARACTER₈₇₃₆ = 1
 const STEP_SET₈₇₂₄ = 2
 
 # The step of the second way. The first way is the next step.
-const STEP_CHOICE₈₉₅₈ = 3
+const STEP_CHOICE₈₅₆₂ = 3
 
 # The step of the first way. The second way is the next step.
 const STEP_SHORT_CHOICE₈₆₈₅ = 4
@@ -159,7 +159,7 @@ end
 mutable struct PatternReader₈₆₅₀
     text₈₆₀₁::String
     # The next byte.
-    place₈₉₅₇::Int
+    place₈₅₆₁::Int
     is_caseless₈₆₂₂::Bool
     is_multiline₈₆₈₁::Bool
     has_dot_all₈₆₄₈::Bool
@@ -167,7 +167,7 @@ mutable struct PatternReader₈₆₅₀
     names₈₆₆₂::Vector{String}
     sets₈₆₁₂::Vector{CharacterSet}
     # The largest group that a reference names, and the offset for its error.
-    last_reference₈₉₅₃::Int
+    last_reference₈₅₅₇::Int
     reference_offset₈₆₂₀::Int
     # The offset of the first look behind a place without a limit, or -1.
     endless_offset₈₆₉₁::Int
@@ -422,7 +422,7 @@ function make_leaf₈₅₇₀(kind::Int, number::Int)::PatternNode
     return PatternNode(kind, number, 0, 0, 0, PatternNode[])
 end
 
-function make_character_node₈₉₅₆(reader::PatternReader, character::Int)::PatternNode
+function make_character_node₈₅₆₀(reader::PatternReader, character::Int)::PatternNode
     if reader.is_caseless && length(list_cases(character)) > 0
         maker = make_set_maker()
         add_range!(maker, character, character, true)
@@ -726,7 +726,7 @@ function finish_group!₈₅₇₆(reader::PatternReader, kind::Int, number::Int
 end
 
 # A look behind a place. Each way of it has a fixed count of characters, and ways with different counts become one look each.
-function make_look_behind₈₉₆₀(reader::PatternReader, node::PatternNode, start::Int)::PatternNode
+function make_look_behind₈₅₆₄(reader::PatternReader, node::PatternNode, start::Int)::PatternNode
     ways = [node.parts[1]]
     if ways[1].kind == NODE_CHOICE
         ways = ways[1].parts
@@ -882,7 +882,7 @@ function read_octal!₈₆₉₈(reader::PatternReader, limit::Int)::Int
 end
 
 # The character of an escape that stands for one, such as `\n` or `\x41`.
-function read_escaped_character!₈₉₅₉(reader::PatternReader, character::Int)::Int
+function read_escaped_character!₈₅₆₃(reader::PatternReader, character::Int)::Int
     if character == 110
         return 10
     elseif character == 114
@@ -1366,7 +1366,7 @@ function write_part!₈₆₄₅(writer::StepWriter, part::PatternNode)::Nothing
     return nothing
 end
 
-function write_choice!₈₉₅₅(writer::StepWriter, node::PatternNode)::Nothing
+function write_choice!₈₅₅₉(writer::StepWriter, node::PatternNode)::Nothing
     steps = writer.steps
     jumps = Int[]
     for (index, part) in enumerate(node.parts)
@@ -1387,7 +1387,7 @@ function write_choice!₈₉₅₅(writer::StepWriter, node::PatternNode)::Nothi
     return nothing
 end
 
-function write_repeat!₈₉₆₁(writer::StepWriter, node::PatternNode)::Nothing
+function write_repeat!₈₅₆₅(writer::StepWriter, node::PatternNode)::Nothing
     steps = writer.steps
     item = node.parts[1]
     if item.kind == NODE_CHARACTER || item.kind == NODE_SET

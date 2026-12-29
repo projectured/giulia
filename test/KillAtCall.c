@@ -1,7 +1,7 @@
 // Runs a server and kills one of its processes before its n-th system call. What a process gives to other processes goes through a system call, so the kills
 // before each call show each state that a kill can leave to them. `HolderKills.jl` uses it: `KillAtCall <file> <command> <arguments>...`.
 //
-// The file has 10 numbers of 8 bytes, which the tests and this program map. The tests write the kind of the target and the number of the call, and then the
+// The file has 11 numbers of 8 bytes, which the tests and this program map. The tests write the kind of the target and the number of the call, and then the
 // number of the order. This program answers with the process that it killed and the call, or says that the target did its work without this call.
 //
 // An order can end a second process at the same time: the partner of the target. This is the process that made the target, and for a holder the copy that it
@@ -9,6 +9,9 @@
 //
 // The calls of a new process count from its start. Those of a holder that was there count from the end of the `recvmsg` that gives it the request to the next
 // `recvmsg`. Before that, the holder can still end the request before the order, or search for free memory, and the number of these calls is not always the same.
+//
+// The server makes a copy of itself only for a request, and a holder too. So after a holder made its copy for a request, each more copy of the two is a second
+// process that does this request. This program sees each new process before it runs, so the count is there before the process can answer.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -36,6 +39,7 @@ struct Orders {
     volatile int64_t found;                      // the target of the order, or 0
     volatile int64_t finished;                   // the order whose target did its work and did not get the signal
     volatile int64_t partner;                    // from the tests: 0 for no second signal, 1 for one after the signal of the target, 2 for one before it
+    volatile int64_t second;                     // to the tests: the processes that got the request of the order after a holder made its copy for it
 };
 
 #define PROCESS_ROOM 4194304
@@ -98,6 +102,7 @@ int main(int count, char **arguments) {
     ptrace(PTRACE_SYSCALL, root, 0, 0);
     int64_t order = 0;
     pid_t last_request = 0;                  // the newest copy that a holder made for a request
+    int64_t copied_order = -1;               // the order in which a holder made this copy
     while (true) {
         pid_t process = waitpid(-1, &status, __WALL);
         if (process < 0) {
@@ -123,7 +128,11 @@ int main(int count, char **arguments) {
                                  !strcmp(name, "request") ? FROM_REQUEST : OTHER;
             bool is_waiting = processes[made].is_waiting;
             processes[made] = (struct Process){is_waiting, false, origin, order, 0, process};
-            if (origin == FROM_HOLDER) last_request = made;
+            if ((origin == FROM_HOLDER || origin == FROM_ROOT) && copied_order == order) orders->second++;
+            if (origin == FROM_HOLDER) {
+                last_request = made;
+                copied_order = order;
+            }
             if (is_waiting) ptrace(PTRACE_SYSCALL, made, 0, 0);
         } else if (stop_signal == (SIGTRAP | 0x80)) {
             struct ptrace_syscall_info info;

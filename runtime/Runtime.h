@@ -742,11 +742,12 @@ typedef struct Machine {
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
     // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
-    // symbols, or with the names of the properties of the value `asked`.
+    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`. It is 0 in a loop, which takes
+    // only symbols.
     char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t form);
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
-    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value);
+    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type);
     // `getfield(x, i)` and `isdefined(x, i)` with a number use the next one. It gives the field at this place, as `enum FieldUse` says: as a value of an open type, as
     // its address, or NULL for a field that Julia calls undefined. `slot` is the slot `field ()`.
     char *(*take_field_at)(char **table, int64_t slot, char *value, int64_t number, int64_t use);
@@ -902,7 +903,15 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
 // address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
 // others.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST };
+//
+// `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
+// of the tuple with the keywords. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry of the called value for such a call, so only a value without this entry refuses it.
+//
+// `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
+
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -1302,4 +1311,5 @@ extern bool has_log;
 void write_log(const char *text, int64_t size);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
+void clear_near_rows(void);
 void record_selections(int64_t *record, int64_t size);

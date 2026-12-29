@@ -86,7 +86,7 @@ take_printed() = String(take!(PRINTED))
 Give a module of a program the type `ConditionError`, a `print` and a `println` that write to `PRINTED` without an `IO`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value
 alive. The list lives as long as the module, and a run of the machine starts with an empty list. Only a program that does not free what it fixes
 sees this difference. `ScopedValue` and `with` are names of a module of Julia that a program does not name. `list_argument_types` gives the types of the methods that the
-module has. `get_type_without_braces` gives the type of Julia that stands for `Box` or for `Vector`.
+module has. `get_type_without_braces` gives the type of Julia that stands for `Box`, for `Vector` or for `NamedTuple`.
 """
 function add_language_functions!(julia_module::Module)
     fixed = IdDict{Any,Int}()

@@ -25,6 +25,7 @@ database. The server in the language keeps all that somebody made in a store of 
 | `instances/` | in the language | the socket file of each instance |
 | `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)), and `runtime-version` with the version of `giulia` that it needs |
 | `tools/` | in the language | the tools of an agent from the clone that made the store. The first instance makes the branch `tools` of them. |
+| `parser/` and `compiler/` | in the language | the files of the parser for a program from the clone that made the store, which `parser/groups` names. A merge from the branch `giulia-parser` makes this branch of them. |
 
 ## What both forms share
 
@@ -112,13 +113,13 @@ or removes one.
 | Table | What a row is |
 | --- | --- |
 | `slots` | the number in the program table for a slot |
-| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and the names of the fields that it uses without a number |
+| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct or what a call of a macro defines with its fields, the names that no thing had, and the names of the fields that it uses without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `field_users` | which thing used a field by its name, without a number, in any program; the name `getfield` is the mark of a thing that gets a field by a name that is a value |
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
-| `records` | all known answers: what a question read, with the answers, and what it gives |
+| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
@@ -147,6 +148,9 @@ one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer i
 and keeps its number until the write ends (`StateWrite`). It keeps the rows of `readers` too, up to a million at a time, and writes them in the order of
 the table, because in the order of the check SQLite would write the same pages many times. A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results beside its state, and keeps it
 ([server.md](server.md#a-request)).
+
+Each connection of the server waits up to 10 minutes for a lock that another program holds. So a person can read the store with `sqlite3` at each time, also while a server starts.
+[StoreFormTest.jl](../../../test/StoreFormTest.jl) has a first start beside a program that reads the new file.
 
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and

@@ -12,6 +12,7 @@ compiler/JuliaNames.gl
 compiler/Reader.gl
 compiler/TypeParameter.gl
 compiler/Printer.gl
+compiler/Macro.gl
 compiler/Field.gl
 compiler/Question.gl
 compiler/Layout.gl
@@ -56,6 +57,7 @@ compiler/Command.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
 compiler/MadeType.gl
+compiler/ArrayType.gl
 compiler/CodeText.gl
 compiler/Request.gl
 compiler/Place.gl

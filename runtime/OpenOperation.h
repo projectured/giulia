@@ -751,7 +751,10 @@ static bool has_own_less(char **table, const Operand *first, const Operand *seco
 static int64_t test_operation(char **table, int64_t operation, char *first_value, char *second_value, const int64_t *types) {
     Operand first = read_operand(table, first_value), second = read_operand(table, second_value);
     // A loop asks whether `iterate_value` gives the elements of its value, and an `end` in an index asks for the last index. Each other value goes to `iterate` or to `lastindex`.
-    if (operation == OPERATION_ITERATE || operation == OPERATION_LAST_INDEX) return first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind);
+    if (operation == OPERATION_ITERATE || operation == OPERATION_LAST_INDEX) {
+        if (first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind)) return true;
+        return operation == OPERATION_ITERATE && first.kind == VALUE_STRUCT && is_entry_type(table, first.type, first.part, record_type_name);
+    }
     if (get_operation(operation) == OPERATION_HASH) return test_hash(table, operation, &first, &second);
     bool has_own = can_have_method(&first) || can_have_method(&second);
     bool has_method = operation < OPERATION_WITHOUT_METHOD, has_tree = operation < OPERATION_WITHOUT_TREE;
@@ -1297,13 +1300,9 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
     } else if (operand.kind == VALUE_STRUCT && is_entry_type(table, operand.type, operand.part, record_type_name)) {
         // A pair gives its two values.
         if (passed < 2) return make_open_value(table, operand.part->fields[2 * passed + 1], value + operand.part->fields[2 * passed]);
-    } else if (!can_have_method(&operand)) {
-        throw_missing_method(table, OPERATION_ITERATE, &operand, NULL);
     } else {
-        char name[TYPE_NAME_ROOM], reason[TYPE_NAME_ROOM + 60];
-        write_type_name(table, name, &operand);
-        snprintf(reason, sizeof reason, "a walk over the elements of a value of the type %s", name);
-        stop_match(table, reason);
+        // The code calls an own `iterate` before it comes here, so no method takes the value.
+        throw_missing_method(table, OPERATION_ITERATE, &operand, NULL);
     }
     if (needed) stop(table, FAULT_INDEX, needed, (int64_t)value);
     return NULL;
@@ -1510,10 +1509,15 @@ static char *compute_change(char **table, bool has_method, const Operand *operan
     int64_t type = types[place], kind = operand->kind;
     if (place == TYPE_STRING) {
         if (kind == VALUE_TEXT) return operand->value;
-        // The code of `String(bytes)` empties the array, so the run process does not do it for a value of an open type.
-        if (has_method && !is_array_of(table, operand, VALUE_UINT8)) return NULL;
-        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_UINT8) || is_array_of(table, operand, VALUE_CHAR) ||
-                      is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
+        if (is_array_of(table, operand, VALUE_UINT8)) {
+            Array *bytes = (Array *)operand->value;
+            Text *text = make_text(table, bytes, type);
+            bytes->count = 0;
+            note_array_write(table, operand, 0);
+            return (char *)text;
+        }
+        if (has_method) return NULL;
+        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_CHAR) || is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
     }
     if (place == TYPE_SYMBOL) {
         if (kind == VALUE_SYMBOL) return operand->value;

@@ -138,6 +138,18 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
 
                 const LIMIT = 3
 
+                struct Room
+                    count::Int
+
+                    function Room(count::Int)
+                        return new(count)
+                    end
+
+                    function Room(is_open::Bool)
+                        return new(1)
+                    end
+                end
+
                 function f(x::Int)
                     return x + LIMIT
                 end
@@ -157,10 +169,12 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             short_number(name) = something(match(Regex("\\b$name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)))[1]
             digits(name) = join(Char(character - '₀' + '0') for character in short_number(name))
             line_starts = Dict("f(Int)" => digits("f") * "(Int)", "f(Bool)" => digits("f") * "(Bool)", "g(Int)" => digits("g") * "(Int)", "g" => digits("g"), "Box" => digits("Box"),
-                               "Box(Bool)" => digits("Box") * "(Bool)", "size" => digits("size"), "LIMIT" => digits("LIMIT"), "main.gl" => match(r"^(\d+) \S+ main\.gl$"m, read(path, String))[1])
+                               "Box(Bool)" => digits("Box") * "(Bool)", "Room(Int)" => digits("Room") * "(Int)",
+                               "Room(Bool)" => digits("Room") * "(Bool)", "size" => digits("size"), "LIMIT" => digits("LIMIT"), "main.gl" => match(r"^(\d+) \S+ main\.gl$"m, read(path, String))[1])
             find_long_number(name) = match(Regex("^\\Q$(line_starts[name])\\E (\\S+)", "m"), read(path, String))[1]
             pairs = [("f(Int)", "f(Bool)"), ("f(Int)", "g(Int)"), ("f(Int)", "size"), ("g", "size"), ("LIMIT", "size"), ("Box", "size"), ("Box", "g"), ("Box(Bool)", "size"),
-                     ("Box(Bool)", "f(Bool)"), ("Box", "Box(Bool)"), ("main.gl", "f(Int)"), ("main.gl", "Box"), ("main.gl", "size"), ("LIMIT", "g")]
+                     ("Box(Bool)", "f(Bool)"), ("Box", "Box(Bool)"), ("main.gl", "f(Int)"), ("main.gl", "Box"), ("main.gl", "size"), ("LIMIT", "g"),
+                     ("Room(Int)", "Room(Bool)"), ("Room(Int)", "f(Int)"), ("Room(Bool)", "size")]
             for (first_name, second_name) in pairs
                 first_number, second_number = find_long_number(first_name), find_long_number(second_name)
                 write(path, replace(read(path, String), first_number => second_number, second_number => first_number)), write_hash(folder), commit_folder(folder, "$first_name and $second_name")
@@ -333,6 +347,40 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && contains(ask(other, "show", "main"), "function (paint::Color)(factor::Int)")
             ask(one, "delete", "main", "(::Color)(Int)")
             @test share() && !contains(ask(other, "show", "main"), "factor")
+        end
+    end
+
+    @testset "methods that take a symbol whose text is no name" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); answer = ask(other, "load", folder, "main"); is_same_program(one, other) || answer)
+            texts = ["test-book", "git+file", "==", "a (b)", "a) b", "(", ") abcdefghij", ""]
+            method(text, value) = "function open_item(::Val{Symbol(\"$text\")}, place::Int)\n return $value\nend\n"
+            ask(one, "set", "main"; input = join(method(text, index) for (index, text) in enumerate(texts)))
+            @test share()
+            # The methods of a function of the language and of a type in braces have other starts of their lines.
+            ask(one, "set", "main"; input = "struct Box{T}\n value::T\nend\nfunction Base.length(::Val{Symbol(\"a) b\")})\n return 1\nend\nfunction Box{Val{Symbol(\"a) b\")}}(value::Int)\n return value\nend")
+            @test share()
+            # An edit of each one finds its line again.
+            for (index, text) in enumerate(texts)
+                ask(one, "set", "main"; input = method(text, 10 * index))
+            end
+            @test share() && contains(ask(other, "show", "main"), "function open_item(::Val{Symbol(\") abcdefghij\")}, place::Int)\n    return 70\nend")
+            ask(one, "delete", "main", "open_item(Val{Symbol(\"a) b\")}, Int)")
+            @test share() && !contains(ask(other, "show", "main"), "return 50")
+        end
+    end
+
+    @testset "a `do` block in a line of each length" begin
+        with_stores(2) do folder, ask, (one, other)
+            # The store prints a definition with its long names, so its lines and those of the files get too long for texts of different sizes.
+            head = "function keep(callback::Function)\n return callback\nend\nfunction make(text::String, callback::Function)\n return callback\nend\nfunction note(value)\n return nothing\nend\n"
+            tests = ["function test_$size()\n callback = make(\"$("t"^size)\", keep() do item\n note(item)\n return item\n end)\n return callback(7) == 7\nend\n" for size in 1:90]
+            @test contains(ask(one, "set", "main"; input = head * join(tests)), "\"passed\": 90, \"problems\": []")
+            ask(one, "save", "main", folder), commit_folder(folder)
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # The text of a person can be the shown one.
+            shown = ask(one, "show", "main")
+            @test !contains(shown, r" do *\n") && contains(ask(other, "set", "main"; input = shown), "\"changes\": []")
         end
     end
 

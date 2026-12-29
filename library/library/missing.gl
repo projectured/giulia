@@ -1,48 +1,48 @@
 # `missing`, a value that says that a value is not known, and the functions that ask for it.
 
-const missing₈₅₅₈ = Missing()
+const missing₉₀₀₂ = Missing()
 
-function ismissing₈₅₅₉(value)::Bool
+function ismissing₉₀₀₃(value)::Bool
     return value === missing
 end
 
 # The type without `Missing`, such as `Int` for `Union{Missing,Int}`.
-function nonmissingtype₈₅₆₀(::Type{T}) where {T}
+function nonmissingtype₉₀₀₄(::Type{T}) where {T}
     return T
 end
 
-function nonmissingtype₈₅₆₀(::Type{Union{Missing,T}}) where {T}
+function nonmissingtype₉₀₀₄(::Type{Union{Missing,T}}) where {T}
     return T
 end
 
-function nonmissingtype₈₅₆₀(::Type{Missing})
+function nonmissingtype₉₀₀₄(::Type{Missing})
     return Union{}
 end
 
 # The first value that is not `missing`.
-function coalesce₈₅₆₁()
+function coalesce₉₀₀₅()
     return missing
 end
 
-function coalesce₈₅₆₁(value::T) where {T}
+function coalesce₉₀₀₅(value::T) where {T}
     return value
 end
 
-function coalesce₈₅₆₁(value::A, other::B) where {A, B}
+function coalesce₉₀₀₅(value::A, other::B) where {A, B}
     if value === missing
         return other
     end
     return value
 end
 
-function coalesce₈₅₆₁(value::A, other::B, last::C) where {A, B, C}
+function coalesce₉₀₀₅(value::A, other::B, last::C) where {A, B, C}
     if value === missing
         return coalesce(other, last)
     end
     return value
 end
 
-function coalesce₈₅₆₁(value::A, other::B, third::C, last::D) where {A, B, C, D}
+function coalesce₉₀₀₅(value::A, other::B, third::C, last::D) where {A, B, C, D}
     if value === missing
         return coalesce(other, third, last)
     end
@@ -50,11 +50,11 @@ function coalesce₈₅₆₁(value::A, other::B, third::C, last::D) where {A, B
 end
 
 # The items of a list without each `missing`. A loop over it makes no new list.
-struct SkipMissing₈₅₆₂{A<:AbstractVector}
-    x₈₅₆₅::A
+struct SkipMissing₉₀₀₆{A<:AbstractVector}
+    x₉₀₀₉::A
 end
 
-function skipmissing₈₅₆₃(items::A)::SkipMissing{A} where {A<:AbstractVector}
+function skipmissing₉₀₀₇(items::A)::SkipMissing{A} where {A<:AbstractVector}
     return SkipMissing{A}(items)
 end
 
@@ -89,7 +89,7 @@ function collect₇₁₂₅(items::SkipMissing{A}) where {T, A<:AbstractVector{
     return collect_present(nonmissingtype(T), items.x)
 end
 
-function collect_present₈₅₆₄(::Type{T}, items::A)::Vector{T} where {T, A<:AbstractVector}
+function collect_present₉₀₀₈(::Type{T}, items::A)::Vector{T} where {T, A<:AbstractVector}
     present = T[]
     for item in items
         if item !== missing

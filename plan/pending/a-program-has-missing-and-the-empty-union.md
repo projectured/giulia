@@ -127,7 +127,7 @@ proposal is to leave it out until a program needs it.
   - The state of a loop over `skipmissing(items)` is the place of the next item, as in a loop over a vector.
   - `coalesce` of a value of a union has an open result, because the run selects its method, as for `something`. `collect(skipmissing(sizes))` has the type `Vector`, because the run finds the type of the items.
   - Left out, because the editor does not need them: `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
-- [ ] **Step 4: the documents, the random programs and the measures.** *Open:* after the merge with the next `main`, a new seed, `CloneTest`, `SeedTest`, the exact measures, and the load of the whole editor, which must have no error. *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
+- [ ] **Step 4: the documents, the random programs and the measures.** *Open:* after the fifth land of 2026-12-29 and a merge with it, a new seed, `CloneTest`, `SeedTest`, the exact measures, and the load of the whole editor, which must have no error. *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
   - [x] The documents: the language, the library, decisions 275 and 276.
   - [x] The random programs have both forms, and show no difference from stock Julia: `type-parameters` (5 rounds), `executables` (3), `orders` (3), `memory` (8), `operations` (10) and `prints` (10).
     They found the case of a type parameter with a limit in section 7. They also found two methods for which `typeintersect` of stock Julia fills the stack, so the comparison leaves out such a pair.
@@ -137,6 +137,11 @@ proposal is to leave it out until a program needs it.
   - [x] The exact measures (2026-12-28): no row is more than 2 % worse than `main`. The largest real difference is `set --whole` with +1.4 %. `giulia` is 896,536 bytes, which is 4,248 more than with `fault-place`, and the compiler as a file has 8,448 bytes more.
     A round of `DictionaryCopies` needs 1.0 % more instructions. One run had +10.1 % and +9.4 % for an edit with its tests. Three more runs of this branch and of `fault-place` in turn gave equal numbers: these rows sometimes jump by 6 million instructions, also on other branches since 2026-12-28 at 02:00.
   - The merge with `main` found one fault: the print of a union has its order from the compiler since fault 157, and this rule did not know `Missing`. Now `Missing` stands before `Nothing` there too.
+  - [x] The merge with `main` 04f3f14b3 (2026-12-29). `main` has now the type of Julia for `[a, b]` with values of two types, and a method of `convert` for each place. Both rules knew only `Nothing` beside another type, and Julia has the same rule for `Missing`:
+    - `[1, missing]` is a `Vector{Union{Missing,Int}}`, also when only the run knows the types. The random arrays of [ArrayTypeTest.jl](../../test/ArrayTypeTest.jl) have `missing` now.
+    - A place of the type `Union{Missing,Radius}` calls the method of `convert` for `Radius`, as one with `Nothing` does. [MissingTest.jl](../../test/MissingTest.jl) compares 77 calls with stock Julia.
+    - The code of `main` that finds an exact code in the block of the methods had the old length of the block. The merge had no conflict there.
+    - The library keeps the numbers of `main`. The things of this branch have the numbers from 9001 on.
 
 ## 7. What the question for the land names
 
@@ -145,8 +150,8 @@ proposal is to leave it out until a program needs it.
 - On 2026-12-26 at 09:12 local time: `missing` is only a mark, and an operation on it stops the program (M2). The words: "yes, missing is only a mark".
 - On 2026-12-27 at 11:00 local time: this step, on a branch. The words: "3: yes".
 
-**Three rules have no word of the owner yet:** M6, M7, and the result type `Union{}` of E3. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-28 with `main`, with the branch and
-with stock Julia 1.14.
+**Three rules have no word of the owner yet:** M6, M7, and the result type `Union{}` of E3. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
+branch after its merge, and with stock Julia 1.14.
 
 **M6: a second method takes the call that gives a type parameter no type.**
 
@@ -198,13 +203,13 @@ end
 | Program | Stock Julia | `main` | The branch |
 | --- | --- | --- | --- |
 | 1 | `get_size(3)` is `3` | an error of the edit: "the result of get_size(Int) is Int, the value gives String" | as Julia |
-| 2 | `read_size(Absent())` is `0` | as Julia | an error of the edit: "first is Absent, the value gives Int" |
+| 2 | `read_size(Absent())` is `0` | as Julia | an error of the edit: "first is Absent, the value gives Int; write `first::Any = …` at its first value" |
 | 3 | `count_bytes("abc")` is `3`, and `count_bytes(Absent())` throws a `MethodError` | as Julia | an error of the edit: "ncodeunits needs String, text gives Absent" |
 
 - *Program 2 is correct in Julia.* The branch refuses it because a variable with values of two types is an error, as the owner decided on 2026-12-26: "yes, keep it an error, with limit::Any = 1".
   - `main` refuses the same program today when its test is `size isa Absent`, with the same message. So M7 gives `=== Absent()` the effect that `isa Absent` has.
   - With `nothing` in place of `Absent()`, both accept it, because a type joins with `Nothing`.
-  - The branch `places-with-two-types` keeps the error, because `Absent` and `Int` are two other types. It accepts `first::Union{Absent,Int} = size` and `first::Any = size`. Without this branch, the program needs a second variable.
+  - `first::Any = size` and `first::Union{Absent,Int} = size` are correct on `main` and on the branch. The error names the first form.
 - *Program 3 has a real mistake,* and the edit now shows it before the run.
 - *In ProjecturEd, no method has the form of program 2 or 3* (2026-12-28). The text of the converter for the whole editor with the tests of the platform has 0 errors and 360 warnings with `main` 41dedcc6d. With the branch, it had the same warnings and 3 errors, all from the fault below.
   The struct `Missing` of the converter had another name in this check, because the branch defines `Missing`. The load took 714 s with 2 processors, and up to 5.3 GB.
@@ -228,7 +233,7 @@ end
 - *The repair:* a local function tells no type, and so does a struct or a tuple that holds one. Then `item === callback` works as on `main`. A function with a name still tells its type.
 - *The tests:* "`===` with a local function" of [MissingTest.jl](../../test/MissingTest.jl) compares 13 calls with stock Julia. With the state before the repair, 7 of its functions are refused. The random programs of `operations` have the case too, as `compare_local(a)`: one round of
   4,000 actions shows no difference. 16 near files pass with 5,299 checks.
-- *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with the next `main`.
+- *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with the fifth land of 2026-12-29.
 
 **The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
 error in Julia too: "Tuple field type cannot be Union{}".
@@ -249,6 +254,7 @@ error in Julia too: "Tuple field type cannot be Union{}".
 | `f(Missing)` with `f(::Type{Union{Missing,T}}) where {T<:Item}` and a use of `T` | `T` is `Union{}` | an error of the edit |
 | `label == missing` with only the own method `==(a::Label, b)` | a `MethodError`, because the call is ambiguous | calls the method |
 | `hasmethod(f, Tuple{Type{Union{}}})` | `true` or `false` | an error of the edit |
+| `first = missing` and then `first = 1` | works | an error of the edit, which names the form `first::Any = missing`; only `nothing` joins with another type |
 | `[Union{}, Int]` | an array of types | an error of the edit; `Type[Union{}, Int]` is correct |
 | `min(missing, 1)`, and other functions of the library with `missing` | `missing` | no method |
 | `skipmissing` of a tuple, a set or a dictionary, and `sum` of a `skipmissing` | works | no method |

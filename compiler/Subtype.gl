@@ -119,13 +119,18 @@ function find_placed_type(program::Program, found::Int, type::Int)
     return 0
 end
 
-# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself.
+# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing` and `Missing`, or the type itself.
 function get_needed_type(names::TextTable, type::Int)
+    return take_type_out(names, take_type_out(names, type, NAME_NOTHING_TYPE), NAME_MISSING)
+end
+
+# A union without one of its types, or the type itself.
+function take_type_out(names::TextTable, type::Int, other::Int)
     members = get_member_types(names, type)
-    if length(members) < 2 || !has_number(members, NAME_NOTHING_TYPE)
+    if length(members) < 2 || !has_number(members, other)
         return type
     end
-    return make_union_type(names, remove_member(members, NAME_NOTHING_TYPE))
+    return make_union_type(names, remove_member(members, other))
 end
 
 # Whether a place of a type takes a value of the type `found`, which can change there.
@@ -172,16 +177,22 @@ function join_types(program::Program, type::Int, other::Int)::Int
         return type
     elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
         return make_union_type(program.names, [type, other])
+    end
+    # `Nothing` stays beside the type of the other parts: `Vector` and `Union{Nothing,Vector{Int}}` give `Union{Nothing,Vector}`.
+    needed = take_type_out(program.names, type, NAME_NOTHING_TYPE)
+    other_needed = take_type_out(program.names, other, NAME_NOTHING_TYPE)
+    if needed != type || other_needed != other
+        joined = join_types(program, needed, other_needed)
+        if joined == 0
+            return 0
+        end
+        return make_union_type(program.names, [joined, NAME_NOTHING_TYPE])
     elseif holds_tuples(program.names, type) && holds_tuples(program.names, other)
         return join_tuple_types(program, type, other)
     end
     for above in [NAME_FUNCTION_TYPE, NAME_NAMED_TUPLE, NAME_TUPLE]
         if holds_only(program, type, above) && holds_only(program, other, above)
-            joined = [above]
-            if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
-                push!(joined, NAME_NOTHING_TYPE)
-            end
-            return make_union_type(program.names, joined)
+            return above
         end
     end
     return 0

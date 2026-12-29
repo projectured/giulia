@@ -8,7 +8,8 @@ const NODE_LIST = 4
 const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type. An argument of a
                                              # closure such as `(a, b)` has the name 0, its type, a `NODE_NONE`, and its names as a `NODE_TUPLE`
 const NODE_BLOCK = 6
-const NODE_ASSIGNMENT = 7                    # what gets the value: a variable, a field or an element; and the value
+const NODE_ASSIGNMENT = 7                    # what gets the value: a variable, a field or an element; the value; and in `name::Type = value`, the type (`has_written_type`).
+                                             # A checked `a, b = value` can have the call that takes the elements of the value as its third child (`Iteration.gl`)
 const NODE_IF = 8                            # the condition, and two blocks; `name` is `||` for `condition || statement`, `&&` for
                                              # `condition && statement`, and 0 for an `if`
 const NODE_RETURN = 9                        # the value, or no child; `name` is `nothing` at the end of a made function, and else 0
@@ -31,6 +32,7 @@ const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
                                              # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0.
                                              # In a checked loop that calls `iterate`, the first child is a `NODE_LIST` with the parts of `Iteration.gl` and the values.
+                                             # A checked `for (a, b) in values` can have the call that takes the elements of a value as its fourth child.
                                              # In one over an `enumerate` or a `zip`, it is a `NODE_LIST` with the parts of `JoinedLoop.gl` and the call.
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
@@ -78,7 +80,8 @@ const NODE_FIELD_NAME = 58                   # a symbol in the text that names a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`. After the reader,
                                              # `NamedTuple{names}(values)` is `(names, values...)` with the name `NamedTuple`
-const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out
+const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out.
+                                             # After the check, it can have the call that takes the elements of the list as its second child (`Iteration.gl`)
 const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.
                                              # Each other `a => b` is a `NODE_CALL`.
 const NODE_LIST_CALL = 62                    # a call with the elements of a list, such as `f(title, row...)`: a `NODE_SPLAT_TUPLE` with its values, and its keywords. When `name`
@@ -93,6 +96,12 @@ const NODE_COMMAND = 64                      # a command such as `git log $name`
 const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
                                              # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
 const NODE_CONSTANT_READ = 66                # only in the checker: the use of a computed constant, whose name is `name`; the target is the slot of its value
+
+const NODE_MACRO_CALL = 67                   # `@wrap_at 100 function wrap end`: `name` is the macro with its `@`, and the children are the parts as they are written. One can be a
+                                             # definition, a statement or a `NODE_BLOCK` of `begin`. A field in it can have a default value, as its second child
+const NODE_QUOTE = 68                        # `quote … end` and `:( … )`: the code, which is a `NODE_BLOCK` for the first form, and then the value of each `$`. In the code, the name `$1`
+                                             # stands for the first value, `$2` for the second one, and so on. A variable has one number. `$(items...)` has a `NODE_SPLAT` as its value
+const NODE_MACRO = 69                        # the last child of a macro, whose tree is that of a function with a name such as `@wrap_at`; and the child of its line `macro wrap_at end`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -111,6 +120,11 @@ end
 
 function make_node(kind::Int, name::Int, children::Vector{Node})
     return Node(kind, name, children, 0, 0, 0, 0, 0, 0)
+end
+
+# The use of a variable, of a function or of a type by its name.
+function make_name_node(name::Int)
+    return make_node(NODE_NAME, name, Node[])
 end
 
 # The number of the nodes of a tree.
@@ -181,6 +195,11 @@ function list_given_names(names::TextTable, node::Node)
     return found
 end
 
+# Whether a node is an assignment to a variable with a type in the text, `name::Type = value`. Its third child is this type.
+function has_written_type(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && length(node.children) == 3
+end
+
 # The variables that an assignment gives a value, or a `try` its exception, as the checker found them.
 function list_given_variables(node::Node)
     variables = Int[]
@@ -241,6 +260,11 @@ end
 # Whether a node is a line `precompile(peek, (Cell{Int},))`, which has the tree of a method without a body.
 function is_precompile_line(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_PRECOMPILE
+end
+
+# Whether a node is `typeof` of one name, as `typeof(increase)`. At the place of a type, the name is that of a function.
+function is_type_of_name(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_TYPEOF && length(node.children) == 1 && node.children[1].kind == NODE_NAME
 end
 
 # The start of the slot of such a method, as `maintains(List)`.
@@ -379,6 +403,11 @@ end
 # Whether such a function takes a value, and answers a question about the fields of its type.
 function asks_value_fields(name::Int)
     return name == NAME_ISDEFINED || name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES
+end
+
+# Whether such a function takes the type itself, as `fieldnames(T)` does.
+function asks_type_fields(name::Int)
+    return name == NAME_HASFIELD || name == NAME_FIELDTYPE || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT
 end
 
 # Whether a name is a function of the language that asks a question about a type, such as `supertype`. `S <: T` is an operator.
@@ -556,7 +585,7 @@ end
 function has_result(node::Node)::Bool
     if node.kind == NODE_RETURN
         return !returns_nothing(node)
-    elseif node.kind == NODE_CLOSURE
+    elseif node.kind == NODE_CLOSURE || node.kind == NODE_QUOTE || node.kind == NODE_FUNCTION
         return false
     end
     for child in node.children

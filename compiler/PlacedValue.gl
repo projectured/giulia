@@ -12,9 +12,10 @@
 #         return convert(Radius, value)::Union{Nothing,Radius}
 #     end
 #
-# The type without `Nothing` stands in the call of `convert`, as in Julia. A scoped value asks `convert` for each value, also for one that fits. Its slot has the name `%converted`, and the tree no test.
+# The type without `Nothing` and `Missing` stands in the call of `convert`, as in Julia. A scoped value asks `convert` for each value, also for one that fits. Its slot has the name `%converted`, and the tree no test.
 #
-# The check runs more than one time over a tree, and the type of a value can grow. So each check takes the call away and decides again.
+# The check runs more than one time over a tree, and the type of the value or of the owner of the place can grow. In a later check, `push!(items, 1)` can be a call whose method the run selects, which
+# needs the value alone. So the owner of a place asks for the type of its value with `find_child_type!`, which takes the call away. `place_child!` decides again.
 #
 # Julia computes all the values of an array and of a struct before it changes the first one. So the writer writes the value alone (`get_unplaced_value`), and the call with it at the place
 # (`write_changed!`). `new(a, b)`, `push!` and a `return` change each value where it is.
@@ -72,10 +73,21 @@ function get_unplaced_value(node::Node)
     return node
 end
 
+# Take the call of an earlier check away from the child `index` of a node, and return the child without it.
+function unplace_child!(node::Node, index::Int)::Node
+    child = get_unplaced_value(node.children[index])
+    node.children[index] = child
+    return child
+end
+
+# The type of the child `index` of a node that can be the owner of a place, such as an assignment, a `push!` or a call of a struct.
+function find_child_type!(checker::FunctionChecker, node::Node, index::Int)::Int
+    return find_value_type!(checker, get_argument(unplace_child!(node, index)))
+end
+
 # Put the call around the child `index` of a node, whose value has the type `found`, when its place of the type `type` needs one. Return the type of the value that the place gets.
 function place_child!(checker::FunctionChecker, node::Node, index::Int, found::Int, type::Int)::Int
-    value = get_unplaced_value(node.children[index])
-    node.children[index] = value
+    unplace_child!(node, index)
     if !converts_by_method(checker.program, found, type)
         return found
     end
@@ -85,8 +97,7 @@ end
 # The same for a scoped value.
 function place_scoped_child!(checker::FunctionChecker, node::Node, index::Int, found::Int, type::Int)::Int
     names = checker.program.names
-    value = get_unplaced_value(node.children[index])
-    node.children[index] = value
+    unplace_child!(node, index)
     if found <= 0 || type == 0 || names_unknown_type(names, found) || !has_convert_to(checker.program, type, found)
         return place_child!(checker, node, index, found, type)
     end
@@ -120,9 +131,12 @@ function is_placed_slot(names::TextTable, slot::Int)
     return has_slot_start(names, slot, "language %placed(") || has_slot_start(names, slot, "language %converted(")
 end
 
-# The slot that a message names. For the call around the value of a place it is that of the `convert` in it, because nobody writes `%placed`. Each other slot stays as it is.
-function get_shown_convert(names::TextTable, slot::Int)
-    if !is_placed_slot(names, slot)
+# The slot that a message names. For the call around the value of a place it is that of the `convert` in it, because nobody writes `%placed`. For the call that takes the elements of a value it is
+# that of `iterate`. Each other slot stays as it is.
+function get_written_call(names::TextTable, slot::Int)
+    if is_elements_slot(names, slot)
+        return get_slot!(names, NAME_ITERATE, [NAME_ANY])
+    elseif !is_placed_slot(names, slot)
         return slot
     end
     types = get_slot_types(names, get_inner_slot(names, slot))
