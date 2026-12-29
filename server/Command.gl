@@ -116,6 +116,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_explanation(store, holder, parameters[1], parameters[2], level)
     elseif command == "explain" && count == 3 && parameters[3] == FACTS_OPTION
         return answer_facts(store, holder, parameters[1], parameters[2])
+    elseif command == "profile" && (count == 1 || (count == 2 && parameters[2] == "--all")) && has_samples(parameters[1])
+        return answer_samples(store, parameters[1], count == 2)
     elseif command == "profile" && count >= 2
         request = read_profile_request(get_texts_behind(parameters, 2), level)
         if request.is_valid
@@ -124,7 +126,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
     elseif command == "save" && count == 2
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
-        return answer_write_seed(store, parameters[1], parameters[2])
+        return answer_write_seed(store, parameters[1], parameters[2], false)
+    elseif command == "write-seed" && count == 3 && parameters[3] == TABLES_OPTION
+        return answer_write_seed(store, parameters[1], parameters[2], true)
     elseif command == "build" && length(remove_text(take_option(parameters, PROCESSOR_OPTION).parameters, SMALL_OPTION)) == 3
         taken = take_option(parameters, PROCESSOR_OPTION)
         processor = get_parameter(taken.values, 1, NATIVE_PROCESSOR)

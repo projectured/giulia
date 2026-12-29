@@ -42,24 +42,24 @@ static void set_timer(int64_t microseconds) {
 }
 
 // Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
-static void set_time_limit(int64_t microseconds) {
-    if (follow_run) follow_run(call.program, microseconds > 0);
+static void set_time_limit(int64_t microseconds, bool is_start) {
+    if (follow_run) follow_run(call.program, is_start);
     set_timer(microseconds);
 }
 
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
 static void enter_function(void) {
-    set_time_limit(call.time_limit);
+    set_time_limit(call.time_limit, true);
     call.code(call.table, call.function, call.result, call.arguments);
-    set_time_limit(0);
+    set_time_limit(0, false);
 }
 
 // Calls the function of the last `atexit` that did not run yet. Its value is only on this stack then, where the search for free memory finds it.
 static void enter_end_function(void) {
     char *function = take_end_function(call.table);
-    set_time_limit(call.time_limit);
+    set_time_limit(call.time_limit, true);
     call_function_value(call.table, function);
-    set_time_limit(0);
+    set_time_limit(0, false);
 }
 
 // Whether the last run had a full stack. How deep a program can call depends on the frames of its code, and on a function that could not start,
@@ -68,7 +68,7 @@ bool was_stack_full(void) { return is_stack_full; }
 
 // Leaves the function. Its machine code holds nothing that a later call needs.
 _Noreturn static void end_run(enum Outcome outcome) {
-    set_time_limit(0);
+    set_time_limit(0, false);
     call.outcome = outcome;
     setcontext(&call.caller);
     fail("cannot leave a run");

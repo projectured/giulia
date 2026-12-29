@@ -156,6 +156,20 @@ const FUNCTION_NAME_PROGRAM = TYPE_QUESTION_PROGRAM * """
         end
         return shown
     end
+    @noinline function get_type_name(value)::String
+        return repr(nameof(typeof(value)))
+    end
+    @noinline function get_parameter_name(value::T)::String where {T}
+        return string(nameof(T))
+    end
+    # Julia has a `#` before the name of the type of a function.
+    function run_type_names(text::String)
+        shown = string(nameof(typeof(width)), " ", nameof(typeof(change!)), " ", nameof(typeof(+)), " ", nameof(typeof(length)), " ", get_parameter_name(width), " ", get_parameter_name(push!))
+        for f in Function[width, change!, +, ==, length, push!, get_open, !]
+            shown = string(shown, " ", get_type_name(f), " ", get_parameter_name(f), " ", nameof(typeof(f)) === Symbol(string("#", nameof(f))))
+        end
+        return shown
+    end
     function run_effects(text::String)
         sheet = Sheet(1)
         shown = string(nameof(typeof(change!(sheet))), supertype(typeof(change!(sheet))) === Shape, typeof(change!(sheet)) <: Item, Label <: typeof(change!(sheet)))
@@ -173,11 +187,91 @@ const FUNCTION_NAME_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "nameof gives the name of a function, and a question computes the value of its type" begin
     program = compile_program(FUNCTION_NAME_PROGRAM)
-    @test find_differences(program, FUNCTION_NAME_PROGRAM, ["run_known" => "", "run_found" => "", "run_effects" => ""]) == []
+    @test find_differences(program, FUNCTION_NAME_PROGRAM, ["run_known" => "", "run_found" => "", "run_type_names" => "", "run_effects" => ""]) == []
     results = run_calls(program, ["run_known" => "", "run_effects" => "", "run_closure" => ""])
     @test [result.text for result in results] == ["width change! + length width push!", "Sheettruetruefalsefalsetruetruetruetruefalse9",
                                                   "`nameof` has no name for a closure; it takes a type or a function with a definition"]
     @test last(results).outcome == Giulia.stopped
+end
+
+const CLOSURE_TYPE_NAME_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    struct Box{T}
+        value::T
+        action
+        function Box{T}(value::T, z::Int) where {T}
+            return new{T}(value, () -> z)
+        end
+    end
+    const DOUBLE = x -> 2 * x
+    function get_open(value)::Any
+        return value
+    end
+    function call_with(compute, value)
+        return compute(value)
+    end
+    function make_two(z::Int)
+        first = () -> z
+        return Any[first, () -> 1]
+    end
+    function make_two(z::String)
+        return Any[() -> z]
+    end
+    function make_local(z)
+        add(n) = n + z
+        return add
+    end
+    function make_inner(z)
+        return x -> (y -> x + y + z)
+    end
+    function make_exact(value::T) where {T}
+        return () -> value
+    end
+    function make_do(z)
+        return call_with(1) do x
+            return () -> x + z
+        end
+    end
+    function make_default(z; f = x -> x + z)
+        return f
+    end
+    function (label::Label)(x, y)
+        return () -> (label, x, y)
+    end
+    function (box::Box{T})(x) where {T}
+        return () -> (box, x, T)
+    end
+    function Base.:+(a::Label, b::Label)
+        return () -> a
+    end
+    @noinline function get_parameter_name(value::T)::String where {T}
+        return string(nameof(T))
+    end
+    function run_names(text::String)
+        shown = ""
+        for f in Any[make_two(1)..., make_two("a")[1], make_local(1), make_inner(1), make_inner(1)(2), make_exact(1), make_exact(get_open(1)), make_exact(make_local(1)), make_do(1), make_default(1), DOUBLE,
+                     Label(1)(2, 3), Box{Int}(1, 2).action, Box{Int}(1, 2)(3), Label(1) + Label(2), x -> x]
+            shown = string(shown, nameof(typeof(f)), " ", get_parameter_name(f) == string(nameof(typeof(f))), "\\n")
+        end
+        return shown
+    end
+    function run_known_names(text::String)
+        f = make_local(1)
+        return string(nameof(typeof(f)), " ", get_parameter_name(f), " ", nameof(typeof(f)) === Symbol("#closure 1 of make_local"), " ", nameof(typeof(make_exact(f))), " ", typeof(f))
+    end
+    """
+
+# In Julia, the name of the type of a closure has numbers that depend on the definitions before it, such as `#make_local##0#make_local##1`. So this test has no comparison.
+@testset "nameof gives the type of a closure a name with its number in its function" begin
+    names = ["1 of make_two", "2 of make_two", "1 of make_two", "1 of make_local", "1 of make_inner", "2 of make_inner", "1 of make_exact", "1 of make_exact", "1 of make_exact", "2 of make_do",
+             "1 of make_default", "1 of DOUBLE", "1 of (::Label)", "1 of Box", "1 of (::Box)", "1 of +", "1 of run_names"]
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        results = run_calls(compile_program(CLOSURE_TYPE_NAME_PROGRAM; settings...), ["run_names" => "", "run_known_names" => ""])
+        @test split(results[1].text, '\n'; keepempty = false) == ["#closure $name true" for name in names]
+        @test results[2].text == "#closure 1 of make_local #closure 1 of make_local true #closure 1 of make_exact closure 1 of make_local(Any)"
+    end
 end
 
 # Each exact code of a method with type parameters knows the types, so a branch for other types is no code there.
@@ -520,8 +614,6 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
             return string(nameof(supertype(get_open(Ptr{UInt8})::DataType)))
         elseif text == "context"
             return string(nameof(supertype(typeof(get_open(IOContext(IOBuffer(), :compact => true))))))
-        elseif text == "function"
-            return string(nameof(typeof(get_open(width))))
         end
         try
             return get_open(5)::String
@@ -544,8 +636,7 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a question ends the run when the language does not have the answer of Julia" begin
     above(name, type) = "`supertype` takes no $name, because the type above it in Julia is $type, which is no value in the language"
-    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"),
-            "context" => above("IOContext", "`Base.AbstractPipe`"), "function" => "`nameof` takes no type of a function; write `nameof(f)` for the name of the function",
+    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "context" => above("IOContext", "`Base.AbstractPipe`"),
             "backtrace" => "`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia",
             "above a backtrace" => "`supertype` takes no type of a `catch_backtrace()`, because it is another one in Julia"]
     results = run_calls(compile_program(TYPE_LIMIT_PROGRAM), ["run_limit" => first(pair) for pair in ends])
@@ -569,6 +660,8 @@ const GOOD_BODIES = [
     "return nameof(typeof(value))" => "Symbol",
     "return nameof(f)" => "Symbol",
     "return nameof(width)" => "Symbol",
+    "return nameof(typeof(width))" => "Symbol",
+    "return nameof(typeof(x -> x))" => "Symbol",
     "return supertype(Label)" => "DataType",
     "return supertype(supertype(type))" => "DataType",
     "return get_type_without_braces(Label)" => "DataType",
@@ -603,7 +696,6 @@ const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a n
 const WRONG_BODIES = [
     "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
     "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa Type` first"],
-    "return nameof(typeof(width))" => ["`nameof` takes no type of a function; write `nameof(f)` for the name of the function"],
     "return nameof(x -> x)" => ["`nameof` has no name for a closure; it takes a type or a function with a definition"],
     "return supertype(label)" => ["`supertype` needs a type, label gives Label"],
     "return nameof(supertype(label))" => ["`supertype` needs a type, label gives Label"],

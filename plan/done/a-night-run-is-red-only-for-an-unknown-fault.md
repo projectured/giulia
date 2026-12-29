@@ -1,7 +1,7 @@
 # A night run is red only for an unknown fault
 
-> **Status (2026-12-27):** the owner approved the work on 2026-12-27: repair the comparisons that give false alarms, then add a file with the known causes, on a
-> branch. The land needs a question of its own. The decisions of section 3 are the assistant's. The owner approved the file, its rule for a round without a cause, and the 30 days.
+> **Status (2026-12-29):** done. The owner approved the work on 2026-12-27, and the lands on 2026-12-27 and 2026-12-28. The decisions of section 3 are the assistant's. The owner
+> approved the file, its rule for a round without a cause, and the 30 days.
 
 ## 1. The problem
 
@@ -62,7 +62,7 @@ The rules:
    The columns `example` and `other` prove for each line that the expression is narrow enough, and `LandTest` checks both. They stand in the line itself, so the repair of a fault takes everything
    away with one line.
 4. **The land of a repair takes its line away.** Then a round that has the fault again is red.
-5. **An old line shows.** The last job of the night counts the rounds of each cause from the logs of the jobs. For a line that is older than 30 days, it also reads the logs of this job of the
+5. **An old line shows.** The last job of the night counts the rounds of each cause from the files that the jobs give it. For a line that is older than 30 days, it also reads the logs of this job of the
    last 30 nights. When no round needed the line, the summary says so. The logs are the memory, so there is no file with a state.
 
 ## 4. The steps
@@ -79,8 +79,8 @@ The rules:
   The line `text-of-a-type-in-a-message` asks for the two forms `NamedTuple{:…` and `@NamedTuple{…`. Without them, it also fitted a file that names another method. The order of the types in a union, which
   fault 157 is about, needs no line: the comparison sorts them. After the lands of 2026-12-27 the list has 5 lines, with the faults 174, 106, 156 and 216, and `executables` 202612270017 has only its known cause.
 - [x] 5. The first night with the list, 2026-12-28 (run 52201083959, commit e62da4df0): 43 red rounds, after 69 the night before, and 13 more rounds had only a known cause. The runners and the issues
-  were right. The table of the last job was wrong: it said 0 rounds for each line. The same script gives the right numbers after the end of the run, so it probably got no logs while its run went on. This is not
-  proved, because the script hid the errors of `gh`. Now each job gives its lines `known cause …` to the last job as a file, and a log that the script can not read makes the job red.
+  were right. The table of the last job was wrong: it said 0 rounds for each line. The cause is not known, because the script hid the errors of `gh`. The same script gives the right numbers with the
+  rights of a user, also for a job that ended while its run goes on. Now each job gives its lines `known cause …` to the last job as a file, and a log that the script can not read makes the job red.
 - [x] 6. The red rounds of this night that are faults of a comparison:
 
   | Kind, seeds | What the comparison does wrong | Repair | After |
@@ -92,6 +92,16 @@ The rules:
 
   `instances` 280163 is a fault of the comparison too, and it stays: a function gives a value only with `return` ([decision 131](../../documentation/design/architecture-decisions.md)), and Julia gives the
   value of the last assignment. The line `count-of-blocked-definitions` left the list: with the repair of fault 237, eight rounds of `obstacles` with such differences are green.
-- [ ] 7. The first night run after the land has a table with the same numbers as the lines `known cause …` in the logs of its jobs.
+- [x] 7. The first night run after the land has a table with the same numbers as the lines `known cause …` in the logs of its jobs. The night of 2026-12-29 (run 52423937700, commit 23eb9b662): the table
+  has 3 rounds for `count-of-blocked-functions`, 2 for `type-without-a-name-in-the-program` and 0 for the other two lines, from the files of 59 jobs. The logs have the same rounds: `servers` 290255,
+  `store` 290255 and `store 2` 295101, and `instances` 290193 and 290216.
 
-The land comes after the word of the owner.
+This night had 125 red rounds. 92 of them are new false alarms of three comparisons, and no line of the list hides them:
+
+| Rounds | Kinds | What the comparison does not know |
+|---|---|---|
+| 69 | own-errors | the warning at a `precompile` line whose function has an error: "the code for these types has a step that stops the run, …" |
+| 19 | memory, own-errors, executables, language, library | the documented limit of a call that selects its method by the types in a tuple. The random programs have such calls since they call methods with lines |
+| 4 | types | the types of the parts of a tuple: it writes each tuple as `Tuple` |
+
+Their repairs are no part of this plan.

@@ -766,17 +766,36 @@ The branch got the changes of the branches that land before it (2026-12-28). Two
 - **The value of a `return` ends with its line, also in parentheses.** In `a || (return b` with `+ c)` in the next line, Julia returns `b`, and Giulia returned `b + c`, in each program (fault 277). A random program of the comparison of the
   printer found this in a `quote`. The text is an error now, whose message says the rule. A check of 7,920 texts, each jump in each kind of brackets with each start of the next line, found 1,463 differences before the repair and none after
   it. A small form of this check is a test. No source of the compiler, of the server, of the library, of the tests or of the converted editor has such a text.
+- **All 55 kinds of random comparisons before the land found three faults of this work,** which the test files did not find:
+  - **A struct with methods inside its text.** A definition with an empty line inside is one part of a file. A load took such a part with the old text as only the struct, and the methods that
+    call `new` inside it kept their old places and their old long numbers. The load reads the text of such a struct again. `LoadTest` exchanges the long numbers of such methods, and the kind
+    `loads` compares their places.
+  - **An operator alone as a part of a line.** The printer wrote `@m ! (a, b)` for `@m (!) (a, b)`, which both readers refuse. Each operator alone now stands in parentheses, as `(+)` did.
+  - **A name that starts like a keyword,** such as `importé`. No name of a program has the letter `é`, but the error was about a missing value before `import`. It is about the letter now.
+- **A store of a clone did not find the files of the parser** (fault 285). The server reads them from the folder of the program that runs, and after its first start a store runs its own copy of
+  this program. The first start now copies the files into the store, as it copies the tools. The tests did not see it, because the server of the tests runs from the folder of its build, which has
+  the files. `CloneTest` compares the files, and merges a constant of the parser in the store of a clone.
+- **`@spawn` and `@threads` are macros of Julia too.** `Threads` exports them and `Base` does not, so they were not in the list of names that no macro can have. `@spawn f(x)` then got the error of
+  a macro that can not run yet, in place of the one that names `@async`.
+- **The comparison `own-errors` found an old fault, 283,** which `main` has too and which waits for its repair. A line `precompile` gets the warning "the code for these types has a step that
+  stops the run" when its own method has an error and a written result type, as `precompile(describe, (Cell{Int},))` for a `describe(cell::Cell{T})::String` that calls a missing function. The
+  question `is_line_code_blocked` looks only at errors in other functions. The fault has a line in [known-differences.tsv](../../test/known-differences.tsv), because the fixed seeds of a land
+  show it with the random programs of this branch.
+- **`KeptBoundTest` went over its 5,000 MB at GitHub.** `main` needed 4,891 MB, and the compiler has 2.5 % more functions. The calls of the compiler left 2,580 MB in the region of its own program, which holds
+  86 MB. The tests now give this memory back, so the peak is 2,881 MB with the same seeds and the same edits
+  ([the limits of the tests](the-tests-have-a-limit-for-one-file-and-for-one-job.md)).
 - **A program without a macro does not pay for the macros.** The first exact run had 2.5 to 3.8 % more instructions for `list`, `show`, `load` and `set --whole` of 10,000 functions. The causes: a search through all names of Julia for each
   definition, which is a binary search now, and walks through each definition for what only a call of a macro has. After the repair, the compiler needs 0.8 % fewer instructions for the same source than the compiler without the macros.
   With the other branches of the land, `set --whole` still needed 2.1 % more. Three more questions ran for each node or each definition: whether a node defines a thing, which compared more than one time, whether a block
   starts with a `$`, and whether the call of a macro has the group of a thing. The first two compare one number now, and the third one asks only for a thing without a group. `set --whole` needs 0.5 to 1.7 % more than before
   the land. Two builds of nearly the same code differ by 0.6 % in this row, because the addresses in the memory change.
 - **The compiler with its own source needs 7.1 % more,** because the source is 3 % longer and starts an 11th search for free memory, where the shorter source has 10. Without any search it needs 2.4 % more. The search needs the rest.
-- **`CompilerRounds` needs 3.4 % more memory, and only the longer source is the cause.** The source is 4.9 % longer than that of `main`, 8e6fa6edb. For one source, the two compilers need the same memory: 320,020 and 319,896 kB for the source
-  of 2bb1785, 568,264 and 568,536 kB for that of `main`, and 584,708 and 584,712 kB for that of this branch. The number grows in steps, because the moment of a search for free memory decides it.
-- **The other measures that compile the source of the compiler** are 2.1 to 2.8 % worse than their records in `functions-and-keywords`, and the compiler with its own source 5.7 %. No other row is 2 % worse. These are the rows of 9b5cbe11f, and
-  two lands come before this one, so the last exact run gives the records.
-- **The seed has 5,719,108 bytes,** 2.4 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,345 definitions, and an executable that calls it gets 620,864 bytes larger.
+- **The memory of the compiler with its own source grows only with the source.** It is 583,956 kB for three rounds of `CompilerRounds`, 3.3 % more than on `main` before the land, and 12.1 % more than the record of `functions-and-keywords`, which
+  lands just before. The source is 3.3 % longer than that of this branch, and the moment of a search for free memory decides the number, so it moves in steps. For one source, the two compilers need the same memory: 521,772 and 522,116 kB for
+  the source of `functions-and-keywords`, and 584,208 and 583,968 kB for that of this branch. The largest memory of the compile, 562,412 kB, has the same cause. The owner accepted the two values as new records on 2026-12-28.
+- **The other measures that compile the source of the compiler** are 1.8 to 3.6 % worse than the records of `functions-and-keywords`, as the owner accepted on 2026-12-27. For the old source of 2bb1785, the compiler needs 1.2 % fewer instructions.
+  No other row is 2 % worse. These are the rows of 38abd174c. The faster search for the row of a call, which lands together with the macros, makes a round of `DictionaryCopies` 30 % cheaper.
+- **The seed has 5,719,748 bytes,** 2.4 % more than the seed without the macros, the texts and the buffers, which land together. The parser for a program has 1,345 definitions, and an executable that calls it gets 621,440 bytes larger.
 
 ### The parts
 
