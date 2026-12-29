@@ -63,7 +63,7 @@ end
 
 # The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now.
 function list_fact_slots(bound::BoundProgram, slot::Int)
-    slots = list_reached_codes(bound, slot)
+    slots = list_reached_codes(bound, slot, false)
     if length(slots) == 0
         return [slot]
     end

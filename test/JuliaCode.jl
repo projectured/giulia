@@ -1,11 +1,32 @@
-# The code of a text with the parser of Julia, in the forms of `parse_code` of `parser/Code.gl`. A `Code` is an `Expr` here.
+# The code of a text with the parser of Julia, in the forms of `parse_code` and of `parse_written_code`. A `Code` is an `Expr` here.
+
+load_helpers("JuliaReader")
+
+"""
+The code of a text as `parse_code` gives it, or `nothing` for a text that Julia can not read or that has a short form outside of the language. A short form such as `x += 1` has the code of
+its long form. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
+"""
+function read_code_in_julia(text)
+    statements = list_statements(Meta.parseall(text))
+    any(statement -> Meta.isexpr(statement, (:error, :incomplete)), statements) && return nothing
+    long_form = try
+        JuliaReader.write_long_forms(length(statements) == 1 ? only(statements) : Expr(:toplevel, statements...))
+    catch exception
+        exception isa JuliaReader.NotInLanguageException ? (return nothing) : rethrow()
+    end
+    return Some(change_code(long_form))
+end
+
+list_statements(tree) = Meta.isexpr(tree, :toplevel) ? reduce(vcat, map(list_statements, filter(!is_line, tree.args)); init = Any[]) : Any[tree]
 
 """
 A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, the keywords of a closure, a function with
 a `=`, an `elseif`, `a + b + c`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
 """
 change_code(value) = value
-change_code(value::QuoteNode) = value.value isa Union{Symbol,Expr} ? Expr(:quote, change_code(value.value)) : value.value
+# A number such as `0x1f` is a call. One that no `Int` holds has the bits of a negative number.
+change_code(value::Unsigned) = value <= typemax(Int) ? Expr(:call, Symbol(typeof(value)), Int(value)) : Expr(:call, :reinterpret, Symbol(typeof(value)), reinterpret(Int, value))
+change_code(value::QuoteNode) = value.value isa Union{Symbol,Expr} ? Expr(:quote, change_code(value.value)) : change_code(value.value)
 
 is_line(value) = value isa LineNumberNode
 change_codes(values) = map(change_code, filter(!is_line, values))
@@ -22,7 +43,7 @@ function change_code(value::Expr)
     elseif head === :-> || head === :function && Meta.isexpr(args[1], :tuple)
         return Expr(:->, Expr(:tuple, map(change_argument, list_closure_arguments(args[1]))...), change_code(args[2]))
     elseif head in (:function, :macro) && length(args) == 2 || head === :(=) && is_signature(args[1])
-        return Expr(head === :macro ? :macro : :function, change_signature(args[1]), change_code(args[2]))
+        return Expr(head === :macro ? :macro : :function, change_signature(JuliaReader.remove_argument_marks(args[1])), change_code(args[2]))
     elseif head in (:if, :elseif) && Meta.isexpr(args[2], :block)
         condition = Meta.isexpr(args[1], :block) ? last(args[1].args) : args[1]
         others = length(args) == 2 ? Expr(:block) : Meta.isexpr(args[3], :elseif) ? Expr(:block, change_code(args[3])) : change_code(args[3])
@@ -30,10 +51,13 @@ function change_code(value::Expr)
     elseif head === :string
         return Expr(:string, filter(!=(""), map(part -> Meta.isexpr(part, :string, 1) && part.args[1] isa String ? part.args[1] : change_code(part), args))...)
     elseif head === :quote && !(only(args) isa Union{Expr,Symbol,QuoteNode})
-        return only(args)
+        return change_code(only(args))
     elseif head === :tuple && any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args)
         parts = Meta.isexpr(args[1], :parameters) ? args[1].args : args
         return Expr(:tuple, Expr(:parameters, map(change_keyword, parts)...))
+    elseif head === :kept
+        # Its number is the end of its name.
+        return Expr(:kept, parse(Int, last(split(args[1]))), change_codes(args[2:end])...)
     elseif head === :curly
         return Expr(:curly, change_codes(args)...)
     elseif head in (:struct, :abstract)
@@ -98,6 +122,14 @@ function change_head(head)
     return Meta.isexpr(head, :curly) ? Expr(:curly, map(change_parameter, head.args)...) : change_code(head)
 end
 
+"A tree without the numbers of the lines, with a `:quote` for each symbol, and with a symbol as the name of a macro."
+drop_lines(value) = value
+drop_lines(value::QuoteNode) = Expr(:quote, drop_lines(value.value))
+drop_lines(value::GlobalRef) = value.name
+drop_lines(value::Expr) = Expr(value.head, map(drop_lines, filter(!is_line, value.args))...)
+
+has_syntax_error(value) = Meta.isexpr(value, (:error, :incomplete)) || value isa Expr && any(has_syntax_error, value.args)
+
 "Whether two trees are equal, also in the type of each number."
 is_same_code(code, other) = typeof(code) == typeof(other) && isequal(code, other)
 is_same_code(code::Expr, other::Expr) = code.head === other.head && length(code.args) == length(other.args) && all(splat(is_same_code), zip(code.args, other.args))
@@ -106,18 +138,13 @@ is_same_code(code::Expr, other::Expr) = code.head === other.head && length(code.
 make_expression(value) = nameof(typeof(value)) === :Code ? Expr(value.head, map(make_expression, value.args)...) : value
 
 """
-Compare `parse_code` with the parser of Julia for some texts, and print each difference. A text that Julia can not read must be an error of `parse_code` too. `rejected` counts the texts
+Compare `parse_code` with the parser of Julia for some texts, and print each difference. A text without a code of `read_code` must be an error of `parse_code` too. `rejected` counts the texts
 that only Julia reads.
 """
-function compare_codes(parse_code, texts)
+function compare_codes(parse_code, texts, read_code = read_code_in_julia)
     same = rejected = wrong = different = 0
     for text in texts
-        expected = try
-            tree = Meta.parse(text)
-            Meta.isexpr(tree, :incomplete) ? nothing : Some(tree)
-        catch exception
-            exception isa Meta.ParseError ? nothing : rethrow()
-        end
+        expected = read_code(text)
         code = try
             Some(make_expression(parse_code(text)))
         catch exception
@@ -125,11 +152,11 @@ function compare_codes(parse_code, texts)
         end
         if code === nothing
             expected === nothing ? (wrong += 1) : (rejected += 1)
-        elseif expected !== nothing && is_same_code(something(code), change_code(something(expected)))
+        elseif expected !== nothing && is_same_code(something(code), something(expected))
             same += 1
         else
             different += 1
-            println("The codes differ:\n", text, "\nJulia:  ", expected === nothing ? "an error" : repr(change_code(something(expected))), "\nGiulia: ", repr(something(code)))
+            println("The codes differ:\n", text, "\nJulia:  ", expected === nothing ? "an error" : repr(something(expected)), "\nGiulia: ", repr(something(code)))
         end
     end
     return (; same, rejected, wrong, different)
