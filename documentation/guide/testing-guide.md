@@ -175,7 +175,7 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
   entry in front of yours, or in a green entry stop nothing.
 - **A job can stop without an answer,** for example when its processes fill the memory of the machine on GitHub. The entries behind it wait too. When a job works longer than
-  its limit of 20 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
+  its limit of 30 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
   comparison stops two times, look for the cause before the next start.
 - **No kind with an open fault on `main` is in `--compare`,** because its result would be red without a fault of the branch.
 - **GitHub refuses each other push to `main`,** also from the owner. So nobody commits on `main` or merges a branch there by hand.
@@ -187,7 +187,7 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
 [tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then four jobs run the test files at
-the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 20 minutes.
+the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 30 minutes, for a runner that is much slower than the others.
 
 | It starts | What it runs |
 | --- | --- |
