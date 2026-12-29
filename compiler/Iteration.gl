@@ -245,6 +245,72 @@ function check_pair!(checker::FunctionChecker, loop::Node, type::Int)
     return true
 end
 
+# The type of the items that a loop over a value of a type gets, or `Any` when the check of a method does not know it: the results of its own closures are not known yet.
+function find_walked_type(program::Program, type::Int, method::Int)
+    names = program.names
+    if type == 0 || type == NAME_ANY || names_closure_of(names, type, method)
+        return NAME_ANY
+    end
+    call = get_slot!(names, NAME_ITERATE, [type])
+    next = 0
+    if is_open_type(program, type)
+        if !has_possible_method(program, call)
+            return NAME_ANY
+        end
+        call = make_selection_slot(names, SELECT_SLOT_START, call)
+    elseif is_own_type(names, type)
+        methods = ask_selected_methods(program, call)
+        if length(methods) != 1
+            return NAME_ANY
+        end
+        call = methods[1]
+    else
+        next = find_iterate_result(program, type)
+    end
+    if next == 0
+        text = ask(program, ASK_RESULT_TYPE, call)
+        if text == "" || is_call_error(text) || text == NO_FUNCTION || text == NEVER_RESULT
+            return NAME_ANY
+        end
+        next = get_number!(names, text)
+    end
+    joined = 0
+    for member in get_member_types(names, next)
+        if is_tuple_type(names, member) && length(get_part_types(names, member)) >= 2
+            joined = join_results(program, joined, get_part_types(names, member)[1])
+        elseif member != NAME_NOTHING_TYPE
+            return NAME_ANY
+        end
+    end
+    if joined == 0
+        return NAME_ANY
+    end
+    return joined
+end
+
+# The type of the items of the checked values of a loop in a list from a rule without brackets. The check knows the results of the closures in these values, such as `f(x)` in
+# `(g(y) for y in (f(x) for x in items))`.
+function find_rule_item_type(checker::FunctionChecker, items::Node)::Int
+    if items.kind != NODE_CALL || !is_rule_name(items.name) || length(items.children) == 0
+        return find_walked_type(checker.program, items.type, checker.closure_method)
+    elseif items.name == NAME_FLATTEN
+        lists = items.children[1]
+        if !has_rule_closure(lists)
+            return NAME_ANY
+        end
+        return find_rule_item_type(checker, get_loop_value(lists.children[1]))
+    elseif length(items.children) != 2
+        return NAME_ANY
+    elseif items.name == NAME_FILTER || items.children[1].kind == NODE_SYMBOL
+        return find_rule_item_type(checker, items.children[2])
+    end
+    result = find_checked_closure(checker, items.children[1].type).result_type
+    if result == 0 || result == NAME_NOTHING || result == NEVER
+        return NAME_ANY
+    end
+    return result
+end
+
 # Say why the language has no `iterate` for the values of a call in the text.
 function add_iterate_error!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program

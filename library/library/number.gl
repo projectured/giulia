@@ -374,3 +374,61 @@ function mul_with_overflow₈₈₅₂(first::Int, second::Int)::Tuple{Int,Bool}
     end
     return (product, product ÷ first != second)
 end
+
+function max₂₃(a::Float32, b::Float32)::Float32
+    return Float32(max(Float64(a), Float64(b)))
+end
+
+# The larger one by `isless`.
+function max₂₃(a::V, b::V)::V where {V}
+    if isless(b, a)
+        return a
+    end
+    return b
+end
+
+# The result of two numbers has the type that an array of both has, as in Julia. The larger one of two whole numbers is always a number of this type.
+function max₂₃(a::V, b::W)::Any where {V, W}
+    if a isa Integer && b isa Integer
+        if a < b
+            return b - xor(a, a)
+        end
+        return a - xor(b, b)
+    elseif a isa Number && b isa Number
+        numbers = [a, b]
+        return max(numbers[1], numbers[2])
+    elseif isless(b, a)
+        return a
+    end
+    return b
+end
+
+function min₂₄(a::Float32, b::Float32)::Float32
+    return Float32(min(Float64(a), Float64(b)))
+end
+
+# The smaller one by `isless`.
+function min₂₄(a::V, b::V)::V where {V}
+    if isless(b, a)
+        return b
+    end
+    return a
+end
+
+# The result of two numbers has the type that an array of both has, but the smaller one of a number with a sign and one without a sign has the type with the sign, as in Julia.
+function min₂₄(a::V, b::W)::Any where {V, W}
+    if a isa Unsigned && b isa Signed
+        return min(b, a)
+    elseif a isa Signed && b isa Unsigned
+        if a < b
+            return a
+        end
+        return convert(V, b)
+    elseif a isa Number && b isa Number
+        numbers = [a, b]
+        return min(numbers[1], numbers[2])
+    elseif isless(b, a)
+        return b
+    end
+    return a
+end

@@ -2,7 +2,7 @@
 #
 # The number of a closure is its place among the closures of the tree of its method, in the order of the text. A closure in another closure has a
 # number in the method too. The code of a closure has a slot of its own, such as `Closure {1, f(Int)}(Any)`: the type of the closure, and the types that
-# its arguments have in the text.
+# its arguments have in the text. In a list from a rule such as `(f(x) for x in items)`, the text gives `x` no type, and the slot has the type of the items.
 #
 # A closure with keywords has a code for each set of keywords that a call gives, as `Closure {1, f(Int)}(Any; size::Int)`, where each keyword has its type of the text. The code
 # gives each other keyword its default value before the block. In `Closure {1, f(Int)}(Any; ...::NamedTuple)`, only the run knows the names, and the code finds each keyword
@@ -16,11 +16,16 @@ function is_closure_slot(names::TextTable, slot::Int)
     return starts_with(text, CLOSURE_TYPE_START) && get_byte(text, ncodeunits(text)) == 41
 end
 
-# The slot of the code of a closure with a type, for a call with all values and all keywords.
-function make_closure_slot(names::TextTable, type::Int, closure::Node)
+# The slot of the code of a closure with a type, for a call with all values and all keywords. An argument has the type `item_type` when the text gives it none: `Any`, or the type of the items
+# for the closure of a list from a rule such as `(f(x) for x in items)`.
+function make_closure_slot(names::TextTable, type::Int, closure::Node, item_type::Int)
     types = Int[]
     for argument in list_placed_arguments(closure)
-        push!(types, argument.children[1].name)
+        if argument.children[1].name == NAME_ANY
+            push!(types, item_type)
+        else
+            push!(types, argument.children[1].name)
+        end
     end
     keywords = Int[]
     keyword_types = Int[]
@@ -40,6 +45,21 @@ function list_placed_arguments(closure::Node)
         end
     end
     return arguments
+end
+
+# Whether a closure of the text has the code for values of some types. A call can leave out the arguments with a default value.
+function fits_closure_slot(names::TextTable, types::Vector{Int}, closure::Node)
+    arguments = list_placed_arguments(closure)
+    if length(types) < count_required_arguments(names, closure) || length(types) > length(arguments)
+        return false
+    end
+    for index in 1:length(types)
+        written = arguments[index].children[1].name
+        if written != types[index] && written != NAME_ANY
+            return false
+        end
+    end
+    return true
 end
 
 # The slot of the code of a closure for a call with the first `count` values, from the slot for all values. The code gives each other argument its default value.
@@ -662,10 +682,9 @@ function make_closure_tree(program::Program, slot::Int)
     use = scan.uses[number]
     closure = use.closure
     placed = list_placed_arguments(closure)
-    positional = get_positional_slot(names, slot)
-    count = length(get_slot_types(names, positional))
-    if count < count_required_arguments(names, closure) || count > length(placed) || !takes_slot_keywords(names, closure, slot) ||
-       make_shorter_slot(names, get_positional_slot(names, make_closure_slot(names, type, closure)), type, count) != positional
+    types = get_slot_types(names, get_positional_slot(names, slot))
+    count = length(types)
+    if !fits_closure_slot(names, types, closure) || !takes_slot_keywords(names, closure, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
     value = get_number!(names, CLOSURE_VALUE)
@@ -675,7 +694,9 @@ function make_closure_tree(program::Program, slot::Int)
     for argument in placed
         place = length(arguments) + length(defaults)
         name = get_argument_name(names, argument, place)
-        if place <= count
+        if place <= count && argument.children[1].name == NAME_ANY
+            push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[place], Node[])]))
+        elseif place <= count
             push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
         else
             push!(defaults, make_placed_default(name, argument))

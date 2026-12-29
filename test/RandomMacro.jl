@@ -68,10 +68,12 @@ function make_macro_value(place, depth)
     return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
 end
 
-"A list from a rule with one loop or two, each with or without an `if`."
+"A list from a rule with one loop or two, each with or without an `if`. It has brackets, or it is an argument of a call, or a value in parentheses."
 function make_list_rule(place, depth)
     make_loop() = string(" for ", choose(place, ("x", "(x, y)", make_name(place))), " in ", make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
-    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]), "]")
+    rule = string(make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]))
+    is_chosen(place, 0.4) && return string(choose(place, ("(", "f1(", "f2(1, ")), rule, ")")
+    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", rule, "]")
 end
 
 "Code in a `quote`. It has no text above a statement, which Julia reads as a call of a macro of its own."

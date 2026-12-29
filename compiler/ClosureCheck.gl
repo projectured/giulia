@@ -119,14 +119,14 @@ end
 
 # The type of a closure. The node gets a fourth child: a list with a name for each variable that the closure uses, whose values the code copies into the
 # closure. Of a shared variable, the closure gets the box, and the name has the type of the box. A local function can call itself in its block, so the check
-# knows its type and its written result type before it reads the block.
-function find_closure_type!(checker::FunctionChecker, node::Node)
+# knows its type and its written result type before it reads the block. `item_type` is the type of an argument whose type the text does not say.
+function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int)
     program = checker.program
     names = program.names
     place = find_closure_place!(checker, node)
     has_error = false
     type = make_closure_type(names, checker.closure_number + place, checker.closure_method)
-    slot = make_closure_slot(names, type, node)
+    slot = make_closure_slot(names, type, node, item_type)
     layout = make_function_layout()
     values = Node[]
     llvm_types = String[]
@@ -273,9 +273,14 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children
     names = checker.program.names
+    slot_types = get_slot_types(names, slot)
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
-        add_argument!(inner, get_argument_name(names, typed, index), find_type!(inner, typed.children[1].name, arguments[index]))
+        type = find_type!(inner, typed.children[1].name, arguments[index])
+        if type == NAME_ANY && index <= length(slot_types)
+            type = slot_types[index]
+        end
+        add_argument!(inner, get_argument_name(names, typed, index), type)
     end
     for value in values
         if value.type != 0 && is_shared_type(checker.program.names, value.type)

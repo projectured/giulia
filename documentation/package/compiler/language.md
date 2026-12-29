@@ -453,6 +453,7 @@ end
 | a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
 | an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type that Julia finds for its values ([below](#an-array-without-a-written-type)). When a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
 | a list from a rule | `[f(x) for x in items if test]` and `T[f(x) for x in items]`, with one `for` or more, one after the other ([below](#a-list-from-a-rule)) |
+| a rule without a list | `sum(f(x) for x in items if test)` and `rule = (f(x) for x in items)` ([below](#a-rule-without-brackets)) |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
 | a text | `length`, which counts the characters and so reads the whole text, `codeunit`, `ncodeunits`, which gives the count of the bytes at once, `==`, `String(bytes)`, which takes the bytes out of the array, `String(copy(bytes))`, `String(text)`, which is the text itself, `String(value)` of another value ([below](#the-methods-of-string)), `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
@@ -560,6 +561,29 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
   empty list with two loops.
 - **Do not change the length of the values while the list reads them.** In `[pop!(items) for item in items]`, Julia makes the array of the result before the first pass, with the length that `items` has there. The loop here reads the
   length in each pass, as each other `for` does.
+
+## A rule without brackets
+
+`(x * x for x in items if x > 1)` is a value that holds the rule, and it computes no element before a loop asks for one. As an argument of a call, it needs no parentheses of its own.
+
+```julia
+sum(x * x for x in items)                      # no array comes into the memory
+any(name == "a" for (name, value) in fields)   # the elements after the first `true` are not computed
+Dict(string(x) => x for x in items)            # an entry for each item
+join((string(x) for x in items if x > 1), ", ")
+```
+
+- **It is a call of a method,** as in Julia: `Base.Generator(x -> x * x, items)`, with `Base.Filter(x -> x > 1, items)` around `items` for an `if`, and with `Base.Flatten` for a second `for`. The structs and their functions stand in
+  [the library](../library/library.md#the-rules-without-brackets), so a program with such a rule needs the group `library/generator.gl`. `(x for x in items)` calls no function for its elements.
+- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too.
+- **`f(x) for x in items` stands in parentheses, or as an argument of a call.** `f(a, x for x in items)` has a rule as its second argument, and `f(x for x in items; key = 1)` a keyword behind it. `[a, x for x in items]` is an array
+  with two elements, of which the second one is a rule.
+- **The variable of the loop has the type of the items.** The functions of a rule are closures. The argument of another closure without a written type is `Any`, but here the compiler knows the list that gives the argument.
+- **The rule reads the variables around it when a loop asks for an element,** and it computes each element again for each loop, as in Julia. `rule = (push!(log, x) for x in items)` changes `log` only when a loop goes through `rule`.
+- **A `for` over a rule of the same method is refused:** `for y in (x + 1 for x in items)` needs the brackets `[x + 1 for x in items]`. A method that gives [a closure of its own](#closures-and-functions-as-values) to another one can call only
+  a method with a written result type, and no `iterate` of the library has one, because its result has the type of the items. A `for` over a rule that is an argument of the method is in the language.
+- **The run finds the types that the compiler does not know,** as for a list with brackets. An empty list, set or dictionary of such a rule has `Any` in its type, where Julia has the type that its own compiler finds.
+- **`...` takes no rule,** and neither does `Tuple`. Write a list: `[f(x) for x in items]...`.
 
 ## Two kinds of numbers
 
@@ -1303,7 +1327,7 @@ end
   a closure whose variable gets its first value later.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
   type, as each method does: `function walk(part::Part)::Int`.
-- **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`.
+- **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`. Only the variable of [a rule without brackets](#a-rule-without-brackets) has the type of the items.
 - **A default value** stands after a named argument, as in `(text, place = Any) -> place`, and a call can leave this argument out. The value is computed at each call that does.
   It sees the variables around the closure and the arguments before it. It names no other argument, and no closure is in it.
 - **A keyword** stands behind a `;`, as in `(text; size = 1) -> size` and `draw(text; size::Int, options...) = …`. It has the rules of a keyword of a method, and its default value has the rules of the line above.
@@ -2928,7 +2952,9 @@ Each of them has a plan:
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
 - `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs a method of `Base.lastindex` for the object, or an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
-- A list from a rule without brackets, as in `sum(x * x for x in items)`, is not in the language yet. Write the brackets: `sum([x * x for x in items])`.
+- A `for` over [a rule without brackets](#a-rule-without-brackets) of the same method needs the brackets, and so does `f(x for x in items)` with an `f` of the program that has no written result type.
+- A rule without brackets that has three `for` and an `if` behind the last one passes the limit of 5 types inside each other.
+- `...` takes no rule without brackets, so `f((x + 1 for x in items)...)` needs the brackets. `Tuple(x + 1 for x in items)` is `([x + 1 for x in items]...,)`.
 - `end` in an index in a closure in the same index is not in the language.
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator and a number

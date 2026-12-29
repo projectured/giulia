@@ -422,6 +422,9 @@ end
     @test isempty(read_text(text).error_lines)
     @test list_uses(text) == ["f" => Compiler.USE_OWNER; "@m" => Compiler.USE_CALL; fill("f" => Compiler.USE_CALL, 3)]
     @test ("c" => Compiler.USE_NAME) in list_uses(replace(text, "] b" => "] c"))
+    # No use names the functions that the parser calls for a list without brackets.
+    @test list_uses("function f(x)\n return g(x + 1 for x in make(x) if x > LIMIT)\nend") == ["f" => Compiler.USE_OWNER, "g" => Compiler.USE_CALL, "LIMIT" => Compiler.USE_NAME, "make" => Compiler.USE_CALL]
+    @test list_uses("function f(x)\n return g(x for x in make(x))\nend") == ["f" => Compiler.USE_OWNER, "g" => Compiler.USE_CALL, "make" => Compiler.USE_CALL]
 end
 
 "The print of a function that returns a value."
@@ -441,5 +444,24 @@ end
     @test all(1:40) do size
         printed = print_value("combine(first(last([x for x in [make_value(items), $(repeat('a', size))(items), make_other_value(items)]])))")
         all(line -> length(line) <= Compiler.LINE_LIMIT, split(printed, '\n'))
+    end
+end
+
+@testset "a list from a rule without brackets keeps its form in the print" begin
+    for value in ("sum(x * x for x in items)", "sum(x for x in items if x > 1)", "sum(x + 1 for x in items; init = 0)", "combine(items, (x for x in items))", "(x for x in items)", "(x for x in items).f",
+                  "combine((x for x in items), items)", "((x for x in items), 1)", "Dict(b => a for (a, b) in list_pairs(items) if a > 1)", "collect(x + y for x in items if x > 1 for y in 1:x if x != y)",
+                  "collect(y for x in items for y in x)", "any(is_large, (x + 1 for x in items))", "sum(sum(y for y in 1:x) for x in items)", "[x for x in (y + 1 for y in items)]", "() -> sum(x for x in items)",
+                  "2 in (x for x in items)", "sum(((x, 1) for x in items); init = 2)", "collect((x -> x + y) for y in items)", "\"\$(sum(x for x in items))\"")
+        @test print_value(value) == "function f(items::Vector{Int})\n    return $(value == "sum(((x, 1) for x in items); init = 2)" ? "sum((x, 1) for x in items; init = 2)" : value == "collect((x -> x + y) for y in items)" ? "collect(x -> x + y for y in items)" : value)\nend\n"
+    end
+    long = "combine_two_values(first_value, second_value) for first_value in list_the_first_values(items) if is_wanted_value(first_value) for second_value in list_the_second_values(first_value) if first_value"
+    for value in ("sum($long)", "($long)", "combine(items, $long)", "sum($long; init = make_first_value(items))", "combine(($long), items)", "first(sum($long)) + 1")
+        printed = print_value(value)
+        @test print_value(match(r"return ((?s:.*))\nend", printed)[1]) == printed
+        @test all(line -> length(line) <= Compiler.LINE_LIMIT, split(printed, '\n'))
+    end
+    @test all(1:40) do size
+        printed = print_value("combine(first(last(x for x in [make_value(items), $(repeat('a', size))(items), make_other_value(items)])))")
+        all(line -> length(line) <= Compiler.LINE_LIMIT, split(printed, '\n')) && print_value(match(r"return ((?s:.*))\nend", printed)[1]) == printed
     end
 end

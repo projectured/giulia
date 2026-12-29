@@ -5,7 +5,7 @@ function Base.:(|>)(value, f)
     return f(value)
 end
 
-function identity₆₈₇₂(value)
+function identity₆₈₇₂(value::T)::T where {T}
     return value
 end
 

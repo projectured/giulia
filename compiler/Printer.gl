@@ -803,6 +803,11 @@ function measure_start!(printer::Printer, node::Node, is_enclosed::Bool, rest::I
     return size
 end
 
+# Whether the only value without a name that a call gives its function is a list from a rule without brackets.
+function has_lone_generator(values::Vector{Node}, first::Int)
+    return first <= length(values) && is_generator(values[first]) && (first == length(values) || values[first + 1].kind == NODE_KEYWORD)
+end
+
 # The number of the letters from the bracket before a list to the first place for a new line.
 function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
     if first > length(nodes)
@@ -868,6 +873,64 @@ function print_list_rule!(printer::Printer, node::Node, rest::Int)
         part = inner
     end
     print!(printer, "]")
+end
+
+# Print a list from a rule without brackets, and without the parentheses around it: the value, and each `for` and each `if`, which can start a new line.
+function print_generator!(printer::Printer, node::Node, rest::Int)
+    parts = Node[]
+    value = node
+    has_next = true
+    while has_next
+        # With another `for` behind this one, `Base.Flatten` stands around the call, and the closure gives the next call.
+        has_next = value.name == NAME_FLATTEN
+        call = value
+        if has_next
+            call = value.children[1]
+        end
+        closure = call.children[1]
+        values = call.children[2]
+        if closure.kind == NODE_SYMBOL
+            argument = Node(NODE_NAME, closure.name, Node[], closure.first, closure.last, closure.line, 0, 0, 0)
+            value = argument
+            push!(parts, make_loop_node(argument, values))
+        else
+            push!(parts, make_loop_node(closure.children[1].children[1], values))
+            value = get_loop_value(closure)
+        end
+        if values.kind == NODE_CALL && values.name == NAME_FILTER
+            condition = get_loop_value(values.children[1])
+            push!(parts, Node(NODE_IF, 0, [condition, make_list_block(), make_node(NODE_BLOCK, 0, Node[])], condition.first, condition.last, condition.line, 0, 0, 0))
+        end
+    end
+    column = get_next_column(printer)
+    print_first_value!(printer, value, ends_with_async(printer, value), 0, "", column)
+    for index in 1:length(parts)
+        size = 0
+        if index == length(parts)
+            size = rest
+        end
+        print_next_value!(printer, parts[index], false, size, " ", column)
+    end
+end
+
+# The block of a loop or of an `if` that is a part of a list, so that no `end` stands behind it.
+function make_list_block()
+    return make_node(NODE_BLOCK, 0, [make_node(NODE_ADD, 0, Node[])])
+end
+
+# The head of a loop from the argument of its closure and from its values, which can stand in a `Base.Filter`.
+function make_loop_node(argument::Node, values::Node)
+    items = values
+    if values.kind == NODE_CALL && values.name == NAME_FILTER
+        items = values.children[2]
+    end
+    children = [items, make_list_block()]
+    name = argument.name
+    if has_part_names(argument)
+        name = 0
+        push!(children, argument.children[3])
+    end
+    return Node(NODE_FOR, name, children, argument.first, argument.last, argument.line, 0, 0, 0)
 end
 
 # Print values with a `,` between them. An `@async` that a `,` follows is in parentheses, because Julia takes the values after the `,` as a part of it. The one keyword `...` of a
@@ -1138,6 +1201,10 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, "}(")
         print_value!(printer, value.children[1], false, rest + 1)
         print!(printer, ")")
+    elseif is_generator(node)
+        print!(printer, "(")
+        print_generator!(printer, node, rest + 1)
+        print!(printer, ")")
     else
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
@@ -1159,7 +1226,18 @@ end
 # Print what a call gives its function: the values from the one at `first`. When the first one is a closure in many lines, it stands behind the others
 # in a `do` block.
 function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, rest::Int)
-    if first > length(values) || !is_do_block(printer, values[first])
+    if has_lone_generator(values, first)
+        # The parentheses of the call are the ones of the list.
+        print!(printer, "(")
+        if first == length(values)
+            print_generator!(printer, values[first], rest + 1)
+        else
+            print_generator!(printer, values[first], 1)
+            print_list!(printer, values, first + 1, rest + 1)
+        end
+        print!(printer, ")")
+        return
+    elseif first > length(values) || !is_do_block(printer, values[first])
         print!(printer, "(")
         print_list!(printer, values, first, rest + 1)
         print!(printer, ")")

@@ -136,6 +136,27 @@ function is_list_loop(node::Node)
     return (node.kind == NODE_FOR || node.kind == NODE_IF) && get_added_element(node).kind == NODE_ADD
 end
 
+# Whether a node is a list from a rule without brackets, such as `(f(x) for x in items if test(x))`. The parser makes these calls, so each closure in them has one argument and one value.
+# For `(x for x in items)`, the name `:x` stands in the place of the closure.
+function is_generator(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_GENERATOR || node.name == NAME_FLATTEN)
+end
+
+# Whether a name is the function of such a call. The library has the methods.
+function is_rule_name(name::Int)
+    return name >= NAME_GENERATOR && name <= NAME_FLATTEN
+end
+
+# Whether a node calls `Base.Generator` or `Base.Filter` with a closure for the items of the second value.
+function has_rule_closure(node::Node)
+    return node.kind == NODE_CALL && is_rule_name(node.name) && length(node.children) == 2 && node.children[1].kind == NODE_CLOSURE && length(node.children[1].children[1].children) == 1
+end
+
+# The value that the closure of a loop gives.
+function get_loop_value(closure::Node)
+    return closure.children[3].children[1].children[1]
+end
+
 function make_node(kind::Int, name::Int, children::Vector{Node})
     return Node(kind, name, children, 0, 0, 0, 0, 0, 0)
 end

@@ -1,0 +1,394 @@
+# A list from a rule without brackets, such as `(f(x) for x in items if test(x))`. The language makes three calls from this form, as Julia does: `Base.Generator` with the function of
+# the value, `Base.Filter` with the function of the test, and `Base.Flatten` for a second `for`. The value computes nothing before a loop asks for an item, and each loop
+# computes the items again. The types, their fields and the results are those of Julia.
+#
+# The method that makes a closure can call only a function with a written result type. So each function here that a program calls with a list has one, and the functions behind it find the
+# exact types.
+
+struct Generator₉₀₅₆{I, F} <: ComputedItems
+    f₉₀₇₂::F
+    iter₉₀₇₃::I
+end
+
+struct Filter₉₀₅₇{F, I} <: ComputedItems
+    flt₉₀₇₄::F
+    itr₉₀₇₅::I
+end
+
+function Base.Generator(change::F, items::I)::Generator{I,F} where {F, I}
+    return Generator{I,F}(change, items)
+end
+
+# `(x for x in items)` gives the items themselves. As in Julia, the function is `identity`. The call has the name of the variable in its place.
+function Base.Generator(variable::Symbol, items::I)::Generator{I,typeof(identity)} where {I}
+    return Generator{I,typeof(identity)}(identity, items)
+end
+
+function Base.Filter(test::F, items::I)::Filter{F,I} where {F, I}
+    return Filter{F,I}(test, items)
+end
+
+function Base.Flatten(lists::I)::Flatten{I} where {I}
+    return Flatten{I}(lists)
+end
+
+function Base.iterate(rule::Generator{I,F}) where {I, F}
+    next = iterate(rule.iter)
+    if next === nothing
+        return nothing
+    end
+    return (rule.f(next[1]), next[2])
+end
+
+function Base.iterate(rule::Generator{I,F}, state::S) where {I, F, S}
+    next = iterate(rule.iter, state)
+    if next === nothing
+        return nothing
+    end
+    return (rule.f(next[1]), next[2])
+end
+
+function Base.iterate(rule::Filter{F,I}) where {F, I}
+    next = iterate(rule.itr)
+    while next !== nothing
+        if rule.flt(next[1])
+            return next
+        end
+        next = iterate(rule.itr, next[2])
+    end
+    return nothing
+end
+
+function Base.iterate(rule::Filter{F,I}, state::S) where {F, I, S}
+    next = iterate(rule.itr, state)
+    while next !== nothing
+        if rule.flt(next[1])
+            return next
+        end
+        next = iterate(rule.itr, next[2])
+    end
+    return nothing
+end
+
+# The loop of a `Flatten` knows the exact types of the items of a rule in it.
+function start_loop₈₈₂₄(rule::R) where {R<:Union{Filter,Generator}}
+    return iterate(rule)
+end
+
+function continue_loop₈₈₂₅(rule::R, state::S) where {R<:Union{Filter,Generator}, S}
+    return iterate(rule, state)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the items
+#
+# The functions for each collection whose items a loop computes, such as a rule or `take(items, 3)`.
+function Base.length(rule::Generator{I,F})::Int where {I, F}
+    return length(rule.iter)
+end
+
+function isempty₆(rule::Generator{I,F})::Bool where {I, F}
+    return isempty(rule.iter)
+end
+
+function isempty₆(rule::R)::Bool where {R<:ComputedItems}
+    return iterate(rule) === nothing
+end
+
+# An array with the items, whose type is the nearest one above them.
+function collect₇₁₂₅(rule::R)::Vector where {R<:ComputedItems}
+    return [item for item in rule]
+end
+
+const NO_FIRST_ITEM₉₀₅₈ = "collection must be non-empty"
+
+function first₇₁₇₅(rule::R)::Any where {R<:ComputedItems}
+    return get_first_item(rule)
+end
+
+# The function of the rule gives only the last value.
+function last₇₁₇₆(rule::Generator{I,F})::Any where {I, F}
+    return rule.f(last(rule.iter))
+end
+
+function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten}}
+    next = iterate(rule)
+    if next === nothing
+        throw(ArgumentError(NO_FIRST_ITEM))
+    end
+    item = next[1]
+    while next !== nothing
+        item = next[1]
+        next = iterate(rule, next[2])
+    end
+    return item
+end
+
+# The only item of a rule.
+function only₈₂₉₁(rule::R)::Any where {R<:ComputedItems}
+    next = iterate(rule)
+    if next === nothing
+        throw(ArgumentError("Collection is empty, must contain exactly 1 element"))
+    elseif iterate(rule, next[2]) !== nothing
+        throw(ArgumentError("Collection has multiple elements, must contain exactly 1 element"))
+    end
+    return next[1]
+end
+
+function Base.in(item::X, rule::R)::Bool where {X, R<:ComputedItems}
+    for other in rule
+        if other == item
+            return true
+        end
+    end
+    return false
+end
+
+function any₆₈₇₃(rule::R)::Bool where {R<:ComputedItems}
+    return any(identity, rule)
+end
+
+function any₆₈₇₃(test::F, rule::R)::Bool where {F, R<:ComputedItems}
+    for item in rule
+        if test(item)
+            return true
+        end
+    end
+    return false
+end
+
+function all₇₁₈₂(rule::R)::Bool where {R<:ComputedItems}
+    return all(identity, rule)
+end
+
+function all₇₁₈₂(test::F, rule::R)::Bool where {F, R<:ComputedItems}
+    for item in rule
+        test(item) || return false
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ one value
+#
+# Join the results of a function for the items to one value, from the first one to the last one. `init` comes before them, and it is the value of a rule without items.
+function fold_rule₉₀₅₉(join::F, measure::G, rule::R, init)::Any where {F, G, R}
+    if init === use_first_item
+        next = iterate(rule)
+        if next === nothing
+            throw(ArgumentError(NO_ITEMS))
+        end
+        return fold_later_items(join, measure, rule, next[2], measure(next[1]))
+    end
+    total = init
+    for item in rule
+        total = join(total, measure(item))
+    end
+    return total
+end
+
+function fold_later_items₉₀₆₀(join::F, measure::G, rule::R, state::S, start)::Any where {F, G, R, S}
+    total = start
+    next = iterate(rule, state)
+    while next !== nothing
+        total = join(total, measure(next[1]))
+        next = iterate(rule, next[2])
+    end
+    return total
+end
+
+const NO_ITEMS₉₀₆₁ = "reducing over an empty collection is not allowed; consider supplying `init` to the reducer"
+
+function foldl₈₃₁₄(join::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return fold_rule(join, identity, rule, init)
+end
+
+function reduce₈₃₁₈(join::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return fold_rule(join, identity, rule, init)
+end
+
+# The smallest item, by `min`.
+function minimum₇₂₀₁(rule::R; init = use_first_item)::Any where {R<:ComputedItems}
+    return fold_rule(min, identity, rule, init)
+end
+
+function minimum₇₂₀₁(measure::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return fold_rule(min, measure, rule, init)
+end
+
+# The largest item, by `max`.
+function maximum₈₃₀₆(rule::R; init = use_first_item)::Any where {R<:ComputedItems}
+    return fold_rule(max, identity, rule, init)
+end
+
+function maximum₈₃₀₆(measure::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return fold_rule(max, measure, rule, init)
+end
+
+# The sum of the items from the first one on.
+function sum₈₂₆₅(rule::R; init = use_first_item)::Any where {R<:ComputedItems}
+    return add_results(identity, rule, init)
+end
+
+function sum₈₂₆₅(change::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return add_results(change, rule, init)
+end
+
+function add_results₉₀₆₂(change::F, rule::R, init)::Any where {F, R}
+    if init !== use_first_item
+        return fold_rule(add_numbers, change, rule, init)
+    end
+    next = iterate(rule)
+    if next !== nothing
+        return fold_later_items(+, change, rule, next[2], widen_number(change(next[1])))
+    elseif change === identity
+        return add_nothing(rule)
+    end
+    throw(ArgumentError(NO_ITEMS))
+end
+
+# The sum of a rule without items. It is known only when no function changes the items, and when they are numbers.
+function add_nothing₉₀₆₃(rule::Generator{I,F})::Any where {I, F}
+    if rule.f === identity
+        return add_nothing(rule.iter)
+    end
+    throw(ArgumentError(NO_ITEMS))
+end
+
+function add_nothing₉₀₆₃(rule::Filter{F,I})::Any where {F, I}
+    return add_nothing(rule.itr)
+end
+
+function add_nothing₉₀₆₃(rule::Flatten{I})::Any where {I}
+    throw(ArgumentError(NO_ITEMS))
+end
+
+function add_nothing₉₀₆₃(items::A)::Any where {A}
+    return find_zero(eltype(items))
+end
+
+# Julia has the type of the items of a tuple from its type. Here the parts give it, and an empty tuple gives no type.
+function add_nothing₉₀₆₃(items::T)::Any where {T<:Tuple}
+    return find_zero(eltype([item for item in items]))
+end
+
+# The number of the items that are `true`.
+function count₈₃₀₄(rule::R)::Int where {R<:ComputedItems}
+    return count(identity, rule)
+end
+
+# The number of the items for which the test is `true`.
+function count₈₃₀₄(test::F, rule::R)::Int where {F, R<:ComputedItems}
+    total = 0
+    for item in rule
+        if test(item)
+            total = total + 1
+        end
+    end
+    return total
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary
+#
+# The items without the ones that are equal to an item before them. All items give the type of the array, as in Julia.
+function unique₈₃₀₀(rule::R)::Vector where {R<:ComputedItems}
+    return unique([item for item in rule])
+end
+
+function Set₇₁₀₇(rule::R)::Set where {R<:ComputedItems}
+    return Set([item for item in rule])
+end
+
+# The entries of the rule are pairs or tuples with two parts. The first entry gives the types of the dictionary. For an entry with other types, the dictionary gets the nearest types above
+# all keys and above all values.
+function Dict₇₁₄₁(rule::R)::Dict where {R<:ComputedItems}
+    next = iterate(rule)
+    if next === nothing
+        return make_empty_dictionary(list_no_items(rule))
+    end
+    entry = next[1]
+    check_entry(entry)
+    key, value = entry
+    return fill_dictionary(rule, next[2], start_dictionary(key, value))
+end
+
+# An empty array whose type is the one that the compiler knows for an item.
+function list_no_items₉₀₆₄(rule::R) where {R}
+    return [get_first_item(rule) for place in 1:0]
+end
+
+function get_first_item₉₀₆₅(rule::R) where {R}
+    next = iterate(rule)
+    if next === nothing
+        throw(ArgumentError(NO_FIRST_ITEM))
+    end
+    return next[1]
+end
+
+function make_empty_dictionary₉₀₆₆(entries::Vector{Pair{K,V}})::Dict{K,V} where {K, V}
+    return Dict{K,V}()
+end
+
+function make_empty_dictionary₉₀₆₆(entries::Vector{Tuple{K,V}})::Dict{K,V} where {K, V}
+    return Dict{K,V}()
+end
+
+function make_empty_dictionary₉₀₆₆(entries::Vector)::Dict{Any,Any}
+    return Dict{Any,Any}()
+end
+
+function check_entry₉₀₆₇(entry::E) where {E}
+    if !(entry isa Pair || entry isa Tuple{Any,Any})
+        throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
+    end
+    return nothing
+end
+
+function start_dictionary₉₀₆₈(key::K, value::V)::Dict{K,V} where {K, V}
+    dictionary = Dict{K,V}()
+    dictionary[key] = value
+    return dictionary
+end
+
+function fill_dictionary₉₀₆₉(rule::R, state::S, dictionary::Dict{K,V})::Dict where {R, S, K, V}
+    next = iterate(rule, state)
+    while next !== nothing
+        entry = next[1]
+        check_entry(entry)
+        key, value = entry
+        if !(key isa K && value isa V)
+            return widen_dictionary(rule, next[2], dictionary, key, value)
+        end
+        dictionary[key] = value
+        next = iterate(rule, next[2])
+    end
+    return dictionary
+end
+
+function widen_dictionary₉₀₇₀(rule::R, state::S, dictionary::Dict{K,V}, later_key,
+                              later_value)::Dict where {R, S, K, V}
+    keys = Any[]
+    values = Any[]
+    for (key, value) in dictionary
+        push!(keys, key)
+        push!(values, value)
+    end
+    push!(keys, later_key)
+    push!(values, later_value)
+    next = iterate(rule, state)
+    while next !== nothing
+        entry = next[1]
+        check_entry(entry)
+        key, value = entry
+        push!(keys, key)
+        push!(values, value)
+        next = iterate(rule, next[2])
+    end
+    return join_entries([key for key in keys], [value for value in values])
+end
+
+function join_entries₉₀₇₁(keys::Vector{K}, values::Vector{V})::Dict{K,V} where {K, V}
+    dictionary = Dict{K,V}()
+    for place in 1:length(keys)
+        dictionary[keys[place]] = values[place]
+    end
+    return dictionary
+end

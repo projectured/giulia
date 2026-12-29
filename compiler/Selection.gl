@@ -1300,7 +1300,7 @@ end
 # a method can come back without a value, the call gives none, so the checker refuses each use of its result. An error in the tree of a comparison is an error of
 # the call. A method that never comes back adds nothing, and
 # so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all. The use of a property (`OpenProperty.gl`)
-# and `propertynames` always give `Any`.
+# and `propertynames` always give `Any`, and so does `iterate` for an `items` of the type `Any`.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
@@ -1309,6 +1309,10 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_ANY)
     end
     methods = find_possible_methods(program, call)
+    if length(methods) > 0 && find_function_name(program, call) == NAME_ITERATE && get_selecting_types(names, call)[1] == NAME_ANY
+        # The elements have the type `Any` with each answer of the methods. So a method that goes through the values inside its own value needs no written result type.
+        return get_text(names, find_open_iterate_result(program, methods))
+    end
     joined = find_open_result(program, call)
     tree = find_open_tree(program, call)
     is_language = can_compute_open_call(program, call)
@@ -1362,6 +1366,16 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_NOTHING)
     end
     return get_text(names, joined)
+end
+
+# The type of `iterate(items)` for an `items` of the type `Any`: `Any`, or `NAME_NOTHING` when one of the methods has no result in its text and can come back.
+function find_open_iterate_result(program::Program, methods::Vector{Int})
+    for method in methods
+        if !never_comes_back(program, method)
+            return NAME_NOTHING
+        end
+    end
+    return NAME_ANY
 end
 
 # Whether a method without a value never comes back to its caller. A method that has a result in its text and gives no value has each result in code

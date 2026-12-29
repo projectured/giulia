@@ -3,7 +3,7 @@
 
 load_helpers("LibraryCalls")
 
-const LOOP_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "codeunits.gl", "eachsplit.gl")
+const LOOP_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "codeunits.gl", "eachsplit.gl")
 
 const LOOP_FUNCTIONS = """
     function open_value(value)::Any
@@ -46,7 +46,10 @@ const VISIT_ITEMS = ["[1, 2]", "(1, \"a\")", "\"aé\"", "values(Dict(1 => \"x\")
                      "codeunits(\"ab\")", "eachsplit(\"a b\")", "(a = 1, b = 2)"]
 const LOOP_BODIES = [
     "entries = Dict{String,Vector{Int}}()\npush!(get!(Vector{Int}, entries, \"a\"), 1)\npush!(get!(Vector{Int}, entries, \"a\"), 2)\nreturn string(entries[\"a\"], length(entries))",
-    "return string(length(partition([1, 2, 3], 2)))"]
+    "return string(length(partition([1, 2, 3], 2)))",
+    # The functions for each collection whose items a loop computes.
+    "return string(collect(take([1, 2, 3], 2)), sum(drop([1, 2.5, 3], 1)), first(flatten([[4], [5]])), last(flatten([[4], [5, 6]])), collect(flatten([1, 2.5])), collect(flatten(3)), unique(flatten([[1, 2], [1]])), join(take(\"aéb\", 2), \"-\"))",
+    "return string(any(isodd, drop([1, 2], 1)), count(isodd, take(countfrom(), 5)), isempty(drop([1], 1)), 3 in flatten([[1], [3]]), maximum(length, partition([1, 2, 3], 2)), foldl(-, take(countfrom(2), 3)))"]
 
 # Two programs, because one program with all bodies needs almost the largest memory of a test file.
 @testset "loops over the items of another collection" begin

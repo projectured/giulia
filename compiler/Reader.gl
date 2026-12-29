@@ -565,7 +565,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !takes_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE
+    if !takes_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name)
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -841,11 +841,11 @@ function is_operator_count(name::Int, count::Int)
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)` and the `cmd_gen` of a command. An `end` in an index of an array, of a text or of a
-# tuple needs no such call, and neither does a `for` over the two before the last when it only counts (`is_counted`).
+# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, the `cmd_gen` of a command and the calls of `(f(x) for x in items)`. An `end` in an
+# index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `first:last` or `eachindex(items)` when it only counts (`is_counted`).
 function needs_program_method(name::Int, count::Int)
     return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX ||
-           name == NAME_CMD_GEN || count == 1 && compares_with_one(name)
+           name == NAME_CMD_GEN || is_rule_name(name) || count == 1 && compares_with_one(name)
 end
 
 # Whether the language writes a value into an output with one of its own methods (`WRITE_METHODS`): a text, a byte or an array of bytes into an `IO`. `firsts` and `seconds` have the types
@@ -1005,7 +1005,7 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_CONVERT || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_IO_BUFFER || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_IO_BUFFER || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -2790,6 +2790,11 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         count = 1
     elseif starts_with(name, "Val{") && length(node.children) > 0
         add_code_error!(reader.reading, node, "write `Val{:dark}()` without a value, or `Val(name)` with one")
+    end
+    if node.name == NAME_GENERATOR && length(node.children) > 0 && node.children[1].kind == NODE_SYMBOL
+        # The variable of `(x for x in items)`.
+        check_name!(reader.reading, node.children[1].name, node.line)
+        check_variable_name!(reader.reading, node.children[1].name, node.line)
     end
     if node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")

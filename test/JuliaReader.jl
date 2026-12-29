@@ -709,6 +709,10 @@ function describe_value(value)
         return join_parts("rule", "-", describe_rule(only(args)))
     elseif head === :typed_comprehension
         return join_parts("rule", describe_type(args[1]), describe_rule(args[2]))
+    elseif head === :flatten
+        return join_parts("Base.Flatten", describe_value(only(args)))
+    elseif head === :generator
+        return describe_generator(value)
     elseif head === :tuple && (length(args) == 1 && Meta.isexpr(args[1], :parameters) || any(part -> Meta.isexpr(part, (:(=), :kw)), args))
         return join_parts("named", describe_named_parts(args)...)
     elseif head === :tuple
@@ -876,6 +880,26 @@ function describe_rule_loop(heads, inner)
     name, values = head.args
     name isa Symbol || return join_parts("for", "", describe_value(values), join_parts("block", inner), describe_part_names(name))
     return join_parts("for", describe_variable(name), describe_value(values), join_parts("block", inner))
+end
+
+"""
+A list from a rule without brackets as the calls that Julia makes from it: `Base.Generator(x -> f(x), Base.Filter(x -> test(x), items))`. When the value is the variable itself, Julia has
+`identity` in the place of the closure, and the language has the name of the variable.
+"""
+function describe_generator(rule)
+    check(length(rule.args) == 2)                                # two loops with a `,` between them make a matrix
+    value, head = rule.args
+    condition = nothing
+    if Meta.isexpr(head, :filter)
+        check(length(head.args) == 2)
+        condition, head = head.args
+    end
+    check(Meta.isexpr(head, :(=), 2) && (head.args[1] isa Symbol || Meta.isexpr(head.args[1], :tuple)))
+    name, values = head.args
+    name isa Symbol ? describe_variable(name) : describe_part_names(name)
+    make_closure(value) = describe_closure("-", [name], nothing, Expr(:block, value))
+    items = condition === nothing ? describe_value(values) : join_parts("Base.Filter", make_closure(condition), describe_value(values))
+    return join_parts("Base.Generator", name === value ? repr(name) : make_closure(value), items)
 end
 
 "The parts of `(width = 3,)` or of `(; width, size.height, depth = 4, options...)`. Only behind the `;`, a variable or a field gives its name, and a list can stand."
