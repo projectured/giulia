@@ -431,6 +431,29 @@ The setting is the variable `GIULIA_LATE_CODE` of the server: the largest number
 - **The run process writes its answers into a file in memory** and not into a pipe. So the request can wait for the ends of all processes with one call.
 - **The shared list of the compile processes had fault 315,** which is repaired on a branch of its own.
 
+**The checks.** All of them use the setting 0, so each missing function comes late:
+
+| Check | Result |
+|---|---|
+| random comparison `late-code`, 40 rounds with the seeds 3000 to 3039 | no difference. Signal 9 ended 14 runs of tests, 10 compile processes beside the tests and 91 other processes of a request. 104 times, LLVM could not make one function. In 165 builds, the executable had the same bytes |
+| 40 rounds with the seeds 2000 to 2039, before a late call had an entry of its own | no difference |
+| the 338 tests of the server in Giulia, on the branch `server-tests` together with this one | 332 pass. The 6 others compare the number of the compiled functions, which is smaller now |
+| 23 test files of the server in Julia | 13 pass. 10 differ only in the number or the list of the compiled functions. One more check in `NewServerTest` ends a compile process that has no work yet |
+| the program of [section 6.2](#62-all-data-is-ready-before-the-tests-start) | a test in [LateCodeTest.jl](../../test/LateCodeTest.jl) |
+
+So step 3 must change the expected numbers in these 6 tests and in the 10 files. When `server-tests` is on `main`, the list `test/server-groups` also needs `server/LateCode.gl`.
+
+**The time of one wait.** A test calls a chain of 400 functions, each one for the first time. One wait is the time from the call to the start of the function, and it has the work of LLVM in it:
+
+| | 2 processors | 1 processor |
+|---|---|---|
+| a function with one call and one sum | 2.1 ms | 2.2 ms |
+| a function with five more steps | 4.2 ms | 3.7 ms |
+| the whole `set` of these 800 functions with late code | 2.20 s | 2.91 s |
+| the same `set` with all code before the tests | 1.60 s | 2.81 s |
+
+This chain is the worst case: the tests call all functions, and each one only after the one before it. So one compile process works, and the others wait. The functions that the free processors make ahead in step 3 are for this case.
+
 ## 9. The risks
 
 - **The one process that finds the codes stays.** The search for the codes, their keys and the store need 23 s of the 270 s, and this plan does not change them. They are then two thirds of the first `set` of the whole ProjecturEd. The threads of [the plan of the check](the-processors-share-the-answers-of-a-check.md) can help there later.
