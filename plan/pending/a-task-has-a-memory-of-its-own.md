@@ -1097,6 +1097,16 @@ starts with the late limit of the large program. So fewer copies alone do not he
 - A process searches one time and gives its free pages back to the system before it makes copies of itself and waits for them. It does this only when its garbage and its free pages have 256 MB or more. The number is a proposal: a small request never comes to it, so it does no search more.
   The first form counted all written pages, and the table has its numbers. But a copy gets the pages of its holder, and the holder of the whole ProjecturEd has 1,284 MB. So each repeated test would search one time more, which takes 0.4 to 0.7 s there.
   The condition of now counts what the process took since its last search, and the written pages without a value (`get_spare_memory` in [Machine.c](../../runtime/Machine.c)). The living values do not count. The measurement of the complete check with this condition is open.
+  **A small request costs nothing measurable more.** The exact rows of the group `cycles` on 2026-12-29, with and without the two changes:
+
+  | An edit up to the results of its tests | Without | With | More |
+  | --- | --- | --- | --- |
+  | the example | 54,426,379 instructions | 54,446,068 | 0.04 % |
+  | 10,000 functions, the test reaches all | 276,365,582 | 276,473,520 | 0.04 % |
+  | 10,000 functions, all others reach the edited one | 56,911,256 | 56,961,950 | 0.09 % |
+  | 10,000 functions, no other reaches the edited one | 66,928,107 | 67,178,037 | 0.37 % |
+
+  The new row for the largest process of the server is equal with and without the changes in these programs, 429 to 476 MB. They are too small for the condition. So the row guards the memory of the server, but it does not show the gain of the two changes. Only the complete check of the whole ProjecturEd shows it.
 - A copy that makes machine code compiles each block in an arena of its own, so the garbage of a block goes away with the block. Then each copy adds 47 to 141 MB, and the process that waits has 2,203 MB.
 
 About 200 s of the 466 s go to the list of the callers for the answer (`list_callers!`). That is fault 319, which has its own repair.
