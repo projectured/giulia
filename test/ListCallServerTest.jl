@@ -46,6 +46,29 @@ const WRONG_CALLS = [
     "no_such(; (width = 1,)...)" => "there is no function or struct no_such",
     "no_such(items...; options...)" => "there is no function or struct no_such"]
 
+# A closure with keywords, and its calls in two other functions: one knows it, and for the other one only the run does.
+const KEYWORD_CLOSURE_TEXT = """
+    function make_draw(kept::Int)
+        return (x::Int; size::Int = kept, scale::Int = 1) -> x * 100 + size * 10 + scale
+    end
+
+    function call_known()
+        return make_draw(3)(1; scale = 2)
+    end
+
+    function call_open(draws::Vector{Any})
+        return draws[1](1; scale = 2)
+    end
+
+    function test_known()
+        return call_known() == 132
+    end
+
+    function test_open()
+        return call_open(Any[make_draw(3)]) == 132 && call_open(Any[(x; scale, rest...) -> x + scale]) == 3
+    end
+    """
+
 # `map(f, size)` of a tuple with names whose type only the run knows. Each test passes when the call throws a `MethodError`.
 const MAP_TEXT = """
     function map(change, items::Tuple)
@@ -164,6 +187,20 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
                 answer = set_program(ask, text)
                 @test read_errors(answer) == [] && contains(answer, "\"passed\": 1")
             end
+        end
+
+        @testset "an edit of a closure with keywords reaches the calls of the closure" begin
+            is_right(answer) = read_errors(answer) == [] && read_problems(answer) == []
+            @test is_right(set_program(ask, KEYWORD_CLOSURE_TEXT))
+            @test is_right(set_program(ask, replace(KEYWORD_CLOSURE_TEXT, "= kept," => "= kept + 1,", "132" => "142")))
+            edits = [("size::Int = kept", "size::Int", "needs the keyword size"),
+                     ("scale::Int = 1) ->", "scale::Float64 = 1.0) ->", "needs Float64, the call gives Int"),
+                     (", scale::Int = 1) -> x * 100 + size * 10 + scale", ") -> x * 100 + size * 10 + 2", "has no keyword scale")]
+            for (before, after, message) in edits
+                answer = set_program(ask, replace(KEYWORD_CLOSURE_TEXT, before => after))
+                @test any(((slot, text),) -> slot == "call_known()" && contains(text, message), read_errors(answer))
+            end
+            @test is_right(set_program(ask, KEYWORD_CLOSURE_TEXT))
         end
 
         @testset "an error of a call with a list has its message" begin

@@ -1072,6 +1072,8 @@ const STOP_BODIES = [
     "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
     "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
+    "items = [x + V for x in [N, 2]]", "items = [x for x in [N, V]]", "items = [x for x in [N, 2] if x == V]", "items = [x + y for x in [N, 2] for y in [N, V]]", "items = Int[V for x in [N, 2]]",
+    "items = Any[N, [x for x in [V]], N]", "count = length([x for x in N:V])",
     "for (place, item) in enumerate([N, V])\n  count = item\n end", "for (place, item) in enumerate([N, 2])\n  count = place + V\n end", "for (one, two) in zip([N, 2], [V])\n  count = two\n end",
     "for (one, two) in zip([V], [N, 2])\n  count = two\n end", "count = lastindex(Walk(V))",
     "count = convert(Int, V)", "count = convert(Int, N) + V", "part = convert(Float64, N) + V",
@@ -1080,8 +1082,8 @@ const STOP_BODIES = [
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS, :NODE_LIST_ARRAY,
-                            :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL,
+                            :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS,
                             :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_SCOPED_VALUE,

@@ -143,6 +143,22 @@ For a tuple, a method with type parameters can need the types of the parts, whic
 "not in the language yet" (`check_tuple_selection`).
 
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
+The time limit can end a run in the middle of a new row, and the process of a program continues with the next step. So a new room is written after its memory, the key is counted before its row, and the address of the block is written
+last: a row without it is empty.
+
+### The near rows
+
+Before the table of selections, a search looks at one place of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
+words of numbers. The first word has the use (a call, a field, a called field or a property), the slot and the number of the first type. The second word has the numbers of the other types, or the address of the
+name. So a call that finds its row there reads no description, no name and no block of methods.
+
+- **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
+  method, and a call with more numbers than the key can hold always ask the table of selections.
+- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
+  behind this table in the same memory, so a program with few calls writes into no more pages.
+- **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
+  made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).
+- **They hold only for the program table of the run.** The two tables of a traced run have other code for the same slots, so a traced run asks only the table of selections.
 
 ### A test with a type that leaves a part open
 
@@ -275,7 +291,7 @@ so `fieldtype` ends the run there. Another mark, without a name, stands for a fi
 
 A closure has the names of the variables that it uses, sorted, because Julia has the fields of a closure in this order. Its description has the variables in the order of their first use. So one more line behind the names has the place of each one in the
 description, such as `+2 1`, and `find_variable_place` reads it. A variable that Julia keeps in a `Core.Box` has the mark of a field that only Julia has: `fieldnames` gives its name, and a read ends the run. A local function that uses its own name is such a
-field of itself, with the place 0. The names come from the text of the whole method, so the check of the method writes them into the answer about the closure (`ASK_CLOSURE`), and a request only reads them. A use with the name in the text, such as `item.size`, never takes a variable of a closure, because its code has the type of the fields of the structs with this name (`refuse_variable`).
+field of itself, with the place 0. A closure with keywords has only the names of the variables that a default value uses. Before them stands the mark without a name, for the second function that Julia has as the first field. The names come from the text of the whole method, so the check of the method writes them into the answer about the closure (`ASK_CLOSURE`), and a request only reads them. A use with the name in the text, such as `item.size`, never takes a variable of a closure, because its code has the type of the fields of the structs with this name (`refuse_variable`).
 
 A struct that leaves a type parameter open, such as `Box`, has the names of the fields of its definition. Its description has no places of fields, because no value has this type. Behind the types in the braces, it has the number of the
 fields and the type number of each one, which the compiler finds with `list_open_field_types`. The number 0 stands for a type that has a `where` in Julia, and `fieldtype` ends the run there. A type of this form that the run made, such as
@@ -349,12 +365,15 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
  "calls": [{"method": "test_last()", "expression": "values[4]"}], "used": ["test_last()"]}
 ```
 
-The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
+The store keeps the outcomes `passed` and `failed`, and `stopped` for an error of the program, with its reason. A kept result holds in each program in which the slots that ran
 have the same keys, the questions of the test about files have [the same answers](#the-inputs-of-a-test), the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
-name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time.
-Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
-test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that declares `outside_effect` runs each time, and the answer has the number of these tests in `outside_count`. A test that called a C
-function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
+name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other ends come from the machine, so these tests run each time: a limit of the time or of the memory, a crash, a C function
+that ends the process, such as `exit`, and a C function that the system does not have.
+A test whose stack was full also runs each time, when it passed too, because its result depends on the size of the frames in the code.
+
+A result can be old when the test used what the store does not see: a clock, the random numbers, a file or another program of the system, which only a test that declares `outside_effect` can reach, a C function, or a
+[`WeakRef`](memory.md#weak-references) that a search made empty. The run process gives this with the answer of the test (`was_outside_used` in [Task.c](../../../runtime/Task.c)). The answer of the server has the number of these
+results in `can_be_old_count`, and `giulia test <branch> --again-outside` runs exactly these tests again. The program can declare that a C function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kept result also holds on another kind of processor, but not when C got or gave a float
 ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 `giulia test <branch> --again` runs each test, also one with a kept result, and names each outcome that is not the kept one
@@ -411,7 +430,7 @@ A question of a test about a file of the machine is an input of its result. [Inp
 - **`open` for a read takes all bytes of the file,** and the test reads this copy. So the key is that of what the test could see.
 - **A question with two answers in one run** stands in the record with both keys. No later request can have both, so the test runs again.
 - **What the record can not have:** `/proc`, `/sys` and `/dev`, a pipe, a socket, a file with more than 1 GB, and more than 16 MB of questions. The run then ends with the fault `FAULT_FILE`.
-- **A test with `declares(outside_effect)`** has no record. It runs each time.
+- **A test with `declares(outside_effect)`** has no such questions in its record. Its result [can be old](#the-run-of-a-test) when it used a file.
 - **`run-functions`, the profile and a report** ask the machine in the same way, but they write nothing down.
 
 ## The calls that waited
@@ -564,7 +583,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
 | [JoinedType.h](../../../runtime/JoinedType.h) | a part of `Machine.c`: the nearest type above two types that only the run knows, as `typejoin` of Julia |
-| [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia |
+| [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia, and that of a list from a rule, as `promote_typejoin` |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
 | [SymbolText.h](../../../runtime/SymbolText.h) | the classes of the characters in a name and in an operator, and the operators with a sign of ASCII, from the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |

@@ -89,7 +89,7 @@ function find_called_name(program::Program, slot::Int)
 end
 
 # These questions without the result type of a slot: they are the same for each slot of a function. A caller reads the methods of the name itself, by the list of those that can fit its
-# call, or by a selection. The list for a call with keywords comes from the list for the call without them.
+# call, or by a selection. The list for a call with keywords comes from the list for the call without them. A caller with an error can read only that the run can not select its method.
 function list_name_questions!(program::Program, name::Int)
     lists = [get_question!(program, ASK_METHODS, get_list_name(program.names, name))]
     selections = Int[]
@@ -98,7 +98,7 @@ function list_name_questions!(program::Program, name::Int)
     while place <= length(lists)
         for reader in load_readers!(program, lists[place])
             question = program.questions[reader]
-            if question.kind == ASK_POSSIBLE_METHODS && find_value(known, reader) == 0
+            if (question.kind == ASK_POSSIBLE_METHODS || question.kind == ASK_TUPLE_OBSTACLE) && find_value(known, reader) == 0
                 push!(lists, reader)
                 set_value!(known, reader, 1)
             elseif question.kind == ASK_SELECTION && find_value(known, reader) == 0 && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
@@ -311,6 +311,9 @@ end
 
 function find_code_calls(program::Program, slot::Int)
     tree = ask_tree(program, slot)
+    if is_precompile_line(tree)
+        return find_line_calls(program, slot, tree)
+    end
     # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
     lists = [make_zeros(count_nodes(tree))]
     checker = check_definition(program, slot, tree)
@@ -635,7 +638,10 @@ end
 function list_run_slots(bound::BoundProgram, index::Int)
     names = bound.program.names
     thing = load_thing!(bound, index)
-    slots = [get_text(names, find_code_slot(bound.program, thing.slot))]
+    slots = String[]
+    if thing.slot != 0
+        push!(slots, get_text(names, find_code_slot(bound.program, thing.slot)))
+    end
     if thing.kind == NODE_CONSTANT
         for user in load_users!(bound, index)
             push!(slots, get_text(names, load_thing!(bound, user).slot))
@@ -994,10 +1000,11 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     end
     nodes = Int[]
     for use in collect_uses(names, tree)
-        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && get_used_name(names, use) == searched.name
+        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_DEFINED && get_used_name(names, use) == searched.name
         is_found = is_found && (use.role == USE_FIELD) == searched.is_field
-        # A method of a struct is used only by a call. The name of the struct as a type uses the struct.
-        if is_found && (searched.slot == 0 || is_called_use(names, use) && can_call_method(bound.program, calls, use.node.number, searched.slot))
+        # A method of a struct is used only by a call, or by a line `precompile`. The name of the struct as a type uses the struct.
+        is_call = is_called_use(names, use) || is_precompile_line(tree) && use.node.number == get_line_function(tree).number
+        if is_found && (searched.slot == 0 || is_call && can_call_method(bound.program, calls, use.node.number, searched.slot))
             push!(nodes, use.node.number)
         end
     end
@@ -1134,7 +1141,7 @@ function find_definitions(bound::BoundProgram, part::String, groups::Vector{Int}
         if is_group_chosen(groups, group.index)
             add_lines_with!(found, group.index, show_group_comment(bound, group.index), part)
             for index in list_definitions!(bound, group.index)
-                add_lines_with!(found, index, show_definition(bound, index), part)
+                add_lines_with!(found, index, show_own_definition(bound, index), part)
             end
         end
     end

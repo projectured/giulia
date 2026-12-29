@@ -20,7 +20,7 @@ end.
 6. Bring your work into `main` with `store/giulia merge agent-a main --message "why you made this change"`. If the answer contains `refused`, a test or a definition is broken, and `main` did not
    change. Repeat step 5, fix the problem in your branch, and merge again.
 
-Do not change the branches `server` and `tools`. If a command says that no server has the store open, ask the user to start it.
+Do not change the branches `server`, `tools` and `giulia-parser`. If a command says that no server has the store open, ask the user to start it.
 
 ## The commands
 
@@ -38,6 +38,7 @@ store/giulia merge <from> <into> [<thing>...] [-] [--all]
 store/giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]
 store/giulia test <branch> [--all]
 store/giulia test <branch> --again [<test>...] [--all]
+store/giulia test <branch> --again-outside [--all]
 store/giulia explain <branch> <test>
 store/giulia start <branch> <name>
 store/giulia evaluate <name> <code> [--time <seconds>]
@@ -86,6 +87,7 @@ END
   `store/giulia set agent-a --from 6 --whole < all.txt`. With `--whole`, definitions that are not in the text are deleted.
 - If both branches changed the same definition, a merge changes nothing, and the answer shows both versions under `conflicts`. Repeat the merge with the definitions that should win:
   `store/giulia merge agent-a main - <<'END'`. To delete a definition instead, add it to the command as a `<thing>`.
+  If the answer says that there is no conflict to decide, another agent decided it first. Read the definition again before you change it.
 
 ## Test and try
 
@@ -120,11 +122,12 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `error`, and `1.5 + 1`.
 - `draw(text; options...)` takes the keyword arguments from a named tuple. In a method, `options...` as the last keyword collects all other keyword arguments, and the body can only pass them on, as in the same call.
 - `Val(:dark)` selects a method with the argument `::Val{:dark}`. The value can be a symbol, an integer or a `Bool`.
+- The function `double` as a value selects a method with the argument `::typeof(double)`. A command names this method as `change(typeof(double), Int)`.
 - Types are values, including `Box` without its braces and `Union{Nothing,Int}`. A field or argument that can hold any of them has the type `Type`.
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
 - Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,
   the method is selected when the program runs. The compiler refuses a few of these calls and says so.
-- There are no comprehensions, broadcasts, macros or modules, and no `using`.
+- There are no comprehensions, broadcasts or modules, and no `using`. A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
   `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, not with `*`. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
@@ -138,6 +141,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   ignore the list.
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`. There is no `*` for texts, so write
   `string(text, part)`. `strip`, `replace` and `findfirst` work as in Julia.
+- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
+  ([the parser for a program](../package/parser/parser.md)).
 - For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)`, `occursin(pattern, text)`, and `replace`, `split`, `findall`, `startswith` and the others with a pattern work as in Julia. In the place of `s"\1"`, write `SubstitutionString("\\1")`. A group such as `found[1]` can be `nothing`, so write `String(found[1])` where a
   function needs a text, as in `parse(Int, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
@@ -155,7 +160,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - A struct can have a condition that all its values keep: `maintains(List, list -> list.count <= length(list.items))`, a definition of its own next to the struct. A method may break it temporarily. The run
   stops if the condition is false when the method ends, or when the method passes the value to another method. After a `catch` has caught this error, the value is not checked again until a method
   changes it.
-- `precompile(peek, (Cell{Any},))`, a definition of its own, names the types for which a method gets code of its own. It never changes a result, and no program needs it.
+- `precompile(peek, (Cell{Any},))`, a definition of its own, names the types for which a method gets code of its own. Calls whose types are only known when the program runs are then faster. It never changes a result, and no program needs it.
 - `keeps(reads_only, ends)` at the start of a method forbids any code for which the compiler cannot prove these facts. `keeps(area, reads_only)` outside a function does the same for every method of
   `area`, including later ones. If your edit breaks such a rule, you get an error: change your code, not the rule. `keeps(condition)` means that conditions may call the method.
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and

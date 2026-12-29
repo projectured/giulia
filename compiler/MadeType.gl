@@ -168,9 +168,9 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     has_keyword = false
     has_error = false
     node.target = 0
-    for argument in node.children
-        has_keyword = has_keyword || argument.kind == NODE_KEYWORD
-        has_error = find_value_type!(checker, get_argument(argument)) == 0 || has_error
+    for index in 1:length(node.children)
+        has_keyword = has_keyword || node.children[index].kind == NODE_KEYWORD
+        has_error = find_child_type!(checker, node, index) == 0 || has_error
     end
     type = find_type!(checker, name, node)
     if type == 0 || has_error
@@ -454,6 +454,20 @@ function write_run_array!(writer::LlvmWriter, node::Node)
     array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", count, ", ptr ", types, ")"])
     write_list_end!(writer, change, round, values, array)
     return array
+end
+
+# The list from a rule whose elements only the run knows, from the hidden `Any[]` with its elements. A list without elements has the type that the compiler knows for them.
+function write_run_rule!(writer::LlvmWriter, node::Node, values::String)
+    names = writer.checker.program.names
+    element = get_added_element(node.children[2]).type
+    note_node!(writer, node)
+    add_named_types!(writer, element)
+    if !names_unknown_type(names, node.type)
+        # The builder of an executable finds in this type which arrays the program can make.
+        get_type_number!(writer, node.type)
+    end
+    number = add_value!(writer, ["sub i64 0, ", get_type_number!(writer, get_vector_type(names, element))])
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 0, ptr ", write_array_types!(writer, false), ")"])
 end
 
 # The run process finds the names of the parts of a tuple in the description of a type with the same names. So the code names the type of each such tuple in a value.

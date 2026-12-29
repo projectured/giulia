@@ -530,6 +530,49 @@ const MOTION = """
         @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
     end
 
+    @testset "a line `precompile` that names a function" begin
+        line = "precompile(apply, (typeof(increase), Cell{Int}))"
+        checked = start_program("struct Cell{T}\n    value::T\nend\n\nfunction apply(compute::Function, cell::Cell{T}) where {T}\n    return compute(cell.value)\nend\n\n" *
+                                "function increase(value::Int)\n    return value + 1\nend\n\n" * line * "\n\nprecompile(apply, (typeof(length), Cell{Int}))\n")
+        @test isempty(get_errors(checked)) && show_thing(checked, "precompile(apply, typeof(increase), Cell{Int})") == line
+        next, edited = change(checked, "rename", "increase", "grow")
+        @test count_parts(edited) == 1 && isempty(get_errors(next)) && show_thing(next, "precompile(apply, typeof(grow), Cell{Int})") == replace(line, "increase" => "grow")
+        next, _ = change(checked, "delete", "increase")
+        @test get_errors(next) == ["increaseₙ was deleted"]
+        next, _ = change(checked, "delete", "precompile(apply, typeof(increase), Cell{Int})")
+        @test isempty(get_errors(next)) && !contains(show_thing(next, "main.gl"), "typeof(increase)") && contains(show_thing(next, "main.gl"), "typeof(length)")
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
+    @testset "the type of a function names the function" begin
+        text = "function insert(value)\n    return value\nend\n\nfunction change(::typeof(insert), values::Vector{typeof(insert)}, value)\n    return insert(value)\nend\n\n" *
+               "struct Held\n    verb::Union{Nothing,typeof(<),typeof(insert)}\nend\n"
+        checked = start_program(text)
+        slot = "change(typeof(insert), Vector{typeof(insert)}, Any)"
+        @test isempty(get_errors(checked)) && show_thing(checked, "main.gl") == text
+        next, edited = change(checked, "rename", "insert", "add")
+        @test count_parts(edited) == 1 && isempty(get_errors(next))
+        @test show_thing(next, replace(slot, "insert" => "add")) == "function change(::typeof(add), values::Vector{typeof(add)}, value)\n    return add(value)\nend"
+        @test contains(show_thing(next, "Held"), "verb::Union{Nothing,typeof(<),typeof(add)}")
+        @test count_parts(last(change(next, "set"; input = show_thing(next, "Held")))) == 0
+        # An argument with the name of the function hides it only in the body. So the text of the head has the number of the function, as for each name that a variable also has.
+        checked = start_program("function insert(value)\n    return value\nend\n\nfunction change(::typeof(insert), insert)\n    return insert\nend")
+        shown = show_thing(checked, "change(typeof(insert), Any)")
+        @test hide_numbers(shown) == "function change(::typeof(insertₙ), insert)\n    return insert\nend"
+        @test count_parts(last(change(checked, "set"; input = shown))) == 0
+        # A name without a function is open until its function comes.
+        checked = start_program("function change(::typeof(insert), value)\n    return value\nend")
+        @test get_errors(checked) == ["there is no function insert"]
+        checked = set(checked, "function insert(value)\n    return value\nend")
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "change(typeof(insert), Any)"), "::typeof(insert)")
+        # A new method is another one only when the function is another one.
+        @test count_parts(last(change(checked, "set"; input = "function change(::typeof(insert), value)\n    return 1\nend"))) == 1
+        @test count_parts(last(change(checked, "set"; input = "function change(::typeof(+), value)\n    return 1\nend"))) == 2
+        next, _ = change(checked, "delete", "insert")
+        @test get_errors(next) == ["insertₙ was deleted"]
+        @test startswith(refuse(checked, "delete", "change(typeof(remove), Any)"), "the program has no change(typeof(remove), Any)")
+    end
+
     @testset "a field of two structs is an error in both" begin
         start = start_program("struct Box\n size::Int\nend\nstruct Bag\n size::String\nend\nstruct Can\n size::Int\nend\nfunction read(value)\n return value.size\nend\n" *
                               "function test_read()\n return read(Box(1)) == 1\nend")
@@ -588,6 +631,16 @@ const MOTION = """
         # The struct goes away, so each use of it is an error.
         deleted, _ = change(checked, "delete", "Row")
         @test !isempty(get_errors(deleted)) && all(message -> contains(message, "Row"), get_errors(deleted))
+    end
+
+    @testset "a type parameter gets a limit that a type in braces does not fit" begin
+        # The own method makes the call select its method in the run, so the program keeps a question about the default constructor of `Cell{Vector{Int}}`.
+        write_cell(limit) = "struct Cell{T$limit}\n    value::Any\nend"
+        checked = start_program(write_cell("") * "\n\nfunction Cell{Vector{Int}}(text::String)\n    return 1\nend\n\nfunction make(value)\n    return Cell{Vector{Int}}(value)\nend")
+        @test isempty(get_errors(checked))
+        limited, _ = change(checked, "set"; input = write_cell("<:Real"))
+        @test get_errors(limited) == fill("T of Cell takes only a type below Real, and not Vector{Int}", 2)
+        @test isempty(get_errors(set(limited, write_cell(""))))
     end
 
     @testset "a name that no thing has" begin

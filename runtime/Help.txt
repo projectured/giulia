@@ -237,6 +237,7 @@ Example:
 
 == test
 usage: giulia test <branch> [--again [<test>...]] [--safety <level>] [--all]
+       giulia test <branch> --again-outside [--safety <level>] [--all]
 
 Run the tests of a branch and print the results. A test whose code has not
 changed keeps its result and does not run again. A test is a function without
@@ -245,6 +246,10 @@ arguments whose name starts with 'test_'; it passes if it returns true.
   --again [<test>...]  run all tests, or the given ones, even if they have a
                        result; tests whose outcome changed are listed under
                        changed
+  --again-outside      run only the tests whose result can be old, because they
+                       read a clock or a file of the machine, called a C
+                       function, or used another program; can_be_old_count
+                       says how many there are
   --safety <level>     which requires, provides, maintains and declares to
                        check:
                          2  all of them (default)
@@ -253,8 +258,8 @@ arguments whose name starts with 'test_'; it passes if it returns true.
                          0  none
   --all                print every entry of the answer
 
-The exit status is 0 only if every test passes and, with --again, no outcome
-changed.
+The exit status is 0 only if every test passes and, with --again and
+--again-outside, no outcome changed.
 
 Example:
   giulia test main

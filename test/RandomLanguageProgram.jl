@@ -54,6 +54,7 @@ mutable struct LanguageGenerator
     const planned::Vector{Tuple{String,Vector{String}}}      # the own methods of comparisons that come after the function: the name and the types
     const parameter_structs::Vector{ParameterStruct}
     const passed_types::Vector{String}       # the types of the elements of each loop that calls `iterate`
+    const exact_calls::Set{Vector{String}}   # the calls of a method with type parameters for exact types: the function and the types, for the lines `precompile`
     can_add_structs::Bool                    # whether the program can still get the structs for these loops
     const open_random::MersenneTwister       # the random numbers for the operations with open types
     open_share::Float64                      # how many values of an operation get an open type
@@ -61,7 +62,7 @@ mutable struct LanguageGenerator
 end
 
 LanguageGenerator(random, structs, constants, functions, types, call_count, count) =
-    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], [], true, MersenneTwister(0), 0.0, String[])
+    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], [], Set{Vector{String}}(), true, MersenneTwister(0), 0.0, String[])
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2, "isequal" => 2:2, "isequal" => 2:2,
@@ -242,6 +243,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     if has_parameters
         push!(runs, "run_known_calls")
         push!(parts, make_known_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(1)) % UInt32), last(runs)))
+        push!(runs, "run_line_calls")
+        push!(parts, make_line_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(4)) % UInt32), last(runs), closed_names))
     end
     # The methods with any number of values have random numbers of their own, so each other program is the same with this choice and without it.
     list_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(2)) % UInt32)
@@ -263,6 +266,9 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))
     append!(parts, make_passed_struct.(generator.passed_types))
+    # The lines `precompile` have random numbers of their own, so each other program is the same with this choice and without it.
+    line_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(3)) % UInt32)
+    rand(line_random) < 0.6 && append!(parts, make_precompile_lines(line_random, generator))
     generator.can_add_structs = false        # a request to an instance of the program can use only the structs that are here
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
@@ -817,7 +823,7 @@ function make_operation(generator::LanguageGenerator)
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0
     result_type = is_comparison_name(name) ? "Bool" : name == "setindex!" || is_called && has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
-    # The call of a value takes no keyword.
+    # No method of the call of a struct has a keyword here. `KeywordListComparison.jl` compares such methods.
     return LanguageFunction(name, argument_types, default_count, is_called && name != "::" && has_chance(generator, 0.2) ? make_keywords(generator) : LanguageKeyword[], result_type)
 end
 
@@ -893,7 +899,7 @@ function make_new_text(generator, index)
     planned = [(other.name, types) for other in generator.functions[index:end] if is_comparison_name(other.name) for types in list_method_types(other)]
     closed_names = [generator.closed_names; [other.name for other in generator.functions[index:end]]]
     before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, true, generator.abstracts,
-                               generator.language_types, planned, generator.parameter_structs, generator.passed_types, false, generator.open_random, generator.open_share, closed_names)
+                               generator.language_types, planned, generator.parameter_structs, generator.passed_types, generator.exact_calls, false, generator.open_random, generator.open_share, closed_names)
     variables = Dict{String,String}()
     type_count = length(generator.types)
     text = make_arguments_text(before, callee, variables)
@@ -905,10 +911,14 @@ function make_new_text(generator, index)
     return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")$(write_parameters(callee))\n$(body)end\n"
 end
 
-"The texts of new bodies of some functions of the program."
+"The texts of new bodies of some functions of the program, and sometimes one or two lines `precompile`."
 function make_new_texts(generator, count)
     indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
-    return [make_new_text(generator, index) for index in indexes]
+    texts = [make_new_text(generator, index) for index in indexes]
+    # The random numbers for the lines come from the texts, so the new bodies are the same with the lines and without them.
+    line_random = MersenneTwister(hash(join(texts)) % UInt32)
+    lines = rand(line_random) < 0.4 ? make_precompile_lines(line_random, generator) : String[]
+    return [texts; lines[1:min(end, 2)]]
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them. With `takes_faults`, it also describes an exception."
@@ -1421,6 +1431,51 @@ function make_smallest_value(generator, variables, type)
 end
 
 """
+A list from a rule, such as `T[f(x) for x in items if test]`, sometimes with a second loop. Without the type before the `[`, each loop has a pass and there is no `if`, because Julia gives an
+empty list the type that its compiler finds for the element. A loop gets a copy of an array: Julia counts the elements before the first pass, and the rule can change an array of the program.
+"""
+function make_list_rule(generator, variables, type, depth)
+    element = get_element(type)
+    is_written = !is_exact(element) || has_chance(generator, 0.6)
+    rule_variables = copy(variables)
+    loops = ""
+    for _ in 1:choose(generator, (1, 1, 1, 2))
+        generator.count += 1
+        shadowed = sort!([name for (name, other) in variables if !has_parameter(other)])
+        name = !isempty(shadowed) && has_chance(generator, 0.2) ? choose(generator, shadowed) : "i$(generator.count)"
+        loops *= " $(make_rule_loop!(generator, rule_variables, name, is_written, depth))"
+        is_written && has_chance(generator, 0.4) && (loops *= " if $(open_value(generator, make_value(generator, rule_variables, "Bool", depth)))")
+    end
+    return is_written ? "$element[$(make_placed_value(generator, rule_variables, element, depth))$loops]" : "[$(make_value(generator, rule_variables, element, depth))$loops]"
+end
+
+"The head of one loop of a list from a rule, whose variable it adds. The first values see the variables around it."
+function make_rule_loop!(generator, rule_variables, name, can_be_empty, depth)
+    kind = choose(generator, 1:4)
+    if kind == 1
+        last = can_be_empty ? "($(make_value(generator, rule_variables, "Int", depth)) & 3)" : string(choose(generator, 1:3))
+        rule_variables[name] = "Int"
+        return "for $name in 1:$last"
+    elseif kind == 2
+        text = "string($(can_be_empty ? "" : "\"a\", ")$(make_value(generator, rule_variables, "Char", depth)))"
+        rule_variables[name] = "Char"
+        return "for $name in $text"
+    end
+    arrays = filter(type -> is_array(type) && !has_parameter(type) && is_exact(get_element(type)), generator.types)
+    isempty(arrays) && push!(arrays, "Vector{Int}")
+    array_type = choose(generator, arrays)
+    type = get_element(array_type)
+    source = can_be_empty ? "copy($(make_value(generator, rule_variables, array_type, depth)))" : "[$(join((make_value(generator, rule_variables, type, depth) for _ in 1:choose(generator, 1:3)), ", "))]"
+    if is_tuple(type) && has_chance(generator, 0.7) && !isempty(get_parts(type))
+        names = ["$(name)_$place" for place in eachindex(get_parts(type))]
+        merge!(rule_variables, Dict(zip(names, get_parts(type))))
+        return "for $(write_tuple(names)) in $source"
+    end
+    rule_variables[name] = type
+    return "for $name in $source"
+end
+
+"""
 A value for a field, an element or a written result, which change a number into their type. Sometimes it is a number of another type, and most often
 this number fits. The value can have an open type.
 """
@@ -1556,6 +1611,7 @@ function make_value(generator, variables, type, depth)
         # The element type of numbers of two types is the type of their sum.
         element in REAL_TYPES && !isempty(SMALLER_TYPES[element]) &&
             push!(choices, () -> "[$(join(shuffle(generator.random, [part(element), part(choose(generator, SMALLER_TYPES[element]))]), ", "))]")
+        has_parameter(type) || append!(choices, fill(() -> make_list_rule(generator, variables, type, depth - 1), 2))
     elseif is_parameter(type)
         push!(choices, () -> make_parameter_value(generator, variables, type), () -> "$type[$(part(type)), $(part(type))][$(choose(generator, (1, 2, "end")))]")
     elseif is_tuple(type)

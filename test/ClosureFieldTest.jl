@@ -417,6 +417,96 @@ const CLOSURE_FIELD_CALLS = [
     end
 end
 
+# Julia puts the block of a closure with keywords into a second function, which is the first field. Its name has a number that Julia counts, so no comparison can have the names.
+const KEYWORD_CLOSURE_PROGRAM = CLOSURE_FIELD_PROGRAM * """
+    function give_keyword_closures(a, b, c)
+        function descend(x; k = 1)::Any
+            if x > 0
+                return descend(x - 1; k = k)
+            end
+            return k
+        end
+        function descend_from(x; k = b)::Any
+            if x > 0
+                return descend_from(x - 1; k = k) + a
+            end
+            return k
+        end
+        out = Any[descend, descend_from, (x; k = b) -> x + a + k, (x; k) -> x + a + k, (x; k = 1, rest...) -> x + a + k, (x; k = 1) -> x + k, (x, y = c; k = b) -> x + a + k + y,
+                  (; k = b) -> a, (x; k = 1) -> (y -> x + y + a + k), (x, y = x; k = y + c) -> x + k + c, (x; k::Any = b) -> a, (x; k = c, w = k + a) -> a, x -> ((y; k = x + b) -> x + y + a + k)]
+        push!(out, out[9](1))
+        push!(out, out[13](1))
+        return out
+    end
+    function give_boxed_keywords(a)
+        n = 0
+        first = (x; k = n) -> begin
+            n = n + x
+            return k
+        end
+        second = (x; k = a) -> begin
+            n = n + x
+            return k
+        end
+        return Any[first, second]
+    end
+    function tell_fields(closure)::String
+        text = string(fieldcount(typeof(closure)))
+        for name in (:a, :b, :c, :k, :n, :w, :x, :y, :descend, :descend_from)
+            text = string(text, " ", name, hasfield(typeof(closure), name), hasproperty(closure, name), isdefined(closure, name))
+            if name != :n
+                text = string(text, describe(() -> getfield(closure, name)), describe(() -> getproperty(closure, name)))
+            end
+        end
+        for index in 0:fieldcount(typeof(closure)) + 1
+            text = string(text, " ", isdefined(closure, index))
+        end
+        return text
+    end
+    function tell_place(number::Int)::String
+        closure = give_keyword_closures(1, 2, 3)[number]
+        text = tell_fields(closure)
+        for index in 2:fieldcount(typeof(closure))
+            text = string(text, " ", getfield(closure, index))
+        end
+        return text
+    end
+    function read_known_keywords()::String
+        a = 1
+        b = 2
+        closure = (x; k = b) -> x + a + k
+        return string(closure.b, fieldcount(typeof(closure)), hasfield(typeof(closure), :a), hasfield(typeof(closure), :b), getfield(closure, 2), describe(() -> getfield(closure, hide(:a)::Symbol)))
+    end
+    """
+
+@testset "a closure with keywords has a second function and the variables of its default values as its fields" begin
+    calls = [["tell_place($number)" for number in 1:15]..., "tell_fields(give_boxed_keywords(1)[1])", "tell_fields(give_boxed_keywords(1)[2])", "read_known_keywords()"]
+    text, runs = make_call_program(KEYWORD_CLOSURE_PROGRAM, calls)
+    @test find_errors(ask_about(text)) == []
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test [calls[parse(Int, chopprefix(call, "run_"))] => (expected, result.text) for ((call, _), expected, result) in find_differences(text, runs; settings...)] == []
+    end
+    program = KEYWORD_CLOSURE_PROGRAM * """
+        function run_stop(text::String)
+            closure = give_keyword_closures(1, 2, 3)[3]
+            try
+                if text == "the names"
+                    return string(fieldnames(typeof(closure)))
+                elseif text == "the names of the properties"
+                    return string(propertynames(closure))
+                end
+                return string(getfield(closure, hide(1)::Int))
+            catch fault
+                return "a catch"
+            end
+        end
+        """
+    closure = "closure 3 of give_keyword_closures(Any, Any, Any)"
+    results = run_calls(compile_program(program), ["run_stop" => text for text in ("the names", "the names of the properties", "the second function")])
+    @test [result.text for result in results] == fill("the language does not have all fields of $closure", 3)
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
 @testset "a run ends where Julia has a box, and where the code would have another type than the variable" begin
     program = CLOSURE_FIELD_PROGRAM * """
         function run_stop(text::String)
@@ -507,4 +597,6 @@ end
     @test find_messages("return make_counter(3).count") ==
           ["the language does not have the field count of Closure {1, make_counter(Int)}, because Julia keeps the variable in a `Core.Box`"]
     @test find_messages("return fieldtype(typeof(make_step(3, \"a\")), :size)") == ["`fieldtype` takes no type of a function"]
+    @test find_messages("a = 1\nb = 2\nclosure = (x; k = b) -> x + a + k\nreturn closure.b") == []
+    @test find_messages("a = 1\nb = 2\nclosure = (x; k = b) -> x + a + k\nreturn closure.a") == ["Closure {1, read()} has no field a"]
 end

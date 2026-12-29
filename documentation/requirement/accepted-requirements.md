@@ -57,7 +57,9 @@ A result that the system keeps is equal to the result that it would compute now.
 machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
 a system with an empty store and against stock Julia. This is proved for the language of today:
 10,000 random edits gave no difference. Tests with tasks, files and clocks are planned: each test is then
-deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic)).
+deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic)). The one
+exception is a test that uses something outside of the program, such as the clock of the system. Its kept result
+can be old, and each answer says how many such results it has ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 
 ### GR-LIVE-UPDATE
 
