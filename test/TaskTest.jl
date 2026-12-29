@@ -2119,7 +2119,7 @@ end
         "if @async x, x h(x)\n end" => "`@async x, x h(x)`: $async_form", "if @async h(x) if true\n end\n end" => "`@async h(x) if true`: $async_form",
         # The rest of the line with its block belongs to the refused call, also behind a macro in a macro.
         "@async h(x) if true\n end" => "`@async h(x) if true`: $async_form", "@async h(x) for z in 1:x\n end" => "`@async h(x) for z in 1:x`: $async_form",
-        "@async @inbounds h(x) if true\n end" => "`@inbounds h(x) if true`: $(Compiler.MARK_FORM)", "@async @show h(x) -1 if true\n end" => "`@show h(x) -1 if true`: $(Compiler.MACRO_SIGN_FORM)",
+        "@async @inbounds h(x) if true\n end" => "`@inbounds h(x) if true`: $(Compiler.MARK_FORM)", "@async @foo h(x) -1 if true\n end" => "`@foo h(x) -1 if true`: $(Compiler.MACRO_SIGN_FORM)",
         "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)",
         "y = Threads.@spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)", "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
