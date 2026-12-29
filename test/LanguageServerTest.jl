@@ -118,14 +118,14 @@ end
     @testset "a test that reaches C keeps its result, and has no error, only when the C function is declared to depend on its arguments" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
-            # `test_parent` declares an effect outside of the program, so it runs each time.
+            # `test_parent` calls a C function that depends on more than its arguments, so its result can be old.
             @test set_without_tests(server, "main", C_PROGRAM)
             answer = read_tests(ask("test", "main"))
             @test (answer.problems, answer.ran) == ("[]", Set(["test_absolute()", "test_parent()"]))
             answer = read_tests(ask("test", "main"))
-            @test (answer.compiled, answer.ran) == (Set(), Set(["test_parent()"]))
+            @test (answer.compiled, answer.ran) == (Set(), Set())
             # The declaration is a part of the program. Without it, the C function is an effect that the test does not declare, so the test can not run.
-            is_kept() = (ask("test", "main"); read_tests(ask("test", "main")).ran == Set(["test_parent()"]))
+            is_kept() = (ask("test", "main"); startswith(ask("test", "main"), "{\"passed\": 2, \"can_be_old_count\": 1, ") && isempty(read_tests(ask("test", "main")).ran))
             has_error() = contains(ask("test", "main"), "\"blocked\": [{\"test\": \"test_absolute()\", \"error_in\": \"test_absolute()\"}]")
             @test is_kept() && !has_error()
             set_without_tests(server, "main", "const LIBC_abs_is_pure = false")
@@ -169,7 +169,7 @@ end
         end
     end
 
-    @testset "a test that stops gives its reason, and it runs each time" begin
+    @testset "a test that stops gives its reason and keeps its result, but not when the system does not have a C function" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
             ask("set", "main"; input = """
@@ -190,7 +190,7 @@ end
                 """)
             for _ in 1:2
                 answer = read_tests(ask("test", "main"))
-                @test answer.ran == Set(["test_first()", "test_message()", "test_library()"])
+                @test answer.ran == Set(["test_library()"])
                 @test contains(answer.problems, """{"test": "test_first()", "outcome": "stopped", "exception": "BoundsError", "reason": """)
                 @test contains(answer.problems, """{"test": "test_message()", "outcome": "stopped", "exception": "ErrorException", "reason": "a \\"text\\" of the program\"""")
                 @test contains(answer.problems, "no_such_function")

@@ -11,7 +11,8 @@
 #     [(1, "a"), (2.5, "b")]     Vector{Tuple{Real,String}}    two tuples join part by part, and no number changes there
 #
 # Each value then changes into the type of the elements, as in `Shape[a, b]`. When only the run knows the type of a value, `runtime/PromotedType.h` finds the type of the elements by the same
-# rules, and the compiler gives the checker a type above each type that the run can find.
+# rules, and the compiler gives the checker a type above each type that the run can find. A list from a rule, such as `[x for x in items]`, changes no value: its elements have the nearest type
+# above them all.
 
 # Julia has a type for the values of the array that no program can write here: the type of two tuples with the same names, and the type of two ranges.
 const NO_ELEMENT_TYPE = -1
@@ -280,6 +281,25 @@ function widen_open_parts(program::Program, type::Int)::Int
         return join_type_parts(names, fill_open_parts(program, type), fill_open_parts(program, type))
     end
     return type
+end
+
+# The same for a list from a rule, where `Nothing` makes a union, as `promote_typejoin` of Julia: `Union{Nothing,Box}` for `Union{Nothing,Box{<:Shape}}`.
+function find_joined_limit(program::Program, type::Int)::Int
+    names = program.names
+    members = Int[]
+    for member in list_union_members(names, type)
+        if member != NAME_NOTHING_TYPE
+            push!(members, member)
+        end
+    end
+    if length(members) == length(list_union_members(names, type))
+        return widen_open_parts(program, type)
+    end
+    joined = widen_open_parts(program, make_union_type(names, members))
+    if joined == NAME_ANY
+        return joined
+    end
+    return make_union_type(names, [joined, NAME_NOTHING_TYPE])
 end
 
 # The type of two tuples, whose parts join one by one. When one of them has more parts, the last part of the type repeats: `Tuple{Int,Vararg{Int}}` for `Tuple{Int}` and `Tuple{Int,Int}`.

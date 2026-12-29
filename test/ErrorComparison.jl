@@ -218,6 +218,8 @@ function compare_errors_of(random, text; function_count)
     set_text(slot, text) = Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
     slots = sort!([slot for (slot, text) in texts if contains(text, '\n') && !startswith(slot, "test_")])
     for slot in shuffle(random, slots)[1:min(end, function_count)]
+        # The answers after each error leave their memory in the region of the program.
+        Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > 2^30 && (program = move_program!(program))
         # Without its written result type, an error in the function hides the result type from the callers. Some functions need this type.
         open_text = replace(texts[slot], r"^(.*\))::[^() ]+(?=\n| where )" => s"\1")
         if open_text != texts[slot]

@@ -410,8 +410,8 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
@@ -442,18 +442,16 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
         end
         with_server() do server
             set_without_tests(server, "main", WEAK_REFERENCE_TESTS)
-            tests = ["[\"test_empty()\", \"test_held()\"]", "[\"test_empty()\"]", "[\"test_empty()\"]"]
-            for ran in tests
-                answer = ask_server(server, "test", "main").text
-                @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
-            end
+            answers = [ask_server(server, "test", "main").text for _ in 1:2]
+            @test startswith(answers[1], "{\"passed\": 2, \"problems\": []") && endswith(answers[1], "\"ran\": [\"test_empty()\", \"test_held()\"]}\n")
+            @test startswith(answers[2], "{\"passed\": 2, \"can_be_old_count\": 1, \"problems\": []") && endswith(answers[2], "\"ran\": []}\n")
         end
     end
 
-    @testset "a test that uses the memory of C runs each time" begin
+    @testset "the result of a test that uses the memory of C can be old" begin
         with_server() do server
             set_without_tests(server, "main", C_MEMORY_PROGRAM)
-            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"outside_count\": 1, \"problems\": [], ")
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
             @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end

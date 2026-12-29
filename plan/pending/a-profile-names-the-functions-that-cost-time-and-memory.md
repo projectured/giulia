@@ -2,8 +2,8 @@
 
 > **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done: all its measures hold (section 10). It changed P6, and the owner approved
-> the new form and the start of step 2 on 2026-12-23. Step 2, `giulia profile` for the time, is done on the branch `profile`, and its measures hold too (section 11). Steps 1 and 2 land together, after
-> another word of the owner.
+> the new form and the start of step 2 on 2026-12-23. Step 2, `giulia profile` for the time, is done, and its measures hold too (section 11). Steps 1 and 2 are on `main`. The owner started the profile of the memory
+> on 2026-12-28. Step 3 and the part of step 4 for the server are done on the branch `memory-profile` (sections 12 and 14), and their land needs another word of the owner. Section 13 is a proposal that nobody approved yet.
 
 ## 1. The goal
 
@@ -96,7 +96,7 @@ The numbers of this example are invented:
 | `expression` | in `methods`, the expression of the method with the most samples; in `calls`, the call that waits, as in the list of a fault |
 | `waiting_ms` | the time in which the program did not run, such as a wait for a file. The profile has no samples of it. |
 
-With `--memory`, the shares count the bytes that the program took. `taken_bytes` stands in place of `processor_ms`, and `where` and `waiting_ms` are not there. The answer says who
+With `--memory`, the shares count the bytes that the program took. `taken_bytes` and `unknown` stand in place of `processor_ms`, and `runs`, `where` and `waiting_ms` are not there. The answer says who
 **makes** the values, and not who keeps them alive.
 
 The answer has the 10 methods with the most own samples and the 5 most frequent lists, so it stays small. `--all` gives all. A run that ends with a fault or at its time still gives its
@@ -128,9 +128,8 @@ The walk of a fault keeps the frames that it read. A sample can come while it wr
 
 ### 5.2 The memory
 
-The same walk starts when the machine takes a page for the program. The page counts for the list with its size, and a value of more than 16 KB counts with the size of its own pages. A
-smaller step works as today's setting that counts values: the code gets only a part of the page as its room, so it calls the machine earlier. The samples do not depend on
-a clock, so two runs give the same answer.
+The same walk starts when a value goes over a sample place, which is a number of taken bytes. The code gets only the part of the page up to the next place as its room, so it calls the machine there. The
+samples do not depend on a clock, so two runs give the same answer. Section 12 says why this replaced the first form, a sample for each page.
 
 ### 5.3 A sample in a C function
 
@@ -191,9 +190,9 @@ Measures 2, 6 and 8 do not depend on the clock, so tests hold them. The others a
   2026-12-23: all of them hold (section 10).
 - [x] **Step 2: the time.** The sampler, the entries of the C functions, and `giulia profile <branch> <function>`. Measures 1 to 5 and 7. Tests: measure 2, and the answer for a program in which one
   function does almost all work. Done on 2026-12-23: section 11 has the measures and what the step changed in the design.
-- [ ] **Step 3: the memory.** `--memory`. Measure 6, and its test.
+- [x] **Step 3: the memory.** `--memory`. Measure 6, and its test. Done on 2026-12-28: section 12.
 - [ ] **Step 4: the programs outside of a test.** An executable, the server, and a request of an instance. Measure 8, and its test. The first profile of the server goes into the plan of the
-  measures.
+  measures. The part for the server is done on 2026-12-28 (section 14). The executable and the request of an instance are open.
 - [ ] **Step 5: the expression** of a sample inside of a function. A test with a function that has two loops, where one does almost all work.
 - [ ] **Step 6: the proof.** Measure 9, all measures again, and the two open questions of the plan of the measures: why a build needs 0.5 % more after a change of code that it does not run, and
   what the row with two states does differently. An answer to them is no condition of this plan. Then the documents, and the plan moves to `plan/done/`.
@@ -202,7 +201,7 @@ Each step is a land of its own, and each land needs the word of the owner. The s
 
 ## 8. Not in this plan
 
-- Which values stay alive, and who keeps them.
+- Which values stay alive, and who keeps them. Section 13 has a proposal for this, and nobody approved it yet.
 - The time in which a program waits, beyond its sum.
 - A profile of a program that runs already, such as an open editor, without a request.
 - Samples for each count of instructions in place of the time. They need rights that a container often does not give.
@@ -280,3 +279,169 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 - **The size of `giulia`.** With `main` of 2026-12-23, 10:30, and the branch `measures`, `giulia` has 383,096 bytes against 369,136 on `main`, which is 3.8 % more. The small run process has 147,376 bytes against 147,224, and each executable
   keeps its size, because the bytes stay in the last page. **Rejected: to leave the names for a debugger out of the small run process.** The owner decided on 2026-12-23 that only an option of a build does this.
 - **The step needs a new seed at its land.** A changed run process gives each block another key, so a clone with the old seed compiles the whole server one more time. The clone test then goes over its limit.
+
+## 12. The results of step 3
+
+[profile.md](../../documentation/package/runtime/profile.md#how-a-sample-of-the-memory-works) says how a sample of the memory works, and
+[decision 297](../../documentation/design/architecture-decisions.md#297-a-sample-of-the-memory-is-the-value-that-goes-over-a-place-in-the-count-of-the-taken-bytes) says why. Measured on 2026-12-28:
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 4 | The cost without a profile | at most 0.1 % more instructions | one test for each page of 64 KB; the small run process has 48 bytes more and no new page |
+| 6 | Two runs of one program | the same answer | the same text for a run of 13 KB, of 90 MB, with a fault and with two tasks. A run that its time ends has other numbers. |
+| 6 | The sum of the samples against the bytes that the machine gave | at most 1 % | with a sample for each value, the same number; else at most one and a half steps, which is 0.15 % of 1,000 samples |
+| 7 | The answer for a small test | at most 3 s and 4 KB | 0.1 s for a run of 90 MB with 1,381 samples, and 1.4 KB |
+
+**What the step decided or found:**
+
+- **A sample is a value that goes over a place, and not a page.** With a sample for each page, a loop whose rounds take a part of a page gives the same value each time, and the profile names only this one. So the distance between two places changes.
+- **A short run has a sample for each value.** A test takes often less than 100 KB, which is one or two pages. So the function runs a second time with a smaller step when the first run gave less than 1,000 samples.
+- **The innermost call has its expression,** such as `push!(bytes, UInt8(97 + index % 7))`. So the memory does not need step 5.
+- **A value that a function makes in its last call** counts for the caller, because this call is a jump. The expression of the caller still names the function: `make_line(1000)`.
+- **`count_memory` is the count,** and not a new one. It has each byte that a program without a profile counts, also an array that grows at its place. The arenas and the time limit that sets a mark change the places where the machine gives memory. The
+  branch that lands second calls `follow_taken_bytes` at each place that sets the end of the room.
+
+## 13. A proposal: the values that stay alive
+
+> Written on 2026-12-28 as a design without code. The owner asked for the design. Nothing of it is approved, and nobody builds it before the owner decides.
+
+**The problem.** `--memory` says who makes the values. A program that needs 3 GB can have two causes, and this profile does not tell them apart:
+
+```text
+it makes many values that nobody uses any more    a search for free memory gives them back    the cure is to make fewer values
+it keeps values that it does not need             no search can give them back                 the cure is to find what holds them
+```
+
+For the second cause, a person must know which values live, and what holds them.
+
+### 13.1 An example of the answer
+
+The numbers are invented:
+
+```json
+{"program": 14, "function": "test_report()", "taken_bytes": 89920000, "living_bytes": 31457280,
+ "moment": {"taken_bytes": 52428800, "calls": [{"method": "make_table(Int)", "expression": "push!(table.rows, row)"}, {"method": "test_report()", "expression": "make_table(4000)"}]},
+ "types": [{"type": "String", "count": 120000, "share": 60}, {"type": "Row", "count": 4000, "share": 12}],
+ "holders": [{"share": 58, "type": "String", "way": "table.rows[…].text", "start": "a value of make_table(Int)"},
+             {"share": 12, "type": "Row", "way": "table.rows[…]", "start": "a value of make_table(Int)"}]}
+```
+
+`moment` is the point of the run at which the most bytes live. `types` says what lives. `holders` says what holds it: a start, and the fields from there to the values. A start is a call that waits, a variable of an instance, a constant, a task,
+or a value that C has.
+
+### 13.2 What exists
+
+| Part | Where | What it gives |
+|---|---|---|
+| The marks of a search | `Machine.c` | each value that lives, one after the other |
+| The type and the size of a value | the 8 bytes before it, and the description of its type | the table `types` |
+| The walk from the starts to the values, the nearest ones first | `find_ways` of `OldValue.h`, for the update of an instance | for each value the shortest way, with the same number for all indexes of an array |
+| The text of a way, such as `table.rows[3]` | `InstanceUpdate.gl` | the field `way` |
+| The calls that wait, with the place of each frame on the stack | `WaitingCalls.c` | which call has the word of the stack that holds a value |
+
+So the largest part exists. New are the choice of the moment, the sum of the bytes for each way, the starts of a run outside of an instance, and the answer.
+
+### 13.3 The ways to build it
+
+| | Way | What it says | Cost while it runs | New code, a guess |
+|---|---|---|---|---|
+| 1 | Only the types | what lives | one walk over the marks | 100 lines |
+| 2 | The types, and the shortest way to each value | what lives, and one holder of it. When two things hold a value, the answer names the nearer one. | 32 bytes for each value that lives, so 1 GB for 30 million values, and the time of about two searches | 350 lines |
+| 3 | The types, and what holds each value alone | what lives, and how many bytes become free when a holder goes away. Each value counts for the last thing that all ways to it have in common. | all pointers in both directions: 2 to 3 times the memory of way 2 | 700 lines |
+| 4 | The samples of `--memory`, but only those whose value still lives | which call made the values that live. It does not say what holds them. | one list of the samples, which each search shortens | 150 lines |
+
+### 13.4 The moment
+
+- **At the end of a run,** nothing of a test lives. So the list needs a moment inside of the run.
+- **The moment with the most living bytes.** A first run makes a search after each 1/32 of the bytes that the run takes, and notes after which one the most bytes live. A second run stops at this search and makes the list there. A search starts at a count
+  of taken bytes and at no clock, so both runs have the same searches. The error is at most 1/32 of the taken bytes.
+- **In a server,** a process can not run a second time. There, a process makes the list at a search when a quarter more bytes live than at its last list, and the last list stays in the file of the process.
+- **Rejected: a function that the program calls at the moment.** Julia has none with this meaning, so the program would not run in Julia, and an agent must change the program to measure it.
+
+### 13.5 The recommendation of the assistant
+
+**Way 2, with the moment of the most living bytes, as `giulia profile <branch> <function> --live`.** It answers both questions, what lives and what holds it, and most of its code exists. Way 1 is a part of it.
+
+- **Way 4 as a second step,** because it is small and it uses the samples of step 3. Together with way 2, the answer then says who made a value and what holds it.
+- **Not way 3 now.** It is the exact answer when many things hold one value, but it costs twice the code, and 2 to 3 times the memory in a run that has too little memory already. When the answers of way 2 name a wrong holder in practice, way 3 can replace the sum and
+  keep the form of the answer.
+- **First for a function of a branch and for an instance,** then for the server. An instance needs no choice of a moment: its variables hold what lives between two requests.
+
+**The limits of way 2.** A word on the stack can look like an address, so a call can hold a value that the program does not use any more, as in each search. The code does not know the name of a variable of a function, so a start names the call and the type of the
+value, and only an instance has the names of its variables.
+
+**The checks, when it is built.** A program with a known tree of values, for which the test counts the bytes of each type itself; two runs give the same answer; the sum of `types` is the number of living bytes of the search; and ten programs that each keep one kind of value too
+long, for which the first three rows of `holders` must name the cause in at least nine.
+
+## 14. The results of step 4, the part for the server
+
+[profile.md](../../documentation/package/runtime/profile.md#the-profile-of-the-server) has the commands. `write-seed --profile` writes a server with the tables of its calls. `GIULIA_PROFILE` and `GIULIA_MEMORY_PROFILE` name a folder in which each process of this server has a file with its
+samples, and `giulia profile <samples>` gives them their names.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | Complete lists | at least 99 % | 100.0 % of 203.8 GB in a load of the whole editor, 100 % of the time with a small program |
+| 8 | The code of each block of a server with the tables | the same bytes | the same bytes, which `SeedTest` holds for a small server. All 5,668 functions of the real server have them too. |
+
+**What the step decided:**
+
+- **A file for each process, which its memory maps.** Section 5.4 said that each process adds its lists to one file at its end. But the server ends some of its processes by a signal, and a holder ends with the server. **Rejected: one memory for all processes with a lock,** because a process that a
+  signal ends inside of the lock stops all others.
+- **The samples of a copy start when the copy starts,** and not at its next run, because a copy of the server goes on in the middle of `advance`.
+- **`GIULIA_MEMORY_PROFILE` is a setting of its own,** because a profile of the time and one of the memory have other samples.
+- **A sample for each 1 MB,** with other places in each process.
+- **The test uses a small server,** a program of 60 lines with `make_state` and `advance`. The same test with the server of Giulia in `CloneTest` passed too, but it took this file over its limit of instructions.
+
+### The first check of the whole editor
+
+Measured on 2026-12-28 with the server of this branch, 4 processors and a new store: `giulia load` of the text of the editor, which was 36 MB with its history. It took 156 s, found no error, and ran no test. One process did almost all work. It took 203.5 GB, and it needed 3.3 GB at the end.
+
+| The method | own | with its calls | What the values are |
+|---|---|---|---|
+| `get_text_part(String, Int, Int)` | 32 % | 42 % | a part of a text, such as one line of an answer or the name in a type. The bytes go one by one into an array that grows, then into a copy, and then into the text. |
+| `make_text(Vector{UInt8})` | 15 % | 15 % | the copy and the text at the end of this work. Two thirds of it belong to `get_text_part`. |
+| `make_node(Int, Int, Vector{Node})` | 7 % | 7 % | the nodes of syntax trees, half of them from trees that the server reads again from a stored answer |
+| `append_text!(Vector{UInt8}, String)` | 6 % | 6 % | the array of a text that comes from several parts |
+| `copy_marks(Program)` | 4 % | 4 % | a list with a mark for each part of a definition, a new one for each question |
+| `append_number!(Vector{UInt8}, Int)` | 4 % | 4 % | the digits of a number in a text |
+| `read_lines(Program, String)` | 3 % | 13 % | the list of the names in an answer |
+| `read_node_start!(TextReader, TextTable)` | 3 % | 9 % | the start of a node in a stored tree |
+| `split_type_list(TextTable, String, Int)` | 3 % | 7 % | the parts of the name of a type |
+| `get_slot_types(TextTable, Int)` | 2 % | 7 % | the types in the name of a method |
+
+- **Most of the memory is short text.** The compiler keeps types, methods and answers as texts, and it reads the parts of these texts again and again. The three largest callers of `get_text_part` are the names of all types of the program (`ask_type_names`, 7 % with its list), the fields of an answer
+  about a function (5 %), and the arguments of a type (4 %).
+- **The profile does not say what fills the 3.3 GB.** The memory of the process grew from 1.4 GB after 13 s to 3.3 GB at the end. The searches for free memory gave back almost all of the 203.5 GB. The rest is values that live, and
+  up to 1 GB of values that no search looked at yet, because a request of the server searches late. Section 13 is about the values that live.
+- **The 8.9 GB of another job are not in this run.** That job had a store with the editor from an older compiler, and its first edit also ran 1,421 tests. This run has no tests.
+
+### The time of the same load
+
+Measured on 2026-12-28 with `GIULIA_PROFILE`, the same text, a new store and 4 processors: 134 s, of which one process used 131.5 s of processor time. There are 132,296 samples, and none is without a list. 54 % of the time is in the code of the server, **28 % in the search for free memory**, 12 % in the machine and 6 % in C functions.
+
+| The method | own | with its calls | own share of the bytes |
+|---|---|---|---|
+| `get_text_part(String, Int, Int)` | 16.2 % | 21.8 % | 32 % |
+| `find_place(TextTable, String)` | 11.9 % | 18.1 % | below 1 % |
+| `make_text(Vector{UInt8})` | 8.6 % | 8.6 % | 15 % |
+| `compute_text_hash(String)` | 7.6 % | 7.6 % | below 1 % |
+| `next_row!(Int)` | 5.2 % | 5.2 % | below 1 % |
+| `get_slot_types(TextTable, Int)` | 2.8 % | 7.6 % | 2 % |
+| `append_number!(Vector{UInt8}, Int)` | 2.4 % | 2.4 % | 4 % |
+| `append_text!(Vector{UInt8}, String)` | 2.2 % | 2.2 % | 6 % |
+| `split_type_list(TextTable, String, Int)` | 1.6 % | 5.7 % | 3 % |
+| `copy_marks(Program)` | 1.6 % | 1.6 % | 4 % |
+
+The own time of a method has the searches that start at its values. So a method with many bytes has a part of the 28 % in its row, and the profile does not say how large this part is.
+
+- **One check takes 20.9 % of the time with its calls: `check_tuple_selection!`.** For a call with a tuple whose types only the run knows, it reads the list of all methods that can fit, and for each method its types again. Almost all of its time comes from the uses of a property (`select_property!`). It
+  is no method of the table, because it does its work in others: `get_method_types` needs 16.2 % with its calls, 12.3 % of it for this check, and `find_possible_methods` 11.1 %, 6.1 % of it for this check.
+- **`get_text_part`: fewer calls help more.** 21.8 % with its calls. No caller is large: the largest one is `ask_type_names` with 3.3 %. Many of them read an answer again that they read before. Fewer bytes for each call would help only through the search. When its cost follows the bytes, the 42 % of the bytes stand for about 12 % of
+  the time, and half of these bytes for about 6 %. This is an estimate and no measure. The probe that gave the texts their size first
+  ([section 22.8](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md)) found no gain, but in a compile that needed only 392 MB. The search has a much larger part in the load of the editor.
+- **`ask_type_names`: fewer calls, and not fewer bytes.** 5.3 % with its calls, and 0.3 % of it is the question itself. The rest cuts the same answer into the same lines and looks up the same names, while the answer does not change. 4.7 % comes from `get_method_types`, for the types of a method inside of `check_tuple_selection!`.
+- **So the best place is above both.** `get_method_types` reads three things for a method each time: its types from its name (7.2 %), the names of all types (5.3 %), and the meaning of each type (3.3 %). When the types of a method, or the answer of the check for a method, stay for the next call, all of this goes away for the second
+  call. The upper limit of the gain is 16 % for the types of the methods and 21 % for the check, and the searches for their values are in these numbers. How often the same method comes again is not measured.
+- **`find_place` and `compute_text_hash`** need 18.1 % together. They look up the number of a text, and 5.2 % of it comes from the lines of an answer that is a list of names. An answer with numbers in place of names would not need this.
+
+Nothing of this is repaired.

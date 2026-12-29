@@ -96,7 +96,7 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
 end
 
 """
-Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too. So does a
+Count for each use the tests of a report that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too. So does a
 test that used a code in which the compiler answers the use.
 """
 function count_use_tests(report::TestReport, uses::Vector{LostUse})
@@ -106,7 +106,6 @@ function count_use_tests(report::TestReport, uses::Vector{LostUse})
     has_looked(result, use) = any(name -> any(start -> startswith(name, start) && name[ncodeunits(start)+1] in (')', '{'), use.found), result.selections)
     find_definition(names, program, slot) = (number = Compiler.find_text_definition(program, Compiler.get_number!(names, slot)); number == 0 ? "" : names.texts[number])
     for result in report.results
-        result.test in report.ran || continue
         looked = findall(use -> has_looked(result, use), uses)
         answered = findall(use -> !isdisjoint(use.codes, result.used_slots), uses)
         foreach(place -> counts[place] += 1, setdiff(answered, looked))

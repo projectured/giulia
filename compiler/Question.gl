@@ -66,7 +66,8 @@ const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the 
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
 const ASK_POSSIBLE_METHODS = 54              # the methods of a function that can fit a call with values of open types, one in each line
 const ASK_LINE_CALLS = 55                    # the calls that the lines `precompile` of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line
-const KIND_COUNT = 55
+const ASK_TUPLE_OBSTACLE = 57                # why the run can not select the method of a call with a value that can be a tuple, or "" when it can
+const KIND_COUNT = 57
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -1019,12 +1020,26 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     text = get_text(program.names, name)
     if text == "Condition"
         return combine_texts([start, text, "; the condition on which tasks wait is `Base.Condition`"])
+    elseif text == "parse_code"
+        return combine_texts([start, text, "; `giulia merge giulia-parser <branch> --only parse_code --with-used` brings it into a branch"])
     elseif !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])
     end
+    tree = ask_tree(program, name)
+    if tree.kind == NODE_MACRO_CALL
+        return combine_texts(["`", text, "` comes from a call of the macro `", get_text(program.names, tree.name), "`, which can not run yet"])
+    end
     return combine_texts([text, " is no ", role])
+end
+
+# The error for the call of a macro.
+function describe_macro_call(program::Program, name::Int)
+    if is_thing_number(get_text(program.names, name)) && !has_thing(program, name)
+        return combine_texts([get_text(program.names, name), " was deleted"])
+    end
+    return combine_texts(["`", get_text(program.names, name), "` is a macro, and Giulia can not run a macro call yet"])
 end
 
 # The numbers of the names in a text, with one name in each line.
@@ -1247,6 +1262,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_possible_methods(program, name)
     elseif kind == ASK_LINE_CALLS
         return compute_line_calls(program, name)
+    elseif kind == ASK_TUPLE_OBSTACLE
+        return compute_tuple_obstacle(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)

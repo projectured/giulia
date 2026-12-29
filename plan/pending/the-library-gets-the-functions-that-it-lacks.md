@@ -63,7 +63,9 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | `Dates` | a chart with an axis of time |
 | `skip(io, count)` for an `IOBuffer` or an open `IO` | the size of a GIF or a JPEG |
 | `Base.Fix1` and `Base.Fix2` as types with the fields `f` and `x` | the text of a filter |
-| `atexit(action)`, `global_logger` | the end of a program in a terminal |
+| `atexit(action)` | the end of a program in a terminal |
+| `isassigned(items, place)` of a view, a matrix and an own list; the library has it only for `Vector{T}` | the walk over a document; 6 test sets of the window stopped there, and the converter has a support function for it |
+| the lines `@debug`, `@info`, `@warn` and `@error` as macros; [the log](#the-log) has the function that each one calls | the message log of the editor |
 
 ## `range` and `Fix1`
 
@@ -112,6 +114,47 @@ Built on the local branch `own-append-and-float-ranges`, one commit after `appen
 - **The cost of an edit:** the first small function after the load needs 752 million instructions, where `main` needs 711 million, so 5.8 % more. Each later edit costs the same: 24.9 million against 24.8 million, and 34.1 million against 33.9 million
   for a function with `1:4`.
 
+## The log
+
+Built: the group `log.gl` of the library with 431 lines, without a change of the compiler. The user agreed to the build, to its cost and to its land on 2026-12-28.
+
+- **The gap:** ProjecturEd has 125 lines such as `@warn`, and its converter leaves them out. So the message log of the editor stays empty in Giulia, and about 24 sets of its tests stop at `with_logger`, `global_logger` or `@test_logs`.
+- [x] The levels, `ConsoleLogger`, `SimpleLogger`, `NullLogger`, and the four functions that a logger of a program extends, with the names and the meaning of `Base.CoreLogging`.
+- [x] `global_logger`, `with_logger` and `current_logger`.
+- [x] `log_message`, the function that a line of the log calls.
+- [x] The comparison with stock Julia: [LogTest.jl](../../test/LogTest.jl), with the logger of ProjecturEd (`MessageLogCapture.jl`) as one of its programs.
+- [ ] The macros `@debug`, `@info`, `@warn` and `@error`, after the macros run (below).
+
+**The global value.** Julia keeps the global logger in a variable of the process. Giulia has no such variable, and [decision 48](../../documentation/design/architecture-decisions.md#48-scoped-values-and-no-other-global-state) allows only scoped values. So the library has one
+scoped value, `LOG_PLACE`, and the start of a program gives it an object that `global_logger` changes: `with(LOG_PLACE => make_log_place()) do … end`. `with_logger` uses the same scoped value, so a second one is not necessary
+([decision 295](../../documentation/design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). The user agreed to this line on 2026-12-28.
+
+- **What follows:** a test starts with its own place, so it can not change the logger of another test. In Julia, a second test sees what the first one left.
+- **What differs from Julia:** this one line at the start. Without it, a program writes its lines as in Julia, but `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write.
+- **Not chosen:** a scoped value whose first value each run computes for itself, as `const LOG_PLACE = ScopedValue(make_log_place())` in Julia. A program would then need no line at its start. It is a change of the language, because
+  each program could keep state in this way.
+
+**The call of a line.** `log_message(level, module, group, name, file, line) do … end` takes the message and the values from its block. The function asks the logger first, so a line that nobody reads computes nothing. An exception in the block becomes a line of the log.
+
+- **With the macros, `@warn "text" value` can become this call.** The macros of the compiler can not do it yet, for two reasons: no macro runs, and the parser refuses a macro with the name `@warn`, `@info`, `@error` or `@debug`, because Julia has them. The macro
+  needs three things: the rest of its arguments with their names, the file and the line of its call, and a name for each call that stays the same after an edit of another function.
+  Its text is then `:(log_message(() -> ($message, (; $(values...))), Warn, $module, $group, $name, $file, $line))`.
+
+**The cost.**
+
+- **A program without a line of the log:** a program with exact types has the same size and the same functions. 8 to 63 of its 349,787 bytes are other numbers of types and of definitions. A program that prints a value of an open type has 256 bytes more, 418,587 in
+  place of 418,331: the name and the type of the own `show` of a `LogLevel`, as for each own `show` of the library. `string(level)` needs this `show`.
+- **A program with a line** has 728,859 bytes in place of 354,971, because the print of any value, a dictionary with keys of any type and the streams come into it. Each further line adds about 1.5 kB and 11 ms to a build.
+- **A line that nobody reads** takes 51 to 65 ns, and in stock Julia 70 to 79 ns, on the same machine at the same time.
+- **The load of the whole library** into a new store needs 13,189 million instructions, where the commit before needs 12,584 million: 4.8 % more. The first edit of a program needs 771 million in place of 753 million, 2.4 % more, and a later edit 25.1 million in
+  place of 24.9 million.
+
+**The trial with the editor** (the session "Giulia converter 2", 2026-12-28): the 16 sets of the platform tests that the log held back pass, and no set of the platform stops at the log. Of 28 sets that use the log, 26 pass. The two others belong to the kernel and stop at
+`Base.loaded_modules` and at `eval`. The text of `log.gl` was a part of the program there, and not a part of the library.
+
+- **What differs in the text:** a list, a dictionary, a set, a `Char` and a function have the print of `show`. Julia writes them as its REPL does, and this print depends on the free lines of the terminal: `a = 2-element Vector{Int64}: [1, 2]`. It needs `show(io, MIME("text/plain"), value)`, which is not in the language.
+- **Not built, because ProjecturEd does not need it in the program:** `disable_logging`, the keyword `meta_formatter` and the variable `JULIA_DEBUG`.
+
 ## Own dictionaries and own sets
 
 ProjecturEd has `ImmutableTable <: AbstractDict` and `ImmutableSet <: AbstractSet`. The library had a struct for the keys and one for the values of each `AbstractDict`, but their functions read the lists of a `Dict`.
@@ -141,6 +184,7 @@ not show the types, so a number with a star is an upper limit.
 | 12 | `escape_raw_string(io, text)` | 0 | 5 |
 | 13 | `abs` of `Bool` and `UInt8`, and `*` of two texts; found by the session "Giulia plain tuples", and not in the 127 calls of the probe | not counted | 15 |
 
+- **Entry 13:** `*` of two texts is built on the branch `bytes-and-buffers` since 2026-12-28, as nine methods of the library for a text, a part of a text and a `Char`. No method for `*` of two texts was in the language, also not for exact types. `abs` waits.
 - **Entry 1,** `Sys.username()`, is built on the local branch `user-name`. No method of the program calls it.
 - **Entry 9 needs no change of the compiler.** This method takes a range and a list of places. Nine tests with exact, open and hidden types pass, and the whole library has no error. It needs the repair of fault 235, or each open write of an element is an
   error. Julia also checks that both sides have the same length, and it copies the values first when both sides share their memory. The 25 lines contain this.
@@ -151,6 +195,21 @@ not show the types, so a number with a star is an upper limit.
 
 - **Entry 10,** `convert`, belongs to the branch `own-convert`, which gives the values of Julia for the calls of the probe. What stays open there is in its text of language.md.
 - **`vcat(Pair{Int,Any}[1 => 2], [3 => 4])`** needs the change of a pair at a place, so it belongs to `own-convert` too.
+
+## Bytes and buffers
+
+Step 5 of the plan of the smaller converter, on the local branch `bytes-and-buffers`. It changes the compiler, the run process and the library, so its land needs a new seed.
+[Decision 286](../../documentation/design/architecture-decisions.md#286-stringbytes-empties-the-array-and-an-iobuffer-knows-the-place-of-its-next-byte) has the reasons.
+
+- [x] **`String(bytes)`** gives the text and empties the array, also for a value of an open type.
+- [x] **`IOBuffer(text)` and `IOBuffer(bytes)`** with the reads of an open file. ProjecturEd has three such calls, each one `eachline(IOBuffer(text))` with a value of an open type.
+- [x] **`write` of a character, a symbol, a number, a `Bool`, an array of numbers and several values** into each `IO`.
+- [x] **`round(x; sigdigits)`** and **`parse(Bool, text)`** with `tryparse`.
+- [x] **Found on the way:** the library printed an `EOFError` as `EOFError()`, and Julia prints `EOFError: read end of file`.
+- [x] **`isuppercase` and `islowercase` of an ASCII character** compare it with two letters and search no table. A program that asks this for each character of a text needed 92 ms, and needs 17 ms now
+  (stock Julia 14 ms). "Giulia converter 2" found the slow test, `test_letter_match` of ProjecturEd.
+- [ ] **The new seed.** It comes after the merge of `main` before the land. `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
+- **What can go away in the converter:** its form `:emptied_list` with `take_text!` for `String(bytes)`, and its forms for a `write` of another value and for a buffer of a text.
 
 ## Outside of this list
 
