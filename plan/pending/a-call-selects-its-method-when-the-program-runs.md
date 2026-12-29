@@ -3713,6 +3713,45 @@ recommendations and the order in which the owner answers.
 
 **No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.
 
+### Open: does `uses` name a call that selects its method in the run?
+
+A question for later, found on 2026-12-29 with the repair of the faults 292 and 293. Nothing is built for it. The program:
+
+```julia
+function wrap(value::Int)
+    return 1
+end
+function wrap(value::String)
+    return 2
+end
+function pass(value::P) where {P}
+    return wrap(value)                 # the general code of `pass` selects `wrap` in the run
+end
+function pass_all(values::Vector{Any})
+    return pass(values[1])
+end
+function pass_text()
+    return pass("a")                   # an exact code of `pass`, which calls `wrap(String)`
+end
+```
+
+What the commands say now:
+
+- `uses wrap(Int)` names no definition, also when the run calls this method. The guide does not say so. The random comparison `queries` takes this answer on purpose.
+- Without `pass_text`, the same query names `pass(Any)`. So a new call of `pass` takes a use of `wrap(Int)` away.
+- `delete wrap(Int)` has no error and names no caller. The next run of `pass_all(Any[1])` stops with a `MethodError`.
+
+The two ways:
+
+1. **`uses` names such a call as open.** The answer for a method gets the list `open_uses`, as the answer for a field has it: the definitions with a call that can select the method in the run. `delete` of a method gives the
+   same list, each definition with the number of its tests. The methods that can fit a call are an answer of the store already (`ASK_POSSIBLE_METHODS`), so no new search of all methods is necessary. A method of a function
+   such as `print_document` then has a long list, because each open call of the function can select it.
+2. **The guide says that `uses` leaves these calls out.** The answers stay short. An agent must then ask for the name of the function, `uses wrap`, before it deletes a method. The answer that changes with `pass_text` still
+   needs a rule.
+
+*Recommended* by the assistant: the first way. The strongest reason is `delete`: today it gives a program that stops, and no answer names the call. A field has the same rule since [step 5 of the plan of the
+fields](a-field-is-found-by-its-name.md#17-the-design-of-step-5), so an agent has one rule for both.
+
 ## 21. The design of step 5: exact codes from the tests
 
 Written on 2026-12-26. The owner decided questions 1 to 4 on this day, and approved only trials, which land nothing. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
