@@ -156,6 +156,9 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 166 | an executable cuts a long message inside a character | `CutTextInExecutable.jl` |
 | 167 | two messages do not say what to write | |
 | 168 | `giulia profile --all` reports `unknown` for a function that only prints | |
+| 292 | `uses` leaves out a line `precompile`. The search does not set a mark back, so an answer can depend on the question before it. It was seen only in programs with an error. | `queries` with the seeds 290924, 291464, 291471 and 291487 |
+| 293 | `uses Box.size` lists nothing for a use `x.size` in a method with a type parameter, when another call gives this method an exact code for a struct of another type. The program has no error. It is not known yet whether `rename`, `set` and `merge` miss the use too. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
+| 294 | `explain` says that no changed function made the difference, when a changed function took another count of random numbers or gave `Random.seed!` another number | a program of 10 lines from "Giulia CI"; `tasks` with the seeds 290062 and 290448 |
 | 174, 175 | the count of the blocked functions, and a warning that does not come | `CountOfBlockedFunctions.jl`, `WarningForMethodsWithTypeParameter.jl` |
 | 180, 196 | the lists of the open uses and of the callers are not exact after an edit | the random comparison `servers` |
 | 182 | `set` shows no error for five forms that are missing, and the run stops there | |
@@ -187,7 +190,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 292 |
+| fault | 295 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
