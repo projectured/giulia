@@ -495,3 +495,33 @@ function test_type_with_first_number_of_slots()
     end
     return true
 end
+
+const MUTABLE_QUESTION_PROGRAM = """
+    struct Scope
+        depth::Int
+    end
+    @noinline function get_open(value)
+        return value
+    end
+    function test_exact()
+        return !ismutable(Scope(1)) && isbits(Scope(1))
+    end
+    function test_open()
+        return !ismutable(get_open(Scope(1))) && isbits(get_open(Scope(1)))
+    end
+    function test_other()
+        return isbits(get_open(1))
+    end
+    """
+
+# An edit that makes a struct mutable, or gives it a field that is no bits, runs the tests again that ask for its type.
+function test_mutable_struct_runs_tests_with_question()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], MUTABLE_QUESTION_PROGRAM), ["\"passed\": 3"])
+    check_text(show_edit_work(server, "set", String[], "mutable struct Scope\n    depth::Int\nend"), "3 2 test_exact test_open")
+    check_parts(change_good(server, "main", "set", String[], "struct Scope\n    depth::Int\nend"), ["\"passed\": 3"])
+    check_text(show_edit_work(server, "set", String[], "struct Scope\n    depth::Any\nend"), "4 2 test_exact test_open")
+    end_test_server(server)
+    return true
+end
