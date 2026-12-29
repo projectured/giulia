@@ -1037,7 +1037,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
-- [ ] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
+- [x] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
   - *Why:* the converter of ProjecturEd translates the test sets of the editor. 12 sets stop only for one of these gaps. Each part compares its runs with stock Julia, and the converter does not change.
   - [x] *Part 1, `atexit(action)` and `exit(code)`* (6 sets). The editor ends the programs of its terminals and removes its folder with `atexit`. Its rules are those of Julia:
     - The action of the last call runs first. The exception of an action goes to the standard error, and the others still run.
@@ -1092,7 +1092,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     One program with 5,500 functions needs more memory in its first `set`: 808 to 817 MB, and 690 to 696 MB on `main`. The user approved the repair ("Land: yes") and this loss ("I accept the loss in that one program, land it") on 2026-12-29.
   - *The land also holds two corrections of the reader comparison* (`reader-texts`): two texts that Giulia and Julia each read by their rules are no difference. The user approved them on 2026-12-29 ("I approve the 8 points above").
   - *The first land stopped before `main` moved.* All 55 random comparisons were green. Two test files had old expectations: `UnionValueTest` for `supertype(Union)`, and the program `CheckerTest.gl` for an `invoke` with a written `Val`. Both now expect what the parts 3 and 6 give.
-  - *What is still open before the land:* all tests and the random comparisons at GitHub.
+  - *The land:* on `main` since 2026-12-29 as 944808ff0. All tests and the 55 random comparisons at GitHub passed.
   - *What can go away in the converter.* It does not change with this step.
 
     | Part | What the converter has for it today |
