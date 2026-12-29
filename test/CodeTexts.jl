@@ -22,7 +22,10 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "x = if a\n 1\nelseif b\n c = 2\n c\nelse\n 3\nend", "x = try\n f(a)\ncatch\n 0\nend", "f(begin\n c = 1\n c + 1\nend)", "if (a; b)\n c\nelseif (c; d)\n e\nend", "for x in (a; b)\n c\nend", "f(; a = (b; c))", "a[(b; c)]", "\"\$(a ? 1 : 2) \$((a; b)) \$(c = 1)\"",
     "x -> (z = x)", "x -> (x;)", "x -> x ? 1 : 2", "x -> (y = x; y)", "x -> x && (y = 1; y)", "h(x) = x ? 1 : 2", "h(x) = (y = x; y)", "h(x, y = x ? 1 : 2) = y", ":(a ? b : c)", "quote\n a ? \$b : c\nend", "@m a ? b : c", "@m (a; b)",
     "let\n a\nend", "let a = 1\n a\nend", "let a, b::Int, c = 1, d::Int = 2\n a\nend", "let (a, b) = c, f(x) = x\n f(a)\nend", "let a = 1; b; c end", "x = let a = 1\n a\nend", "f(let a = 1\n a\nend, 2)", "h(x) = let y = x\n y\nend",
-    "x -> let y = x\n y\nend", "local a", "local a, b", "local a::Int", "local a::Int = 1", "local a, b = c", "local (a, b) = c", "local f(x) = x", "quote\n let a = \$b\n  local c = a\n end\nend", "@m let a = 1\n a\nend b"]
+    "x -> let y = x\n y\nend", "local a", "local a, b", "local a::Int", "local a::Int = 1", "local a, b = c", "local (a, b) = c", "local f(x) = x", "quote\n let a = \$b\n  local c = a\n end\nend", "@m let a = 1\n a\nend b",
+    "sum(f(x) for x in items)", "(x for x in items if x > 1)", "g(a, (x for x in items); b = 1)", "f(a + b for (a, b) in items)", "(x + y + z for x in a for y in b if y > 1 for z in c)", "[a, x for x in items]",
+    ":(sum(\$f(x) for x in \$items))", "@m (x for x in items) b", "f(begin\n y = x\n y\nend for x in items)",
+    "for _ in a\n b\nend", "for _ = a, (x, _) in b\n c\nend", "try\n a()\ncatch _\n b()\nend", "(_, x) -> x", "map(a) do _\n 1\nend", "_ = f(x)", "a, _ = f(x)", "[1 for _ in a]", "sum(1 for _ in a)", "f(x, _, _::Int) = x", "function f(x, _, _...)\n return x\nend"]
 
 make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
 

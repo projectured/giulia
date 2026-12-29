@@ -1123,6 +1123,9 @@ function add_circle_error!(checker::FunctionChecker)
         end
     elseif length(takers) > 0
         message = combine_texts([get_method_text(checker), " gives a closure of its own to ", join_slots(program.names, takers), ", which needs a written result type"])
+        if find_function_name(program, takers[1]) == NAME_ITERATE
+            message = combine_texts([message, "; a list from a rule needs its brackets here, as in `for y in [x + 1 for x in items]`"])
+        end
     elseif length(methods) > 0
         message = combine_texts([get_method_text(checker), " calls itself through ", join_slots(program.names, methods),
                                  ", and none of them has a written result type"])
@@ -1942,7 +1945,7 @@ function add_scope_names!(checker::FunctionChecker, node::Node, place::Int)
         for index in 1:length(node.children)
             name = 0
             if index == 2
-                name = node.name
+                name = get_caught_name(checker.program.names, node)
             end
             add_scope!(checker, node.children[index], node.children[index], name)
         end
@@ -2048,7 +2051,7 @@ function check_try!(checker::FunctionChecker, node::Node)::Bool
     if catch_block.kind == NODE_BLOCK
         variable_count = length(checker.variables)
         push!(checker.open_scopes, catch_block.number)
-        if node.name != 0
+        if get_caught_name(checker.program.names, node) != 0
             variable = find_checked_variable(checker, node.name)
             if variable == 0
                 variable = add_assigned_variable!(checker, node.name, NAME_ANY)
@@ -2325,7 +2328,7 @@ function skip_code!(checker::FunctionChecker, node::Node)
         return
     elseif node.kind == NODE_TRY
         skip_scope!(checker, node.children[1], node.children[1], 0)
-        skip_scope!(checker, node.children[2], node.children[2], node.name)
+        skip_scope!(checker, node.children[2], node.children[2], get_caught_name(checker.program.names, node))
         skip_scope!(checker, node.children[3], node.children[3], 0)
         return
     elseif is_let_block(node)
@@ -2613,6 +2616,10 @@ function check_assignment!(checker::FunctionChecker, node::Node)
         if assigns_variable(target)
             forget_assigned_types!(checker, node)
         end
+    elseif is_unused_name(checker.program.names, target.name)
+        # Each `_ = value` has a variable of its own without a name, so its type is that of this one value.
+        type = find_child_type!(checker, node, 2)
+        node.target = add_variable!(checker, 0, hide_missing_type(checker, get_kept_type(checker, node.children[2], type)))
     else
         type = find_child_type!(checker, node, 2)
         node.target = assign_variable!(checker, node, target.name, get_kept_type(checker, node.children[2], type), 0)
@@ -3082,7 +3089,7 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_INVOKE
         type = find_invoke_type!(checker, node)
     elseif node.kind == NODE_CLOSURE
-        type = find_closure_type!(checker, node)
+        type = find_closure_type!(checker, node, NAME_ANY)
     elseif node.kind == NODE_VALUE_CALL
         type = find_value_call_type!(checker, node)
     elseif node.kind == NODE_LIST_CALL
@@ -3482,7 +3489,7 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
         # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
         checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
         return NEVER
-    elseif is_unseen && length(checker.error_nodes) == count && !checker.has_unknown_types && length(checker.never_calls) == never_count
+    elseif is_unseen && length(checker.error_nodes) == count && checker.obstacle == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count
         add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
     elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found)
         # The passes put the elements into an `Any[]`, and behind them the run process makes the list with the nearest type of the elements.
@@ -3609,6 +3616,13 @@ const NO_METHOD = -1
 # The types of the values of a call or of an index, with 0 for each value with an error.
 function find_argument_types!(checker::FunctionChecker, node::Node)
     types = Int[]
+    if has_rule_closure(node)
+        items = find_value_type!(checker, node.children[2])
+        node.children[1].target = 0
+        push!(types, set_value_type!(checker, node.children[1], find_closure_type!(checker, node.children[1], find_rule_item_type(checker, node.children[2]))))
+        push!(types, items)
+        return types
+    end
     for index in 1:length(node.children)
         push!(types, find_child_type!(checker, node, index))
     end
@@ -4027,6 +4041,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     elseif node.name == NAME_POWER
         other = "; `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"
+    elseif is_rule_name(node.name)
+        other = "; a list from a rule without brackets, such as `(f(x) for x in items)`, needs the methods of the library for `Base.Generator`, `Base.Filter` and `Base.Flatten`"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
@@ -4854,7 +4870,7 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ITERATE
         add_iterate_error!(checker, node, types)
         return 0
-    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX
+    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || is_rule_name(node.name)
         add_missing_operator!(checker, node, types)
         return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2

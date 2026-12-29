@@ -4972,7 +4972,7 @@ end
 - **The code computes the four values,** and gives them to `collect_tuple` of the machine, with a mark at each list. The function counts the parts, takes the memory one time, and copies each part.
 - **The lists are read after the last value,** as in Julia. So `(items..., push!(items, 2))` has the new element.
 - **When the checker knows each count, there is no call.** `(pair..., 3)` is then a tuple with a known number of parts, whose code reads the parts of `pair`.
-- **A list is a tuple, a tuple with names, an array, a text, a character or a number.** The walk over the lists reads the characters of a text itself, so no list needs a copy. For another type that the checker knows, the edit is refused. For another value of the type `Any`, the run ends with the reason, until `iterate` is in the language.
+- **A list is a tuple, a tuple with names, an array, a text, a character or a number.** The walk over the lists reads the characters of a text itself, so no list needs a copy. [Decision 311](#311--takes-each-value-that-a-for-loop-takes) adds each value with an `iterate`.
 - **Rejected: the function that gives the next element of each value,** which a loop over a value of an open type needs. It gives each element as a value of its own, and it finds a part of a tuple from the start. A tuple
   with 1,000 parts would then need about 500,000 steps for each new part.
 - **Shown by:** the calls `fail_steps`, `fail_known_steps`, `fail_order` and `run_memory` of [OpenTupleTest.jl](../../test/OpenTupleTest.jl).
@@ -7015,6 +7015,24 @@ The other points below are proposals of the assistant.
 - **Rejected: a task in the background that reads for all.** A monitor of an instance must also work in the next request, and no task has to run between the requests.
 - **Shown by:** [MonitorTest.jl](../../test/MonitorTest.jl), in which 200 watched folders use one file of `inotify`, and the cases with several monitors run with and without the place.
 
+## 307. A list from a rule without brackets is a call of the library
+
+**Built** ([generator.gl](../../library/library/generator.gl), `parse_generator!` in [Parser.gl](../../compiler/Parser.gl)). **The owner** approved step 4.3.2 of [the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md) on
+2026-12-25. The points below are decisions of the assistant.
+
+- **The rule:** `(f(x) for x in items if test(x))` is the call `Base.Generator(x -> f(x), Base.Filter(x -> test(x), items))`, and a second `for` puts `Base.Flatten` around it. The parser makes these calls, and the printer writes the rule
+  again. So the checker, the code and the store have no new kind of value, and a program that uses no rule needs no group of the library.
+- **The variable of the rule has the type of the items.** The compiler sees the list beside the closure, so it gives the argument of the closure this type. Each other closure without a written type has `Any` there.
+- **`(x for x in items)` calls no function.** The parser writes the name `:x` in the place of the closure, and the generator gets `identity`, as in Julia. The printer needs the name to write the rule again.
+- **The functions for a rule take each collection whose items a loop computes.** `Generator`, `Filter` and `Flatten` stand below the abstract type `ComputedItems`, with `Take`, `Drop`, `Count` and `PartitionIterator`. Julia has no such type: there, the
+  functions take each value. A method for each value would take each open call of `sum` or `any`, and the compiler would then lose the type of its result.
+- **Each of these functions has a written result type,** such as `Any` for `sum`. A method can give a closure of its own only to such a function.
+- **The type of an empty result** is the one that the compiler knows, as for a list with brackets ([decision 288](#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows)). The zero of a `sum` comes from `eltype` of the items, because a
+  call that selects its method in the run knows no type before it.
+- **Rejected: a list in the place of the rule,** as the converter of ProjecturEd writes it. It computes the items behind the one at which `any` or `first` stops, and it takes memory for all of them.
+- **Rejected: a loop that the compiler writes for `sum`, `any` and each other known function.** A function of a program that takes a rule would need the value all the same.
+- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl) and [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
+
 ## 308. A number is a part of the type of a struct, and the definitions say what a type parameter stands for
 
 **Built** on 2026-12-29, in step 1 of [the plan of the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md#the-design-of-step-1) ([Val.gl](../../compiler/Val.gl), [Tuple.gl](../../compiler/Tuple.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl),
@@ -7038,6 +7056,23 @@ get_size(point::Point{N,T}) where {N,T} = N      # 2 for Point((1, 2)), which is
 - **Rejected: each type parameter in a value place as a value of the type `Any`.** The loop `for index in 1:N` in a general code then selects a method of `:` in the run for each call.
 - **Rejected: a number of another type than `Int` or `Bool`,** such as the `0x01` of `Tag{0x01}`. It is another type than `Tag{1}` in Julia, and the word of a part has no room for the type of the number.
 - **Shown by:** [NumberParameterTest.jl](../../test/NumberParameterTest.jl), which compares each form with stock Julia, with a type that the compiler knows and with one that only the run knows, and the random structs and calls of [NumberParameterComparison.jl](../../test/NumberParameterComparison.jl).
+
+## 311. `...` takes each value that a `for` loop takes
+
+**Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `put_elements_call!` in [Iteration.gl](../../compiler/Iteration.gl)). **The owner** agreed on 2026-12-29 that `...` takes each value that a `for` loop takes. The points below are decisions of the assistant.
+
+- **The rule:** a value before `...` that the run process can not walk through goes to the hidden function `%list_elements`, which calls `iterate` until the end and gives an array. A value of an open type went this way before. Now a value
+  with a known type goes this way too, when the program or the library has an `iterate` for it. A list from a rule, `take(items, 2)`, a `Set`, a `Dict` and an own struct are such values.
+- **`Tuple(items)` is `(items...,)`.** The reader makes the same node for both, with the name `Tuple`, and the printer writes `Tuple(items)` again. `NamedTuple{names}(values)` already worked so.
+- **The elements come at the moment of Julia:** the code computes each value of the call, and then it asks the first list for its elements. A test notes the order in which a rule and a call compute.
+- **The compiler gives the elements the type `Any`.** So a call with such a list selects its method in the run, and [a list whose count only the run knows](../package/compiler/language.md#a-method-with-any-number-of-values-and-the-elements-of-a-list) can not go to each function. The exact type
+  is in the value, so `typeof(Tuple(x for x in items))` is the one of Julia.
+- **Behind a `;`, the elements are pairs of a name and a value.** `f(; items...)` calls the hidden function `%name_elements`, which gives a tuple with names, as `merge(NamedTuple(), items)` of Julia does. A value of the type `Any` calls it too, and it gives a
+  tuple with names back as it is. A value whose type is a tuple with names needs no call.
+- **The order is the one of the loop.** `f(set...)` and `for item in set` call the same `iterate`, so both give one order, in each store and in each run. It is the order of insertion, where Julia has the order of its hash table.
+- **Rejected: a method of `Tuple` in the library,** such as `Tuple(items) = (items...,)`. `Tuple` is a type of the language, and each program that uses it would take the function and its result `Any`, also for `Tuple(pair)`, whose type the compiler knows.
+- **Rejected: a rule as the parts of a list with brackets.** `f((g(x) for x in items)...)` could make the list `[g(x) for x in items]` without a call of `iterate`. This is the faster code for the form with the rule as the last value. It gives the same result, so it can come later.
+- **Shown by:** [IterateListTest.jl](../../test/IterateListTest.jl), the calls of each form beside stock Julia.
 
 ## 312. The days and the moments of Julia are a group of the library, without a module
 

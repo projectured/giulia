@@ -79,7 +79,7 @@ const NODE_BRACES = 56                       # the types in braces behind the na
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`. After the reader,
-                                             # `NamedTuple{names}(values)` is `(names, values...)` with the name `NamedTuple`
+                                             # `NamedTuple{names}(values)` is `(names, values...)` with the name `NamedTuple`, and `Tuple(items)` is `(items...,)` with the name `Tuple`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out.
                                              # After the check, it can have the call that takes the elements of the list as its second child (`Iteration.gl`)
 const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.
@@ -129,12 +129,14 @@ mutable struct Node
     target::Int
 end
 
-# The statement that adds the elements of a list from a rule. In a tree with a stop, the stop can have its place, and then the result is the stop.
+# The statement that adds the elements of a list from a rule. In a tree with a stop, the stop can have its place, and then the result is the stop. A test that the types decide is a
+# statement of its own before the inner part, so the inner part is the last one of its block (`cut_statement!`).
 function get_added_element(loop::Node)::Node
     node = loop
     while (node.kind == NODE_FOR || node.kind == NODE_IF) && node.children[2].kind == NODE_BLOCK && length(node.children[2].children) > 0
         # The block of a loop and that of an `if` are the second child.
-        node = node.children[2].children[1]
+        statements = node.children[2].children
+        node = statements[length(statements)]
     end
     return node
 end
@@ -142,6 +144,27 @@ end
 # Whether a `for` or an `if` is a part of a list from a rule. It stands in the place of a value, and has no `end`.
 function is_list_loop(node::Node)
     return (node.kind == NODE_FOR || node.kind == NODE_IF) && get_added_element(node).kind == NODE_ADD
+end
+
+# Whether a node is a list from a rule without brackets, such as `(f(x) for x in items if test(x))`. The parser makes these calls, so each closure in them has one argument and one value.
+# For `(x for x in items)`, the name `:x` stands in the place of the closure.
+function is_generator(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_GENERATOR || node.name == NAME_FLATTEN)
+end
+
+# Whether a name is the function of such a call. The library has the methods.
+function is_rule_name(name::Int)
+    return name >= NAME_GENERATOR && name <= NAME_FLATTEN
+end
+
+# Whether a node calls `Base.Generator` or `Base.Filter` with a closure for the items of the second value.
+function has_rule_closure(node::Node)
+    return node.kind == NODE_CALL && is_rule_name(node.name) && length(node.children) == 2 && node.children[1].kind == NODE_CLOSURE && length(node.children[1].children[1].children) == 1
+end
+
+# The value that the closure of a loop gives.
+function get_loop_value(closure::Node)
+    return closure.children[3].children[1].children[1]
 end
 
 function make_node(kind::Int, name::Int, children::Vector{Node})
@@ -203,22 +226,27 @@ function list_given_places(node::Node)
     return [node.children[1]]
 end
 
-# The names of the variables that an assignment gives a value. A name such as `_` in a tuple is no variable.
+# The names of the variables that an assignment gives a value. A name such as `_` is no variable.
 function list_given_names(names::TextTable, node::Node)
     found = Int[]
     target = node.children[1]
-    if target.kind == NODE_NAME
-        push!(found, target.name)
-        return found
-    elseif target.kind != NODE_TUPLE
+    if target.kind != NODE_NAME && target.kind != NODE_TUPLE
         return found
     end
-    for place in target.children
+    for place in list_given_places(node)
         if place.kind == NODE_NAME && !is_unused_name(names, place.name)
             push!(found, place.name)
         end
     end
     return found
+end
+
+# The name of the variable that gets the exception of a `try`, or 0 for a `catch` without a name and for one with a name such as `_`.
+function get_caught_name(names::TextTable, node::Node)
+    if node.name == 0 || is_unused_name(names, node.name)
+        return 0
+    end
+    return node.name
 end
 
 # Whether a node is an assignment to a variable with a type in the text, `name::Type = value`. Its third child is this type.

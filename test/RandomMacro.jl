@@ -64,7 +64,7 @@ function make_macro_value(place, depth)
     choice == 8 && is_chosen(place, 0.3) && return make_list_rule(place, depth)
     choice == 8 && return string("[", make_values(place, depth, choose(place, 1:3)), "]")
     choice == 9 && return string("(", make_values(place, depth, choose(place, 2:3)), ")")
-    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()", "(x; size)", "(x; size::Int = 2)", "(x, y; size = 2, options...)", "(; size = 2)")), " -> ", make(), ")")
+    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "_", "(_, x, _::Int)", "()", "(x; size)", "(x; size::Int = 2)", "(x, y; size = 2, options...)", "(; size = 2)")), " -> ", make(), ")")
     choice == 11 && return string("f(", choose(place, VARIABLES), ") do x\n", make_macro_block(place, depth - 1), "\nend")
     choice in (12, 13) && return make_enclosed_call(place, depth - 1)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
@@ -132,10 +132,12 @@ function make_short_loop(place, depth)
     return string(head, "\n", block, "\nend")
 end
 
-"A list from a rule with one loop or two, each with or without an `if`."
+"A list from a rule with one loop or two, each with or without an `if`. It has brackets, or it is an argument of a call, or a value in parentheses."
 function make_list_rule(place, depth)
-    make_loop() = string(" for ", choose(place, ("x", "(x, y)", make_name(place))), choose(place, (" in ", " = ")), make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
-    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]), "]")
+    make_loop() = string(" for ", choose(place, ("x", "(x, y)", "_", make_name(place))), choose(place, (" in ", " = ")), make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
+    rule = string(make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]))
+    is_chosen(place, 0.4) && return string(choose(place, ("(", "f1(", "f2(1, ")), rule, ")")
+    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", rule, "]")
 end
 
 "Code in a `quote`. It has no text above a statement, which Julia reads as a call of a macro of its own."
@@ -176,7 +178,7 @@ function make_macro_statement(place, depth)
     choice == 8 && return string("f(", make_values(place, depth, 2), ")")
     choice == 9 && return string(choose(place, VARIABLES), choose(place, (" && ", " || ")), choose(place, (make_line_call(place, 0), "f(1)", "(a = 1)", "(a += 1)")))
     place.is_in_code || choice <= 12 || return choice == 13 ? string(make_let_head(place, depth), "\n", make_line_call(place, depth - 1), "\nend") : make_local(place, depth)
-    choice == 13 && return string("(a, b) = ", value())
+    choice == 13 && return string(choose(place, ("(a, b)", "(a, _)", "_")), " = ", value())
     choice == 14 && return string("return ", value())
     return value()
 end

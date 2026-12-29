@@ -85,6 +85,7 @@ mutable struct Parser
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, which can hold definitions (`Macro.gl`)
     is_in_quote::Bool                        # in the code of a `quote`
     has_local::Bool                          # whether the text up to now has a `local`
+    async_end::Int                           # the place behind the last `@async` whose value is not in parentheses
     has_fault::Bool                          # after a fault, the parser stands at the end of the text
     fault_place::Int
     fault_line::Int
@@ -92,7 +93,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, 0, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -1964,6 +1965,12 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
             skip_new_lines!(parser)
             is_list = values[1].kind == NODE_FOR && is_sign(get_token(parser), end_name)
             continue
+        elseif end_name == NAME_RIGHT_BRACKET && is_keyword(get_token(parser), NAME_FOR)
+            # `[a, x for x in items]` is an array of two values, as in Julia.
+            values[length(values)] = parse_generator!(parser, start, value)
+            skip_new_lines!(parser)
+            is_list = values[length(values)].kind != NODE_OTHER && is_sign(get_token(parser), end_name)
+            continue
         end
         values[length(values)] = refuse_enclosed_assignment(parser, value)
         if is_sign(get_token(parser), NAME_COMMA)
@@ -1988,53 +1995,128 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
 end
 
 const SPLAT_RULE_FORM = "`...` can not stand behind the element of a list from a rule; write a second `for`, as in `[x for items in lists for x in items]`"
+const LOOP_SPACE_FORM = "a space must stand before the `for` of a list from a rule"
+const RULE_END_FORM = "no value can stand behind a list from a rule; put the list into parentheses of its own"
 const MATRIX_RULE_FORM = "a `,` between two loops of a list makes a matrix, which is not in the language yet; write a second `for`, which makes one list"
 
-# The loops of a list from a rule, which start here with a `for`: one `for` or more, each one with an `if` behind it or without one. The result is the outermost loop, and
-# its innermost block adds the element, whose text stands before the loops.
-function parse_rule!(parser::Parser, element::Node)::Node
+# The loops of a list from a rule, which start here with a `for`: one `for` or more, one after the other. Each one is a `NODE_FOR` whose second child is the value behind its `if`,
+# or a `NODE_NONE`. When a loop has another form, the last node is a `NODE_OTHER`.
+function parse_rule_loops!(parser::Parser, element::Node)::Vector{Node}
     # As in Julia, a `begin` behind the `for` starts a block, and an `end` there is no place, also when the list stands in an index.
     was_in_index = parser.is_in_index
     parser.is_in_index = false
-    loop = parse_rule_loop!(parser, element)
+    loops = Node[]
+    add_rule_loops!(parser, element, loops)
     parser.is_in_index = was_in_index
-    return loop
+    return loops
 end
 
-function parse_rule_loop!(parser::Parser, element::Node)::Node
-    start = take_token!(parser)
-    if element.kind == NODE_SPLAT
-        return finish_other(parser, start, SPLAT_RULE_FORM)
-    end
-    skip_new_lines!(parser)
-    loop = parse_loop_head!(parser)
-    if loop.kind != NODE_FOR
-        return finish_other(parser, start, LOOP_FORM)
-    end
-    skip_new_lines!(parser)
-    next = get_token(parser)
-    if is_sign(next, NAME_COMMA)
-        return finish_other(parser, start, MATRIX_RULE_FORM)
-    end
-    condition = make_node(NODE_NONE, 0, Node[])
-    if is_keyword(next, NAME_IF)
-        take_token!(parser)
-        skip_new_lines!(parser)
-        condition = parse_operation!(parser, RANK_CONDITIONAL)                # Julia takes no `=>` here
-        skip_new_lines!(parser)
-    end
-    inner = make_inner_statement(element, NODE_ADD, [element])
-    if is_keyword(get_token(parser), NAME_FOR)
-        inner = parse_rule!(parser, element)
-        if inner.kind != NODE_FOR
-            return inner
+function add_rule_loops!(parser::Parser, element::Node, loops::Vector{Node})
+    has_next = true
+    while has_next
+        is_joined = is_adjacent(parser)
+        start = take_token!(parser)
+        if is_joined
+            push!(loops, finish_other(parser, start, LOOP_SPACE_FORM))
+            return nothing
+        elseif element.kind == NODE_SPLAT
+            push!(loops, finish_other(parser, start, SPLAT_RULE_FORM))
+            return nothing
         end
+        skip_new_lines!(parser)
+        loop = parse_loop_head!(parser)
+        push!(loops, loop)
+        skip_new_lines!(parser)
+        if loop.kind != NODE_FOR
+            loops[length(loops)] = finish_other(parser, start, LOOP_FORM)
+            return nothing
+        elseif is_sign(get_token(parser), NAME_COMMA)
+            loops[length(loops)] = finish_other(parser, start, MATRIX_RULE_FORM)
+            return nothing
+        elseif is_keyword(get_token(parser), NAME_IF)
+            take_token!(parser)
+            skip_new_lines!(parser)
+            loop.children[2] = parse_operation!(parser, RANK_CONDITIONAL)                # Julia takes no `=>` here
+            skip_new_lines!(parser)
+            if is_sign(get_token(parser), NAME_COMMA)
+                loops[length(loops)] = finish_other(parser, start, RULE_END_FORM)
+                return nothing
+            end
+        end
+        has_next = is_keyword(get_token(parser), NAME_FOR)
     end
-    if condition.kind != NODE_NONE
-        inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_inner_statement(condition, NODE_BLOCK, Node[])])
+    return nothing
+end
+
+# The loops of a list in brackets, which start here. The result is the outermost loop, and its innermost block adds the element, whose text stands before the loops.
+function parse_rule!(parser::Parser, element::Node)::Node
+    loops = parse_rule_loops!(parser, element)
+    inner = make_inner_statement(element, NODE_ADD, [element])
+    index = length(loops)
+    if loops[index].kind != NODE_FOR
+        return loops[index]
     end
-    loop.children[2] = make_inner_statement(inner, NODE_BLOCK, [inner])
-    return loop
+    while index > 0
+        loop = loops[index]
+        condition = loop.children[2]
+        if condition.kind != NODE_NONE
+            inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_inner_statement(condition, NODE_BLOCK, Node[])])
+        end
+        loop.children[2] = make_inner_statement(inner, NODE_BLOCK, [inner])
+        inner = loop
+        index = index - 1
+    end
+    return inner
+end
+
+# The loops of a list without brackets, which start here. As the one of Julia, the parser makes calls: `(f(x) for x in items if test(x))` is
+# `Base.Generator(x -> f(x), Base.Filter(x -> test(x), items))`, and with a second `for`, the closure of the first one gives the list of the next loop, and `Base.Flatten` joins these lists.
+# Julia has the function `identity` in the place of the closure when the value is the variable itself. Here, the name `:x` of the variable stands there, and the library puts `identity` into its place.
+function parse_generator!(parser::Parser, start::Token, element::Node)::Node
+    loops = parse_rule_loops!(parser, element)
+    index = length(loops)
+    if loops[index].kind != NODE_FOR
+        return loops[index]
+    end
+    value = element
+    while index > 0
+        loop = loops[index]
+        values = loop.children[1]
+        if loop.children[2].kind != NODE_NONE
+            values = finish_node(parser, start, NODE_CALL, NAME_FILTER, [make_loop_closure(loop, loop.children[2]), values])
+        end
+        change = make_inner_statement(value, NODE_SYMBOL, Node[])
+        if loop.name != 0 && value.kind == NODE_NAME && value.name == loop.name && !is_unused_name(parser.names, loop.name)
+            change.name = loop.name
+        else
+            change = make_loop_closure(loop, value)
+        end
+        call = finish_node(parser, start, NODE_CALL, NAME_GENERATOR, [change, values])
+        if index < length(loops)
+            call = finish_node(parser, start, NODE_CALL, NAME_FLATTEN, [call])
+        end
+        value = call
+        index = index - 1
+    end
+    return value
+end
+
+# The closure that computes a value from the variable or from the variables of a loop.
+function make_loop_closure(loop::Node, value::Node)::Node
+    argument = make_name_node(loop, loop.name)
+    if loop.name == 0
+        names = Node[]
+        for part in loop.children[3].children
+            push!(names, make_name_node(part, part.name))
+        end
+        argument = make_inner_statement(loop.children[3], NODE_TUPLE, names)
+    end
+    result = make_inner_statement(value, NODE_RETURN, [value])
+    return make_inner_statement(value, NODE_CLOSURE, [make_inner_statement(argument, NODE_LIST, [argument]), make_node(NODE_NONE, 0, Node[]), make_inner_statement(value, NODE_BLOCK, [result])])
+end
+
+function make_name_node(place::Node, name::Int)
+    return Node(NODE_NAME, name, Node[], place.first, place.last, place.line, 0, 0, 0)
 end
 
 # A statement that stands at the place of a node in the text.
@@ -2267,7 +2349,7 @@ function parse_arguments!(parser::Parser)::Vector{Node}
         if is_sign(start, NAME_SEMICOLON)
             take_token!(parser)
             if has_keywords || is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
-                return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
+                return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets, NOT_IN_LANGUAGE)
             end
             has_keywords = true
             start = get_token(parser)
@@ -2275,12 +2357,20 @@ function parse_arguments!(parser::Parser)::Vector{Node}
         argument = parse_expression!(parser, false)
         if is_sign(get_token(parser), NAME_DOTS)
             argument = finish_part!(parser, start, argument)
-        elseif is_keyword(get_token(parser), NAME_FOR)
-            return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
         elseif argument.kind == NODE_ASSIGNMENT && (is_update(argument) || starts_with_macro(parser, argument))
             argument = finish_other(parser, start, ASSIGNMENT_FORM)
         end
-        argument = refuse_enclosed_assignment(parser, argument)
+        if is_keyword(get_token(parser), NAME_FOR)
+            if has_keywords
+                return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets, NOT_IN_LANGUAGE)
+            end
+            argument = parse_generator!(parser, start, argument)
+            if argument.kind == NODE_OTHER
+                return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets, get_text(parser.names, argument.name))
+            end
+        else
+            argument = refuse_enclosed_assignment(parser, argument)
+        end
         if has_keywords
             argument = make_keyword(parser, start, argument)
         end
@@ -2316,9 +2406,9 @@ function make_keyword(parser::Parser, start::Token, argument::Node)::Node
 end
 
 # The rest of the arguments is one value that is not in the language.
-function finish_arguments!(parser::Parser, start::Token, arguments::Vector{Node}, was_in_question::Bool, was_in_brackets::Bool)
+function finish_arguments!(parser::Parser, start::Token, arguments::Vector{Node}, was_in_question::Bool, was_in_brackets::Bool, message::String)
     skip_bracket!(parser)
-    push!(arguments, finish_other(parser, start, NOT_IN_LANGUAGE))
+    push!(arguments, finish_other(parser, start, message))
     parser.parentheses = parser.parentheses - 1
     parser.is_in_question = was_in_question
     parser.is_in_brackets = was_in_brackets
@@ -2572,6 +2662,7 @@ function parse_async!(parser::Parser)::Node
     if value.kind == NODE_NONE
         return finish_other(parser, start, ASYNC_FORM)
     end
+    parser.async_end = parser.place
     closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(parser.text, value)])
     return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
 end
@@ -2695,6 +2786,8 @@ function parse_parentheses!(parser::Parser)::Node
     parts = Node[]
     is_tuple = is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
     has_next = !is_tuple && !is_sign(get_token(parser), NAME_SEMICOLON)
+    is_rule = false
+    has_rule_fault = false
     if has_next && is_keyword(get_token(parser), NAME_LOCAL)
         push!(parts, parse_local!(parser))
         has_next = false
@@ -2702,7 +2795,18 @@ function parse_parentheses!(parser::Parser)::Node
     while has_next
         part_start = get_token(parser)
         push!(parts, finish_part!(parser, part_start, parse_expression!(parser, false)))
-        has_next = is_sign(get_token(parser), NAME_COMMA)
+        last = length(parts)
+        is_rule = is_keyword(get_token(parser), NAME_FOR) && parts[last].kind != NODE_SPLAT
+        if is_rule
+            if parser.async_end == parser.place
+                # Julia reads the `for` of `(@async f(x) for x in items)` as a part of the task, but not in a call.
+                parts[last] = finish_other(parser, part_start, ASYNC_FORM)
+            else
+                parts[last] = parse_generator!(parser, part_start, parts[last])
+            end
+            has_rule_fault = parts[last].kind == NODE_OTHER
+        end
+        has_next = !has_rule_fault && is_sign(get_token(parser), NAME_COMMA)
         if has_next
             take_token!(parser)
             is_tuple = true
@@ -2711,7 +2815,10 @@ function parse_parentheses!(parser::Parser)::Node
     end
     token = get_token(parser)
     node = make_node(NODE_NONE, 0, parts)
-    if is_sign(token, NAME_RIGHT_PARENTHESIS)
+    if has_rule_fault
+        skip_bracket!(parser)
+        node = finish_other(parser, start, get_text(parser.names, parts[length(parts)].name))
+    elseif is_sign(token, NAME_RIGHT_PARENTHESIS)
         take_token!(parser)
         if !is_tuple && parts[1].kind == NODE_SPLAT
             node = finish_other(parser, start, REST_FORM)
@@ -2731,7 +2838,8 @@ function parse_parentheses!(parser::Parser)::Node
         end
     elseif is_sign(token, NAME_SEMICOLON) && length(parts) == 0
         node = parse_named_parts!(parser, start)
-    elseif is_sign(token, NAME_SEMICOLON) && !is_tuple && parts[1].kind != NODE_SPLAT
+    elseif is_sign(token, NAME_SEMICOLON) && !is_tuple && !is_rule && parts[1].kind != NODE_SPLAT
+        # As in Julia, no `;` stands directly behind a list from a rule.
         node = parse_block_rest!(parser, start, parts[1])
     elseif is_sign(token, NAME_SEMICOLON) || is_keyword(token, NAME_FOR)
         message = NOT_IN_LANGUAGE
@@ -3849,7 +3957,9 @@ end
 function parse_language_name!(parser::Parser)
     take_token!(parser)
     token = take_token!(parser)
-    if token.kind == TOKEN_NAME || is_sign(token, NAME_IN)
+    if token.kind == TOKEN_NAME && find_rule_function(parser.names, token.name) != 0
+        return find_rule_function(parser.names, token.name)
+    elseif token.kind == TOKEN_NAME || is_sign(token, NAME_IN)
         return token.name
     elseif !is_sign(token, NAME_COLON) || !is_adjacent(parser)
         return 0
@@ -3864,6 +3974,19 @@ function parse_language_name!(parser::Parser)
     end
     take_token!(parser)
     return get_symbol_name(parser, token)
+end
+
+# The function of a list from a rule that a name behind `Base.` names, or 0. The library defines its methods, and a program calls it only with a rule such as `(f(x) for x in items)`.
+function find_rule_function(names::TextTable, name::Int)
+    text = get_text(names, name)
+    if text == "Generator"
+        return NAME_GENERATOR
+    elseif text == "Filter"
+        return NAME_FILTER
+    elseif text == "Flatten"
+        return NAME_FLATTEN
+    end
+    return 0
 end
 
 # The function of the name or of the operator after a `:`, or 0 for another token.

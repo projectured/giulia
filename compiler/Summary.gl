@@ -5388,11 +5388,14 @@ function describe_broken_declaration(program::Program, definition::String, metho
     return combine_texts([reason, " `", function_name, "`"])
 end
 
-# The argument at a place of a method, as a reason names it.
+# The argument at a place of a method, as a reason names it. A name such as `_` says nothing, so the place stands there.
 function describe_argument_at(names::TextTable, tree::Node, place::Int)
     arguments = tree.children[1].children
-    if place >= 1 && place <= length(arguments) && get_argument(arguments[place]).name != 0
-        return combine_texts(["the argument `", get_text(names, get_argument(arguments[place]).name), "`"])
+    if place >= 1 && place <= length(arguments)
+        name = get_argument(arguments[place]).name
+        if name != 0 && !is_unused_name(names, name)
+            return combine_texts(["the argument `", get_text(names, name), "`"])
+        end
     end
     return combine_texts(["the argument ", make_number_text(place)])
 end

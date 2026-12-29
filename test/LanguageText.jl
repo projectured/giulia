@@ -501,6 +501,8 @@ const LIST_CALL_PROGRAM = """
         total = count_cells(title, items, (items..., 2)[2]...; limit = 4)
         box = Box{Int}(pair...)
         made = [Row(items...), Row(row.cells..., count)]
+        parts = [Tuple(pair), Tuple(value + 1 for value in items if value > 2)]
+        join_cells((value for value in items)...; (name => 1 for name in names)...)
         texts = join_cells([1, 2]..., pair[1]...)
         arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...],
                   [row.cells..., (1, 2)...]]

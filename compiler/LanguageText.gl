@@ -294,6 +294,8 @@ end
 
 # The first `count` elements that the own `iterate` of a value gives, or all of them when `count` is 0, for `a, b = items`, `for (a, b) in values` and `f(items...)` with a value whose type only the run
 # knows (`compiler/Iteration.gl`). As in Julia, nothing asks for the state behind the last element that an assignment takes.
+#
+# `name_elements` gives the tuple with names for `f(; items...)`, as `merge(NamedTuple(), items)` of Julia does: each element is a pair or a tuple with a name and a value, and the last value of a name wins.
 const ELEMENT_FUNCTIONS = """
     function list_elements(items::Any, count::Int)::Any
         elements = Any[]
@@ -309,6 +311,28 @@ const ELEMENT_FUNCTIONS = """
             throw(BoundsError(items, length(elements) + 1))
         end
         return elements
+    end
+
+    function name_elements(items::Any)::NamedTuple
+        if items isa NamedTuple
+            return items
+        end
+        names = Symbol[]
+        values = Any[]
+        for (given, value) in items
+            name = given::Symbol
+            place = 1
+            while place <= length(names) && names[place] !== name
+                place = place + 1
+            end
+            if place > length(names)
+                push!(names, name)
+                push!(values, value)
+            else
+                values[place] = value
+            end
+        end
+        return NamedTuple{(names...,)}((values...,))
     end
     """
 
@@ -625,7 +649,7 @@ function get_language_text(names::TextTable, name::Int)
         return NUMBER_FUNCTIONS
     elseif is_print_helper(names, name) && find_helper_definition(names, BUFFER_FUNCTIONS, name) != 0
         return BUFFER_FUNCTIONS
-    elseif get_text(names, name) == LIST_ELEMENTS
+    elseif get_text(names, name) == LIST_ELEMENTS || get_text(names, name) == NAME_ELEMENTS
         return ELEMENT_FUNCTIONS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS

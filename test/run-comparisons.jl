@@ -24,6 +24,8 @@
 #              `===` of the two types are those of stock Julia, or the run says that only the values can tell the two types apart
 #   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
 #              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
+#   list-rules 50 lists from a rule, such as `[f(x) for x in items if test(x)]`, with a type before the bracket, without one, and without brackets as an argument of a function of the
+#              library, each one for 4 texts: the values, the type of the list and the exceptions are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
@@ -123,6 +125,7 @@ const COMPARISONS = Dict(
     "keyword-lists" => (; helper = "KeywordListComparison", short = 16, night = 600, compare = random -> compare_keyword_lists(random, 60)),
     "closures" => (; helper = "ClosurePlaceComparison", short = 16, night = 600, compare = random -> compare_closure_pairs(random, 30)),
     "list-arguments" => (; helper = "ListArgumentComparison", short = 16, night = 600, compare = random -> compare_list_calls(random, 60)),
+    "list-rules" => (; helper = "ListRuleComparison", short = 16, night = 600, compare = random -> compare_list_rules(random, 50)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),

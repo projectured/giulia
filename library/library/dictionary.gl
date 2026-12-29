@@ -20,7 +20,7 @@ function Dict₇₁₄₁()
     return Dict{Any,Any}()
 end
 
-function Dict₇₁₄₁{K,V}(entries::I) where {K, V, I}
+function Dict₇₁₄₁{K,V}(entries::I)::Dict{K,V} where {K, V, I}
     return merge!(Dict{K,V}(), entries)
 end
 
@@ -102,7 +102,7 @@ function IdDict₇₁₄₂()
     return IdDict{Any,Any}()
 end
 
-function IdDict₇₁₄₂{K,V}(entries::I) where {K, V, I}
+function IdDict₇₁₄₂{K,V}(entries::I)::IdDict{K,V} where {K, V, I}
     return merge!(IdDict{K,V}(), entries)
 end
 

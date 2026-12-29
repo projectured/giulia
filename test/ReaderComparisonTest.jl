@@ -1,6 +1,6 @@
 # Compares the new reader with the parser of Julia.
 
-load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
+load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison")
 
 @testset "the reader agrees with the parser of Julia" begin
     definitions = read_compiler_definitions()
@@ -135,9 +135,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_readers(definitions).different == 0
     @test compare_readers(definitions).accepted == 8
     # A list from a rule: the text before it, its element, its loops, and the text behind it. In brackets, a new line can stand before each `for` and each `if`.
-    loops = [" for x in a", "\n for x in a", " for x in a if b", " for x in a\n if b", " for x in a if x || b", " for (x, y) in a", " for (x, y) in a if x", " for x = a", " for x in a for y in x if y", " for x in a if b for y in x",
-             " for x in a, y in b", " for x in a\n if b\n for y in b", " for x in a:b", " for x in (a, b)", " for x in a if b, a", " for x in a b", " for", " for x", " for x in", " if a", " for x in a if", " for x in a for y in b for z in x if z", " for x in a if x => b", " for x in a if (x => b)"]
-    elements = ["x", "x + y", "f(x)", "(x, y)", "[x]", "[y for y in x]", "y -> x", "-x", "x -y", "a && x", "x = y", "@async f(x)", "x, y", "", "x ? a : b", "x:y", "x..."]
+    loops, elements = RULE_LOOPS, RULE_ELEMENTS
     rules = ["function f(a, b)\n return $start[$element$loop]$rest\nend" for start in ("", "Int", "Vector{Int}", "a", "f(a)", "Int ") for element in elements for loop in loops for rest in ("", "[1]", ".x", "(a)", " + a")]
     @test compare_readers(rules).different == 0
     @test compare_readers(rules).accepted > 1500
@@ -147,6 +145,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     places = ["x = !(@)", "x = ! (@)", "x = !(!(@))", "x = !(@) && !(@)", "x = -(f(@))", "x = !(y -> !(@))(a)", "x = f(y -> !(@), a)", "x = \"\$(!(@))\"", "while !(@) && !(@)\n end", "if !(@) || !(@)\n end"]
     statements = [replace(place, "@" => chain) for place in places for chain in ("a < f(b) < 3", "0 < f(a) < f(b) <= f(3)", "(a < f(b) < 3) == !(1 < f(x) < 2)")]
     @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
+    # A name such as `_` takes a value that nobody reads. In Julia, a read of it is an error behind the parser.
+    places = ["@ = f(a)", "@, x = a", "for @ in a\n f(x)\n end", "try\n f(a)\n catch @\n f(x)\n end", "x = y -> begin\n @ = y\n return y\n end", "x = f(@)", "@ = @", "x = [@]", "f(@ -> x)", "f((@, @) -> x)", "f((@, y) -> @)",
+              "f(a) do @\n return x\n end", "f(a; @ = 1)", "return @", "x = @.a", "@()", "@.a = 1", "@[1] = 2", "x = \"\$@\"", "f(@...)", "@ => x", "for @ = a, @ in b\n f(x)\n end", "@ += 1"]
+    statements = [replace(place, "@" => name) for place in places for name in ("_", "__")]
+    @test compare_statements(statements).different == 0
+    @test compare_statements(statements[1:10]) == (; accepted = 10, rejected = 0, stricter = 0, different = 0)
     # An operator alone is a value.
     places = ["x = @", "x = @ # c", "x = f(@, a)", "x = f(a, @)", "x = f(a; b = @)", "x = [@, a]", "x = (@, a)", "x = (@)", "x = (@)(a, b)", "x = y -> @", "return @", "@", "a < b && return @"]
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]

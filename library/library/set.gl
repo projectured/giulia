@@ -267,7 +267,7 @@ function IdSet₇₀₇₇()
     return IdSet{Any}()
 end
 
-function IdSet₇₀₇₇{T}(items::I) where {T, I}
+function IdSet₇₀₇₇{T}(items::I)::IdSet{T} where {T, I}
     return union!(IdSet{T}(), items)
 end
 
@@ -289,7 +289,7 @@ function Set₇₁₀₇()
     return Set{Any}()
 end
 
-function Set₇₁₀₇{T}(items::I) where {T, I}
+function Set₇₁₀₇{T}(items::I)::Set{T} where {T, I}
     return union!(Set{T}(), items)
 end
 
