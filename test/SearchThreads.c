@@ -231,14 +231,14 @@ static void work_for_some_time(SearchThread *thread) {
     for (int64_t last = real_end; last < time && !atomic_compare_exchange_weak(&real_end, &last, time);) {}
 }
 
-// Runs a real step of two threads, and returns the threads that it must propose: 3 when both threads had a processor for the step, and 1 when they shared one. It
-// returns 0 when the times are between the two, so a busy computer gives no wrong answer.
+// Runs a real step of two threads, and returns the threads that it must propose: 3 when they had at least one and a half processors, and 1 when they shared one. The
+// step itself measures a time between `shortest` and `longest`, so near the limit between the two answers it returns 0, and a busy computer gives no wrong answer.
 static int64_t run_real_step(void) {
     real_processor_time = real_start = real_end = 0;
     const int64_t start = read_steady_time();
     run_together(table, 2, work_for_some_time);
     const int64_t longest = (read_steady_time() - start) / 1000, shortest = (real_end - real_start) / 1000;
-    return 10 * real_processor_time >= 17 * longest ? 3 : 10 * real_processor_time <= 13 * shortest ? 1 : 0;
+    return 2 * real_processor_time >= 3 * longest ? 3 : 10 * real_processor_time <= 13 * shortest ? 1 : 0;
 }
 
 // Runs real steps until one of them must propose `wanted` threads. Each clear step on the way must give the right proposal.
