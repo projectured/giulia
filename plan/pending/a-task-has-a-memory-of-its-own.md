@@ -1103,7 +1103,7 @@ starts with the late limit of the large program. So fewer copies alone do not he
 
 - A process searches one time and gives its free pages back to the system before it makes copies of itself and waits for them. It does this only when its garbage and its free pages have 256 MB or more. The number is a proposal: a small request never comes to it, so it does no search more.
   The first form counted all written pages, and the table has its numbers. But a copy gets the pages of its holder, and the holder of the whole ProjecturEd has 1,284 MB. So each repeated test would search one time more, which takes 0.4 to 0.7 s there.
-  The condition of now counts what the process took since its last search, and the written pages without a value (`get_spare_memory` in [Machine.c](../../runtime/Machine.c)). The living values do not count. The measurement of the complete check with this condition is open.
+  The condition of now counts what the process took since its last search, and the written pages without a value (`get_spare_memory` in [Machine.c](../../runtime/Machine.c)). The living values do not count. The complete check with this condition needs the same memory, 3,961 MB (the next table).
   **A small request costs nothing measurable more.** The exact rows of the group `cycles` on 2026-12-29, with and without the two changes:
 
   | An edit up to the results of its tests | Without | With | More |
@@ -1118,7 +1118,16 @@ starts with the late limit of the large program. So fewer copies alone do not he
 
 About 200 s of the 466 s go to the list of the callers for the answer (`list_callers!`). That is fault 319, which has its own repair.
 
-- [ ] **Open: the same measurement with `GIULIA_LATE_CODE`.** The branch `late-code` compiles functions while the tests run, in processes that `run_with_late_code!` makes. They need the same two changes. The session that merges second adds them, and then `set --all` gets a row with them.
+- [x] **The same measurement with the condition of now, and with `GIULIA_LATE_CODE`,** on 2026-12-29 on a trial branch with `late-code`, one run for each row, while other programs used the computer:
+
+  | Setting | All programs of the job, at most | Time | Functions that the server compiled |
+  | --- | --- | --- | --- |
+  | all machine code before the tests | 3,961 MB | 510 s | 155,613 |
+  | the tests wait for the machine code (`GIULIA_LATE_CODE=0`) | 3,360 MB | 396 s | 46,901 |
+
+  The two answers are equal but for the count of the compiled functions. The first row needed 62 s more than the run with the first condition. 59 s of them are before the copies start, where the two changes do nothing. So they come from the other work of the computer or from the newer `main`, and nobody measured which one.
+
+  The compile processes of the late code (`run_with_late_code!` in `server/LateCode.gl`) have the same two changes: the search before the copies, and an arena for each function. `LateCodeTest`, `ServerProgramTest`, `HolderTest` and `TestRunTest` pass with them, and 8 rounds of the random comparison `late-code` found no difference.
 
 The workers of the check become threads with one memory ([the plan](the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory)). No step there moves the machine code to threads, so the two changes keep their use. Each thread needs its own state of the arenas before two threads can run a block of `run_in_arena`.
 
