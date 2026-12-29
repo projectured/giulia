@@ -1430,6 +1430,7 @@ the size of each value in a page and the place of each pointer in it.
   adds its places to those of the value. Its own description is that of its box ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 - **A type with an error** has the description of an abstract type, because no value of it can exist. A valid struct can name it: a field that is an address needs
   only the names of its types. The code that needs the number of such a struct, as `x isa Holder` does, reaches the description of each type that the struct names.
+  The error can be a limit of a type parameter or a type above that has no description itself. Such a limit is `Any` in the description, and such a type above is not in it.
 - **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
   what it is.
 - **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
@@ -6829,6 +6830,27 @@ descriptions of the types, to make the hash of their addresses and to compare th
   server ends some processes by a signal. **Rejected: one memory for all processes with a lock,** because a process that a signal ends inside of the lock stops all others.
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl). The short run has exact shares, and the long run of the same rounds has the same shares with at most 3 points of difference.
 
+## 301. The run process calls the actions of `atexit` after the end of the run
+
+**Built** ([Call.c](../../runtime/Call.c), [Task.gl](../../compiler/Task.gl), `library/standard.gl`). **The owner** approved the work on a branch on 2026-12-28. The points below are proposals of the assistant. `atexit(action)` of the library makes a task that does not
+start, and `Base._wait2(nothing, task)` gives it to the run process. This is a third form of a function that exists: a task that waits for the end of the run ([how it works](../package/runtime/tasks.md#the-functions-of-atexit)).
+
+```julia
+function main()
+    atexit(() -> println("second"))
+    atexit(() -> println("first"))
+    exit(3)                                  # prints "first" and "second", and the code stays 3
+end
+```
+
+- **The rules are those of Julia:** the last action runs first, the exception of an action goes to the standard error and the others still run, and `exit` keeps its code when no action calls `exit` too.
+- **An action runs in the first task,** after the run ended. So it can wait, and the other tasks go on then.
+- **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions. A signal that ends the process at once, such as `SIGKILL`, runs none.
+- **Not built: the actions after `SIGTERM`.** Julia runs them, and here the process ends at once. The handler of the signal can not call code of the program, so the run must first stop at its next check, as at Ctrl-C.
+- **Rejected: a list of actions in the library,** which `main` calls at its end. The library does not see an exception that no `catch` takes, a full stack or Ctrl-C, and it can not change the start function of the program.
+- **Rejected: `atexit` of C.** C calls such a function after the run process gave its memory back, and a function of a server ends without the end of its process.
+- **Shown by:** [EndTest.jl](../../test/EndTest.jl), which compares 13 kinds of ends of an executable with stock Julia.
+
 ## 302. The check for a tuple behind an open call is an answer of the store
 
 **Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `compute_tuple_obstacle`). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. The run selects a method by the type numbers of the values, and all tuples have one number.
@@ -6843,3 +6865,17 @@ So the compiler refuses a call such as `measure(value)` with `value::Any` when a
 - **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
 - **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
 - **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+
+## 303. `deepcopy` copies the fields of a struct without its constructor
+
+**Built** ([MadeType.gl](../../compiler/MadeType.gl), [MadeType.h](../../runtime/MadeType.h), `library/deepcopy.gl`). **The owner** chose this way on 2026-12-28. The points below are proposals of the assistant. The library has one method of `deepcopy_internal` for each value that has no other
+method. It reads the fields by their names, copies each one, and gives them to a new function of the language: `Base._new_struct(value, fields)`. This function makes a struct of the type of `value` from the values of its first fields. The run process already had the entry for this, because
+`Box{T}(value)` with a type that only the run knows needs it.
+
+- **Only the library can call `Base._new_struct`.** The compiler takes it only in the method of `deepcopy_internal` that takes each value. A program could else make a value that the constructors of its struct refuse.
+- **A struct that can change goes into `copies` before its fields are copied.** So a circle ends, and two uses of one value stay one value.
+- **A struct that can not change is made at the end,** from all its copied fields. When no part of it can change, the copy is `===` to the old value, as in Julia.
+- **The condition of a struct holds in the copy.** At the safety level 2, the method checks the `maintains` of each copy at its end, as for a `new` that leaves a field empty.
+- **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
+- **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
+- **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.

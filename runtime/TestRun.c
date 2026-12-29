@@ -70,9 +70,6 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    record_made_types();
-    if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
-    else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
@@ -83,6 +80,11 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
         copy->fault->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
+    // They are a part of the test, but only its function says whether it passed.
+    call_end_functions();
+    record_made_types();
+    if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
+    else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
     copy->fault->has_record = !has_unnamed_need();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }

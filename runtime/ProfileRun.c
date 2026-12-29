@@ -64,6 +64,7 @@ _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_l
         shared->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(shared->bytes, fault->text, shared->size);
     }
+    call_end_functions();
     _exit(outcome);
 }
 

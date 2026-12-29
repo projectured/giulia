@@ -6,10 +6,12 @@
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdio.h>
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <time.h>
 #include <ucontext.h>
+#include <unistd.h>
 
 // The stack ends with one page without access. One page is enough, because the code of a program touches each page of its frames. The last
 // part of the stack is the reserve: a function of the machine starts only above it, so it has this much stack, or more, for its work.
@@ -49,6 +51,14 @@ static void set_time_limit(int64_t microseconds, bool is_start) {
 static void enter_function(void) {
     set_time_limit(call.time_limit, true);
     call.code(call.table, call.function, call.result, call.arguments);
+    set_time_limit(0, false);
+}
+
+// Calls the function of the last `atexit` that did not run yet. Its value is only on this stack then, where the search for free memory finds it.
+static void enter_end_function(void) {
+    char *function = take_end_function(call.table);
+    set_time_limit(call.time_limit, true);
+    call_function_value(call.table, function);
     set_time_limit(0, false);
 }
 
@@ -216,6 +226,21 @@ void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     set_timer(rest);
 }
 
+// Runs a function of this file on the stack of the first task, until it returns or the run leaves it.
+static void run_on_stack(void (*enter)(void)) {
+    call.outcome = COMPLETE;
+    char *stack_start = (char *)stack.page + STACK_LIMIT_SIZE;
+    ucontext_t function;
+    getcontext(&function);
+    function.uc_stack = (stack_t){.ss_sp = stack_start, .ss_size = RESERVE_SIZE + STACK_SIZE};
+    function.uc_link = &call.caller;
+    makecontext(&function, enter, 0);
+    is_running = true;
+    if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
+    is_running = false;
+    if (call.outcome != COMPLETE || is_stack_full) madvise(stack_start, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
+}
+
 // Calls the function in a slot with the code for its signature. `time_limit` is in microseconds.
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit) {
     call.program = program;
@@ -225,20 +250,36 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.result = result;
     call.arguments = arguments;
     call.time_limit = time_limit;
-    call.outcome = COMPLETE;
     is_stack_full = false;
     start_run(program, &stack);
     prepare_walk(program, (const char *)call.code);
-    char *stack_start = (char *)stack.page + STACK_LIMIT_SIZE;
-    ucontext_t function;
-    getcontext(&function);
-    function.uc_stack = (stack_t){.ss_sp = stack_start, .ss_size = RESERVE_SIZE + STACK_SIZE};
-    function.uc_link = &call.caller;
-    makecontext(&function, enter_function, 0);
-    is_running = true;
-    if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
-    is_running = false;
-    if (call.outcome != COMPLETE || is_stack_full) madvise(stack_start, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
+    run_on_stack(enter_function);
     if (call.outcome == COMPLETE) check_memory(program->table);
     return call.outcome;
+}
+
+// Writes why a function of `atexit` stopped, when the reason is no exception. The library writes each exception.
+static void write_end_fault(void) {
+    int64_t size;
+    const char *reason = get_fault_reason(&size);
+    finish_output(false);
+    dprintf(STDERR_FILENO, "a function of `atexit` stopped: %.*s\n", (int)size, reason);
+}
+
+// Calls the functions of `atexit` at the end of the run of `call_function`, the last one first, also when an error or an `exit` ended the run. The fault of a function ends only
+// this function. A limit of the time ends the run and all of them. The caller took the result and the fault of the run before, because these functions use the same memory.
+// Gives the code of the last `exit` that ended one of them, or -1.
+int64_t call_end_functions(void) {
+    int64_t code = -1;
+    take_exit_code();                   // that of the run itself
+    while (call.program && call.outcome != TIME_OVER && has_end_function(call.program->table)) {
+        call.table = call.program->table;                   // an edit of an instance can move it
+        restart_after_end(call.table);
+        run_on_stack(enter_end_function);
+        if (call.outcome == COMPLETE) continue;
+        int64_t other_code = take_exit_code();
+        if (other_code >= 0) code = other_code;
+        else if (call.outcome != TIME_OVER) write_end_fault();
+    }
+    return code;
 }

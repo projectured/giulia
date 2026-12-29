@@ -270,7 +270,7 @@ outputs, an error text can come before an older `print`. When the system does no
 | --- | --- |
 | the buffer has no room for the next text | writes the buffer. A text of 64 kB or more goes out alone. |
 | the program sleeps, or all its tasks wait for a time or for an open file | writes the buffer first, so a reader sees all lines |
-| the program ends, also with an error or with `exit` of C | writes the buffer, and then the reason of the error |
+| the program ends, also with an error, with `exit` or with `exit` of C | writes the buffer, and then the reason of the error. Then it runs [the functions of `atexit`](tasks.md#the-functions-of-atexit), and writes the buffer again. |
 | a signal ends the process: `SIGTERM`, as the command `timeout` sends it, `SIGHUP`, a second Ctrl-C, `abort` or a crash | writes what the reader takes without a wait. When the signal comes during a write, the rest of this text is lost. |
 | `SIGKILL` | the text in the buffer is lost |
 | the system takes only a part of the text | writes the rest |

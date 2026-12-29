@@ -132,7 +132,6 @@ static const char *find_source_line(const char *source, const char *head, int *s
     return "";
 }
 
-// Ends a run that broke, with a line for the reason and a line for the program that the file holds, so that an agent can find its source.
 static bool empty_output_buffer(void);
 
 // Writes the calls that waited at a fault, the innermost one first: the slot of each function, and the place behind the call in its code. When each task waits for
@@ -153,7 +152,8 @@ static void write_calls(const Fault *fault) {
     }
 }
 
-_Noreturn static void stop_run(const char *reason, int reason_size, const Fault *fault) {
+// Writes why a run broke: a line for the reason and a line for the program that the file holds, so that an agent can find its source.
+static void write_stop(const char *reason, int reason_size, const Fault *fault) {
     empty_output_buffer();              // the text of the program comes before the reason
     char *source = allocate(executable.source_size + 1, 1);
     read_at(executable.file, source, executable.source_size, executable.source_place);
@@ -167,6 +167,12 @@ _Noreturn static void stop_run(const char *reason, int reason_size, const Fault 
     fprintf(stderr, "\n%s: made from program %.*s of %.*s", executable.name, program_size, program, branch_size, branch);
     if (fault) write_calls(fault);
     fprintf(stderr, "\n");
+    free(source);
+}
+
+// Ends the process because the program can not go on.
+_Noreturn static void stop_run(const char *reason, int reason_size) {
+    write_stop(reason, reason_size, NULL);
     exit(1);
 }
 
@@ -174,7 +180,7 @@ _Noreturn static void stop_run(const char *reason, int reason_size, const Fault 
 // comes here shows a fault of the build, and it must end with a clear reason, and not with a jump to a wrong address.
 _Noreturn static void stop_at_missing_method(void) {
     const char *reason = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.";
-    stop_run(reason, (int)strlen(reason), NULL);
+    stop_run(reason, (int)strlen(reason));
 }
 
 static void fill_empty_places(Program *program) {
@@ -228,7 +234,7 @@ _Noreturn static void stop_at_output_error(void) {
     int size = snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno));
     if (errno == EPIPE) end_at_closed_pipe();
     __fpurge(stdout);
-    stop_run(reason, size, NULL);
+    stop_run(reason, size);
 }
 
 // Writes the buffer before the process ends by a signal, such as the `SIGTERM` of the command `timeout`. A pipe that nobody reads must not hold the process,
@@ -349,11 +355,11 @@ static void check_processor(int64_t needed) {
     write_instruction_sets(missing, names, sizeof names);
     int size = snprintf(reason, sizeof reason, "this processor does not have %s, and the code of this file is for the processor of the machine that built it; "
                         "`giulia build` with `--processor x86-64` makes a file for each x86-64 processor", names);
-    stop_run(reason, size, NULL);
+    stop_run(reason, size);
 }
 
-// Runs the program behind the end of this file with the arguments of the command line, and ends the process with the exit code that the start
-// function gives. Returns only when the file has no program.
+// Runs the program behind the end of this file with the arguments of the command line, then the functions of `atexit`, and ends the process with the exit code that the start
+// function or an `exit` gives. Returns only when the file has no program.
 void run_executable(int argument_count, char **arguments) {
     int file = open_own_file();
     if (file < 0) return;
@@ -404,18 +410,20 @@ void run_executable(int argument_count, char **arguments) {
     int64_t result = 0;
     enum Outcome outcome = call_function(&program, header.start_caller, header.start_slot, &result,
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
-    if (outcome != COMPLETE) {
+    int64_t code = take_exit_code();
+    if (code < 0 && outcome != COMPLETE) {
         int64_t size;
         const char *reason = describe_method_fault(file, executable.source_place + header.source_size, header.condition_size, &size);
         if (!reason) reason = get_end_reason(&size);
-        stop_run(reason, (int)size, get_fault());
-    }
-    finish_program_output(false);
-    if (!(header.form & GIVES_NUMBER)) exit(0);
-    if (result < 0 || result > 255) {
+        write_stop(reason, (int)size, get_fault());
+        code = 1;
+    } else if (code < 0 && header.form & GIVES_NUMBER && (result < 0 || result > 255)) {
         char reason[80];
         int size = snprintf(reason, sizeof reason, "the exit code %lld is not from 0 to 255", (long long)result);
-        stop_run(reason, size, NULL);
-    }
-    exit((int)result);
+        write_stop(reason, size, NULL);
+        code = 1;
+    } else if (code < 0) code = header.form & GIVES_NUMBER ? result : 0;
+    int64_t last_code = call_end_functions();
+    finish_program_output(false);
+    exit((int)(last_code < 0 ? code : last_code));
 }

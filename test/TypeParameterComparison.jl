@@ -707,7 +707,7 @@ function define_random_methods!(program, program_module, random, name, make_head
         head = make_head(random, name, argument_count)
         parameters = match(r" where .*$", head)
         julia_signature = try
-            Core.eval(program_module, Meta.parse(string("Tuple{", join(list_argument_types(head), ","), "}", isnothing(parameters) ? "" : parameters.match)))
+            Core.eval(program_module, Meta.parse(string("Tuple{", join(replace.(list_argument_types(head), r"^(.*)\.\.\.$" => s"Vararg{\1}"), ","), "}", isnothing(parameters) ? "" : parameters.match)))
         catch exception
             exception isa TypeError || rethrow()
             continue
@@ -808,6 +808,12 @@ function make_repeated_head(random, name, count)
     return isempty(parameters) ? head : string(head, " where {", join(parameters, ","), "}")
 end
 
+"The head of a random method without type parameters, where each second argument has a union, and the last argument can repeat."
+function make_union_head(random, name, count)
+    draw_type() = rand(random, Bool) ? rand(random, PLAIN_TYPES) : "Union{$(rand(random, PLAIN_TYPES)),$(rand(random, PLAIN_TYPES))}"
+    return string(name, "(", join(("::" * draw_type() for _ in 1:count), ", "), rand(random, 1:4) == 1 ? "...)" : ")")
+end
+
 """
 The pairs of random methods where the compiler has a winner, and stock Julia has no winner or the other one. The second value is the count of the pairs with a winner. A pair that takes no
 call together is not there.
@@ -821,7 +827,7 @@ function compare_winners(random, count, make_head)
         signatures = Compiler.list_compared_signatures(program, methods)
         for place in eachindex(heads), other in eachindex(heads)
             (place == other || typeintersect(julia_signatures[place], julia_signatures[other]) === Union{}) && continue
-            Compiler.is_covered(program, signatures[place], signatures[other]) && !Compiler.is_covered(program, signatures[other], signatures[place]) || continue
+            Compiler.wins_against(program, signatures[place], signatures[other]) || continue
             order_count += 1
             Base.morespecific(julia_signatures[place], julia_signatures[other]) || push!(differences, "$(heads[place]) wins against $(heads[other]) in the compiler")
         end

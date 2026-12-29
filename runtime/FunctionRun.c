@@ -57,6 +57,7 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     const Fault *fault = get_fault();
     if (outcome == COMPLETE) write_answer(outcome, 0, NULL, result->bytes, result->count);
     else write_answer(outcome, 0, fault, fault->text, fault->size);
+    call_end_functions();
     _exit(0);
 }
 
