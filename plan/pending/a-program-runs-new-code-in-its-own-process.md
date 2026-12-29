@@ -439,7 +439,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
   - [x] `giulia` runs the program behind its own end, and the functions of `NewCode.h` belong to it. The build takes this file for a program that opens its store. `OwnStoreTest` checks the bytes. `runtime/Executable.c` needs
     no change for it.
-  - [ ] `Code` as a text, with the test against `parse_code`.
+  - [x] `Code` as a text, with the test against `parse_code`. [CodeWriter.gl](../../parser/CodeWriter.gl) has `write_code_text`. In one run, 30,076 random texts and all texts of the tests gave the same tree again. The test has 6,000 of them.
+    "Giulia macro" said that no other branch builds this, and that a text is a good form for the macros too. Its branch for the simple forms brings two more heads, `:kept` and `Code(:break, Any[2])`. They need a form here
+    after its land. Each tree that `parse_code` can not give throws a `CodeException`.
   - [ ] `run_code` with given values, `UndefVarError`, `CodeException`, the kept compiler, and the rules for the numbers of the store.
   - [ ] The branch with the prefix on each name, and the documents.
 - [ ] **Step 4: sessions with functions and types, and the types that the file does not have.** *Done when* 1,000 random sessions with functions, closures and types give the results of stock Julia, also with values that go into finished

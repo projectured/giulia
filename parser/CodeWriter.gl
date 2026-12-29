@@ -1,0 +1,702 @@
+# The text of a `Code` for the compiler. `parse_code` of the text gives the same tree again. The text is for no person: each operation has its parentheses, and the comments and the lines of
+# the first text are gone.
+
+mutable struct CodeWriter
+    bytes::Vector{UInt8}
+    names::TextTable                         # what the check of a name needs
+end
+
+# The text of a `Code` or of a part of one. A tree that `parse_code` does not give, such as one with a wrong count of parts, throws a `CodeException`.
+function write_code_text(code::Any)::String
+    writer = CodeWriter(UInt8[], make_names())
+    if code isa Code && code.head == :toplevel
+        write_code_lines!(writer, code.args)
+    else
+        write_code_form!(writer, code)
+    end
+    return make_text(writer.bytes)
+end
+
+function refuse_code(message::String)
+    throw(CodeException(1, message))
+end
+
+function refuse_code_head(code::Code)
+    refuse_code(combine_texts(["a `Code` with the head `", string(code.head), "` and ", make_number_text(length(code.args)),
+                               " parts is no code of the language; `parse_code` gives the code of a text"]))
+end
+
+function add_code_text!(writer::CodeWriter, text::String)
+    append_text!(writer.bytes, text)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- names and literals
+
+# Whether a text is one name, and no keyword. A field can also have the name `in` or `isa`.
+function is_written_name(writer::CodeWriter, text::String)
+    if text == "in" || text == "isa"
+        return true
+    end
+    tokens = read_tokens(text, writer.names).tokens
+    return length(tokens) == 2 && tokens[1].kind == TOKEN_NAME && tokens[1].first == 1 && tokens[1].last == ncodeunits(text)
+end
+
+function is_operator_name(text::String)
+    for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≤", "≥", "≠", "≡", "≢", "|>",
+                     "//", "∘", "√", "∈", "∉"]
+        if text == operator
+            return true
+        end
+    end
+    return false
+end
+
+function write_code_name!(writer::CodeWriter, value::Any)
+    if value isa Code && value.head == Symbol("\$") && length(value.args) == 1
+        write_code_form!(writer, value)
+        return
+    elseif !(value isa Symbol)
+        refuse_code("a `Code` has another value in the place of a name")
+    end
+    text = string(value)
+    if text != "end" && !is_written_name(writer, text)
+        refuse_code(combine_texts(["`", text, "` is no name"]))
+    end
+    add_code_text!(writer, text)
+    return
+end
+
+function is_operator_code(value::Any)
+    return value isa Symbol && is_operator_name(string(value))
+end
+
+function write_code_literal!(writer::CodeWriter, value::Any)
+    if value isa Int || value isa Float64 || value isa Float32
+        text = repr(value)
+        if get_byte(text, 1) == 45
+            text = combine_texts(["(", text, ")"])
+        end
+        add_code_text!(writer, text)
+    elseif value isa String || value isa Char || value isa Bool || value === nothing
+        add_code_text!(writer, repr(value))
+    else
+        refuse_code(combine_texts(["a value of the type ", string(typeof(value)), " has no text in the language; give it to the code as a value with a name"]))
+    end
+    return
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------------ parts
+
+# Whether a value can stand at each place without parentheses around it.
+function is_closed_form(value::Any)
+    if value isa Symbol
+        return !is_operator_name(string(value))
+    elseif !(value isa Code)
+        return true
+    end
+    head = string(value.head)
+    if head == "call"
+        return length(value.args) > 0 && !is_infix_call(value) && !is_operator_code(value.args[1])
+    elseif head == "macrocall"
+        return length(value.args) == 2 && (value.args[1] == Symbol("@cmd") || value.args[1] == Symbol("@NamedTuple"))
+    elseif head == "quote"
+        return length(value.args) == 1 && !(value.args[1] isa Code)
+    end
+    return head == "tuple" || head == "vect" || head == "ref" || head == "." || head == "curly" || head == "string" || head == "comprehension" || head == "typed_comprehension" || head == "\$"
+end
+
+# Write a value of an expression.
+function write_code_value!(writer::CodeWriter, value::Any)
+    if is_closed_form(value)
+        write_code_form!(writer, value)
+        return
+    end
+    add_code_text!(writer, "(")
+    write_code_form!(writer, value)
+    add_code_text!(writer, ")")
+    return
+end
+
+function write_code_values!(writer::CodeWriter, values::Vector{Any}, first::Int)
+    for index in first:length(values)
+        if index > first
+            add_code_text!(writer, ", ")
+        end
+        write_code_argument!(writer, values[index])
+    end
+    return
+end
+
+# An argument, an element or a type: also `size = 2`, `x::Int`, `T<:Item` and `values...`.
+function write_code_argument!(writer::CodeWriter, value::Any)
+    if !(value isa Code)
+        write_code_value!(writer, value)
+        return
+    end
+    head = string(value.head)
+    count = length(value.args)
+    if head == "kw" && count == 2
+        write_code_argument!(writer, value.args[1])
+        add_code_text!(writer, " = ")
+        write_code_value!(writer, value.args[2])
+    elseif head == "..." && count == 1
+        write_code_value!(writer, value.args[1])
+        add_code_text!(writer, "...")
+    elseif head == "::" && count > 0 && count < 3
+        write_code_typed!(writer, value)
+    elseif head == "<:" && count == 1
+        add_code_text!(writer, "<:")
+        write_code_value!(writer, value.args[1])
+    else
+        write_code_value!(writer, value)
+    end
+    return
+end
+
+# `size::Int` or `::Int`.
+function write_code_typed!(writer::CodeWriter, code::Code)
+    if length(code.args) == 2
+        write_code_value!(writer, code.args[1])
+    end
+    add_code_text!(writer, "::")
+    write_code_value!(writer, code.args[length(code.args)])
+    return
+end
+
+# The arguments of a call, of a tuple or of a definition from a place on, without the parentheses. Those with a name stand behind the others.
+function write_code_arguments!(writer::CodeWriter, values::Vector{Any}, first::Int)
+    keywords = Any[]
+    others = Any[]
+    for index in first:length(values)
+        value = values[index]
+        if value isa Code && value.head == :parameters
+            keywords = value.args
+        else
+            push!(others, value)
+        end
+    end
+    write_code_values!(writer, others, 1)
+    if length(keywords) > 0
+        add_code_text!(writer, "; ")
+        write_code_values!(writer, keywords, 1)
+    end
+    return length(others) - length(keywords)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- expressions
+
+# An operator between two values.
+function is_infix_call(code::Code)
+    return length(code.args) == 3 && is_operator_code(code.args[1]) && !is_special_argument(code.args[2]) && !is_special_argument(code.args[3]) && code.args[1] != Symbol("!") && code.args[1] != Symbol("√")
+end
+
+function is_special_argument(value::Any)
+    return value isa Code && (value.head == :parameters || value.head == Symbol("...") || value.head == :kw)
+end
+
+function write_code_call!(writer::CodeWriter, code::Code)
+    if length(code.args) == 0
+        refuse_code_head(code)
+    end
+    called = code.args[1]
+    if is_infix_call(code)
+        write_code_value!(writer, code.args[2])
+        add_code_text!(writer, combine_texts([" ", string(called::Symbol), " "]))
+        write_code_value!(writer, code.args[3])
+        return
+    elseif is_operator_code(called) && length(code.args) == 2 && !is_special_argument(code.args[2])
+        add_code_text!(writer, string(called::Symbol))
+        add_code_text!(writer, "(")
+        write_code_form!(writer, code.args[2])
+        add_code_text!(writer, ")")
+        return
+    elseif is_operator_code(called)
+        add_code_text!(writer, combine_texts(["(", string(called::Symbol), ")"]))
+    else
+        write_code_value!(writer, called)
+    end
+    add_code_text!(writer, "(")
+    write_code_arguments!(writer, code.args, 2)
+    add_code_text!(writer, ")")
+    return
+end
+
+function write_code_tuple!(writer::CodeWriter, code::Code)
+    add_code_text!(writer, "(")
+    write_code_arguments!(writer, code.args, 1)
+    if length(code.args) == 1
+        only_part = code.args[1]
+        if !(only_part isa Code && only_part.head == :parameters)
+            add_code_text!(writer, ",")
+        elseif length(only_part.args) == 0
+            add_code_text!(writer, ";")
+        end
+    end
+    add_code_text!(writer, ")")
+    return
+end
+
+function write_code_field!(writer::CodeWriter, code::Code)
+    name = code.args[2]
+    if !(name isa Code && name.head == Symbol("quote") && length(name.args) == 1)
+        refuse_code_head(code)
+    end
+    write_code_value!(writer, code.args[1])
+    add_code_text!(writer, ".")
+    write_code_name!(writer, name.args[1])
+    return
+end
+
+# A symbol such as `:size`, or code that is a value.
+function write_code_quote!(writer::CodeWriter, code::Code)
+    value = code.args[1]
+    if value isa Symbol && !is_written_name(writer, string(value))
+        # The language writes such a symbol, as that of a keyword, only in this way.
+        add_code_text!(writer, combine_texts(["Symbol(", repr(string(value)), ")"]))
+    elseif value isa Symbol
+        add_code_text!(writer, combine_texts([":", string(value)]))
+    elseif value isa Code && value.head == :block
+        add_code_text!(writer, "quote\n")
+        write_code_lines!(writer, value.args)
+        add_code_text!(writer, "\nend")
+    else
+        add_code_text!(writer, ":(")
+        write_code_form!(writer, value)
+        add_code_text!(writer, ")")
+    end
+    return
+end
+
+# A text with values in it, such as `"a $name b"`.
+function write_code_joined_text!(writer::CodeWriter, code::Code)
+    add_code_text!(writer, "\"")
+    for value in code.args
+        if value isa String
+            text = repr(value)
+            add_code_text!(writer, get_text_part(text, 2, ncodeunits(text) - 1))
+        else
+            add_code_text!(writer, "\$(")
+            write_code_form!(writer, value)
+            add_code_text!(writer, ")")
+        end
+    end
+    add_code_text!(writer, "\"")
+    return
+end
+
+function write_code_macro_call!(writer::CodeWriter, code::Code)
+    name = code.args[1]
+    if !(name isa Symbol)
+        refuse_code_head(code)
+    end
+    text = string(name)
+    if text == "@cmd" && length(code.args) == 2 && code.args[2] isa String
+        write_code_command!(writer, code.args[2]::String)
+        return
+    elseif ncodeunits(text) < 2 || get_byte(text, 1) != 64 || !is_written_name(writer, get_text_part(text, 2, ncodeunits(text)))
+        refuse_code(combine_texts(["`", text, "` is no name of a macro"]))
+    end
+    add_code_text!(writer, text)
+    if text == "@NamedTuple" && length(code.args) == 2 && code.args[2] isa Code
+        add_code_text!(writer, "{")
+        write_code_values!(writer, (code.args[2]::Code).args, 1)
+        add_code_text!(writer, "}")
+    elseif text == "@noinline" && length(code.args) == 2
+        add_code_text!(writer, " ")
+        write_code_form!(writer, code.args[2])
+    elseif text == "@async" && length(code.args) == 2
+        add_code_text!(writer, " ")
+        write_code_task!(writer, code.args[2])
+    else
+        add_code_text!(writer, "(")
+        for index in 2:length(code.args)
+            if index > 2
+                add_code_text!(writer, ", ")
+            end
+            write_code_macro_part!(writer, code.args[index])
+        end
+        add_code_text!(writer, ")")
+    end
+    return
+end
+
+# The value of a task, or its block. A block with one statement is this statement in the tree.
+function write_code_task!(writer::CodeWriter, value::Any)
+    if value isa Code && (value.head == :block || is_closed_form(value) || value.head == :call)
+        write_code_form!(writer, value)
+    elseif value isa Code
+        write_code_body!(writer, "begin", Code(:block, Any[value]))
+        add_code_text!(writer, "end")
+    else
+        write_code_value!(writer, value)
+    end
+    return
+end
+
+# A macro gets the code as it stands in the text, so a definition or a statement needs no parentheses.
+function write_code_macro_part!(writer::CodeWriter, value::Any)
+    if value isa Code && value.head == Symbol("...")
+        write_code_argument!(writer, value)
+    elseif value isa Code && value.head == Symbol("return")
+        write_code_value!(writer, value)
+    else
+        write_code_form!(writer, value)
+    end
+    return
+end
+
+function write_code_command!(writer::CodeWriter, text::String)
+    add_code_text!(writer, "`")
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) == 96
+            append_byte!(writer.bytes, 92)
+        end
+        append_byte!(writer.bytes, get_byte(text, index))
+    end
+    add_code_text!(writer, "`")
+    return
+end
+
+# A closure. The value of one expression stands behind the `->`. More statements stand in a `function`, because a `begin` between brackets is the first index of an array.
+function write_code_closure!(writer::CodeWriter, code::Code)
+    arguments = code.args[1]
+    body = code.args[2]
+    if !(arguments isa Code && arguments.head == :tuple && body isa Code && body.head == :block)
+        refuse_code_head(code)
+    end
+    has_value = length(body.args) == 1
+    if !has_value
+        add_code_text!(writer, "function ")
+    end
+    add_code_text!(writer, "(")
+    write_code_arguments!(writer, arguments.args, 1)
+    if has_value && length(arguments.args) == 1 && !is_special_argument(arguments.args[1])
+        add_code_text!(writer, ",")
+    end
+    add_code_text!(writer, ")")
+    if has_value
+        add_code_text!(writer, " -> ")
+        write_code_value!(writer, body.args[1])
+    else
+        write_code_body!(writer, "", body)
+        add_code_text!(writer, "end")
+    end
+    return
+end
+
+# The loops of a list and its element: `f(x) for x in items if test`.
+function write_code_rule!(writer::CodeWriter, value::Any)
+    code = value
+    loops = Any[]
+    while code isa Code && code.head == :flatten && length(code.args) == 1
+        inner = code.args[1]
+        if !(inner isa Code && inner.head == :generator && length(inner.args) == 2)
+            refuse_code_head(code)
+        end
+        push!(loops, inner.args[2])
+        code = inner.args[1]
+    end
+    if !(code isa Code && code.head == :generator && length(code.args) == 2)
+        refuse_code("the rule of a list has no `for`")
+    end
+    push!(loops, code.args[2])
+    write_code_value!(writer, code.args[1])
+    for loop in loops
+        test = nothing
+        place = loop
+        if place isa Code && place.head == :filter && length(place.args) == 2
+            test = place.args[1]
+            place = place.args[2]
+        end
+        add_code_text!(writer, " for ")
+        write_code_loop_place!(writer, place)
+        if test !== nothing
+            add_code_text!(writer, " if ")
+            write_code_value!(writer, test)
+        end
+    end
+    return
+end
+
+# `item in items`.
+function write_code_loop_place!(writer::CodeWriter, place::Any)
+    if !(place isa Code && place.head == Symbol("=") && length(place.args) == 2)
+        refuse_code("a loop has no place for its element")
+    end
+    write_code_value!(writer, place.args[1])
+    add_code_text!(writer, " in ")
+    write_code_value!(writer, place.args[2])
+    return
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------------- statements
+
+function write_code_lines!(writer::CodeWriter, statements::Vector{Any})
+    for index in 1:length(statements)
+        if index > 1
+            add_code_text!(writer, "\n")
+        end
+        write_code_form!(writer, statements[index])
+    end
+    return
+end
+
+# The statements of a block that starts with a line and ends before its keyword.
+function write_code_body!(writer::CodeWriter, start::String, block::Any)
+    if !(block isa Code && block.head == :block)
+        refuse_code("a `Code` has no block where a statement needs one")
+    end
+    add_code_text!(writer, start)
+    add_code_text!(writer, "\n")
+    write_code_lines!(writer, block.args)
+    add_code_text!(writer, "\n")
+    return
+end
+
+function write_code_if!(writer::CodeWriter, code::Code)
+    add_code_text!(writer, "if ")
+    write_code_value!(writer, code.args[1])
+    write_code_body!(writer, "", code.args[2])
+    if length(code.args) == 3
+        write_code_body!(writer, "else", code.args[3])
+    end
+    add_code_text!(writer, "end")
+    return
+end
+
+function write_code_try!(writer::CodeWriter, code::Code)
+    write_code_body!(writer, "try", code.args[1])
+    if code.args[3] !== false
+        add_code_text!(writer, "catch ")
+        if code.args[2] !== false
+            write_code_name!(writer, code.args[2])
+        end
+        write_code_body!(writer, "", code.args[3])
+    end
+    if length(code.args) == 4
+        write_code_body!(writer, "finally", code.args[4])
+    end
+    add_code_text!(writer, "end")
+    return
+end
+
+# `a && b`, also with a statement behind the sign, as in `is_done && return`.
+function write_code_choice!(writer::CodeWriter, code::Code)
+    write_code_value!(writer, code.args[1])
+    add_code_text!(writer, combine_texts([" ", string(code.head), " "]))
+    other = code.args[2]
+    if other isa Code && (other.head == Symbol("return") || other.head == Symbol("break") || other.head == Symbol("continue"))
+        write_code_form!(writer, other)
+    else
+        write_code_value!(writer, other)
+    end
+    return
+end
+
+function write_code_assignment!(writer::CodeWriter, code::Code)
+    write_code_argument!(writer, code.args[1])
+    add_code_text!(writer, " = ")
+    write_code_value!(writer, code.args[2])
+    return
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- definitions
+
+# The name of a type with its parameters and the type above it.
+function write_code_head!(writer::CodeWriter, head::Any)
+    if head isa Code && head.head == Symbol("<:") && length(head.args) == 2
+        write_code_head!(writer, head.args[1])
+        add_code_text!(writer, " <: ")
+        write_code_value!(writer, head.args[2])
+    elseif head isa Code && head.head == :curly && length(head.args) > 0
+        write_code_name!(writer, head.args[1])
+        add_code_text!(writer, "{")
+        write_code_type_parameters!(writer, head.args, 2)
+        add_code_text!(writer, "}")
+    else
+        write_code_name!(writer, head)
+    end
+    return
+end
+
+function write_code_type_parameters!(writer::CodeWriter, parameters::Vector{Any}, first::Int)
+    for index in first:length(parameters)
+        if index > first
+            add_code_text!(writer, ", ")
+        end
+        parameter = parameters[index]
+        if parameter isa Code && parameter.head == Symbol("<:") && length(parameter.args) == 2
+            write_code_name!(writer, parameter.args[1])
+            add_code_text!(writer, "<:")
+            write_code_value!(writer, parameter.args[2])
+        else
+            write_code_value!(writer, parameter)
+        end
+    end
+    return
+end
+
+function write_code_signature!(writer::CodeWriter, signature::Any)
+    if signature isa Code && signature.head == Symbol("where") && length(signature.args) > 1
+        write_code_signature!(writer, signature.args[1])
+        add_code_text!(writer, " where {")
+        write_code_type_parameters!(writer, signature.args, 2)
+        add_code_text!(writer, "}")
+    elseif signature isa Code && signature.head == Symbol("::") && length(signature.args) == 2
+        write_code_signature!(writer, signature.args[1])
+        add_code_text!(writer, "::")
+        write_code_value!(writer, signature.args[2])
+    elseif signature isa Code && signature.head == :call && length(signature.args) > 0
+        write_code_value!(writer, signature.args[1])
+        add_code_text!(writer, "(")
+        write_code_arguments!(writer, signature.args, 2)
+        add_code_text!(writer, ")")
+    else
+        write_code_name!(writer, signature)
+    end
+    return
+end
+
+function write_code_method!(writer::CodeWriter, code::Code)
+    add_code_text!(writer, combine_texts([string(code.head), " "]))
+    write_code_signature!(writer, code.args[1])
+    if length(code.args) == 2
+        write_code_body!(writer, "", code.args[2])
+        add_code_text!(writer, "end")
+    else
+        add_code_text!(writer, " end")
+    end
+    return
+end
+
+function write_code_struct!(writer::CodeWriter, code::Code)
+    if code.args[1] === true
+        add_code_text!(writer, "mutable ")
+    end
+    add_code_text!(writer, "struct ")
+    write_code_head!(writer, code.args[2])
+    write_code_body!(writer, "", code.args[3])
+    add_code_text!(writer, "end")
+    return
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the whole tree
+
+# Write a value or a statement without parentheses around it.
+function write_code_form!(writer::CodeWriter, value::Any)
+    if value isa Symbol
+        if is_operator_name(string(value)) && !is_written_name(writer, string(value))
+            add_code_text!(writer, string(value))
+        else
+            write_code_name!(writer, value)
+        end
+        return
+    elseif !(value isa Code)
+        write_code_literal!(writer, value)
+        return
+    end
+    code = value
+    head = string(code.head)
+    count = length(code.args)
+    if head == "call"
+        write_code_call!(writer, code)
+    elseif head == "tuple"
+        write_code_tuple!(writer, code)
+    elseif head == "." && count == 2
+        write_code_field!(writer, code)
+    elseif (head == "ref" || head == "curly") && count > 0
+        write_code_value!(writer, code.args[1])
+        if head == "ref"
+            add_code_text!(writer, "[")
+            write_code_values!(writer, code.args, 2)
+            add_code_text!(writer, "]")
+        else
+            add_code_text!(writer, "{")
+            write_code_values!(writer, code.args, 2)
+            add_code_text!(writer, "}")
+        end
+    elseif head == "vect"
+        add_code_text!(writer, "[")
+        write_code_values!(writer, code.args, 1)
+        add_code_text!(writer, "]")
+    elseif head == "string"
+        write_code_joined_text!(writer, code)
+    elseif head == "quote" && count == 1
+        write_code_quote!(writer, code)
+    elseif head == "\$" && count == 1
+        add_code_text!(writer, "\$(")
+        write_code_form!(writer, code.args[1])
+        add_code_text!(writer, ")")
+    elseif head == "macrocall" && count > 0
+        write_code_macro_call!(writer, code)
+    elseif head == "comprehension" && count == 1
+        add_code_text!(writer, "[")
+        write_code_rule!(writer, code.args[1])
+        add_code_text!(writer, "]")
+    elseif head == "typed_comprehension" && count == 2
+        write_code_value!(writer, code.args[1])
+        add_code_text!(writer, "[")
+        write_code_rule!(writer, code.args[2])
+        add_code_text!(writer, "]")
+    elseif head == "->" && count == 2
+        write_code_closure!(writer, code)
+    else
+        write_code_statement!(writer, code)
+    end
+    return
+end
+
+function write_code_statement!(writer::CodeWriter, code::Code)
+    head = string(code.head)
+    count = length(code.args)
+    if (head == "&&" || head == "||") && count == 2
+        write_code_choice!(writer, code)
+    elseif head == "<:" && count == 2
+        write_code_value!(writer, code.args[1])
+        add_code_text!(writer, " <: ")
+        write_code_value!(writer, code.args[2])
+    elseif (head == "::" && (count == 1 || count == 2)) || (head == "..." && count == 1)
+        write_code_argument!(writer, code)
+    elseif head == "=" && count == 2
+        write_code_assignment!(writer, code)
+    elseif head == "block"
+        write_code_body!(writer, "begin", code)
+        add_code_text!(writer, "end")
+    elseif head == "if" && (count == 2 || count == 3)
+        write_code_if!(writer, code)
+    elseif head == "for" && count == 2
+        add_code_text!(writer, "for ")
+        write_code_loop_place!(writer, code.args[1])
+        write_code_body!(writer, "", code.args[2])
+        add_code_text!(writer, "end")
+    elseif head == "while" && count == 2
+        add_code_text!(writer, "while ")
+        write_code_value!(writer, code.args[1])
+        write_code_body!(writer, "", code.args[2])
+        add_code_text!(writer, "end")
+    elseif (head == "break" || head == "continue") && count == 0
+        add_code_text!(writer, head)
+    elseif head == "return" && count == 1
+        add_code_text!(writer, "return")
+        if code.args[1] !== nothing
+            add_code_text!(writer, " ")
+            write_code_value!(writer, code.args[1])
+        end
+    elseif head == "try" && (count == 3 || count == 4)
+        write_code_try!(writer, code)
+    elseif head == "const" && count == 1
+        add_code_text!(writer, "const ")
+        write_code_form!(writer, code.args[1])
+    elseif head == "abstract" && count == 1
+        add_code_text!(writer, "abstract type ")
+        write_code_head!(writer, code.args[1])
+        add_code_text!(writer, " end")
+    elseif head == "struct" && count == 3
+        write_code_struct!(writer, code)
+    elseif (head == "function" || head == "macro") && (count == 1 || count == 2)
+        write_code_method!(writer, code)
+    else
+        refuse_code_head(code)
+    end
+    return
+end

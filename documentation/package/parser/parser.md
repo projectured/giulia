@@ -71,7 +71,8 @@ giulia merge giulia-parser main --only parse_code --with-used
 
 - The text of a file with many definitions needs one call for each definition.
 - `parse_code` knows no code of Julia that Giulia does not know, such as `a ? b : c` or a `module`.
-- Nothing gives the text of a `Code` back.
+- `write_code_text(code)` in [CodeWriter.gl](../../../parser/CodeWriter.gl) gives a text of a `Code` for the compiler, and `parse_code` of this text gives the same tree again. The text is for no person: each operation has
+  its parentheses, and the comments and the lines are gone. Nothing gives the first text back.
 - The names of the parser are names of the program, because the language has no modules.
 
 [ParseCodeTest.jl](../../../test/ParseCodeTest.jl) compares the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the function in a program of Giulia.

@@ -2,9 +2,10 @@
 
 load_helpers("LanguageText", "JuliaCode", "RandomMacro", "NewServerUse", "NewStoreUse")
 
-# The file is no part of the compiler, but it uses its functions.
-Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", "Code.gl"))
+# The files are no part of the compiler, but they use its functions.
+foreach(name -> Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", name)), ("Code.gl", "CodeWriter.gl"))
 parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
+write_code_in_julia(code) = invokelatest(CompilerInJulia.write_code_text, code)
 
 "Texts with the forms of the language."
 const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\"\n  a\n  b\"\"\"", "nothing", ":size", "point.x", "a.b.c", "list[1]", "list[end]", "Int[1, 2]", "[1, 2]", "a:b", "-a", "!a",
@@ -44,6 +45,64 @@ make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3
     random = MersenneTwister(16)
     result = compare_codes(parse_code_in_julia, [make_random_code_text(random) for _ in 1:600])
     @test result.different == 0 && result.same > 300
+end
+
+"Count the texts that `parse_code` reads, and print each one whose tree has a text with another tree."
+function count_written_codes(texts)
+    same = different = 0
+    for text in texts
+        code = try
+            parse_code_in_julia(text)
+        catch exception
+            nameof(typeof(exception)) === :CodeException ? continue : rethrow()
+        end
+        written = write_code_in_julia(code)
+        found = try
+            parse_code_in_julia(written)
+        catch exception
+            nameof(typeof(exception)) === :CodeException ? exception : rethrow()
+        end
+        is_same_code(make_expression(code), make_expression(found)) && (same += 1; continue)
+        different += 1
+        println("The text of the code has another tree:\n", text, "\nThe text:\n", written, "\n", repr(found))
+    end
+    return (; same, different)
+end
+
+make_code_in_julia(tree) = tree isa Expr ? invokelatest(CompilerInJulia.Code, tree.head, Any[make_code_in_julia(part) for part in tree.args]) : tree
+
+"The message of the error for a tree that has no text."
+function find_code_refusal(tree)
+    try
+        return "no error, but the text " * write_code_in_julia(make_code_in_julia(tree))
+    catch exception
+        nameof(typeof(exception)) === :CodeException ? exception.message : rethrow()
+    end
+end
+
+@testset "the text of a code gives the same tree" begin
+    @test count_written_codes(CODE_TEXTS) == (; same = length(CODE_TEXTS), different = 0)
+    for program in (CLOSURE_PROGRAM, TUPLE_PROGRAM, NAMED_TUPLE_PROGRAM, LIST_CALL_PROGRAM, TYPE_PARAMETER_PROGRAM, TASK_PROGRAM, MACRO_PROGRAM, COMMAND_PROGRAM)
+        definitions = split_expressions(program)
+        @test count_written_codes(definitions) == (; same = length(definitions), different = 0)
+    end
+    random = MersenneTwister(17)
+    result = count_written_codes(make_random_code_text(random) for _ in 1:6000)
+    @test result.different == 0 && result.same > 5900
+    @testset "a tree that no text has is an error" begin
+        # The heads of the tree that keeps the form of the text.
+        for head in (:comparison, :+=, :do, :elseif, :macro_call)
+            @test find_code_refusal(Expr(head, :a, :b)) == "a `Code` with the head `$head` and 2 parts is no code of the language; `parse_code` gives the code of a text"
+        end
+        @test find_code_refusal(Symbol("if")) == "`if` is no name"
+        @test find_code_refusal(Expr(:call, Symbol("a b"), 1)) == "`a b` is no name"
+        @test find_code_refusal(Expr(:(=), Symbol("a = 1; b"), 2)) == "`a = 1; b` is no name"
+        @test find_code_refusal(Expr(:macrocall, Symbol("@a b"), 2)) == "`@a b` is no name of a macro"
+        @test find_code_refusal(Expr(:call, :+, 1, [1, 2])) == "a value of the type Vector{Int64} has no text in the language; give it to the code as a value with a name"
+        @test find_code_refusal(Expr(:while, :a, :b)) == "a `Code` has no block where a statement needs one"
+        @test write_code_in_julia(make_code_in_julia(Expr(:call, :-, -1, -2.5))) == "(-1) - (-2.5)"
+        @test write_code_in_julia(make_code_in_julia(Expr(:call, :f, "a \$b \"c\""))) == "f(\"a \\\$b \\\"c\\\"\")"
+    end
 end
 
 const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")

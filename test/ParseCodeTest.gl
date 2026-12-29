@@ -70,3 +70,27 @@ end
 function test_wrong_text_has_the_message_of_the_compiler()
     return is_wrong_code("try\n    a()\nend", 3, "a `try` needs a `catch` or a `finally`") && is_wrong_code("struct Point\n    x::Int\n    x::Int\nend", 3, "there are two fields with the name x")
 end
+
+# Whether the text of the code of a text is another text.
+function is_written(text::String, written::String)
+    return write_code_text(parse_code(text)) == written
+end
+
+function test_text_of_a_code()
+    return is_written("principal * rate / 12", "(principal * rate) / 12") && is_written("sum(x -> x * rho, 1:3)", "sum(((x,) -> (x * rho)), (1 : 3))") &&
+        is_written("round(limit; digits = 2)", "round(limit; digits = 2)") && is_written("\"a \$limit\"", "\"a \$(limit)\"")
+end
+
+function test_text_of_a_statement()
+    return is_written("if a > -1\n    b = 'x'\nend", "if (a > (-1))\nb = 'x'\nend") && is_written("is_done && return", "is_done && return")
+end
+
+function test_code_without_a_text_is_an_error()
+    try
+        write_code_text(Code(:comparison, Any[1, Symbol("<"), 2]))
+    catch exception
+        return exception isa CodeException &&
+            exception.message == "a `Code` with the head `comparison` and 3 parts is no code of the language; `parse_code` gives the code of a text"
+    end
+    return false
+end
