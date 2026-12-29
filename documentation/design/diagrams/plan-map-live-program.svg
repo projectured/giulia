@@ -19,10 +19,10 @@
 <!-- E4 -->
 <g id="node9" class="node">
 <title>E4</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M353.52,-643.14C353.52,-643.14 246.12,-643.14 246.12,-643.14 240.12,-643.14 234.12,-637.14 234.12,-631.14 234.12,-631.14 234.12,-606 234.12,-606 234.12,-600 240.12,-594 246.12,-594 246.12,-594 353.52,-594 353.52,-594 359.52,-594 365.52,-600 365.52,-606 365.52,-606 365.52,-631.14 365.52,-631.14 365.52,-637.14 359.52,-643.14 353.52,-643.14"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M342.27,-643.14C342.27,-643.14 257.38,-643.14 257.38,-643.14 251.38,-643.14 245.38,-637.14 245.38,-631.14 245.38,-631.14 245.38,-606 245.38,-606 245.38,-600 251.38,-594 257.38,-594 257.38,-594 342.27,-594 342.27,-594 348.27,-594 354.27,-600 354.27,-606 354.27,-606 354.27,-631.14 354.27,-631.14 354.27,-637.14 348.27,-643.14 342.27,-643.14"/>
 <text xml:space="preserve" text-anchor="middle" x="299.82" y="-628.37" font-family="Helvetica,sans-Serif" font-size="11.00">E4 · processes,</text>
 <text xml:space="preserve" text-anchor="middle" x="299.82" y="-614.87" font-family="Helvetica,sans-Serif" font-size="11.00">sockets, files</text>
-<text xml:space="preserve" text-anchor="middle" x="299.82" y="-601.37" font-family="Helvetica,sans-Serif" font-size="11.00">(processes are done)</text>
+<text xml:space="preserve" text-anchor="middle" x="299.82" y="-601.37" font-family="Helvetica,sans-Serif" font-size="11.00">(sockets in work)</text>
 </g>
 <!-- E3&#45;&gt;E4 -->
 <g id="edge3" class="edge">
@@ -325,21 +325,21 @@
 <!-- C5 -->
 <g id="node25" class="node">
 <title>C5</title>
-<polygon fill="#ffffff" stroke="#bbbbbb" points="625.03,-636.57 514.62,-636.57 514.62,-600.57 625.03,-600.57 625.03,-636.57"/>
-<text xml:space="preserve" text-anchor="middle" x="569.83" y="-621.62" font-family="Helvetica,sans-Serif" font-size="11.00" fill="#666666">C5 · check before</text>
-<text xml:space="preserve" text-anchor="middle" x="569.83" y="-608.12" font-family="Helvetica,sans-Serif" font-size="11.00" fill="#666666">an update</text>
+<polygon fill="#ffffff" stroke="#bbbbbb" points="619.03,-636.57 508.63,-636.57 508.63,-600.57 619.03,-600.57 619.03,-636.57"/>
+<text xml:space="preserve" text-anchor="middle" x="563.83" y="-621.62" font-family="Helvetica,sans-Serif" font-size="11.00" fill="#666666">C5 · check before</text>
+<text xml:space="preserve" text-anchor="middle" x="563.83" y="-608.12" font-family="Helvetica,sans-Serif" font-size="11.00" fill="#666666">an update</text>
 </g>
 <!-- C5&#45;&gt;L3 -->
 <g id="edge28" class="edge">
 <title>C5&#45;&gt;L3</title>
-<path fill="none" stroke="#555555" d="M625.35,-610.33C656.22,-603.45 692.91,-590.05 715.83,-564 746.08,-529.59 754.39,-501.3 730.83,-462 724.4,-451.28 714.59,-442.86 703.84,-436.31"/>
+<path fill="none" stroke="#555555" d="M619.34,-611.38C651.91,-604.86 691.35,-591.47 715.83,-564 746.3,-529.79 754.39,-501.3 730.83,-462 724.4,-451.28 714.59,-442.86 703.84,-436.31"/>
 <polygon fill="#555555" stroke="#555555" points="705.27,-434.31 697.97,-433.01 702.87,-438.58 705.27,-434.31"/>
 </g>
 <!-- C5&#45;&gt;E6 -->
 <g id="edge26" class="edge">
 <title>C5&#45;&gt;E6</title>
-<path fill="none" stroke="#555555" d="M514.21,-603.03C467.32,-590.78 400.6,-573.34 354.1,-561.18"/>
-<polygon fill="#555555" stroke="#555555" points="354.8,-558.84 347.41,-559.44 353.56,-563.58 354.8,-558.84"/>
+<path fill="none" stroke="#555555" d="M508.16,-602.69C462.73,-590.55 398.92,-573.49 353.92,-561.46"/>
+<polygon fill="#555555" stroke="#555555" points="354.6,-559.11 347.21,-559.67 353.34,-563.84 354.6,-559.11"/>
 </g>
 <!-- K6 -->
 <g id="node26" class="node">

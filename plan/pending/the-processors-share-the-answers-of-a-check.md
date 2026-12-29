@@ -550,7 +550,7 @@ end
    - The results of the tests come in the order of the tests. Before, they came in the order in which the test processes ended.
    - An edit whose test reaches 10,000 functions asks 40,000 questions, and 14 of them get a new answer. So a question gets a mark with a new answer, and only a question with a mark counts as asked.
    - `update_program!` starts each question only when it asks it. A form that first made the questions of all functions cost 6 % in the same edit: the search for a question about a name starts at the newest one, and the questions about the codes were then the oldest.
-   - The records that a build writes have the order of the same walk. It starts at the questions that the build asked. The holder marks what this walk found (`MARK_RECORDED`): the next build passes it, and a later check still writes its state.
+   - The records of a build come in the order of the names, and only the new ones are sorted and written. A first form walked over all answers of a build, also those from a record of the store. It cost 2.6 % in a build without an edit: 315.5 M instructions in place of 307.7 M.
    - **The proof:** the random comparison `work-orders` found no difference in 200 random programs with 30 commands each. Two planted faults were found. In a program of about 5,500 functions, two mixed orders gave the same rows and the same code file.
    - **The cost:** the first `set` of the key press needs 0.03 % more instructions (156.63 G and 156.67 G), which is less than 0.01 s.
 2. [x] **The state of a computation gets an object of its own,** `Worker`, apart from `Program`. It runs on one thread and changes no answer of a store. The limit was: no exact measure of an edit gets worse by more than 0.5 %.

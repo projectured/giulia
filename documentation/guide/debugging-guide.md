@@ -80,6 +80,14 @@ The tests start every run process with three settings that reveal such faults ea
 
 The random comparison `memory` runs every call without a search, with these settings, with a search after every value, with a search at every check in the code (`GIULIA_SEARCH_EACH_CHECKS=1`), and with the normal settings.
 
+## A debugger shows no callers of a C function
+
+`giulia` and the executables that it builds have no unwind tables, so `gdb` and `perf record --call-graph dwarf` can lose the callers of a C function of the run process. `giulia profile` does not need the tables.
+
+1. Compile the program again with the tables: `sh runtime/compile.sh giulia -fasynchronous-unwind-tables`.
+2. Start the server of a new store with it. The server warns that this `giulia` is not compiled from its source, because the options of `cc` are a part of the version. The commands work.
+3. To look into an executable, build it again with this server. It then has the tables too.
+
 ## The first start of a clone stops
 
 If the source of the server has an error, the start stops and reports it. The line number refers to the text of all server files joined together, in the order of [server/groups](../../server/groups). If the old seed cannot

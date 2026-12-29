@@ -408,16 +408,14 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     program.asked = Int[]
 end
 
-# Write a record for each new answer that the request asked, and for all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
+# Write the new records of the answers that the request asked, and of all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
 # same question finds the record and takes its answer when all reads are equal.
 function write_records!(program::Program)
     link = program.store
     write = StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
     for number in order_records!(program)
         question = program.questions[number]
-        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && !is_input(question.kind) && !question.is_in_circle
-            store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
-        end
+        store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
     end
     for number in program.answered
         push!(link.unnumbered, number)
