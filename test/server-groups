@@ -194,3 +194,4 @@ test/ValueAnswerTest.gl
 test/CodeFaultTest.gl
 test/ProcessFaultTest.gl
 test/CommandInputTest.gl
+test/HolderTest.gl

@@ -76,6 +76,7 @@ function make_test_server_in(root::String)::TestServer
     open_llvm()
     database = open_database(STORE_FILE)
     run_commands!(database, "PRAGMA journal_mode = WAL")
+    close_database(database)
     store = connect_to_store()
     start_reading!(store)
     start_writing!(store)
