@@ -87,7 +87,7 @@ function list_own_methods(bound::BoundProgram, index::Int)
     return methods
 end
 
-# The definitions that a name means: a function and a type come with their methods, and a field is a part of its struct.
+# The definitions that a name means: a function and a type come with their methods, the call of a macro comes with what it defines, and a field is a part of its struct.
 function find_named_definitions(bound::BoundProgram, reference::String)
     found = Int[]
     for index in find_things(bound, reference)
@@ -100,6 +100,9 @@ function find_named_definitions(bound::BoundProgram, reference::String)
             definition = thing.owner
         end
         push!(found, definition)
+        for defined in list_defined_things(bound, definition)
+            push!(found, defined)
+        end
         for method in list_own_methods(bound, definition)
             push!(found, method)
         end
@@ -118,6 +121,8 @@ function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
     place = 1
     while place <= length(found.numbers)
         index = found.numbers[place]
+        # The call of a macro has the text of what it defines, so it has the names in this text too.
+        add_number!(found, get_defining_thing(bound, index))
         for used in list_used_things(bound, index)
             thing = load_thing!(bound, used)
             if is_live(thing) && !is_field(thing)
@@ -140,22 +145,22 @@ end
 # can call it. A method comes with each method of a function that it has as a value. When it has an error or calls a function with one, the checker does not know each
 # call, so it comes with the methods of each function that its text names. Return whether the method has such hidden calls.
 function add_possible_methods!(found::DistinctNumbers, bound::BoundProgram, index::Int)
-    thing = load_thing!(bound, index)
-    if thing.kind != NODE_FUNCTION
-        for method in list_own_methods(bound, index)
-            add_number!(found, method)
-        end
+    for method in list_own_methods(bound, index)
+        add_number!(found, method)
+    end
+    code = find_thing_code(bound, index)
+    if code == 0
         return false
     end
     names = bound.program.names
-    answer = ask_function_answer(bound, thing.slot)
+    answer = ask_function_answer(bound, code)
     has_hidden_calls = length(answer.error_nodes) > 0 || answer.obstacle != 0
     for slot in answer.called_slots
         if has_slot_start(names, slot, BELOW_SLOT_START)
             add_types_below!(found, bound, get_inner_slot(names, slot))
         end
     end
-    for used in thing.uses
+    for used in load_thing!(bound, get_defining_thing(bound, index)).uses
         other = load_thing!(bound, used)
         if other.kind == NODE_FUNCTION_NAME
             value_slot = get_type_slot(names, make_named_function_type(names, other.number))
