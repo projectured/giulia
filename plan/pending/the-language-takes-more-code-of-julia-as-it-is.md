@@ -867,6 +867,25 @@ of the chance had the fault. The server in the language starts with the slot of 
 
 The number of `AbstractArray` is now -3, which no slot can have ([Runtime.h](../../runtime/Runtime.h), [Description.gl](../../compiler/Description.gl)). `Type` and `Val` have -1 and -2. `TypeQuestionServerTest` gives the first number to each type of a program, one after the other.
 
+### A call behind code that never comes back had a place in an old list
+
+**An edit stopped with "a fault in the server: the index 2 is outside, the number of elements is 1"** (fault 296), in both servers. It needs a closure with a call that never comes back, and behind it another call or closure:
+
+```julia
+function start(plan::Plan)
+    return run() do
+        before = copy_it(plan)
+        return build(plan, 1)
+    end
+end
+```
+
+`copy_it(plan)` has an exact code that stops, because no `copy_inner` takes a `Plan`. The first check of `start` does not know this, and gives `build(plan, 1)` the place 2 in the list of the calls of the closure. Then the compiler puts the stop into the tree and checks again. Now `build(plan, 1)` never runs, so the new list
+has only one call, but the node kept the place 2. The code that never runs leaves the tree of a method after the check, but it stays in a closure, whose code comes from another tree. The search for the line of the warning goes through all nodes of the closure and read the place 2. A closure in the code that never runs kept its
+type in the same way.
+
+`skip_code!` in [Checker.gl](../../compiler/Checker.gl) now takes the place from each call and the type from each closure that never runs, so each reader of the tree sees no call there. The library hid the fault for `deepcopy` of a struct, because this call has a method now. `TypeParameterServerTest` has 13 forms, in both servers.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.

@@ -2157,7 +2157,8 @@ function ends_path(node::Node)
 end
 
 # Go over code that never runs. Its variables get their places without a type, because the next check of the function can find that the code runs.
-# A use of a field gets no object, so the use keeps the number that it has. The variables in a closure are none of the function.
+# A use of a field gets no object, so the use keeps the number that it has. The variables in a closure are none of the function. A check before
+# a call had no known end can have given a call its place in the called slots, and a closure its type. The lists of this check do not have them.
 function skip_code!(checker::FunctionChecker, node::Node)
     checker.has_dead_code = true
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
@@ -2174,9 +2175,12 @@ function skip_code!(checker::FunctionChecker, node::Node)
             skip_variable!(checker, name)
         end
     elseif node.kind == NODE_CLOSURE
+        node.type = 0
         skip_variable!(checker, node.name)
         skip_field_uses!(checker, node)
         return
+    elseif calls_method(node) || node.kind == NODE_VALUE_CALL
+        node.target = 0
     elseif node.kind == NODE_LIST_RULE
         add_variable!(checker, 0, 0)
     elseif (node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME) && is_thing_number(get_text(checker.program.names, node.name))
