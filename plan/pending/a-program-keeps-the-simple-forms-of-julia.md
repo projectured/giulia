@@ -45,6 +45,13 @@ text that its author wrote, and a program without them pays nothing?**
 - A function with a mark such as `@inline` must be the last part of the call of a macro. Each other place is an error.
 - Step 1 lands with rows of the exact measures that are up to about 3 % worse, because the source of the compiler is larger. A row over 3.2 % needs a new question.
 
+**The owner,** 2026-12-29, about steps 2 and 3:
+
+- Steps 2 and 3 are built on a branch. The machine code of the compiler with step 2 and each row of the measures get at most 2 % worse. Above it, the work stops, and the other way goes to the owner.
+- Step 3 lands with the other branches of the language when all tests pass, the random comparisons have no difference, no measure is more than 2 % worse, and the branch refuses no right program that `main` takes.
+
+The session "Giulia coordinator" put step 3 before step 2, and no code of step 2 is written before the owner saw its design.
+
 All other rows are proposals of the assistant, which the owner approved with the plan.
 
 | | Proposal | Rejected |
@@ -164,6 +171,23 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 - **The types.** Each path knows what its test says, as in an `if` of today: `x isa Int ? x + 1 : 0`. A path that ends with `return`, `throw` or `break` adds no type.
 - **The jumps.** A `return` in a block leaves the method, and a `break` leaves its loop, because the block is no closure.
 - **The scopes.** `let` and `try` are scopes, and `begin`, `if` and `?` are none. A closure in a `let` keeps the variable of this pass. `local x` makes a new variable in its scope, so it comes with this step.
+
+**The details that the work on step 3 added** ([decision 243](../../documentation/design/architecture-decisions.md#243-a-block-as-a-value-is-some-steps-before-a-hidden-variable)):
+
+- **Two trees.** The tree of the text keeps a block at its place. The check changes its own copy: a node `NODE_STEPS` holds the statements and then the value, and the variable without a name has the name `value 1`, which no text can write.
+- **`return` with an `if` or a block** needs no hidden variable: each path gets a `return` of its own. A `try` keeps the variable, because the change of the value into the type of the result stands outside of it.
+- **An assignment in a call, a tuple, an array and an index is written `(name = value;)`.** `f((a = 1))` is an error, because without one pair of the parentheses it is a keyword.
+- **An index runs after the value of its assignment.** In `items[(place = 2;)] = place + 1`, the value does not see the new `place`, so the reader refuses a variable that has no value there.
+- **`let` and `local` came with it.** For the check, a `let` is a block with the name `let` and with a `NODE_LOCAL` for each new variable. The value of `let count = count + 1` goes into a hidden variable first. A `local` stands before each use of its name in its
+  scope, one time. In a request, a `let` changes a variable of the instance that it assigns, and a `local` at the top is an error.
+- **A block behind `->` or `=` with lines of its own is the block of the closure or of the method,** so its last value is no result before step 2. A `let`, a `?`, `(a; b)` and a block with a mark are values there.
+- **A mark can stand before a block:** `@inbounds begin` … `end` and `@inline (a; b)`. Step 1 refused both.
+- **Two forms are read as in Julia, and not as they look.** `f(a ? b : x...)` is an error that asks for parentheses, because Julia reads `x...` first. Behind a `?`, a macro without parentheses takes the `:` too, so `a ? @async(f(b)) : c` needs them.
+- **Stricter than Julia:** an `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is an error. An empty `(;;)` has no value. A condition such as `requires` holds no block, and a default value of an argument makes no variable.
+- **Where a jump is refused.** Julia ends the inner loop with a `break` in the test of a `while` or in the values of a `for`, though the loop around it looks like the one that ends. The reader refuses a `break` and a `continue` there. It also refuses a `return`, a
+  `break` and a `continue` that leave a list from a rule, as Julia does. The random programs found both: their loops and blocks run in Giulia and in Julia with a log of the steps.
+- **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. The reader looks for a `local` in a scope only when the text has one.
+- **The list of the files of the parser** ([parser/groups](../../parser/groups)) has `Closure.gl`, `Iteration.gl` and `BlockValue.gl` too, because the reader finds the variables of a scope with them.
 
 ### 4.4 A field that keeps its value
 
@@ -376,7 +400,7 @@ report of the tests of Julia belong to each step.
 - For 10,000 random texts with the forms, the reader and the parser of Julia give the same tree, and the print gives the same text again.
 - `run-measures.jl exact` ends with 0. A program without the forms gives the same machine code as before, but for the results of step 2.
 
-- [ ] **Step 1: another spelling** (section 4.1, decision 241). The state on 2026-12-27:
+- [x] **Step 1: another spelling** (section 4.1, decision 241). It is on `main` since 2026-12-29, in the common land 2f92d6ba2 with the macros. The steps:
   - [x] the parser, the notes, the printer, the side parts of a method and the messages
   - [x] the documents: the language, the guide of the agent, decision 241, and the lists of the report of the tests of Julia
   - [x] the forms in the random programs of the comparison `language` ([RandomShortForm.jl](../../test/RandomShortForm.jl)). They found that the printer lost a mark in a chain and in the place of an update, which is corrected.
@@ -388,7 +412,7 @@ report of the tests of Julia belong to each step.
   - [x] the merge with `main` b988fa84b of 2026-12-29, which has the macros, `parse_code` and the lists from rules. Section 4.6 says how the short forms work in code for a macro
   - [x] the near test files after this merge, at 9a71f5079: 43 files pass, also `ReaderProgramTest` and `TestProgramTest`, which run the tests in Giulia
   - [x] the faster notes, after a profile of `set --whole`: see below the table
-  - [ ] the exact measures again, the seed, and the complete tests on GitHub
+  - [x] the exact measures again, the seed, and the complete tests on GitHub, all in the common land
 
     These are the rows at 05c509093, before the merge and before the faster notes:
 
@@ -420,7 +444,12 @@ report of the tests of Julia belong to each step.
   that a call in the last place gives no result, as today, and that the message names the missing `return`. *Needs* the note of step 1.
   *Open point, before the step starts:* what a function gives when its last value is `push!(items, x)`. Julia gives the array, and `push!` of Giulia gives no value. So a use of the result is an error in Giulia. The editor has
   52 such places ([section 6](#6-what-the-converter-no-longer-needs)). No rule for it is decided.
-- [ ] **Step 3: a block with a value** (section 4.3, decision 243).
+- [ ] **Step 3: a block with a value** (section 4.3, decision 243). The state on 2026-12-29:
+  - [x] `? :`, `if`, `try`, `begin`, `(a; b)` and an assignment as a value: the parser, the reader, the printer, the check, `parse_code` and `parse_written_code`
+  - [x] `let` and `local`, a mark before a block, and a request with these forms
+  - [x] the documents: the language, the guide of the agent, the requests, decision 243
+  - [x] 12,000 random texts with the forms in macros, where the reader and the parser of Julia give the same tree and the print gives the same text again
+  - [x] the merge with the common land 071be2024
   *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1. It can come before step 2.
 - [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
   *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 to 3,

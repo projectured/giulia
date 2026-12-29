@@ -45,11 +45,12 @@ mutable struct PathReader
     loops::Int                               # how many loops are around a statement
     catches::Int                             # how many `catch` blocks are around a statement
     finally_loops::Int                       # in a `finally` block, the loops around the innermost one, else -1
+    is_in_list::Bool                         # whether a list from a rule is around a statement, and no closure is between them
     scopes::Vector{Node}                     # the block of each scope around a statement, the innermost one last
 end
 
 function make_path_reader(reading::Reading, gives_value::Bool)
-    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, Node[])
+    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false, Node[])
 end
 
 # Add a variable with its flag in `assigned`.
@@ -1885,8 +1886,9 @@ end
 
 const NEVER_RUNS = "this can never run, because no path before it continues"
 
-# The number of the loops around a `break` in the test of a `while`. Julia ends this loop there, and not the one around it.
+# The number of the loops around a `break` in the test of a `while` and in the values of a `for`. Julia ends this loop there, and not the one around it.
 const LOOPS_OF_TEST = -1000
+const LOOPS_OF_VALUES = -2000
 
 # Check the statements of a block from one place to its end.
 function check_statements_from!(reader::PathReader, block::Node, first::Int, assigned::Vector{Bool})::Bool
@@ -1927,7 +1929,9 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         elseif reader.gives_value && !reader.reading.is_in_code
             add_error!(reader.reading, node.line, "`return` needs a value, because another path gives one")
         end
-        if reader.finally_loops >= 0
+        if reader.is_in_list
+            add_code_error!(reader.reading, node, LEAVES_LIST)
+        elseif reader.finally_loops >= 0
             add_code_error!(reader.reading, node, LEAVES_FINALLY)
         end
         return false
@@ -1939,10 +1943,14 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
     elseif node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
         if reader.reading.is_in_code
             return false
+        elseif reader.loops == 0 && reader.is_in_list
+            add_code_error!(reader.reading, node, LEAVES_LIST)
         elseif reader.loops == 0
             add_code_error!(reader.reading, node, "no loop is around this statement")
         elseif reader.loops == LOOPS_OF_TEST
             add_code_error!(reader.reading, node, "the test of a `while` holds no `break` and no `continue` of its loop; write `while true` with an `if` in its block")
+        elseif reader.loops == LOOPS_OF_VALUES
+            add_code_error!(reader.reading, node, "the values of a `for` hold no `break` and no `continue`; write it before the loop")
         elseif reader.loops == reader.finally_loops
             add_code_error!(reader.reading, node, LEAVES_FINALLY)
         end
@@ -2086,9 +2094,9 @@ end
 # of a `for` is a new one in each pass, and it hides another one with its name.
 function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
     body_assigned = assigned
+    loops = reader.loops
     if node.kind == NODE_WHILE
         # The test runs before the first pass, so what it assigns has a value in the block and behind the loop.
-        loops = reader.loops
         reader.loops = LOOPS_OF_TEST
         check_expression!(reader, node.children[1], assigned)
         reader.loops = loops
@@ -2098,7 +2106,9 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_name!(reader.reading, node.name, node.line)
             check_variable_name!(reader.reading, node.name, node.line)
         end
+        reader.loops = LOOPS_OF_VALUES
         check_loop_values!(reader, node.children[1], assigned)
+        reader.loops = loops
         body_assigned = copy(assigned)
         if node.name != 0
             body_assigned[give_value!(reader, node.name, node)] = true
@@ -2242,6 +2252,7 @@ function check_given_names!(reader::PathReader, node::Node, assigned::Vector{Boo
 end
 
 const LEAVES_FINALLY = "a `finally` block runs to its end, so that it does not hide an exception"
+const LEAVES_LIST = "a list from a rule holds no `return`, and no `break` and no `continue` of a loop around it; write a loop with `push!`"
 
 # A `try`, its `catch` and its `finally` are scopes of their own, as in Julia: a variable that gets its first value in one of them has none after
 # the `try`. The `catch` and the `finally` can start before the first statement of the `try` ends, so they see only the values of before.
@@ -2340,6 +2351,7 @@ function add_part_variables!(reader::PathReader, assigned::Vector{Bool}, names::
 end
 
 # Check a list from a rule. The values of a loop see the variables of the loops before it, and the element sees them all. Behind the list, they do not exist.
+# No statement in the list leaves it, as in Julia.
 # In code for a macro, a value can hold a block that assigns a variable, and this variable is also one of the list.
 function check_list_rule!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.children[1].kind != NODE_NONE
@@ -2347,6 +2359,12 @@ function check_list_rule!(reader::PathReader, node::Node, assigned::Vector{Bool}
     end
     outer_count = length(reader.variables)
     inner = copy(assigned)
+    loops = reader.loops
+    finally_loops = reader.finally_loops
+    is_in_list = reader.is_in_list
+    reader.loops = 0
+    reader.finally_loops = -1
+    reader.is_in_list = true
     part = node.children[2]
     while part.kind != NODE_ADD
         add_block_variables!(reader, inner, part.children[1])
@@ -2369,6 +2387,9 @@ function check_list_rule!(reader::PathReader, node::Node, assigned::Vector{Bool}
     end
     add_block_variables!(reader, inner, part.children[1])
     check_expression!(reader, part.children[1], inner)
+    reader.loops = loops
+    reader.finally_loops = finally_loops
+    reader.is_in_list = is_in_list
     remove_path_variables!(reader, outer_count)
 end
 
@@ -2412,11 +2433,12 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if result_type.kind != NODE_NONE
         check_inner_type!(reader, result_type)
     end
-    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.scopes)
+    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list, reader.scopes)
     reader.gives_value = result_type.kind != NODE_NONE || has_result(block)
     reader.loops = 0
     reader.catches = 0
     reader.finally_loops = -1
+    reader.is_in_list = false
     if check_block!(reader, block, inner) && reader.gives_value && !reading.is_in_code
         name = "the closure"
         if node.name != 0
@@ -2429,6 +2451,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     reader.loops = outer.loops
     reader.catches = outer.catches
     reader.finally_loops = outer.finally_loops
+    reader.is_in_list = outer.is_in_list
     leave_path_scope!(reader, outer_count)
 end
 

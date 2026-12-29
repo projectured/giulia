@@ -617,7 +617,7 @@ total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` i
 - **The paths give one type,** by the rule of [a variable](#the-type-of-a-variable): the wider one of two types, or a union with `Nothing`. `test ? 1 : "a"` is an error, and so is `test ? 1 : 2.0`. For two other types, write `value::Any = 1` and then
   `value = "a"` in the paths of an `if`. A `return` with more than one path has the rule of the result of a function.
 - **A path that ends with `return`, `break`, `continue` or an exception gives no type,** so `size = isempty(items) ? error("no items") : length(items)` is an `Int`.
-- **A `return` in such a block leaves the function,** and a `break` leaves the loop around the block. The test of a `while` holds no `break` and no `continue` of its own loop.
+- **A `return` in such a block leaves the function,** and a `break` leaves the loop around the block. The test of a `while` and the values of a `for` hold no `break` and no `continue`, because Julia ends the loop of this test or of these values there, and not the one around it.
 - **The check of a test holds in its path,** as in an `if`: `label !== nothing ? label.name : ""`.
 - **The steps run in the order of Julia,** and only one path runs.
 - **An assignment as a value of a call, of a tuple, of an array or of an index** needs a `;`, as in `add((count = 1;), 2)`. Without it, a reader can take it for a keyword or for a name in a tuple, so `add((count = 1), 2)` is an error. Behind a `=`, a `return` and in a
@@ -663,6 +663,7 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 - **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
 - **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
   each other loop see the variables of the loops before it.
+- **No statement leaves the list.** A block in the list holds no `return`, and no `break` and no `continue` of a loop around the list, as in Julia. To leave a function or a loop there, write a loop with `push!`.
 - **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the list has the exact type of the element when the compiler knows it.
 - **For an element of an open type, such as `Any`, the run finds the type of the list from its elements, as Julia does.** It is the nearest type above them all:
 
@@ -2741,7 +2742,7 @@ end
 | ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |
 | ``no path comes to the end of this block, so it gives no value`` | `x = begin … return 1 end`: the assignment never gets a value |
 | ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break` or a throw, also in a block with a value |
-| ``the test of a `while` holds no `break` and no `continue` of its loop; …`` | `while (a && break; b)` |
+| ``the test of a `while` holds no `break` and no `continue` of its loop; …``, ``the values of a `for` hold no `break` and no `continue`; …`` | `while (a && break; b)`, `for item in (a && break; items)` |
 | ``a condition and a `declares` hold no block and no `?`; …`` | `requires((a; b))`, `provides(r -> a ? r : b)` |
 | ``the default value of an argument assigns no variable, and this one assigns count; …`` | `area(box, size = (count = 1; count))` |
 | ``the default value of an argument makes no variable; …`` | `area(box, size = let count = 1 … end)` |
@@ -2838,6 +2839,7 @@ end
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
 | ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
 | ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
+| ``a list from a rule holds no `return`, and no `break` and no `continue` of a loop around it; …`` | `[(x == 2 && return 5; x) for x in items]` |
 | ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
 | ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
 | ``` `catch_backtrace()` is only in a `catch` block``` | `catch_backtrace()` outside of a `catch`, where Julia gives an empty vector |
