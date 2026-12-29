@@ -14,15 +14,27 @@ function Base.in(item::X, items::A)::Bool where {X, A<:AbstractVector}
     return false
 end
 
-# Remove the last items, so that `count` items stay. Julia also makes an array longer, with items that have no value. This is an error here.
+# Give the array `count` items. An array whose items are only bits, such as numbers, can become longer, and a new place has the value 0 there, where Julia gives any bits.
 function resize!₆₈₇₀(items::Vector{T}, count::Int) where {T}
     if count < 0
         throw(ArgumentError("new length must be ≥ 0"))
     elseif count > length(items)
-        error("`resize!` can not make an array longer yet; write `push!` for each new item")
+        if !isbitstype(T)
+            error("`resize!` can not make an array longer yet when its items are more than bits; write `push!` for each new item")
+        end
+        return append!(items, Vector{T}(undef, count - length(items)))
     end
     while length(items) > count
-        pop!(items)
+        try
+            while length(items) > count
+                pop!(items)
+            end
+        catch exception
+            if !(exception isa UndefRefError)
+                rethrow()
+            end
+            fill_last_place!(items)          # `pop!` reads the item, and the last place has none
+        end
     end
     return items
 end
@@ -510,4 +522,19 @@ end
 
 function Base.convert(::Type{AbstractVector{T}}, items::A)::A where {T, A<:AbstractVector{T}}
     return items
+end
+
+# Give the last place of the array a value that the array can have: `nothing`, or the first item that is there.
+function fill_last_place!₉₄₄₉(items::Vector{T}) where {T}
+    if Nothing <: T
+        filler::Any = nothing
+        items[length(items)] = filler
+        return nothing
+    end
+    place = 1
+    while place < length(items) && !isassigned(items, place)
+        place = place + 1
+    end
+    items[length(items)] = items[place]
+    return nothing
 end

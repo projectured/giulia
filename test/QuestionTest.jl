@@ -78,10 +78,14 @@ with_plain_server(action) = withenv(() -> with_server(action), "GIULIA_SETTINGS"
     end
 end
 
+"The first line of a method with an `end`, also behind a mark such as `@inline`. A short method such as `f(x) = x` has no place for a `keeps`."
+const LONG_METHOD = r"^((Base\.)?@\w+ )*function "m
+
 "The text of a method with a `keeps` after its `declares`."
 function add_restrictions(text, words)
     lines = split(text, '\n')
-    place = something(findfirst(!contains(r"^ *(requires|provides|declares)\("), lines[2:end]))
+    head = something(findfirst(contains(LONG_METHOD), lines))
+    place = head - 1 + something(findfirst(!contains(r"^ *(requires|provides|declares)\("), lines[head+1:end]))
     return join([lines[1:place]; " keeps($(join(words, ", ")))"; lines[place+1:end]], '\n')
 end
 
@@ -95,7 +99,7 @@ end
         "The words that the compiler shows for a method and for its default values, or none for a method that can have no `keeps`."
         function find_shown_words(definition)
             slot = get_slot(definition)
-            definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && get_answer(program, Compiler.ASK_CODE, slot) != "" || return String[]
+            definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && contains(definition.text, LONG_METHOD) && get_answer(program, Compiler.ASK_CODE, slot) != "" || return String[]
             number = Compiler.get_number!(program.names, slot)
             default_slots = [program.names.texts[code.slot] for code in Compiler.list_default_codes(program, number, Compiler.ask_tree(program, number))]
             return [word for (word, fact) in facts if all(part -> Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), part)), [slot; default_slots])]
