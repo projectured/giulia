@@ -1606,12 +1606,22 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   branch took 1.9 to 2.4 s, and the second one 2.8 to 3.5 s. With the copy they take 0.9 to 1.1 s and 0.4 to 0.6 s. `branch` takes 0.01 to 0.07 s in place of 0.04 s and less, and a holder
   without a request has less than 1 MB of its own. It counts in the largest number of holders, but it ends before each holder that had a request, so new branches
   take no holder away from a branch with work.
+- **Why a `test` request makes the next holder:** in the store with all tests of the platform packages, 91 % of a repeated `giulia test` was the plan of the tests: the
+  request looked up the code of each name that the test reaches, and the memory with the answers went away with the request. Now the copy for `test` makes a copy of itself as the
+  next holder after the plan and before the tests run. **The owner** approved this way and the limit of 2 GB for each holder on 2026-12-29. In this store, the holder grows from
+  738 MB to 1,254 MB for one test and to 1,678 MB for all 1,448 tests, and a second plan needs 0.4 s and 1.5 s in place of 9 s and 18 s.
+- **Why the search for free memory comes before this copy:** about 60 % of the new memory of a plan is garbage, a search frees nothing in the pages that two processes share, and in the
+  next holder each read of the branch would wait for the search.
+- **Why the first of two `test` requests wins:** the server takes a holder with the same program only in the place of the holder that made the request. Without this rule,
+  a request with a long plan would throw away the answers that all shorter requests beside it added. The answers of the second request are lost, which costs time only.
+- **Rejected for `test`:** the plan in the holder itself, because each read of the branch then waits for it, and a message with the new answers to the holder, because the
+  time to take them in is most of the time of the plan.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
   edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
   agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. A new branch gets a copy of the holder of its source, also before a
   `collect` and after a branch with the same name. The next holder has what the tests of the edit need and what the names of their run need, and a fault in the
-  search for them loses no edit. The kinds `servers` and `store` of
+  search for them loses no edit. The same holds for a `test` request, with the limit of the memory, a test that waits, an agent that leaves, and two requests at the same time. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
   [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers of steps 1 and 2, and [holder-memory.jl](../../probe/holder-memory.jl) the memory.

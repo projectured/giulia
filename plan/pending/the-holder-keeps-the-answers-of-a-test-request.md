@@ -1,6 +1,6 @@
 # The holder keeps the answers of a test request
 
-A proposal. The owner approved step 1, the measure, on 2026-12-28, and it is done. Nothing is built. The limit of the memory and step 2 wait for the word of the owner.
+**State:** the owner approved step 1, the measure, on 2026-12-28, and step 2 with the limit of 2 GB on 2026-12-29, on the branch `holder-answers`. Step 1 is done. Step 2 is in work. The land needs a word of its own.
 
 ## The problem
 
@@ -24,8 +24,8 @@ A `test` request runs in a copy of the holder. The copy finds the answers in its
 ## The recommendation: A
 
 - The way exists for a `set` (`make_next_holder!` in `server/Holder.gl`). The copy gives itself to the server directly after the plan and before the tests run, so a long test delays nothing.
-- **Two rules are new.** The server takes a holder with the same program as the one it has, and today it takes only a newer one or a new branch. When two requests end at the same time, the last one wins, and
-  the answers of the other one are lost. That costs time and no correctness.
+- **Two rules are new.** The server takes a holder with the same program as the one it has, and today it takes only a newer one or a new branch. When two requests plan at the same time, the first one wins, and
+  the answers of the other one are lost. That costs time and no correctness. (The proposal said that the last one wins. Then a request with a long plan throws away what all shorter requests beside it added.)
 - **The memory needs a limit.** The holder has 740 MB in this store. The copy must first search for free memory, and it does not take the place when it is then larger than the limit.
 - **The search comes before the copy takes the place.** After an edit, the next holder takes the place first and searches then. Here the search needs 0.5 to 0.7 s, and each read of the branch would wait for it.
 
@@ -46,7 +46,7 @@ searched again. No test ran. Each row with two numbers has two measures or more.
 - The first plan after the start of the server needed 14.5 and 16.1 s for the navigator test. The table does not have these two measures.
 - The time from the request to its answer was 10.4 to 10.8 s for the navigator test, with both plans and both searches.
 
-**The proposed limit: 2 GB for a holder, after the search, as a setting of the server.** All tests of the largest store then stay (1.7 GB), with about 20 % of room. With 1.5 GB, only one test or a few would stay. A
+**The limit: 2 GB for a holder, after the search, as a setting of the server.** All tests of the largest store then stay (1.7 GB), with about 20 % of room. With 1.5 GB, only one test or a few would stay. A
 server has at most 8 holders and ends each one after 600 s without a request. So the holders need at most 16 GB, and that needs 8 branches whose tests all ran in the last 10 minutes. Without the change, 8 holders of
 this store need about 6 GB. Above the limit nothing fails: the old holder stays, and the next request is as slow as now.
 
@@ -54,6 +54,17 @@ this store need about 6 GB. Above the limit nothing fails: the old holder stays,
 
 ## The steps
 
-1. ~~Measure how much memory stays after a search, for one test and for all tests~~ (done on 2026-12-29), and set the limit with the owner: 2 GB is the proposal.
-2. Build way A, with a test for a request that a person stops, for two requests at the same time, and for an edit during a test.
+1. ~~Measure how much memory stays after a search, for one test and for all tests~~ (done on 2026-12-29), and set the limit with the owner: 2 GB (done on 2026-12-29).
+2. Build way A, with a test for a request that a person stops, for two requests at the same time, and for an edit during a test. (The code, the documents and the tests are written; [what the work decided](#what-step-2-decided).)
 3. *Done when* the second request needs at most 1.5 s in the large store, a read never waits for a plan, and the exact measures have a row for it.
+
+## What step 2 decided
+
+- **The setting is `GIULIA_HOLDER_MEMORY`,** in megabytes, with 2048 as its default. It counts only for a holder that takes the answers of a `test` request. The next holder of an edit has no limit, as before.
+- **A plan with fewer than 1,000 new answers makes no next holder.** To compute so many answers takes about 40 ms, and a repeated request has almost none.
+- **The request searches for free memory before it makes the copy,** when it has 128 MB more than its holder had after its last search, or when it is over the limit. When its holder alone is over the limit, it does not search.
+- **Named tests get their plan before the copy that runs them,** as all tests did already. Only another safety level still makes its plan in the copy, and keeps nothing.
+- **A copy that becomes the holder leaves the request with an exception,** `HolderStart`, because the plan is deep in the calls of the request.
+- **The tests:** four in [HolderTest.jl](../../test/HolderTest.jl) for the kept answers, the limit, a test that runs while other requests and an edit come, and two requests at the same time. The kills before
+  a system call have the new holder too. A test that reaches 700 functions of one line has fewer than 1,000 new answers, so the programs of the tests have 1,000 functions for each test. The file is at 89 % of its limit.
+- **The first build of the compiler in the exact measures waits up to 600 s,** because 30 s are not enough on a machine with much other work.

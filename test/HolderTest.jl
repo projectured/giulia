@@ -21,14 +21,19 @@ function has_one_holder(server)
     return is_waiting && !any(file -> contains(file, "store.sqlite"), list_open_files(holder))
 end
 
+"The settings with which the server of a test searches for free memory after each 100 values. An agent has none of them."
+const MEMORY_SETTINGS = ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")
+
 """
 Call a function with a function that sends a command to a new server, the process of the server and the folder of its store. `holders` and `pause` are
 the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out. With `searches_seldom`, the server searches for
-free memory as the one of an agent, and not after each 100 values. `search_reserve` is the setting `GIULIA_SEARCH_RESERVE`.
+free memory as the one of an agent, and not after each 100 values. `search_reserve` is the setting `GIULIA_SEARCH_RESERVE`. With `store`, the server starts with
+a copy of the store in this folder.
 """
-function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false, search_reserve = nothing)
-    memory_settings = searches_seldom ? [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")] : []
+function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false, search_reserve = nothing, store = nothing)
+    memory_settings = searches_seldom ? [name => nothing for name in MEMORY_SETTINGS] : []
     mktempdir() do folder
+        store === nothing || foreach(name -> isfile(joinpath(store, name)) && cp(joinpath(store, name), joinpath(folder, name)), readdir(store))
         server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause,
                          "GIULIA_SEARCH_RESERVE" => search_reserve, memory_settings...)
         try
@@ -414,6 +419,148 @@ end
         end
     end
 
+    # A holder that read its program from the store has none of the answers that the plan of a test needs.
+    @testset "the next holder of a `test` request" begin
+        """
+        Two groups of 1,000 functions, each with a test, and a test that needs all its time when a file is not there. The plan of a test that reaches 200 functions has too few new
+        answers for a next holder.
+        """
+        make_two_groups(file) = join("function $(group)_$index(x::Int)\n    return x + $index\nend\n" for group in ("work", "other") for index in 1:1000) *
+                                join("function test_$group()\n    sum = 0\n$(join("    sum = sum + $(group)_$index(0)\n" for index in 1:1000))    return sum == 500500\nend\n" for group in ("work", "other")) *
+                                "function test_wait()\n    while call_system(:stat, $(repr(file)), Vector{Int}(undef, 14)) < 0\n    end\n    return test_work()\nend\n"
+
+        list_named(server, name) = [process.id for process in list_process_tree(getpid(server)) if process.name == name]
+        continue_process(process_id) = ccall(:kill, Cint, (Cint, Cint), process_id, 18)
+
+        "End the holder of `main`, and return the next one, which read its program from the store."
+        function start_holder_again(send, server)
+            foreach(holder -> ccall(:kill, Cint, (Cint, Cint), holder, 9), list_holders(server))
+            # The process goes away when the server knows its end.
+            @test wait_until(() -> isempty(list_holders(server)))
+            @test first(send("list", "main", "work_1")) == 0 && wait_until(() -> has_one_holder(server))
+            return only(list_holders(server))
+        end
+
+        "Stop the processes that run the tests of a request, and return them. A test has a limit of processor time, which stands still then."
+        function stop_test_run(server)
+            stopped = Int[]
+            wait_until(() -> !isempty(list_named(server, "giulia")))
+            while (processes = list_named(server, "giulia")) != stopped
+                foreach(stop_process, processes)
+                stopped = processes
+            end
+            return stopped
+        end
+
+        "Start a `test` request in a new holder, and stop its process before it makes the next holder. Return its connection and its process."
+        function stop_test_request(send, server, folder, arguments...)
+            for _ in 1:20
+                holder = start_holder_again(send, server)
+                connection = start_request(folder, "test", "main", arguments...)
+                requests, start = Int[], time()
+                while isempty(requests) && time() < start + 1
+                    pause_look()
+                    requests = list_named(server, "request")
+                end
+                !isempty(requests) && stop_process(first(requests)) && list_holders(server) == [holder] && return connection, first(requests)
+                foreach(continue_process, requests)
+                read(connection)
+                wait_until(() -> has_one_holder(server))
+            end
+            error("each request made the next holder before it could stop")
+        end
+
+        has_next_holder(server, holder) = has_one_holder(server) && list_holders(server) != [holder]
+
+        mktempdir() do place
+            file, store = joinpath(place, "go"), mkdir(joinpath(place, "store"))
+            touch(file)
+            withenv([name => nothing for name in MEMORY_SETTINGS]...) do
+                with_new_server(store) do send
+                    @test contains(last(send("set", "main"; input = make_two_groups(file), limit = 120)), "\"passed\": 3, \"problems\": []")
+                end
+            end
+
+            @testset "it has the answers that the plan needs" begin
+                with_holders(; store) do send, server, folder
+                    first_holder = start_holder_again(send, server)
+                    answer = send("test", "main", "test_work", "--again")
+                    @test first(answer) == 0 && contains(last(answer), "\"ran\": [\"test_work()\"]")
+                    @test wait_until(() -> has_next_holder(server, first_holder))
+                    second_holder = only(list_holders(server))
+                    # The holder has each answer of this plan now, so the same request makes no next holder.
+                    @test send("test", "main", "test_work", "--again") == answer
+                    @test wait_until(() -> has_one_holder(server)) && list_holders(server) == [second_holder]
+                    # The plan of another test brings new answers.
+                    @test first(send("test", "main", "test_other", "--again")) == 0
+                    @test wait_until(() -> has_next_holder(server, second_holder))
+                    third_holder = only(list_holders(server))
+                    @test send("test", "main", "test_work", "--again") == answer && first(send("test", "main", "test_other", "--again")) == 0
+                    @test wait_until(() -> has_one_holder(server)) && list_holders(server) == [third_holder]
+                    # The next edit starts from this holder, and the edit after it from the next one.
+                    number = read_program(send, "main")
+                    for value in (2, 1)
+                        edited = last(send("set", "main"; input = "function work_1(x::Int)\n    return x + $value\nend\n"))
+                        @test contains(edited, "\"errors\": []") && contains(edited, "\"test\": \"test_work()\"") == (value == 2)
+                    end
+                    @test read_program(send, "main") == number + 2
+                end
+            end
+
+            @testset "a request with more memory than the limit makes none" begin
+                withenv("GIULIA_HOLDER_MEMORY" => "1") do
+                    with_holders(; store, searches_seldom = true) do send, server, folder
+                        holder = start_holder_again(send, server)
+                        for _ in 1:2
+                            @test first(send("test", "main", "test_work", "--again")) == 0
+                            @test wait_until(() -> has_one_holder(server)) && list_holders(server) == [holder]
+                        end
+                    end
+                end
+            end
+
+            @testset "it answers the other requests while the test runs, and it stays when the agent of the test leaves" begin
+                with_holders(; store, searches_seldom = true) do send, server, folder
+                    first_holder = start_holder_again(send, server)
+                    rm(file)
+                    waiting = start_request(folder, "test", "main", "test_wait", "--again")
+                    @test !isempty(stop_test_run(server))
+                    @test wait_until(() -> length(list_holders(server)) == 1 && list_holders(server) != [first_holder])
+                    next_holder = only(list_holders(server))
+                    @test contains(last(send("show", "main", "work_2")), "x + 2")
+                    @test first(send("test", "main", "test_work", "--again")) == 0
+                    close(waiting)
+                    @test wait_until(() -> has_one_holder(server)) && list_holders(server) == [next_holder]
+                    # The edit during a test makes the next holder, and the answer of the test is that of its own program.
+                    waiting = start_request(folder, "test", "main", "test_wait", "--again")
+                    stopped = stop_test_run(server)
+                    touch(file)
+                    @test contains(last(send("set", "main"; input = "function work_1(x::Int)\n    return x + 3\nend\n")), "\"test\": \"test_work()\"")
+                    foreach(continue_process, stopped)
+                    @test startswith(String(read(waiting)), "0{\"passed\": 1")
+                    @test wait_until(() -> has_next_holder(server, next_holder))
+                    @test contains(last(send("show", "main", "work_1")), "x + 3")
+                end
+            end
+
+            @testset "it takes the place of no holder that another request made meanwhile" begin
+                with_holders(; store, searches_seldom = true) do send, server, folder
+                    for other in (() -> send("test", "main", "test_work", "--again"), () -> send("set", "main"; input = "const LIMIT = 3"))
+                        connection, process = stop_test_request(send, server, folder, "test_other", "--again")
+                        holder = only(list_holders(server))
+                        @test first(other()) == 0
+                        @test wait_until(() -> length(list_holders(server)) == 1 && list_holders(server) != [holder])
+                        next_holder = only(list_holders(server))
+                        continue_process(process)
+                        @test startswith(String(read(connection)), "0{\"passed\": 1")
+                        @test wait_until(() -> has_one_holder(server)) && list_holders(server) == [next_holder]
+                    end
+                    @test contains(last(send("show", "main", "LIMIT")), "const LIMIT = 3")
+                end
+            end
+        end
+    end
+
     @testset "an agent that does not read its answer, or that leaves, stops no other request" begin
         with_holders() do send, server, folder
             # The answer is longer than what a connection holds.
@@ -444,6 +591,14 @@ end
             (; counts, differences) = check_kills(case)
             @test differences == String[]
             @test counts["the fault"] > 0 && counts["a good answer"] > 0
+        end
+    end
+
+    @testset "the next holder of a `test` request gets SIGKILL before a system call, alone or with the request, and the agent gets one answer" begin
+        for (partner, step) in (NO_PARTNER => 2, PARTNER_AFTER => 3)
+            (; counts, differences) = check_kills("test"; step, partner)
+            @test differences == String[]
+            @test counts["kills"] > 0 && haskey(counts, partner == NO_PARTNER ? "a good answer" : "the fault")
         end
     end
 

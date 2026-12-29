@@ -100,6 +100,10 @@ this program, and reads from the store only what the holder does not have.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+- **After the plan of a `test`.** The copy of a `test` request makes the plan of the tests, and then a copy of itself as the next holder, before a test runs (`keep_planned_answers!` in
+  [Holder.gl](../../../server/Holder.gl)). So the answers of the compiler that the plan needs stay, and the next request for the same tests computes none of them again. The program is the same, so
+  the server takes this holder only in the place of the one that made the copy: of two such requests at the same time, the first one keeps its answers, and an edit that ended before it wins.
+  The copy searches for free memory first. It makes no next holder when it is then larger than `GIULIA_HOLDER_MEMORY`, or when the plan gave fewer than 1,000 new answers.
 - **A new branch.** The copy that made a branch of the program of its holder makes a copy of itself as the first holder of the new branch (`answer_branch` in
   [BranchAnswer.gl](../../../server/BranchAnswer.gl)). So the first request of the branch reads nothing again, and has the answers that only the memory of the source has. The holder of the
   source stays, and both share the memory that none of them writes. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.
@@ -157,7 +161,7 @@ this program, and reads from the store only what the holder does not have.
   the types have that the run can make (`ask_run_names!`), because the names of their fields depend on them. The answers of the compiler for this stay
   in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
   the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
-  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
+  the edit and its answer hold. For another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
   also the tests with a kept result, and with `--again-outside` only those whose kept result can be old. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
   writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
@@ -355,6 +359,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | --- | --- | --- |
 | `GIULIA_HOLDERS` | 8 | the largest number of holders; 0 gives no holders, and then no instance can start |
 | `GIULIA_HOLDER_PAUSE` | 600 | the seconds without a request after which a holder ends |
+| `GIULIA_HOLDER_MEMORY` | 2048 | the megabytes that a holder can have when it takes the answers of a `test` request; with 0 none does. The holder after an edit has no such limit. |
 | `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends; a copy of an instance has no such pause |
 | `GIULIA_SEARCH_RESERVE` | 8192 | the megabytes of memory that must be free, so that a request searches for free memory late ([memory.md](../runtime/memory.md#when-a-search-starts)). 0 is always, also when the memory is not enough. |
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
@@ -406,7 +411,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
 | [KeeperTest.jl](../../../test/KeeperTest.jl) | the log of the store gets small while edits come without a pause, and a request that reads an old state stops no edit |
-| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
+| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the next holder of a `test`, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |

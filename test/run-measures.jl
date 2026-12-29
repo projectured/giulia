@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `repeated-tests`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -815,6 +815,24 @@ function measure_kept_tests()
     end
 end
 
+"The functions that the test of `measure_repeated_tests` reaches."
+const REPEATED_TEST_SIZE = 1000
+
+"Run one test with a kept result again and again. The first request leaves the answers of its plan in the holder, so the requests that count find each of them there."
+function measure_repeated_tests()
+    program = join("function add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:REPEATED_TEST_SIZE) *
+              "function test_sum()\n    sum = 0\n$(join("    sum = sum + add_$index(0)\n" for index in 1:REPEATED_TEST_SIZE))    return sum == $(sum(1:REPEATED_TEST_SIZE))\nend\n"
+    with_counted_server(; program) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> run_command(server.folder, "test", "main", "test_sum", "--again"), samples, server, index, warm_count)
+            occursin("\"passed\": 1, ", answer) && occursin("\"ran\": [\"test_sum()\"]", answer) || push!(CHECK_FAILURES, "a repeated test did not run: $(last(answer, 500))")
+        end
+        return make_request_results("a repeated test that reaches $REPEATED_TEST_SIZE functions", samples)
+    end
+end
+
 """
 The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a
 library that no other process maps counts as clean memory of this process alone.
@@ -942,9 +960,9 @@ end
 "The highest minor version of the C library 2 that a file needs."
 find_highest_glibc(path) = maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", read(`objdump -T $path`, String))).minor
 
-"Send a command, and stop when it fails."
+"Send a command, and stop when it fails. The first build of the compiler needs more than 30 s on a machine with other work."
 function send_checked(folder, arguments...; input = "")
-    code, answer = send_request(folder, collect(String, arguments), input)
+    code, answer = send_request(folder, collect(String, arguments), input, 600)
     code == 0 || error("the command $(join(arguments, ' ')) failed: $(first(answer, 2000))")
     return answer
 end
@@ -1328,7 +1346,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "repeated-tests" => [measure_repeated_tests], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

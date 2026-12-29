@@ -1,7 +1,8 @@
 # A holder keeps the newest program of a branch in memory. The server gives it each request of the branch through a pair of sockets. The holder answers a read
 # itself, so what the read brings into the memory stays for the next one. For each other request it makes a copy of itself, whose parent is the server. So an
 # edit that is refused changes nothing in the holder. A copy of an edit that wrote the new program of the branch makes a copy of itself as the next holder,
-# before it answers. In the same way, a copy that made a branch of the program of its holder makes the first holder of the new branch.
+# before it answers. In the same way, a copy that made a branch of the program of its holder makes the first holder of the new branch. And a copy for `test`
+# makes a copy of itself as the next holder before its tests run, so the answers that the plan of the tests needs stay in memory.
 
 # ------------------------------------------------------------------------------------------------------------------------------ messages
 
@@ -11,7 +12,7 @@ const MESSAGE_END = 2                        # to a holder: end after the reques
 const MESSAGE_READY = 3                      # from a holder: its program, or 0 when the branch has none, and its process
 const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and the process of its copy, or 0 when the holder answers it itself
 const MESSAGE_ANSWERED = 10                  # from a holder: the three numbers of a read whose answer went out
-const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
+const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder, its process, and the process of the holder whose place it takes with the same program, or 0; with the branch, and with the end of its pair for the server
 const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
 const MESSAGE_INSTANCE = 7                   # from a copy: a new instance, with its process, or 0 for a copy of an instance, its program, the end of its pair for the server, and its socket without a path. The text has the lines name, branch, and for a copy the name of the instance. The answer on the pair is 0, or the number of an error
 const MESSAGE_BRANCH = 8                     # from an instance: the branch that it belongs to now
@@ -28,7 +29,14 @@ const ANSWER_PAUSE = 100                     # the milliseconds that a holder wa
 const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
 const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
 const SEARCH_LIMIT = 134217728               # the bytes after which the next holder of an edit searches before its first request
+const KEPT_ANSWER_COUNT = 1000               # the new answers of a plan of tests from which on a copy makes the next holder; to compute so many takes about 40 ms
+const HOLDER_MEMORY = "GIULIA_HOLDER_MEMORY" # the setting with the megabytes that a holder can have when it takes the answers of a plan of tests
+const HOLDER_MEMORY_DEFAULT = 2048
 const END_PAUSE = 1000                       # the most milliseconds that it then waits for the end of each process that shares its memory; they end after the answer
+
+# A copy for `test` made the next holder, and this process is it. It leaves the request, from any depth of its calls.
+struct HolderStart <: Exception
+end
 
 # A message that a socket of a pair received.
 struct HolderMessage
@@ -378,6 +386,18 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
         name_process("request")
         close_file(fault)
         delay_searches()
+        answer_in_copy!(holder, connection, compiler)
+        return
+    end
+    replace_file(2, holder.errors)
+    close_file(connection)
+    close_file(fault)
+    tell_copy!(holder, message, process)
+end
+
+# Answer the request of a connection in a copy of a holder, and end. Return only in a next holder that the copy made.
+function answer_in_copy!(holder::Holder, connection::Int, compiler::Int)
+    try
         answer = make_held_answer(holder, connection, compiler)
         if holder.written != 0 && make_next_holder!(holder, connection)
             # Without this search, the memory would grow with each edit of an agent that makes no pause.
@@ -387,11 +407,11 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
             return
         end
         finish_held_request(holder, connection, answer)
+    catch exception
+        if !(exception isa HolderStart)
+            rethrow()
+        end
     end
-    replace_file(2, holder.errors)
-    close_file(connection)
-    close_file(fault)
-    tell_copy!(holder, message, process)
 end
 
 # The answer to the request of a connection, in a copy of a holder.
@@ -409,11 +429,45 @@ end
 # of the memory changes. Return true in the next holder. The server takes it when it has no holder of a newer program of the branch.
 function make_next_holder!(holder::Holder, connection::Int)
     bound = holder.programs[1]
-    link = bound.program.store
     is_new_branch = holder.written == holder.number
     if !is_new_branch
         keep_written_parts!(bound, holder.written)
     end
+    return start_next_holder!(holder, connection, holder.written, 0, !is_new_branch)
+end
+
+# Make a copy of a `test` request as the next holder, after the plan of the tests and before they run, so a test that takes long delays nothing. The search comes before the copy, because a
+# search frees nothing in the pages that two processes share, and because each read of the branch would wait for a search of the next holder. A request with more memory than the limit makes
+# no holder, and the one that is there stays. In the next holder, a `HolderStart` ends the request.
+function keep_planned_answers!(holder::Holder, branch::String, bound::BoundProgram, number::Int)
+    limit = 1048576 * read_setting(HOLDER_MEMORY, HOLDER_MEMORY_DEFAULT)
+    # No search makes the request smaller than its holder was after the last one.
+    if holder.socket < 0 || branch != holder.branch || holder.searched_memory >= limit
+        return
+    end
+    holder.programs = [bound]
+    memory = get_written_memory()
+    if memory >= holder.searched_memory + SEARCH_LIMIT || memory > limit
+        search_memory!(holder)
+        memory = holder.searched_memory
+    end
+    if memory > limit
+        return
+    end
+    store = bound.program.store.store
+    if start_next_holder!(holder, store.connection, number, holder.process, true)
+        throw(HolderStart())
+    end
+    connect_again!(store)
+    start_reading!(store)
+end
+
+# Make a copy of this process as a holder of the program `number`, which `holder` has in its memory. Return true in the new holder. It takes the place of the holder with the process `replaced`
+# when that one has the same program, and the place of each holder with an older program. With `ends_holder`, the holder of this request ends then. This process has no connection to the store
+# after the call.
+function start_next_holder!(holder::Holder, connection::Int, number::Int, replaced::Int, ends_holder::Bool)
+    bound = holder.programs[1]
+    link = bound.program.store
     end_reading!(link.store)
     disconnect_store!(link.store)
     holder.store = link.store
@@ -428,12 +482,11 @@ function make_next_holder!(holder::Holder, connection::Int)
         replace_file(2, holder.errors)
         holder.socket = pair[2]
         holder.sharers = [request]
-        if !is_new_branch
-            # The holder of the source of a new branch stays.
+        if ends_holder
             push!(holder.sharers, holder.process)
         end
         holder.process = get_process_number()
-        take_held_program!(holder, bound, holder.written)
+        take_held_program!(holder, bound, number)
         holder.written = 0
         holder.is_given = false
         holder.edit = make_request_edit()
@@ -441,7 +494,7 @@ function make_next_holder!(holder::Holder, connection::Int)
         return true
     end
     close_file(pair[2])
-    send_message(holder.socket, [MESSAGE_TAKEOVER, holder.written, process, 0, 0], holder.branch, [pair[1]], 0)
+    send_message(holder.socket, [MESSAGE_TAKEOVER, number, process, replaced, 0], holder.branch, [pair[1]], 0)
     close_file(pair[1])
     return false
 end
@@ -805,11 +858,12 @@ function take_holder_message!(state::ServerState, work::UnwatchedWork, socket::I
 end
 
 # A copy made the next holder of its branch, or the first one of a new branch. It gets the requests of the branch when its program is newer than that of the
-# holder that gets them now. Otherwise it ends at once. `is_used` is false for the holder of a new branch, whose message comes through the holder of another branch.
+# holder that gets them now, or when it has the same program and more answers than this holder, which made the copy. Otherwise it ends at once. So of two `test` requests at the same time, the
+# first one keeps its answers. `is_used` is false for the holder of a new branch, whose message comes through the holder of another branch.
 function take_next_holder!(state::ServerState, work::UnwatchedWork, rows::Vector{HolderRow}, message::HolderMessage, is_used::Bool)
     program = message.words[2]
     index = find_branch_row(rows, message.text)
-    is_taken = index == 0 || rows[index].program < program
+    is_taken = index == 0 || rows[index].program < program || rows[index].program == program && rows[index].process_number == message.words[4]
     if is_taken && index != 0
         end_holder_row!(state, index, rows[index])
     elseif is_taken
