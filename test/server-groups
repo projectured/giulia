@@ -158,6 +158,8 @@ test/SmallMergeTest.gl
 test/TestRunTest.gl
 test/KeptResultTest.gl
 test/EditAnswerTest.gl
+test/DeclarationServerTest.gl
+test/FactsServerTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
 test/ComputedConstantServerTest.gl

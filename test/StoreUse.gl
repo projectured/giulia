@@ -32,6 +32,10 @@ function check_blocks(server::TestServer)::Bool
     return last > 0
 end
 
+function send_signal(process::Int, signal::Int)
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(signal))
+end
+
 # End a server, and start another one for the same store whose compiler has other settings. Such a compiler has another number in the store.
 function start_with_other_settings(server::TestServer)::TestServer
     send_signal(server.process, 9)

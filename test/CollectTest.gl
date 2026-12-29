@@ -4,10 +4,6 @@
 const STOP_SIGNAL = 19                       # `SIGSTOP`, which a process can not refuse
 const CONTINUE_SIGNAL = 18                   # `SIGCONT`
 
-function send_signal(process::Int, signal::Int)
-    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(signal))
-end
-
 # A request that read the store and stands still before its write. `process` is the one of the server that waits.
 struct PausedRequest
     process::Int
