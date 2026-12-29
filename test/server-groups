@@ -159,6 +159,8 @@ test/OpenValueTest.gl
 test/ExplanationTest.gl
 test/RequestEndTest.gl
 test/GitBranchTest.gl
+test/SaveTest.gl
+test/LoadTest.gl
 test/ManyAgentsTest.gl
 test/KeeperTest.gl
 test/StoreTest.gl
