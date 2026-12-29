@@ -160,6 +160,8 @@ const LINE_VALUES = ["K1{Int}" => "K1{Int}(1)", "K1{Any}" => "K1{Any}(2.5)", "K1
 const LINE_TUPLES = ["Tuple{Int,Int}" => "(1, 2)", "Tuple{Int,String}" => "(7, text)", "Tuple{K1{Int},Int}" => "(K1{Int}(8), 9)", "@NamedTuple{a::Int}" => "(a = 3,)", "K1{Tuple{Int,Int}}" => "K1{Tuple{Int,Int}}((3, 4))"]
 # The type of a closure has no text, so its line names another function.
 const LINE_FUNCTIONS = ["typeof(later1)" => "later1", "typeof(-)" => "-", "typeof(later1)" => "value -> string(value, text)"]
+"The functions of `LINE_FUNCTIONS` without the operators of `closed_names`, which are no values: a call of the value would select a method by the types in a tuple."
+list_line_functions(closed_names) = filter(function_value -> !(last(function_value) in closed_names), LINE_FUNCTIONS)
 
 """
 Some statements of a method that use a value of a type parameter. They add texts to `found`. With `takes_tuples`, they do not use the parameter as a type: the language does not
@@ -180,8 +182,8 @@ function choose_line_step(random, parameter, value, takes_tuples)
 end
 
 "A type and a value of it for an argument. Most of the time, the argument takes this value."
-function choose_line_value(random, pattern, takes_tuples)
-    pattern == "Function" && return rand(random, LINE_FUNCTIONS)
+function choose_line_value(random, pattern, takes_tuples, closed_names)
+    pattern == "Function" && return rand(random, list_line_functions(closed_names))
     takes_tuples && rand(random) < 0.4 && return rand(random, LINE_TUPLES)
     start = pattern == "Any" ? "" : first(split(pattern, r"[TS]"))
     return rand(random, rand(random) < 0.7 ? filter(value -> startswith(first(value), start), LINE_VALUES) : LINE_VALUES)
@@ -189,7 +191,7 @@ end
 
 """
 Methods with type parameters, and the run `name` that calls them with values whose types only the run knows. About half of the lists of types have a line `precompile`, and
-some lines name types that no call has. The program calls the functions of `closed_names` only with values of exact types.
+some lines name types that no call has. The program calls the functions of `closed_names` only with values of exact types, and has none of them as a value.
 """
 function make_line_calls(random, name, closed_names)
     parts = ["function later1(value::T) where {T}\n    if value isa T\n        return string(value)\n    end\n    return \"another\"\nend\n",
@@ -210,11 +212,11 @@ function make_line_calls(random, name, closed_names)
         (any(pattern -> startswith(pattern, r"K|V"), first.(patterns)) || first.(patterns) in (["T", "T"], ["S", "S"])) &&
             push!(parts, "function lined$index($(join(("a$place::Any" for place in eachindex(patterns)), ", ")))\n    return \"any\"\nend\n")
         for _ in 1:rand(random, 3:8)
-            chosen = [choose_line_value(random, pattern, takes_tuples) for (pattern, _) in patterns]
+            chosen = [choose_line_value(random, pattern, takes_tuples, closed_names) for (pattern, _) in patterns]
             push!(calls, "    try\n        push!(texts, lined$index($(join(("hide_type($value)" for (_, value) in chosen), ", "))))\n    catch exception\n        push!(texts, string(typeof(exception)))\n    end\n")
             rand(random) < 0.5 && push!(lines, write_line("lined$index", first.(chosen)))
         end
-        rand(random) < 0.3 && push!(lines, write_line("lined$index", [first(rand(random, pattern == "Function" ? LINE_FUNCTIONS : LINE_VALUES)) for (pattern, _) in patterns]))
+        rand(random) < 0.3 && push!(lines, write_line("lined$index", [first(rand(random, pattern == "Function" ? list_line_functions(closed_names) : LINE_VALUES)) for (pattern, _) in patterns]))
     end
     rand(random) < 0.5 && push!(lines, write_line("later1", [first(rand(random, LINE_VALUES))]))
     return join(parts, "\n") * "\nfunction $name(text::String)\n    texts = String[]\n$(join(calls))    return join_texts(texts, \"; \")\nend\n\n" * join(sort!(collect(lines)), "\n")

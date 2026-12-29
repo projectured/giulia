@@ -296,7 +296,16 @@ function sort_definitions(text)
 end
 
 "The name of a type of Julia in the language, for the results of the functions. Julia finds the union `Union{Missing,Bool}` for `value == 0` with a value of an open type."
-describe_type(type) = type === Int ? "Int" : type isa Union ? "Union" : type <: Vector ? "Vector{$(describe_type(eltype(type)))}" : type === Ptr{UInt8} ? "Ptr{UInt8}" : string(nameof(type))
+function describe_type(type)
+    type === Int && return "Int"
+    type isa Union && return "Union"
+    type <: Vector && return "Vector{$(describe_type(eltype(type)))}"
+    type === Ptr{UInt8} && return "Ptr{UInt8}"
+    type isa DataType && type <: Tuple && return "Tuple{$(join(map(describe_type, fieldtypes(type)), ","))}"
+    # `Typeof {wrap}` is the text of the compiler for the type of the function `wrap`.
+    type isa DataType && type <: Function && isdefined(type, :instance) && return "Typeof {$(nameof(type.instance))}"
+    return string(nameof(type))
+end
 
 "The slots of the functions that the text of a program defines."
 list_functions(program) = filter(endswith(')'), ask_compiler("slots", [program.text]))
