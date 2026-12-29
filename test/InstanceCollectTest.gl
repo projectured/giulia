@@ -122,6 +122,31 @@ function test_update_between_two_steps_of_collect()
     return true
 end
 
+# The code of the program of an instance stays, also when no branch has this program any more. The two versions of `compute_next` have a block each.
+function test_collect_keeps_code_of_instance_program()
+    declares(outside_effect)
+    server = start_test_server()
+    set_next_method(server, 1)
+    change_good(server, "main", "set", String[], "function use_next(value::Int)::Int\n    text = string(value, compute_next(value))\n    return ncodeunits(text) + compute_next(value)\nend")
+    ask_good(server, ["start", "main", "a"], "")
+    check_text(evaluate_code(server, "a", "use_next(1)"), "4")
+    set_next_method(server, 2)
+    ask_good(server, ["start", "main", "b"], "")
+    check_text(evaluate_code(server, "b", "use_next(1)"), "5")
+    # The program of `main`, the one of `main` before, the tools, and a program with the tools for each instance.
+    count = collect_alone(server)
+    size = get_code_size(server)
+    check_text(evaluate_code(server, "a", "use_next(1)"), "4")
+    check_text(evaluate_code(server, "b", "use_next(1)"), "5")
+    new_size = get_code_size(server) - size
+    end_test_server(server)
+    # Only the call of a request has new code, and it is a small block.
+    if new_size >= 500
+        error(combine_texts(["an instance compiled its functions again, with ", make_number_text(new_size), " bytes"]))
+    end
+    return check_number(count, 5)
+end
+
 # The branch moves, and a `collect` deletes the program that the request read. No instance has it.
 function test_start_with_program_that_went_away()
     declares(outside_effect)

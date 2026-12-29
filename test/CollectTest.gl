@@ -196,6 +196,98 @@ function test_collect_keeps_code_below_error()
         check_parts(repaired, ["\"passed\": 1"])
 end
 
+const ITEM_PROGRAM = """
+    abstract type Item end
+
+    struct Box <: Item
+        size::Int
+        weight::Int
+    end
+
+    function get_size(item::Item)
+        return item.size
+    end
+
+    function get_weight(item::Item)
+        return item.weight + 1
+    end
+
+    function test_size()
+        return get_size(Box(1, 2)) == 1
+    end
+    """
+
+# `collect` makes the tables of the uses, of the fields and of the places again from the programs that stay, and they are as those that a start makes.
+function test_tables_after_collect()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", ["items.gl"], ITEM_PROGRAM)
+    ask_good(server, ["branch", "other", "main"], "")
+    change_good(server, "main", "set", String[], "function get_weight(item::Item)\n    return get_size(item)\nend\n\nfunction test_size()\n    return Box(1, 2).weight == 2\nend\n")
+    change_good(server, "main", "rename", ["Box", "Crate"], "")
+    ask_good(server, ["delete-branch", "other"], "")
+    collect_programs_now(server)
+    check_ready_tables()
+    has_fields = count_in_store(server, "SELECT COUNT(*) FROM field_users") > 0
+    end_test_server(server)
+    return has_fields
+end
+
+const START_WITH_SHAPES = """
+    abstract type Shape end
+
+    struct Square <: Shape
+        size::Int
+    end
+
+    struct Circle <: Shape
+        size::Int
+    end
+
+    function get_area(shape::Square)
+        return shape.size * shape.size
+    end
+
+    function get_area(shape::Circle)
+        return 3 * shape.size * shape.size
+    end
+
+    function make_shape(count::Int)::Shape
+        if count > 1
+            return Circle(count)
+        end
+        return Square(count)
+    end
+
+    function start(arguments::Vector{String})::Int
+        values = Any[length(arguments), "a"]
+        println(values[1], values[2])
+        return get_area(make_shape(length(arguments)))
+    end
+
+    function finish()::Int
+        return 1
+    end
+    """
+
+# The code of an executable stays while its program stays, also the one that only an executable has. So the next build compiles nothing.
+function test_collect_keeps_code_of_executable()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], START_WITH_SHAPES)
+    path = combine_texts([server.folder, "/start"])
+    ask_good(server, ["build", "main", "start(Vector{String})", path], "")
+    ask_good(server, ["build", "main", "finish()", path], "")
+    count = count_in_store(server, "SELECT COUNT(*) FROM code")
+    ask_good(server, ["collect"], "")
+    check_number(count_in_store(server, "SELECT COUNT(*) FROM code"), count)
+    ask_good(server, ["build", "main", "start(Vector{String})", path], "")
+    check_number(count_in_store(server, "SELECT COUNT(*) FROM code"), count)
+    ended = run_program([path, "x", "y"], UInt8[])
+    end_test_server(server)
+    return ended.code == 12 && check_text(ended.output, "2a\n")
+end
+
 # `collect` makes the table of the readers again from the reads of each record that stays, and a check writes the same rows. The third program has so many rows that the check sorts
 # them before it writes them.
 function test_rows_of_readers()
@@ -206,7 +298,8 @@ function test_rows_of_readers()
         number = make_number_text(index)
         push!(many, combine_texts(["function work_", number, "(x::Int)\n    return wrap(x) + ", number, "\nend\n"]))
     end
-    for input in [make_example_text(), "function wrap(x::Int)\n    return x - 40\nend", combine_texts(many)]
+    without_call = "function advance(state::State)\n    return state\nend"
+    for input in [make_example_text(), without_call, combine_texts(many)]
         change_good(server, "main", "set", String[], input)
         store = open_test_store(server)
         start_writing!(store)
@@ -215,6 +308,11 @@ function test_rows_of_readers()
         disconnect_store!(store)
         ask_good(server, ["collect"], "")
         check_number(count_in_store(server, "SELECT COUNT(*) FROM (SELECT question, reader FROM readers EXCEPT SELECT question, reader FROM old_readers)"), 0)
+        # The first `collect` deletes only the empty program, so each row stays. In the second program, `advance` does not call `wrap`.
+        lost_count = count_in_store(server, "SELECT COUNT(*) FROM (SELECT question, reader FROM old_readers EXCEPT SELECT question, reader FROM readers)")
+        if input == make_example_text() && lost_count != 0 || input == without_call && lost_count == 0
+            error(combine_texts(["the table of the readers lost ", make_number_text(lost_count), " rows"]))
+        end
         if count_in_store(server, "SELECT COUNT(*) FROM readers") < 100
             error("the table of the readers has too few rows")
         end

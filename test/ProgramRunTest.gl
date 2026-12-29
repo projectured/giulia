@@ -511,6 +511,20 @@ function test_refused_starts_of_run()
     return true
 end
 
+# Two branches with a new `advance` each: a merge can leave both in the program.
+function test_run_with_two_steps()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, replace_text(RUN_PROGRAM, "function advance", "function start_advance"))
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    set_main(server, "function advance(state::State)\n    return State(1, 2)\nend")
+    change_good(server, "agent-a", "set", String[], "function advance(state::State)\n    return State(3, 4)\nend")
+    check_parts(ask_good(server, ["merge", "agent-a", "main"], ""), ["\"errors\": []", "\"same_names\": [["])
+    answer = send_request(server, ["run", "main"], "")
+    end_test_server(server)
+    return check_refusal(answer, "the program has more than one advance(State)")
+end
+
 # A branch with a program that runs can not go away, and it can after the end of the run.
 function test_run_keeps_its_branch()
     declares(outside_effect)
@@ -582,6 +596,46 @@ function test_floats_in_state()
         end
         """, ["{\"step\": 0, \"state\": {\"size\": 1.0e16, \"part\": 1.5, \"flag\": true}}", "{\"step\": 1, \"state\": {\"size\": \"-Inf\", \"part\": \"-Inf\", \"flag\": false}}",
               "{\"step\": 2, \"state\": {\"size\": \"Inf\", \"part\": \"NaN\", \"flag\": true}}"])
+end
+
+const NESTED_STATE_PROGRAM = """
+    struct Place
+        row::Int
+        column::Int
+    end
+    struct Item
+        kind::UInt8
+        place::Place
+        size::Int32
+    end
+    struct State
+        is_even::Bool
+        item::Item
+        count::UInt8
+        last::Item
+    end
+    function make_state()
+        return State(true, Item(UInt8(1), Place(2, 3), Int32(4)), UInt8(5), Item(UInt8(6), Place(7, 8), Int32(9)))
+    end
+    function advance(state::State)
+        place = Place(state.item.place.row + 1, state.item.place.column)
+        return State(!state.is_even, Item(state.item.kind, place, state.item.size), state.count, state.last)
+    end
+    """
+
+# A struct in a struct in the state, with room between the fields. An edit that changes the meaning of the values of an inner struct does not fit the state.
+function test_structs_in_state()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, NESTED_STATE_PROGRAM, "1")
+    last = "\"count\": 5, \"last\": {\"kind\": 6, \"place\": {\"row\": 7, \"column\": 8}, \"size\": 9}}}"
+    check_text(read_line_bytes(run.output), combine_texts(["{\"step\": 0, \"state\": {\"is_even\": true, \"item\": {\"kind\": 1, \"place\": {\"row\": 2, \"column\": 3}, \"size\": 4}, ", last]))
+    check_text(read_line_bytes(run.output), combine_texts(["{\"step\": 1, \"state\": {\"is_even\": false, \"item\": {\"kind\": 1, \"place\": {\"row\": 3, \"column\": 3}, \"size\": 4}, ", last]))
+    set_main(server, "struct Place\n    column::Int\n    row::Int\nend")
+    check_text(read_edit_report(run), OTHER_STATE)
+    stop_command(run)
+    end_test_server(server)
+    return true
 end
 
 # The least and the largest number of each size, and the step that a constant gives.
