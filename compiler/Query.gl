@@ -373,7 +373,8 @@ function find_definition_calls(bound::BoundProgram, definition::Int)
         has_unknown = has_unknown || calls.has_error
     end
     calls = find_code_calls(program, slot)
-    has_unknown = has_unknown || length(lists) == 0 && (calls.has_error || has_type_parameters(ask_tree(program, slot)))
+    # An exact code stops at an error of the definition and has no error of its own, so the error of the definition counts also when a call gives it an exact code.
+    has_unknown = has_unknown || calls.has_error || length(lists) == 0 && has_type_parameters(ask_tree(program, slot))
     for list in calls.lists
         push!(lists, list)
     end

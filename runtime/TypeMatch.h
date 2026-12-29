@@ -331,7 +331,8 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
             if (has_part_names(find_julia_part(read_member(match, type->types[0]))) != (*form == TYPE_FORM_NAMED_TUPLE)) return false;
             return miss_tuple_parts(match);
         }
-        return match_tuple(match, choices, type->types[0], form, false);
+        // `@NamedTuple{a::Int}` is `NamedTuple{(:a,),Tuple{Int}}`, so its parts stand in braces and are equal types.
+        return match_tuple(match, choices, type->types[0], form, *form == TYPE_FORM_NAMED_TUPLE);
     }
     if (is_whole_family(match, type->types[0], form[1])) return fit_whole_family(match, form + 3);
     TypeParts parts;

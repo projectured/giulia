@@ -441,5 +441,7 @@ end
         structs = "struct A\n    a::Int\nend\nstruct B\n    a::Int\nend\nstruct C\n    b::Int\nend\n"
         program = make_checked_program(edit_program(Giulia.make_edit("set", String[], structs), make_checked_program(Giulia.EMPTY_PROGRAM.program), UInt64(7)).program)
         @test Set(compare_general_uses(MersenneTwister(seed), program) for seed in 1:12) == Set([0, 1])
+        # An exact code that stops at an error does not know the methods behind it.
+        @test sum(compare_error_uses(MersenneTwister(seed), program) for seed in 1:20) > 10
     end
 end
