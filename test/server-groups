@@ -206,6 +206,8 @@ test/OwnOperationTest.gl
 test/OperationErrorTest.gl
 test/CallMethodTest.gl
 test/ShortFormServerTest.gl
+test/TypeParameterServerTest.gl
 test/OpenValueServerTest.gl
 test/ExecutableValueTest.gl
+test/ExecutableRunTest.gl
 test/WaitingCallsTest.gl
