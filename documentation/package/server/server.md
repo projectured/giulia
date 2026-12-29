@@ -151,6 +151,10 @@ this program, and reads from the store only what the holder does not have.
   longest text first, and each copy takes the next function when it is ready
   ([decision 258](../../design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). The blocks go into the code file behind the last one, in the order of the request ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl)).
+- **The late code of the tests.** With the variable [`GIULIA_LATE_CODE`](#the-variables-of-the-environment), a request makes only the data before the tests, and a test waits for a function at its first call
+  ([runtime.md](../runtime/runtime.md#the-late-code-of-a-test), [decision 309](../../design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). The request makes the compile processes before the run process. Each one
+  takes the next function that a test called, and writes its block into a file in memory. The request waits for the end of all these processes with one call of `poll`. When a compile process ends in a function, the request says that nobody can make this function, and starts another process. After the
+  last test, it writes the blocks into the code file, in its own order ([LateCode.gl](../../../server/LateCode.gl)).
 - **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote the place of
   each function before it compiled it, so the request knows the function with the fault. A new copy continues with the list. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
   other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
@@ -367,6 +371,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_PROFILE`, `GIULIA_MEMORY_PROFILE` | none | the whole path of a new folder for the samples of the time or of the memory of a server from `write-seed --profile` ([profile.md](../runtime/profile.md#the-profile-of-the-server)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
 | `GIULIA_ORDER_SEED` | 0 | for the tests: a number above 0 mixes the order in which a request finds its answers. The answers and the store stay the same ([store.md](store.md)). |
+| `GIULIA_LATE_CODE` | none | for the tests: the largest number of missing functions that a request makes before the tests. With more, a test waits for each function at its first call, and the store gets only the functions that a test called. 0 gives each missing function late. Without the variable, a request makes all of them before the tests. |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
 | `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
 
@@ -385,6 +390,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the sizes of its frames for an executable; the machine code of the functions of a program in the code file |
+| [LateCode.gl](../../../server/LateCode.gl) | the machine code that the server makes only when a test calls its function |
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
