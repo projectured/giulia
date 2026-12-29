@@ -255,7 +255,10 @@ end
 
 # Check that a request got a refusal with a reason.
 function check_refusal(answer::Answer, reason::String)::Bool
-    return !answer.is_good && check_text(answer.text, combine_texts(["{\"error\": \"", reason, "\"}\n"]))
+    if answer.is_good
+        error(combine_texts(["no refusal but: ", answer.text]))
+    end
+    return check_text(answer.text, combine_texts(["{\"error\": \"", reason, "\"}\n"]))
 end
 
 # The number behind the first field with a name in an answer, or -1 when the answer has no such field.

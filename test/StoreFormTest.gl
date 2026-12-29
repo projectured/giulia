@@ -125,7 +125,10 @@ function check_ready_tables()::Bool
     end
     count = read_first_number(database, "SELECT COUNT(*) FROM expected_users")
     close_database(database)
-    return count > 0
+    if count == 0
+        error("no definition has a user")
+    end
+    return true
 end
 
 # Give the store computed tables that this version of the server can not use: another number, a table less, other columns, and wrong rows.

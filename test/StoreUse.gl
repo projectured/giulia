@@ -29,7 +29,10 @@ function check_blocks(server::TestServer)::Bool
     end_rows!(statement)
     close_file(file)
     disconnect_store!(store)
-    return last > 0
+    if last == 0
+        error("the store has no block")
+    end
+    return true
 end
 
 function send_signal(process::Int, signal::Int)
