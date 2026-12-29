@@ -38,6 +38,7 @@ store/giulia merge <from> <into> [<thing>...] [-] [--all]
 store/giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]
 store/giulia test <branch> [--all]
 store/giulia test <branch> --again [<test>...] [--all]
+store/giulia test <branch> --again-outside [--all]
 store/giulia explain <branch> <test>
 store/giulia start <branch> <name>
 store/giulia evaluate <name> <code> [--time <seconds>]
