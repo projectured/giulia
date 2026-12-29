@@ -1671,14 +1671,28 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     | an executable that prints a text | 353 kB | 353 kB | |
     | an executable that reads a file | 453 kB | 458 kB | |
     | an executable that runs a program and reads its text | 557 kB | 566 kB | |
-- [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:
+- [ ] **Part 5: the proof.** A random comparison with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and connections between tasks.
+  - [x] **The comparison is the kind `commands`** ([CommandsComparison.jl](../../comparison/CommandsComparison.jl)), because a kind `programs` exists. A round makes 18 random functions and runs all of them in an executable or all in an instance. Each action gives one line with its result, its end or its exception.
+  - [x] **The faults, all repaired:** the comparison found 303, and the work on it found 304 and 309. After the repairs, 41 rounds with different seeds gave no difference. They have 738 random functions.
+  - [x] **Three differences stay, and a round leaves them out:** `pwd` without a folder, because an instance runs in the folder of its store; a signal to a chain whose last program can end by itself before; and in an instance, a task that did not end at the end of the function (step 6).
+  - [x] **A difference that no round compares:** when the write of an `IOBuffer` to a program fails, Julia also writes the warning `Process I/O error` to `stderr`. The exception is the same.
+  - [x] **A race in a test of part 2:** `true` can end before it gets a small text, and then the write fails in both systems. `ProcessTest` compared the lines of the calls of this exception. This was red one time at GitHub, on 2026-12-29. Now the test takes both ends of a small write.
+  - [x] **The measures** of [command-costs.gl](../../probe/command-costs.gl), on the computer of the owner on 2026-12-29. Other jobs used about half of its processors, so the times are rough. The table shows the range of four runs with two processors.
+    Each run has the median of five starts of each system, by turns. The last column divides the time of Giulia by that of Julia in the same run.
 
-| Measure | Limit | Julia |
-|---|---|---|
-| a program that does nothing | 0.19 ms | 0.17 to 0.19 ms |
-| run a program and read its text | 1.0 ms | 0.76 to 0.80 ms |
-| a value to another task through a pipe, and back | that of Julia, which part 5 measures first | |
-| the compile of the compiler by itself | 2 % slower | |
+    | Measure | Limit | Giulia | Julia | Giulia / Julia |
+    |---|---|---|---|---|
+    | a program that does nothing | 0.19 ms | 0.17 to 0.29 ms | 0.18 to 0.29 ms | 0.98 to 1.06 |
+    | run a program and read its text | 1.0 ms | 0.79 to 1.92 ms | 0.80 to 1.83 ms | 0.89 to 1.06 |
+    | a byte to another task through two pipes, and back | that of Julia | 2.1 to 3.5 µs | 2.4 to 4.0 µs | 0.85 to 0.88 |
+    | the same through a path | none | 2.7 to 4.3 µs | 3.6 to 5.9 µs | 0.73 to 0.75 |
+    | the same through a port | none | 4.7 to 7.5 µs | 5.9 to 9.3 µs | 0.78 to 0.81 |
+    | two tasks send each other 100 MB, through a port and then through a path | none | 342 to 432 ms | 294 to 300 ms | 1.16 to 1.44 |
+
+    The compile of the compiler by itself had the limit of 2 % more. `CompilerRounds` in `run-measures.jl exact` needs 18,101,538,370 instructions with parts 3 to 5, and its record has 18,175,335,127, so it is 0.4 % less.
+    Parts 1 and 2 needed 0.02 % more for the same source, and 4.3 % more for the longer source of the compiler.
+  - [x] **A write that comes too late is rare in both systems.** When `true` gets a small text, it ended before the write in 42 of 6,000 runs in Giulia and in 9 of 4,000 runs in Julia.
+  - [ ] **The two limits for programs,** 0.19 ms and 1.0 ms, need one run on a computer without other work. One of the four runs is inside both, with 0.17 and 0.79 ms. The other three are above both, and Julia is so too in the same runs.
 
 **What can go wrong:**
 
