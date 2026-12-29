@@ -164,6 +164,7 @@ test/FactsServerTest.gl
 test/LevelServerTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
+test/FieldUseTest.gl
 test/ComputedConstantServerTest.gl
 test/OwnComparisonTest.gl
 test/ExplanationTest.gl
@@ -197,6 +198,7 @@ test/ProcessFaultTest.gl
 test/CommandInputTest.gl
 test/HolderTest.gl
 test/InstanceCommandTest.gl
+test/InstanceUpdateTest.gl
 test/InstanceValueTest.gl
 test/BuildFileTest.gl
 test/ShownNameTest.gl
