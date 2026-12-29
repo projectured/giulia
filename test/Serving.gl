@@ -80,13 +80,21 @@ function ask_server(server::TestServer, words::Vector{String})::String
     return send_request(server, words, "").text
 end
 
-# Give definitions to the branch `main`, on top of its newest program. Return the text of the answer.
-function set_main(server::TestServer, input::String)::String
-    number = make_number_text(find_branch(server.store, "main"))
-    return send_request(server, ["set", "main", "--from", number], input).text
+# Send a command that changes the branch `main`, on top of its newest program: its name, and the words behind the program. Return the text of the answer.
+function change_main(server::TestServer, command::String, words::Vector{String}, input::String)::String
+    all_words = [command, "main", "--from", make_number_text(find_branch(server.store, "main"))]
+    for word in words
+        push!(all_words, word)
+    end
+    return send_request(server, all_words, input).text
 end
 
-# Whether a text holds each of some parts. Return the first part that is missing, or "".
+# Give definitions to the branch `main`.
+function set_main(server::TestServer, input::String)::String
+    return change_main(server, "set", String[], input)
+end
+
+# The first of some parts that a text does not hold, with the text, or "".
 function find_missing_part(text::String, parts::Vector{String})::String
     for part in parts
         if !has_text_part(text, part)
@@ -135,4 +143,26 @@ function list_field_values(answer::String, name::String)::String
         end
     end
     return join_texts(values, "\n")
+end
+
+# A text with `ₙ` in the place of each small number of a thing, because the numbers depend on the order of the edits.
+function hide_numbers(text::String)::String
+    bytes = UInt8[]
+    is_number = false
+    place = 1
+    while place <= ncodeunits(text)
+        # The digits from `₀` to `₉` are the bytes 226, 130 and 128 to 137.
+        if place + 2 <= ncodeunits(text) && get_byte(text, place) == 226 && get_byte(text, place + 1) == 130 && get_byte(text, place + 2) >= 128 && get_byte(text, place + 2) <= 137
+            if !is_number
+                append_text!(bytes, "ₙ")
+            end
+            is_number = true
+            place = place + 3
+        else
+            is_number = false
+            append_byte!(bytes, get_byte(text, place))
+            place = place + 1
+        end
+    end
+    return make_text(bytes)
 end

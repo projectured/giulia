@@ -74,3 +74,125 @@ function test_messages_of_scoped_values()
     return list_field_values(text_value, "message") == "`+` needs two numbers, it gets String and Int\nthe scoped value DEPTH needs String, the value gives Int" &&
         list_field_values(no_scoped_value, "message") == "DEPTH is no type\nDEPTH is no scoped value"
 end
+
+# A first value with another type that no test reads differently runs no test again.
+function test_edit_of_scoped_type()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    same = set_main(server, "const NAMES = ScopedValue{Union{Vector{String}, Nothing, Int}}(nothing)")
+    float = set_main(server, "const DEPTH = ScopedValue(1.5)")
+    end_test_server(server)
+    return find_missing_part(same, ["\"errors\": []", "\"passed\": 4", "\"ran_count\": 0"]) == "" &&
+        find_missing_part(float, ["\"errors\": []", "\"passed\": 3", "{\"test\": \"test_first()\", \"outcome\": \"failed\""]) == ""
+end
+
+# A call in a `with` is another call when the value of the `with` changed. The report compares what the calls with the same values give.
+function test_fault_report_in_with()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    set_main(server, "function test_with()\n    return with(() -> read_depth() + 1, DEPTH => 5) == 7\nend")
+    reason = ask_server(server, ["explain", "main", "test_with()"])
+    end_test_server(server)
+    return find_missing_part(reason, ["\"first_difference\": {\"call\": \"test_with()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\", \"callers\": []}",
+                                      "\"last_calls\": [{\"call\": \"closure 1 of test_with()()\", \"result\": \"6\"}]"]) == ""
+end
+
+function test_fault_report_of_added_name()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    set_main(server, "function add_name!(name::String)\n    names = NAMES[]\n    if names isa Vector{String}\n        push!(names, name)\n        push!(names, name)\n    end\nend")
+    reason = ask_server(server, ["explain", "main", "test_names()"])
+    end_test_server(server)
+    return find_missing_part(reason, ["\"first_difference\": {\"call\": \"add_name!(\\\"a\\\")\", \"place\": \"length(a Vector{String} in the memory)\", \"before\": \"1\", \"now\": \"2; element 2 is \\\"a\\\"\""]) == ""
+end
+
+function test_waiting_calls_in_with()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    set_main(server, "function add_name!(name::String)\n    names = NAMES[]\n    if names isa Vector{String}\n        error(\"no\")\n    end\nend")
+    reason = ask_server(server, ["explain", "main", "test_names()"])
+    end_test_server(server)
+    return find_missing_part(reason, ["\"calls\": [{\"method\": \"add_name!(String)\", \"expression\": \"error(\\\"no\\\")\"}, {\"method\": \"closure 1 of test_names()()\", \"expression\": \"add_name!(\\\"a\\\")\"}, {\"method\": \"test_names()\", \"expression\": \"with(NAMES => names) do …\"}]"]) == ""
+end
+
+function test_rename_of_scoped_value()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    typed = set_main(server, "const DEPTH = ScopedValue{Int}(1)")
+    change_main(server, "rename", ["DEPTH", "LEVEL"], "")
+    shown = ask_server(server, ["show", "main"])
+    tested = ask_server(server, ["test", "main"])
+    deleted = hide_numbers(change_main(server, "delete", ["LEVEL"], ""))
+    end_test_server(server)
+    return find_missing_part(typed, ["\"errors\": []", "\"passed\": 4", "\"ran_count\": 0"]) == "" &&
+        find_missing_part(shown, ["const LEVEL = ScopedValue{Int}(1)", "return LEVEL[]", "LEVEL => 6"]) == "" &&
+        find_missing_part(tested, ["\"passed\": 4"]) == "" &&
+        list_field_values(deleted, "message") == "LEVELₙ was deleted\nLEVELₙ was deleted"
+end
+
+# The scoped values are one more argument of a method, so `add_name!` changes an object of its caller.
+function test_facts_of_scoped_reads()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    depth = ask_server(server, ["explain", "main", "read_depth()", "--facts"])
+    names = ask_server(server, ["explain", "main", "add_name!(String)", "--facts"])
+    with_depth = ask_server(server, ["explain", "main", "test_with()", "--facts"])
+    other = ask_server(server, ["explain", "main", "test_other()", "--facts"])
+    end_test_server(server)
+    return find_missing_part(depth, ["\"same_result\": {\"value\": \"no\"", "`DEPTH[]` can give another result each time", "\"no_outside_effect\": {\"value\": \"yes\"", "\"reads_only\": {\"value\": \"yes\""]) == "" &&
+        find_missing_part(names, ["\"same_result\": {\"value\": \"no\"", "`NAMES[]` can give another result each time", "\"no_outside_effect\": {\"value\": \"yes\"", "\"reads_only\": {\"value\": \"no\"",
+                                  "`push!` changes a value", "\"changes\": [\"an object of a scoped value\"]"]) == "" &&
+        find_missing_part(with_depth, ["\"same_result\": {\"value\": \"no\"", "calls closure 1 of test_with()()", "calls read_depth()", "\"reads_only\": {\"value\": \"yes\""]) == "" &&
+        find_missing_part(other, ["\"same_result\": {\"value\": \"yes\""]) == ""
+end
+
+const COUNTER_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    mutable struct Counter
+        total::Int
+        items::Vector{Int}
+    end
+    function describe(shape::Box)
+        return shape.size
+    end
+    function count_shape!(shape::Shape, counter::Counter)
+        declares(writes, counter)
+        counter.total = counter.total + describe(shape)
+    end
+    function count_box!(box::Box, counter::Counter)
+        count_shape!(box, counter)
+    end
+    function count_twice(box::Box)
+        declares(reads_only)
+        counter = Counter(0, Int[])
+        count_box!(box, counter)
+        count_box!(box, counter)
+        return counter.total
+    end
+    """
+
+# A call of `count_box!` can leave the object of a scoped value in the counter, and the compiler knows this from the list of the scoped values.
+function test_scoped_value_breaks_declaration()
+    declares(outside_effect)
+    refused = "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `reads_only`"
+    server = make_test_server()
+    first = set_main(server, COUNTER_PROGRAM)
+    number = set_main(server, "const CURRENT = ScopedValue(1)")
+    counter = set_main(server, "const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)")
+    text = set_main(server, "const CURRENT = ScopedValue(\"a\")")
+    other = set_main(server, "const OTHER = ScopedValue{Union{Counter, Nothing}}(nothing)")
+    deleted = change_main(server, "delete", ["OTHER"], "")
+    end_test_server(server)
+    return find_missing_part(first, ["\"errors\": []"]) == "" && find_missing_part(number, ["\"errors\": []"]) == "" &&
+        find_missing_part(counter, ["\"slot\": \"count_twice(Box)\"", refused]) == "" && find_missing_part(text, ["\"errors\": []"]) == "" &&
+        find_missing_part(other, ["\"slot\": \"count_twice(Box)\"", refused]) == "" && find_missing_part(deleted, ["\"errors\": []"]) == ""
+end

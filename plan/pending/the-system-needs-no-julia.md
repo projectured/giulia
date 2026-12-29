@@ -1070,6 +1070,9 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - The helpers of the direct form are in [Serving.gl](../../test/Serving.gl), and the list is [server-groups](../../test/server-groups).
   - **The first measure, with three tests on two cores of a busy machine, one run each:** the first edit with the tests compiles 5,783 functions in 24.8 s. An edit of a function that no test reaches runs no test and needs 52 to 67 ms,
     because an edit now runs only the tests that it reaches. An edit of `get_outcome_name`, which the three tests reach, compiles 5 functions and needs 0.48 s. So the first risk below holds only for an edit of code that many tests reach.
+  - **With ten tests, on the same two cores:** all tests again need 0.56 s. A fault in `get_outcome_name`, which all ten reach, needs 0.51 s with ten runs, and the same meaning with other code needs 0.43 s. One edit back to a program
+    from before needed 2.5 s without a run, and the three next ones 45 to 51 ms. Its cause is open.
+  - `giulia explain` shows the last calls of a test that does not pass with their values, so a test needs no print of its own to show the wrong answer.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind
   D do not need them. The tasks for agents get the server in Giulia. The random comparison `servers` goes away. The nine others that use this server (`proof`, `programs`, `agents`, `collect`, `tasks`, `store`, `forms`, `field-renames` and `exchange`) use the server in Giulia.
