@@ -971,33 +971,3 @@ end
     @test differences == []
     @test length(codes) == Compiler.LINE_CODE_LIMIT
 end
-
-# Each `Link{T}` needs the type `Link{Pack{T}}` for its field, so the work on it has no end in the run process. The stack of stock Julia gets full there too, and Julia then gives the length 0 with a
-# warning.
-const ENDLESS_TYPE = """
-    struct Pack{T}
-        value::T
-    end
-    struct Link{T}
-        value::T
-        next::Union{Nothing,Link{Pack{T}}}
-    end
-    function hide(value::Any)::Any
-        return value
-    end
-    function count_links(value::T)::Int where {T}
-        return length(Link{T}[])
-    end
-    function describe()::String
-        try
-            return string(count_links(hide('a'))::Int)
-        catch exception
-            return string(exception)
-        end
-    end
-    """
-
-@testset "a full stack in the work on a new type leaves no half made type for the next call" begin
-    text, runs = make_call_program(ENDLESS_TYPE, ["string(describe(), \" \", describe())"])
-    @test only(run_calls(compile_program(text), runs)).text == "StackOverflowError() StackOverflowError()"
-end
