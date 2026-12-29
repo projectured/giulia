@@ -753,9 +753,10 @@ The owner approved on 2026-12-28 that the search on many threads, the search tha
   | the smallest executable | 352,347 bytes | 331,867 bytes |
   | the same with `--small` | 311,387 bytes | 286,811 bytes |
   | `giulia` | 918,944 bytes | 851,528 bytes |
-  | an edit of an older program beside 20 edits, to its results | 163.0 M instructions | 155.9 M instructions |
   | a build after an edit of one function | 1,275.5 M instructions | 1,284.3 M instructions |
   | a build without an edit | 1,178.3 M instructions | 1,186.3 M instructions |
+
+  The row of an edit of an older program beside 20 edits gave 155.9 M instructions in this run, against the record of 163.0 M. Six more runs gave 161.6 to 162.0 M, so the low value is rare and the record of `main` stays.
 
 - [x] **The near test files:** 14 files are green. The first run of `NewServerTest` in a new folder goes over the limit of a file also on `main` (105 %), because Julia compiles the code of the test then. The second run needs 76 % of the limit, and 70 % on `main`: the test of the option for the threads is new.
 - [x] **The comparison `proof` with and without helpers.** Some rounds needed 132 to 152 s with helpers and 110 to 120 s with one thread, so the helpers looked slow. But `giulia` uses 2 % of the processor time of a round, and the slow rounds had other cores. With the cores exchanged, the mean of two rounds is
