@@ -1050,7 +1050,9 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] *Part 5, `intersect` of lists and tuples* (1 set). A tuple with items of different types, an empty tuple, and two ranges with steps have no method yet, and the run says so.
   - [x] *Part 6, `supertype(UnionAll)`* (1 set). In Julia 1.14 it is `Core.AnyType`, and in Julia 1.12 it was `Type`.
   - *Also on the branch, fault 284:* `draw(; options...)` for a value and keywords that only the run knows. The compiler wrote the test for an empty list only when a callable struct of the program had a method without keywords. When all of them had keywords, a function or a closure
-    without keywords got a `MethodError`. Now each value that can be a function has the test (`can_select_plain_method`). The new testset of `KeywordValueTest` fails without the repair, and the random programs with the seeds 281244 and 290055 of `keyword-lists` have no difference with it.
+    without keywords got a `MethodError`. Now each value that can be a function has the test (`can_select_plain_method`). The new testset of `KeywordValueTest` fails without the repair, and the random programs with the seeds 202612281244 and 202612290055 of `keyword-lists` have no difference with it.
+  - *Also on the branch, fault 283:* a line `precompile` had the warning "the code for these types has a step that stops the run" when its method has an error of its own. This error has its own message, so the line has no warning now (`is_line_code_blocked`). The user approved the repair on the branch
+    on 2026-12-29. When the program has no error, and only the types of the line stop its code, the warning stays. 9 random programs of the night of 2026-12-29 that had the wrong warning have no difference now.
   - *What is still open before the question about a land:* the merge of the lands before it, one seed, the random comparisons, and the measures of the builds and the runs.
   - *What can go away in the converter.* It does not change with this step.
 
