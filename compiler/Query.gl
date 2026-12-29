@@ -69,8 +69,8 @@ end
 
 # The questions that the answer about the body of each caller of a function read: its result type, or only the methods of its name when the caller has an obstacle
 # before the call. A caller with an obstacle that calls a method of a function of the language read only the selection for the types of its call,
-# and a caller that calls `select f(T)` read the selection for this slot. A caller of `language >(Color, Int)` or of `default draw(Int)` read the questions about
-# the function `>` or `draw`.
+# and a caller that calls `select f(T)` read the selection for this slot. A caller of `language >(Color, Int)`, of `default draw(Int)` or of `new Row(Any)` read the
+# questions about the function `>`, `draw` or `Row`.
 function list_call_questions!(program::Program, slot::Int)
     questions = [get_question!(program, ASK_RESULT_TYPE, slot)]
     for question in list_name_questions!(program, find_called_name(program, slot))
@@ -82,7 +82,8 @@ end
 # The name of the function whose methods the callers of a slot read.
 function find_called_name(program::Program, slot::Int)
     called = slot
-    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, SPREAD_SLOT_START) || is_counted_method(program.names, slot)
+    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, SPREAD_SLOT_START) ||
+       has_slot_start(program.names, slot, NEW_SLOT_START) || is_counted_method(program.names, slot)
         called = get_inner_slot(program.names, slot)
     end
     return find_function_name(program, called)

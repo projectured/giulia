@@ -817,6 +817,28 @@ Now the description of a type with an error names only what has a description (`
 of a type without an error stays the same, byte by byte, for 30 types of all forms. A store that had the description of a struct once answers this question again after each edit, also when no definition names the struct any more. So one store kept fault 286 after its definitions were
 deleted, and a new store with the same text did not have it. `TypeParameterServerTest` has 15 wrong types in one program and an edit that makes a used limit wrong, in both servers.
 
+### A constructor hid a method with an error from the search for blocked tests
+
+**The server in the language compiled a program and stopped with "the machine code of … : the machine code has no function"** (fault 291), when a call selects the default constructor of a struct, and the struct has a method of the program beside it:
+
+```julia
+struct Entry
+    shade::Shade
+    size::Int
+end
+function Entry(value)
+    return Entry(value, 1)
+end
+```
+
+With an open `value`, the run selects `new Entry(Any, Any)`, which calls `convert(Shade, value)`. When an own method of `convert` has an error, each function that calls `Entry` must be blocked. The search goes from the method back to its callers, and it takes only a caller that read
+the methods of the called name. For the slot `new Entry(Any, Any)` it looked for the readers of the name `new Entry`, which no function has. So no caller was blocked, the server compiled all that the tests reach, and it blocked the tests only then. In the platform program of ProjecturEd, one test of 1,444 had this path:
+the other tests were blocked correctly, and the server compiled 123,876 slots for this one.
+
+`find_called_name` in [Query.gl](../../compiler/Query.gl) now gives the name `Entry` for this slot, as it does for `default f(Int)` and `language >(Color, Int)`. The server in Julia walks over all its checks and did not have the fault. `OperationServerTest` has eight ways to such a constructor, in both servers.
+
+The answers in the store of the platform program show that this was the only gap: a walk over them from the method back, with this name, finds each test that a walk forward over the machine code finds.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
