@@ -36,7 +36,7 @@ make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3
 make_random_statements(random) = join(string(make_random_code_text(random), rand(random, ("\n", "\n\n", "; ", " ;\n", " # c1\n", "\n# c2\n", "\n#= c3\n c4 =#\n"))) for _ in 1:rand(random, 1:5))
 
 const STATEMENT_TEXTS = ["a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# c3\nb\n# c4", "f(x) = x\nf(1)", "const LIMIT = 1\nmacro m(a)\n return a\nend\nf(x) = @m x\nmacro n end", "a = 1\nb = () -> a\na = 2",
-    "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
+    "a < f(x) < b\nmacro m(a)\n return 1 < g(a) < 2\nend\nc < h(x) < d", "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]
 
 @testset "parse_code gives the tree of the parser of Julia" begin
     @test compare_codes(parse_code_in_julia, CODE_TEXTS) == (; same = length(CODE_TEXTS), rejected = 0, wrong = 0, different = 0)

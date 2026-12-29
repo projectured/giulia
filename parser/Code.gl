@@ -73,7 +73,10 @@ end
 
 function parse_text_statement!(parser::Parser)::Node
     parser.is_in_code = !is_keyword(get_token(parser), NAME_MACRO)
-    if !parser.is_in_code || is_definition_start(parser)
+    if !parser.is_in_code
+        # The numbers of the values that run one time go on through the text, and `parse_definition!` would start them again.
+        return parse_macro!(parser)
+    elseif is_definition_start(parser)
         return parse_definition!(parser)
     end
     return parse_statement!(parser)
