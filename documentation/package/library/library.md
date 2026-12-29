@@ -411,7 +411,8 @@ count of days from the last day before the year 1, and a `DateTime` is the count
 - **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
 - **The print of an array of days, moments or periods shows the type,** as `Date[Date("2026-11-24")]` and `Hour[Hour(3)]`. Julia leaves the type out before the bracket.
 - **`now()` depends on the clock and on the time zone of the machine,** so a kept test must declare `outside_effect` to call it.
-- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `DateFormat` and `dateformat"…"`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, and the other functions that find a day, such as `lastdayofmonth`.
+- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `DateFormat` and `dateformat"…"`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, a period or a time that is made from other periods, such as `Day(Week(1))` and `Date(Year(2026), Month(1))`, `typemin` and `typemax` of a time,
+  and the other functions that find a day, such as `lastdayofmonth`.
 - **`format` and `value` are common names.** A program with functions of these names for its own types calls its own ones, and the ones of the library stay beside them.
 
 ## The power of two floats

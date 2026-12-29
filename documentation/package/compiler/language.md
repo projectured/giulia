@@ -3066,6 +3066,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | The type of a `view` has three types in its braces, and not five. | [library.md, a part of a list without a copy](../library/library.md#a-part-of-a-list-without-a-copy) | no decision yet |
 | The print of a connection says `open`, where Julia can say `active` or `paused`. | [library.md, connections](../library/library.md#connections) | no decision yet |
 | A line of the log has a list, a dictionary, a `Char` and a function as `show` prints them, whole and without colors. | [library.md, the log](../library/library.md#the-log) | no decision yet |
+| The print of an array of days, moments or periods has the type before its bracket, such as `Date[Date("2026-11-24")]`. Julia leaves it out. | [library.md, days and moments](../library/library.md#days-and-moments) | no decision yet |
 
 **An exception:**
 
@@ -3084,6 +3085,9 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `wait` of the task that runs throws an `ErrorException`. | [Tasks](#tasks) | no decision yet |
 | At a Ctrl-C, a `finally` runs to its end, and the exception comes in each run. | [The stop by a person](#the-stop-by-a-person) | [169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia) |
 | `global_logger(logger)` and a line of the log with `maxlog` throw in a program that does not set `LOG_PLACE` at its start. | [library.md, the log](../library/library.md#the-log) | [295](../../design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives) |
+| The codes `U`, `e`, `E`, `I`, `p` and `n` in the format of a day or a moment throw an `ArgumentError`. | [library.md, days and moments](../library/library.md#days-and-moments) | [312](../../design/architecture-decisions.md#312-the-days-and-the-moments-of-julia-are-a-group-of-the-library-without-a-module) |
+| `format` of a `Date` with the code of an hour, and the order of a `Month` and a `Day`, throw an `ArgumentError`. Julia throws a `MethodError`. | [library.md, days and moments](../library/library.md#days-and-moments) | no decision yet |
+| A period that is too long for a comparison throws an `OverflowError`. Julia throws an `InexactError`. | [library.md, days and moments](../library/library.md#days-and-moments) | no decision yet |
 
 **An end of the run where Julia goes on.** No `catch` takes such an end, so a program never goes another way than in Julia:
 
@@ -3093,6 +3097,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | a call for which only Julia finds a winner among its methods | [Limits of today](#limits-of-today) | [106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs) |
 | an operation with values of open types for which only Julia has a method, also of a sign that needs the library | [Operations with open types](#operations-with-open-types) | [172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types), [177](../../design/architecture-decisions.md#177-a-comparison-with-one-value-and-the-opposite-of-a-function-are-calls-of-methods-of-the-program), [189](../../design/architecture-decisions.md#189-two-signs-are-operators-without-a-meaning-in-the-language) |
 | a field that only Julia has, and a variable of a closure that Julia keeps in a `Core.Box` | [A field of a value of an open type](#a-field-of-a-value-of-an-open-type) | [158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table) |
+| a question about a type whose answer is no value of the language, such as `supertype` of an array, and `subtypes` of a type that is not abstract | [The questions about a type](#the-questions-about-a-type) | [216](../../design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists) |
 | a form that is "not in the language yet" for a type that only the run knows, and a type with more than 8 types inside each other | [Limits of today](#limits-of-today) | [174](../../design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) |
 | a value that Julia changes for its place, such as `(1,)` for a field of the type `Tuple{Float64}` | [Limits of today](#limits-of-today) | no decision yet |
 | `1:count` when only the run knows that `count` is a `Float64` | [Limits of today](#limits-of-today) | no decision yet |

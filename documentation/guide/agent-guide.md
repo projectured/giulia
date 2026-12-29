@@ -126,7 +126,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - The function `double` as a value selects a method with the argument `::typeof(double)`. A command names this method as `change(typeof(double), Int)`.
 - Types are values, including `Box` without its braces and `Union{Nothing,Int}`. A field or argument that can hold any of them has the type `Type`.
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
-- Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,
+- Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A type parameter can also stand for a number, as the `N` of `struct Point{N,T}` with a field `parts::NTuple{N,T}`. If a value has the type `Any`,
   the method is selected when the program runs. The compiler refuses a few of these calls and says so.
 - `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. Keep the brackets: write `sum([size * 2 for size in sizes])`. There are no broadcasts, no matrices and no modules, and no `using`.
   A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
@@ -135,6 +135,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
 - To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`.
+- The library has `Date`, `DateTime` and eight periods with the names of the package `Dates`, without the module: `Date(2026, 1, 31) + Month(1)`. A kept test that calls `now()` must declare `outside_effect`.
 - `print` and `println` write every value as Julia does, including arrays, tuples and structs. To change how your struct is printed, define `function Base.show(io::IO, item::Item)` … `end`. A call to them must be a statement of its own. `println(stderr, text)` writes to the error output.
   The answer of `set` does not show what a test prints. `explain` shows it for a test that does not pass, and `evaluate` for every call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
