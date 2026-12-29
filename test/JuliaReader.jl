@@ -167,9 +167,9 @@ function write_long_form(expression::Expr)
     head === :for && Meta.isexpr(args[1], :block) && return write_long_loop(args[1].args, args[2])
     head === :call && length(args) == 3 && haskey(LETTER_SIGNS, args[1]) && return Expr(:call, LETTER_SIGNS[args[1]], map(write_long_form, args[2:3])...)
     head === :quote && return write_long_quote(expression)
-    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
+    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` is a value.
     is_call = head in (:call, :tuple, :parameters)
-    changed = map_parts(part -> is_call && Meta.isexpr(part, keys(UPDATES)) ? part : write_long_form(part), expression)
+    changed = map_parts(part -> is_call && Meta.isexpr(part, keys(UPDATES)) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
     haskey(UPDATES, head) || return changed
     place, value = changed.args
     check(!Meta.isexpr(place, VALUE_HEAD))
@@ -465,22 +465,44 @@ statement as that statement here, and a `return` as its value.
 function describe_closure_block(block)
     check(Meta.isexpr(block, :block))
     statements = get_parts(block)
-    length(statements) == 1 || return describe_block(block)
+    length(statements) == 1 || return describe_block(block; gives_value = true)
     statement = only(statements)
     Meta.isexpr(statement, :return) && statement.args[1] !== nothing && return describe_value(statement.args[1])
-    return describe_single_statement(statement)
+    return describe_last_statement(statement)
 end
 
 """
 The block of a method without `function`. Julia has one tree for `f(x) = g(x)` and for `f(x) = begin g(x) end`, and the language has two. So a block with one statement is that
 statement here, as in a closure, with a mark that `describe_like` finds.
 """
-describe_value_block(block) = length(get_parts(block)) == 1 ? join_parts(VALUE_MARK, describe_closure_block(block)) : describe_block(block)
+describe_value_block(block) = length(get_parts(block)) == 1 ? join_parts(VALUE_MARK, describe_closure_block(block)) : describe_block(block; gives_value = true)
 
-"A statement that can stand where the value of a closure stands. A guard is an operation here."
-function describe_single_statement(statement)
-    Meta.isexpr(statement, (:&&, :||)) && return join_parts(statement.head, describe_value(statement.args[1]), describe_single_statement(statement.args[2]))
-    return Meta.isexpr(statement, (:(=), :if, :while, :for, :return, :break, :continue, :try)) || is_named_function(statement) ? describe_statement(statement) : describe_value(statement)
+"The last statement of a block that gives its value, and the one that stands where the value of a closure stands. A guard is an operation here."
+function describe_last_statement(statement)
+    statement isa Expr || return describe_value(statement)
+    (; head, args) = statement
+    head in (:&&, :||) && return join_parts(head, describe_value(args[1]), describe_last_statement(args[2]))
+    head === :block && return describe_block(statement; gives_value = true)
+    head in (:if, :elseif) && return describe_if(statement; gives_value = true)
+    head === :try && return describe_try(args; gives_value = true)
+    return Meta.isexpr(statement, (:(=), :while, :for, :return, :break, :continue)) || is_named_function(statement) ? describe_statement(statement) : describe_value(statement)
+end
+
+"An `if`, or a `test ? value : other`, whose two parts are no blocks in the tree of Julia, and whose tree in the language is that of an `if`."
+function describe_if(statement; gives_value = false)
+    (; head, args) = statement
+    describe_path(part) = Meta.isexpr(part, :block) ? describe_block(part; gives_value) : join_parts("block", gives_value ? describe_last_statement(part) : describe_statement(part))
+    condition = head === :elseif && Meta.isexpr(args[1], :block) ? only(get_parts(args[1])) : args[1]
+    return join_parts("if", describe_value(condition), describe_path(args[2]), length(args) == 2 ? "(block)" : describe_path(args[3]))
+end
+
+"A `try`. The parts are the block, the variable and the block of `catch`, and the block of `finally`. A part that is not written is `false`."
+function describe_try(args; gives_value = false)
+    check(length(args) in (3, 4))
+    variable = args[2] === false ? "-" : describe_variable(args[2])
+    catch_block = args[3] === false ? "-" : describe_block(args[3]; gives_value)
+    finally_block = length(args) == 4 && args[4] !== false ? describe_block(args[4]) : "-"
+    return join_parts("try", variable, describe_block(args[1]; gives_value), catch_block, finally_block)
 end
 
 is_named_function(value) = Meta.isexpr(value, :function, 2) && is_call_definition(value.args[1])
@@ -634,11 +656,12 @@ function split_union(text)
 end
 
 # `x ? y : z` is an `if` without blocks in the tree of Julia. The conditions of a method are the first statements of its body.
-function describe_block(block)
+function describe_block(block; gives_value = false)
     check(Meta.isexpr(block, :block))
     statements = get_parts(block)
     count = something(findfirst(!is_condition, statements), length(statements) + 1) - 1
-    return join_parts("block", map(describe_condition, statements[1:count])..., map(describe_statement, statements[count+1:end])...)
+    describe_part(index) = gives_value && index == length(statements) ? describe_last_statement(statements[index]) : describe_statement(statements[index])
+    return join_parts("block", map(describe_condition, statements[1:count])..., map(describe_part, count+1:length(statements))...)
 end
 
 is_condition(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides)
@@ -680,10 +703,10 @@ function describe_statement(statement)
             return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
         return join_parts("=", describe_place(args[1]), describe_value(args[2]))
+    elseif head === :block
+        return IS_IN_CODE[] ? describe_code_part(statement) : describe_block(statement)
     elseif head in (:if, :elseif)
-        condition = Meta.isexpr(args[1], :block) && head === :elseif ? only(get_parts(args[1])) : args[1]
-        other = length(args) == 2 ? "(block)" : Meta.isexpr(args[3], :elseif) ? join_parts("block", describe_statement(args[3])) : describe_block(args[3])
-        return join_parts("if", describe_value(condition), describe_block(args[2]), other)
+        return describe_if(statement)
     elseif head === :while
         return join_parts("while", describe_value(args[1]), describe_block(args[2]))
     elseif head === :for
@@ -697,12 +720,7 @@ function describe_statement(statement)
     elseif head in (:break, :continue)
         return join_parts(head, args...)
     elseif head === :try
-        # The parts are the block, the variable and the block of `catch`, and the block of `finally`. A part that is not written is `false`.
-        check(length(args) in (3, 4))
-        variable = args[2] === false ? "-" : describe_variable(args[2])
-        catch_block = args[3] === false ? "-" : describe_block(args[3])
-        finally_block = length(args) == 4 && args[4] !== false ? describe_block(args[4]) : "-"
-        return join_parts("try", variable, describe_block(args[1]), catch_block, finally_block)
+        return describe_try(args)
     elseif head in (:&&, :||)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
@@ -822,7 +840,7 @@ function ends_with_action(value)
     value isa Unsigned && return true
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
-    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do)) || is_async(value) || is_macro_call(value)
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :block, :if, :try)) || is_async(value) || is_macro_call(value)
 end
 
 "The functions of the language whose calls give no value."
@@ -830,12 +848,12 @@ const FUNCTIONS_WITHOUT_VALUE = (:push!, :error, :throw, :rethrow, :print, :prin
 
 "Whether an operation such as `a && return b` or `a && throw(b)` is a guard in each place, and no value."
 ends_with_statement(value) = Meta.isexpr(value, (:&&, :||)) ? ends_with_statement(value.args[2]) : Meta.isexpr(value, (:(=), :return, :break, :continue)) || Meta.isexpr(value, :call) && value.args[1] in FUNCTIONS_WITHOUT_VALUE
-is_statement(value) = Meta.isexpr(value, (:(=), :if, :elseif, :while, :for, :return, :break, :continue, :try, :&&, :||)) || is_named_function(value)
+is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :for, :return, :break, :continue, :try, :&&, :||)) || is_named_function(value)
 
 is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
 
 function describe_code_statement(statement)
-    check(!Meta.isexpr(statement, (:macro, :block)))
+    check(!Meta.isexpr(statement, :macro))
     return is_definition(statement) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
 end
 
@@ -904,7 +922,13 @@ function describe_value(value)
     elseif head === :string
         return describe_text(args)
     elseif head === :block && IS_IN_CODE[]
-        return describe_code_part(value)
+        parts = get_parts(value)
+        return join_parts("block", (index == length(parts) && !is_definition(part) ? describe_last_statement(part) : describe_code_statement(part) for (index, part) in enumerate(parts))...)
+    elseif head === :enclosed
+        return describe_last_statement(only(args))
+    elseif head in (:block, :if, :try, :(=)) || is_named_function(value)
+        # An assignment gives its value only in parentheses, and behind `return` and `=`. The tree of Julia does not show them.
+        return describe_last_statement(value)
     elseif head === :quote
         only(args) isa Bool && return describe_value(only(args))
         return describe_quote(only(args))
@@ -1158,12 +1182,17 @@ end
 
 function describe_node(names, node; has_value = false)
     (; kind) = node
+    Compiler.is_enclosed_assignment(node) && return describe_node(names, only(node.children))
     children = Compiler.open_keywords(node.children)     # the reader puts the keywords of a call with a list into one tuple
     is_struct = kind in (Compiler.NODE_STRUCT, Compiler.NODE_MUTABLE_STRUCT)
     name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
-    parts = [describe_node(names, child; has_value = is_struct) for child in children]
+    is_choice = Compiler.is_conditional(node)
+    parts = [is_choice && index > 1 ? describe_choice(names, child, false) : Compiler.takes_value(node, index) ? describe_last_statement(names, child; has_value = is_struct) :
+             describe_node(names, child; has_value = is_struct) for (index, child) in enumerate(children)]
     join_parts = JuliaReader.join_parts
-    if has_value && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
+    if kind == Compiler.NODE_FUNCTION && (value = find_only_block(children[3])) !== nothing && length(value.children) > 1
+        parts[3] = describe_path(names, value, true)
+    elseif has_value && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
         parts[3] = join_parts(JuliaReader.VALUE_MARK, describe_closure_block(names, children[3]))
     end
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
@@ -1234,7 +1263,7 @@ function describe_node(names, node; has_value = false)
     if kind == Compiler.NODE_LIST_CALL && children[1].kind == Compiler.NODE_SPLAT_TUPLE
         # The reader puts the values of the call into one tuple.
         children = Compiler.open_keywords(Compiler.list_given_values(node))
-        parts = [describe_node(names, child) for child in children]
+        parts = [describe_last_statement(names, child) for child in children]
     end
     kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(name, parts...)
     kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
@@ -1253,14 +1282,42 @@ describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(tex
 
 "The block of a closure, where one statement stands as `describe_closure_block` of `JuliaReader` gives it."
 function describe_closure_block(names, block)
-    length(block.children) == 1 || return describe_node(names, block)
+    length(block.children) == 1 || return describe_path(names, block, true)
     statement = only(block.children)
-    return statement.kind == Compiler.NODE_RETURN && length(statement.children) == 1 ? describe_node(names, only(statement.children)) : describe_single_statement(names, statement)
+    statement.kind == Compiler.NODE_RETURN && length(statement.children) == 1 || return describe_last_statement(names, statement)
+    value = only(statement.children)
+    # The tree of Julia has no block for `x -> (value;)`.
+    return value.kind == Compiler.NODE_BLOCK ? describe_closure_block(names, value) : describe_last_statement(names, value)
 end
 
-function describe_single_statement(names, statement)
-    Compiler.is_guard(statement) || return describe_node(names, statement)
-    return JuliaReader.join_parts(names.texts[statement.name], describe_node(names, statement.children[1]), describe_single_statement(names, Compiler.get_guarded_statement(statement)))
+"The block `(a; b)` of a method such as `f(a) = (a; b)`, which is the block of the method in the tree of Julia, or `nothing`."
+function find_only_block(block)
+    length(block.children) == 1 && only(block.children).kind == Compiler.NODE_RETURN && length(only(block.children).children) == 1 || return nothing
+    value = only(only(block.children).children)
+    return value.first == only(block.children).first && value.kind == Compiler.NODE_BLOCK && !Compiler.is_enclosed_assignment(value) ? value : nothing
+end
+
+"A node that gives a value, as `describe_last_statement` of `JuliaReader` gives it."
+function describe_last_statement(names, node; has_value = false)
+    (; kind, children) = node
+    join_parts = JuliaReader.join_parts
+    Compiler.is_guard(node) && return join_parts(names.texts[node.name], describe_last_statement(names, children[1]), describe_last_statement(names, Compiler.get_guarded_statement(node)))
+    kind == Compiler.NODE_BLOCK && !Compiler.is_enclosed_assignment(node) && return describe_path(names, node, true)
+    describe_part = Compiler.is_conditional(node) ? describe_choice : describe_path
+    kind == Compiler.NODE_IF && return join_parts("if", describe_last_statement(names, children[1]), describe_part(names, children[2], true), describe_part(names, children[3], true))
+    kind == Compiler.NODE_TRY && return join_parts("try", node.name == 0 ? "-" : names.texts[node.name], describe_path(names, children[1], true),
+                                                   children[2].kind == Compiler.NODE_BLOCK ? describe_path(names, children[2], true) : "-", describe_node(names, children[3]))
+    return describe_node(names, node; has_value)
+end
+
+"The value of a `?`. When it is a block, the tree of Julia has only this block."
+describe_choice(names, block, gives_value) = describe_path(names, only(block.children).kind == Compiler.NODE_BLOCK ? only(block.children) : block, gives_value)
+
+"A block whose last statement can give its value."
+function describe_path(names, block, gives_value)
+    (; children) = block
+    count = length(children)
+    return JuliaReader.join_parts("block", (gives_value && index == count ? describe_last_statement(names, child) : describe_node(names, child) for (index, child) in enumerate(children))...)
 end
 
 "A float as the compiler reads its text, as Julia shows it."

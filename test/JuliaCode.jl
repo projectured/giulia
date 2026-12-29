@@ -44,10 +44,12 @@ function change_code(value::Expr)
         return Expr(:->, Expr(:tuple, map(change_argument, list_closure_arguments(args[1]))...), change_code(args[2]))
     elseif head in (:function, :macro) && length(args) == 2 || head === :(=) && is_signature(args[1])
         return Expr(head === :macro ? :macro : :function, change_signature(JuliaReader.remove_argument_marks(args[1])), change_code(args[2]))
+    elseif head === :enclosed
+        return change_code(only(args))
     elseif head in (:if, :elseif) && Meta.isexpr(args[2], :block)
-        condition = Meta.isexpr(args[1], :block) ? last(args[1].args) : args[1]
+        condition = head === :elseif && Meta.isexpr(args[1], :block) ? last(args[1].args) : args[1]
         others = length(args) == 2 ? Expr(:block) : Meta.isexpr(args[3], :elseif) ? Expr(:block, change_code(args[3])) : change_code(args[3])
-        return Expr(:if, change_code(condition), change_code(args[2]), (isempty(others.args) ? () : (others,))...)
+        return Expr(:if, change_code(condition), change_code(args[2]), (others == Expr(:block) ? () : (others,))...)
     elseif head === :string
         return Expr(:string, filter(!=(""), map(part -> Meta.isexpr(part, :string, 1) && part.args[1] isa String ? part.args[1] : change_code(part), args))...)
     elseif head === :quote && !(only(args) isa Union{Expr,Symbol,QuoteNode})

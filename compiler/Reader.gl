@@ -1507,7 +1507,7 @@ function check_function_definition!(reading::Reading, node::Node)
         typed = get_argument(argument)
         # A default value sees the arguments before it.
         if length(typed.children) == 2
-            check_expression!(reader, typed.children[2], assigned)
+            check_default_block!(reader, typed.children[2], assigned)
         end
         # An argument can be without a name.
         if typed.name != 0
@@ -1665,6 +1665,8 @@ function check_no_closure!(reader::PathReader, statement::Node)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no closure; write a function, and call it there")
     elseif has_node_kind(statement, NODE_LIST_RULE)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no list from a rule; write a function, and call it there")
+    elseif has_node_kind(statement, NODE_BLOCK)
+        add_code_error!(reader.reading, statement, "a condition and a `declares` hold no block and no `?`; write a function, and call it there")
     end
 end
 
@@ -1756,6 +1758,51 @@ function check_block!(reader::PathReader, block::Node, assigned::Vector{Bool})::
     return check_statements_from!(reader, block, 1, assigned)
 end
 
+# The same for a block whose last statement gives a value when `gives_value` holds. An empty block gives `nothing`.
+function check_block!(reader::PathReader, block::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
+    count = length(block.children)
+    if !gives_value || count == 0 || reader.reading.is_in_code
+        return check_block!(reader, block, assigned)
+    end
+    for place in 1:(count - 1)
+        if !check_statement!(reader, block.children[place], assigned)
+            add_code_error!(reader.reading, block.children[place + 1], NEVER_RUNS)
+            return false
+        end
+    end
+    return check_last_statement!(reader, block.children[count], assigned)
+end
+
+# Check the last statement of a block that stands in the place of a value. It is a value, or a statement whose paths give one. A loop and a print give `nothing`, and an assignment gives what the
+# variable gets. Return whether a path reaches its end.
+function check_last_statement!(reader::PathReader, node::Node, assigned::Vector{Bool})::Bool
+    if node.kind == NODE_BLOCK
+        return check_block!(reader, node, assigned, true)
+    elseif node.kind == NODE_IF
+        return check_if!(reader, node, assigned, true)
+    elseif node.kind == NODE_TRY
+        return check_try!(reader, node, assigned, true)
+    elseif is_jump(node) || is_throw(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_CLOSURE && node.name != 0 || gives_nothing(node)
+        return check_statement!(reader, node, assigned)
+    end
+    check_expression!(reader, node, assigned)
+    return true
+end
+
+# Check a value that stands behind `return` or `=`. There, and nowhere else, an assignment is a value without parentheses.
+function check_whole_value!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.kind == NODE_ASSIGNMENT
+        check_assignment_paths!(reader, node, assigned)
+    else
+        check_expression!(reader, node, assigned)
+    end
+end
+
+const NEVER_RUNS = "this can never run, because no path before it continues"
+
+# The number of the loops around a `break` in the test of a `while`. Julia ends this loop there, and not the one around it.
+const LOOPS_OF_TEST = -1000
+
 # Check the statements of a block from one place to its end.
 function check_statements_from!(reader::PathReader, block::Node, first::Int, assigned::Vector{Bool})::Bool
     can_continue = true
@@ -1764,7 +1811,7 @@ function check_statements_from!(reader::PathReader, block::Node, first::Int, ass
         if reader.reading.is_in_code
             check_text_above!(reader.reading, block, place)
         elseif !can_continue
-            add_code_error!(reader.reading, statement, "this can never run, because no path before it continues")
+            add_code_error!(reader.reading, statement, NEVER_RUNS)
             return false
         end
         can_continue = check_statement!(reader, statement, assigned)
@@ -1791,7 +1838,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         if length(node.children) > 0 && returns_nothing(node)
             check_returned_print!(reader, node, assigned)
         elseif length(node.children) > 0
-            check_expression!(reader, node.children[1], assigned)
+            check_whole_value!(reader, node.children[1], assigned)
         elseif reader.gives_value && !reader.reading.is_in_code
             add_error!(reader.reading, node.line, "`return` needs a value, because another path gives one")
         end
@@ -1809,12 +1856,16 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
             return false
         elseif reader.loops == 0
             add_code_error!(reader.reading, node, "no loop is around this statement")
+        elseif reader.loops == LOOPS_OF_TEST
+            add_code_error!(reader.reading, node, "the test of a `while` holds no `break` and no `continue` of its loop; write `while true` with an `if` in its block")
         elseif reader.loops == reader.finally_loops
             add_code_error!(reader.reading, node, LEAVES_FINALLY)
         end
         return false
     elseif node.kind == NODE_TRY
         return check_try!(reader, node, assigned)
+    elseif node.kind == NODE_BLOCK
+        return check_block!(reader, node, assigned)
     elseif node.kind == NODE_CLOSURE && node.name != 0
         check_local_function!(reader, node, assigned)
     elseif node.kind == NODE_VALUE_CALL
@@ -1828,7 +1879,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         return node.name != NAME_ERROR && node.name != NAME_THROW && node.name != NAME_RETHROW
     elseif node.kind == NODE_OTHER
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
-    elseif node.kind == NODE_TYPED_NAME && !reader.reading.is_in_code || node.kind == NODE_BLOCK || defines_thing(node)
+    elseif node.kind == NODE_TYPED_NAME && !reader.reading.is_in_code || defines_thing(node)
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     elseif node.kind == NODE_REQUIRES
         add_code_error!(reader.reading, node, describe_condition_place(NAME_REQUIRES))
@@ -1856,7 +1907,7 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
     elseif target.kind == NODE_NAME && is_unused_name(reader.reading.names, target.name)
         check_name!(reader.reading, target.name, target.line)
     elseif target.kind == NODE_NAME
-        check_expression!(reader, node.children[2], assigned)
+        check_whole_value!(reader, node.children[2], assigned)
         check_name!(reader.reading, target.name, target.line)
         check_variable_name!(reader.reading, target.name, target.line)
         if has_written_type(node)
@@ -1865,10 +1916,10 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
         assigned[give_value!(reader, target.name, target)] = true
     elseif target.kind == NODE_FIELD || target.kind == NODE_INDEX
         check_expression!(reader, target, assigned)
-        check_expression!(reader, node.children[2], assigned)
+        check_whole_value!(reader, node.children[2], assigned)
     elseif target.kind == NODE_TUPLE && length(target.children) > 0
         # The places get their values in the order that `check_taken_apart!` describes. So `i, x[i] = 2, 9` writes the element 2.
-        check_expression!(reader, node.children[2], assigned)
+        check_whole_value!(reader, node.children[2], assigned)
         has_values = node.children[2].kind == NODE_TUPLE
         for place in target.children
             if place.kind == NODE_NAME
@@ -1937,15 +1988,21 @@ end
 # A loop can end before its first pass. So after it, only the variables that had a value before it have one on each path. The variable
 # of a `for` is a new one in each pass, and it hides another one with its name.
 function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    body_assigned = copy(assigned)
+    body_assigned = assigned
     if node.kind == NODE_WHILE
+        # The test runs before the first pass, so what it assigns has a value in the block and behind the loop.
+        loops = reader.loops
+        reader.loops = LOOPS_OF_TEST
         check_expression!(reader, node.children[1], assigned)
+        reader.loops = loops
+        body_assigned = copy(assigned)
     else
         if node.name != 0
             check_name!(reader.reading, node.name, node.line)
             check_variable_name!(reader.reading, node.name, node.line)
         end
         check_loop_values!(reader, node.children[1], assigned)
+        body_assigned = copy(assigned)
         if node.name != 0
             body_assigned[give_value!(reader, node.name, node)] = true
         else
@@ -1970,7 +2027,12 @@ const LEAVES_FINALLY = "a `finally` block runs to its end, so that it does not h
 # A `try`, its `catch` and its `finally` are scopes of their own, as in Julia: a variable that gets its first value in one of them has none after
 # the `try`. The `catch` and the `finally` can start before the first statement of the `try` ends, so they see only the values of before.
 function check_try!(reader::PathReader, node::Node, assigned::Vector{Bool})::Bool
-    body_continues = check_block!(reader, node.children[1], copy(assigned))
+    return check_try!(reader, node, assigned, false)
+end
+
+# The same for a `try` whose block and whose `catch` give a value when `gives_value` holds.
+function check_try!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
+    body_continues = check_block!(reader, node.children[1], copy(assigned), gives_value)
     catch_continues = false
     catch_block = node.children[2]
     if catch_block.kind != NODE_NONE
@@ -1981,7 +2043,7 @@ function check_try!(reader::PathReader, node::Node, assigned::Vector{Bool})::Boo
             catch_assigned[give_value!(reader, node.name, node)] = true
         end
         reader.catches = reader.catches + 1
-        catch_continues = check_block!(reader, catch_block, catch_assigned)
+        catch_continues = check_block!(reader, catch_block, catch_assigned, gives_value)
         reader.catches = reader.catches - 1
     end
     finally_continues = true
@@ -1996,11 +2058,16 @@ function check_try!(reader::PathReader, node::Node, assigned::Vector{Bool})::Boo
 end
 
 function check_if!(reader::PathReader, node::Node, assigned::Vector{Bool})::Bool
+    return check_if!(reader, node, assigned, false)
+end
+
+# The same for an `if` whose blocks give a value when `gives_value` holds.
+function check_if!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
     check_expression!(reader, node.children[1], assigned)
     then_assigned = copy(assigned)
     else_assigned = copy(assigned)
-    then_continues = check_block!(reader, node.children[2], then_assigned)
-    else_continues = check_block!(reader, node.children[3], else_assigned)
+    then_continues = check_block!(reader, node.children[2], then_assigned, gives_value)
+    else_continues = check_block!(reader, node.children[3], else_assigned, gives_value)
     for index in 1:length(assigned)
         assigned[index] = (then_assigned[index] || !then_continues) && (else_assigned[index] || !else_continues)
     end
@@ -2154,7 +2221,7 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
         add_code_error!(reading, value, "a closure in the default value of an argument of a closure is not in the language yet")
         return
     end
-    check_expression!(reader, value, assigned)
+    check_default_block!(reader, value, assigned)
     hidden = Int[]
     for place in 1:length(arguments)
         if place >= index
@@ -2171,6 +2238,18 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
         text = get_text(reading.names, name)
         add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, get_argument(arguments[index]).name), " names ", text,
             ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
+    end
+end
+
+# Check a default value. The code of a default value has no variables of its own.
+function check_default_block!(reader::PathReader, value::Node, assigned::Vector{Bool})
+    names = Int[]
+    collect_variables!(names, reader.reading.names, value)
+    if length(names) > 0
+        add_code_error!(reader.reading, value, combine_texts(["the default value of an argument assigns no variable, and this one assigns ", get_text(reader.reading.names, names[1]),
+            "; write a function, and call it here"]))
+    else
+        check_expression!(reader, value, assigned)
     end
 end
 
@@ -2285,10 +2364,6 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     elseif node.kind == NODE_TYPED_VALUE
         check_expression!(reader, node.children[1], assigned)
         check_inner_type!(reader, node.children[2])
-    elseif node.kind == NODE_IF && !is_guard(node)
-        add_code_error!(reader.reading, node, IF_GIVES_NO_VALUE)
-    elseif node.kind == NODE_TRY
-        add_code_error!(reader.reading, node, TRY_GIVES_NO_VALUE)
     elseif node.kind == NODE_C_CALL
         check_c_call!(reader, node, assigned)
     elseif node.kind == NODE_MACRO_CALL
@@ -2297,10 +2372,14 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_quote!(reader, node, assigned)
     elseif node.kind == NODE_BLOCK && reader.reading.is_in_code
         check_code_part!(reader, node, assigned)
+    elseif has_paths(node)
+        if !check_last_statement!(reader, node, assigned) && !reader.reading.is_in_code
+            add_code_error!(reader.reading, node, "no path comes to the end of this block, so it gives no value")
+        end
     elseif node.kind == NODE_OTHER
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_ASSIGNMENT
-        add_code_error!(reader.reading, node, ASSIGNMENT_GIVES_NO_VALUE)
+        add_code_error!(reader.reading, node, ASSIGNMENT_FORM)
     elseif !is_literal(node) && node.kind != NODE_LAST_INDEX
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
@@ -2447,6 +2526,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
             if child.name != 0
                 check_expression!(reader, child.children[1], assigned)
             end
+        elseif index == 2 && (node.name == NAME_AND || node.name == NAME_OR)
+            # The second value can stay without a run, so what it assigns has no value on each path.
+            check_expression!(reader, child, copy(assigned))
         else
             check_expression!(reader, child, assigned)
         end

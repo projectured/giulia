@@ -77,7 +77,10 @@ function make_written_tree(printer::Printer, node::Node)::Node
     is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
     if !is_in_chain
         for child in node.children
-            if node.kind == NODE_BLOCK
+            if is_conditional(node) && child.kind == NODE_BLOCK && length(child.children) == 1
+                statement = make_written_value(printer, child.children[1])
+                push!(children, Node(NODE_BLOCK, 0, [statement], child.first, child.last, child.line, child.number, 0, 0))
+            elseif node.kind == NODE_BLOCK && node.name == 0
                 push!(children, make_written_tree(printer, child))
             else
                 push!(children, make_written_value(printer, child))
@@ -326,7 +329,7 @@ function print_construct!(printer::Printer, node::Node)
         end
         print_signature!(printer, node)
         print_body!(printer, node, node.children[3])
-    elseif node.kind == NODE_IF && !is_guard(node)
+    elseif node.kind == NODE_IF && node.name == 0
         print_branch!(printer, node, "if ")
         print_end!(printer)
     elseif node.kind == NODE_WHILE
@@ -408,7 +411,7 @@ function print_loop_head!(printer::Printer, loop::Node, rest::Int)
         print!(printer, " in ")
     end
     values = loop.children[1]
-    is_enclosed = is_operation(values) && get_rank(values.name) < RANK_PIPE || (is_list_loop(loop) || has_next_loop_head(printer, loop.children[2])) && ends_with_async(printer, values)
+    is_enclosed = is_conditional(values) || is_operation(values) && get_rank(values.name) < RANK_PIPE || (is_list_loop(loop) || has_next_loop_head(printer, loop.children[2])) && ends_with_async(printer, values)
     print_value!(printer, values, is_enclosed, rest)
 end
 
@@ -719,7 +722,7 @@ end
 # An assignment is in parentheses. A guard is in them when its operator takes less than the one before it.
 function print_guarded_statement!(printer::Printer, node::Node, rest::Int)
     statement = get_guarded_statement(node)
-    if statement.kind == NODE_ASSIGNMENT || is_guard(statement) && get_rank(statement.name) < get_rank(node.name)
+    if statement.kind == NODE_ASSIGNMENT || is_conditional(statement) || is_guard(statement) && get_rank(statement.name) < get_rank(node.name)
         print_enclosed_statement!(printer, statement, rest)
     else
         print_simple_statement!(printer, statement, rest)
@@ -1089,6 +1092,8 @@ function ends_with_async(printer::Printer, node::Node)::Bool
         return is_async_part(printer, statement)
     elseif is_guard(node)
         return is_async_part(printer, get_guarded_statement(node))
+    elseif is_conditional(node)
+        return is_async_part(printer, node.children[3].children[1])
     elseif node.kind == NODE_ASSIGNMENT
         return is_async_part(printer, node.children[2])
     end
@@ -1231,6 +1236,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
         print_value!(printer, values[1], !can_have_suffix(values[1]), measure_list_start!(printer, values, 2, rest))
         print_call_values!(printer, values, 2, rest)
+    elseif is_conditional(node)
+        print_conditional!(printer, node, rest)
+    elseif node.kind == NODE_BLOCK && node.name != 0
+        print_statement_list!(printer, node, rest)
     elseif node.kind != NODE_NAME && is_code_only(node)
         print_code_only!(printer, node, rest)
     elseif node.kind == NODE_CLOSURE
@@ -1501,7 +1510,7 @@ end
 
 # Whether a closure in many lines, a construct with an `end`, or a text that keeps its lines, is in a value.
 function has_long_part(printer::Printer, node::Node)
-    return printer.has_lines && (node.kind == NODE_BLOCK || find_long_part(printer, node))
+    return printer.has_lines && (node.kind == NODE_BLOCK && node.name == 0 || find_long_part(printer, node))
 end
 
 function find_long_part(printer::Printer, node::Node)::Bool
@@ -1517,6 +1526,63 @@ function find_long_part(printer::Printer, node::Node)::Bool
         end
     end
     return false
+end
+
+# Print `test ? value : other`. A new line can start behind the `?` and behind the `:`.
+function print_conditional!(printer::Printer, node::Node, rest::Int)
+    column = get_next_column(printer)
+    test = node.children[1]
+    value = node.children[2].children[1]
+    other = node.children[3].children[1]
+    is_test_enclosed = takes_rest(test) && (!is_operation(test) || get_rank(test.name) < RANK_CONDITIONAL) || has_own_lines(test)
+    print_value!(printer, test, is_test_enclosed, 2)
+    print!(printer, " ?")
+    is_enclosed = !ends_with_jump(value) && (value.kind == NODE_ASSIGNMENT || is_conditional(value) || has_open_range(value) || ends_with_async(printer, value))
+    print_next_value!(printer, value, is_enclosed, 2, " ", column)
+    print!(printer, " :")
+    print_next_value!(printer, other, other.kind == NODE_ASSIGNMENT, rest, " ", column)
+end
+
+# Whether the `:` of a range is in the text of a value outside of brackets. The first value of a `?` would end there.
+function has_open_range(node::Node)::Bool
+    if node.kind == NODE_CLOSURE
+        return length(node.children[3].children) == 1 && has_open_range(node.children[3].children[1])
+    elseif node.kind == NODE_RETURN || node.kind == NODE_ASSIGNMENT || is_guard(node)
+        return true
+    elseif node.kind != NODE_CHAIN && node.kind != NODE_CHAIN_PART && !is_operation(node)
+        return false
+    elseif node.name == NAME_COLON
+        return true
+    end
+    for child in node.children
+        if has_open_range(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Print `(first; second)`, or an assignment in parentheses. A new line can start behind each `;`.
+function print_statement_list!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "(")
+    column = get_next_column(printer)
+    count = length(node.children)
+    is_assignment = is_enclosed_assignment(node)
+    for index in 1:count
+        size = 1
+        if index == count
+            size = rest + 1
+        end
+        if index == 1
+            print_first_value!(printer, node.children[index], false, size, "", column)
+        else
+            print_next_value!(printer, node.children[index], false, size, " ", column)
+        end
+        if index < count || count == 1 && !is_assignment
+            print!(printer, ";")
+        end
+    end
+    print!(printer, ")")
 end
 
 # Print an operator between two values. A new line can start after it, but not after the `:` of a range.
@@ -1696,9 +1762,13 @@ function print_text_value!(printer::Printer, value::Node, next::Int)
     else
         was_flat = printer.is_flat
         printer.is_flat = true
-        print!(printer, "(")
-        print_parts!(printer, value, false, 0)
-        print!(printer, ")")
+        if is_enclosed_assignment(value)
+            print_parts!(printer, value, false, 0)
+        else
+            print!(printer, "(")
+            print_parts!(printer, value, false, 0)
+            print!(printer, ")")
+        end
         printer.is_flat = was_flat
     end
 end
@@ -1839,10 +1909,10 @@ function starts_with_colon(node::Node)
     return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE
 end
 
-# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `x -> value`, `@async value` or `@inbounds value`. An
-# operator as a value is too.
+# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `test ? value : other`, `x -> value`, `@async value` or
+# `@inbounds value`. An operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK || is_operator_value(node)
+    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK || is_operator_value(node)
 end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
@@ -1854,7 +1924,8 @@ end
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_RULE || node.kind == NODE_PARAMETERS ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT ||
+           node.kind == NODE_BLOCK && node.name != 0
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
@@ -1864,7 +1935,7 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
         # Each operator but `^` leaves a product without a sign whole.
         return is_bit_operator(node.name) || node.name == NAME_POWER && is_left
     elseif !is_operation(value)
-        return takes_rest(value) || is_left && value.kind == NODE_BLOCK
+        return takes_rest(value) || is_left && has_own_lines(value)
     elseif is_bit_operator(node.name) || is_bit_operator(value.name)
         return value.name != node.name || !is_left
     end

@@ -235,6 +235,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_code("=", Any[target, make_code(maker, node.children[2])])
     elseif kind == NODE_RESTRICTIONS
         return make_code("call", add_codes!(Any[Symbol("restrictions")], maker, node.children))
+    elseif is_enclosed_assignment(node)
+        return make_code(maker, node.children[1])
     end
     return make_code(get_simple_head(kind), make_codes(maker, node.children))
 end
@@ -488,7 +490,12 @@ function make_body_code(maker::M, block::Node) where {M<:CodeMaker}
     if length(block.children) == 1
         statement = block.children[1]
         if statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
-            return make_code("block", Any[make_code(maker, statement.children[1])])
+            value = statement.children[1]
+            if value.kind == NODE_BLOCK && !is_enclosed_assignment(value)
+                # The block of `x -> (y = x; y)` is the one in the parentheses.
+                return make_code(maker, value)
+            end
+            return make_code("block", Any[make_code(maker, value)])
         end
     end
     return make_code(maker, block)
@@ -506,11 +513,13 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------------- statements
 
-# An `if`, or a guard such as `is_done && return`.
+# An `if`, a `test ? value : other` without a block, or a guard such as `is_done && return`.
 function make_if_code(maker::M, node::Node) where {M<:CodeMaker}
     condition = make_code(maker, node.children[1])
     if is_guard(node)
         return make_code(get_text(maker.names, node.name), Any[condition, make_code(maker, get_guarded_statement(node))])
+    elseif is_conditional(node)
+        return make_code("if", Any[condition, make_code(maker, node.children[2].children[1]), make_code(maker, node.children[3].children[1])])
     end
     return make_code("if", add_else_code!(Any[condition, make_code(maker, node.children[2])], maker, node))
 end

@@ -848,6 +848,38 @@ function test_printer_keeps_a_chain_of_comparisons()
     return find_wrong_pair(pairs) == ""
 end
 
+function test_printer_keeps_a_block_in_each_place_of_a_value()
+    pairs = FormPair[]
+    for place in ["x = VALUE", "return VALUE", "f(VALUE, y; z = VALUE)", "x = [VALUE, y]", "x = (VALUE, y)", "x.size = VALUE", "map(z -> VALUE, y)", "x = x > 1 ? VALUE : y", "x = (VALUE; y)", "x = (z = VALUE)", "x = \"\$(VALUE)\""]
+        for value in ["y ? 1 : 2", "(z = 1; z + y)", "(z = y;)", "(f(x);)"]
+            text = wrap_statement(replace_text(place, "VALUE", value))
+            push!(pairs, FormPair(text, text))
+        end
+    end
+    for place in ["x = VALUE", "return VALUE", "x = 1 + VALUE"]
+        for value in ["if y\n        1\n    else\n        z = 2\n        z\n    end", "begin\n        z = 1                                # one\n        # two\n        z + 1\n    end",
+                      "try\n        f(x)\n    catch\n        0\n    end"]
+            text = wrap_statement(replace_text(place, "VALUE", value))
+            push!(pairs, FormPair(text, text))
+        end
+    end
+    for statement in ["x = (y ? 1 : 2) + 1", "x = -(y ? 1 : 2)", "x = (y ? f : g)(2)", "x = y || (z = 1; z > 2)", "x = y && (y ? true : false)", "x += (y = 1)", "x = y ? (z = 1) : (z = 2)", "y ? f(x) : return 2", "while (x = f(y)) !== nothing\n        g(x)\n    end",
+                      "x = y = 1", "(f(x); g(y))", "y ? (1:2) : 3", "x = y ? 1 : 2:3", "x = 1 + (z = y)", "f(x; y = (z = y))", "x = [(z = i) for i in y]", "x = \"\$(z = y)\""]
+        push!(pairs, FormPair(wrap_statement(statement), wrap_statement(statement)))
+    end
+    for text in ["    if begin\n        # one\n        z = x                                # two\n        z > 1\n    end\n        f(x)\n    end", "    for i in begin\n        # one\n        x\n    end\n        f(i)\n    end"]
+        push!(pairs, FormPair(combine_texts(["function f(x, y)\n", text, "\nend"]), combine_texts(["function f(x, y)\n", text, "\nend"])))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_writes_a_block_in_one_form()
+    name = fill_name("N", 60)
+    return print_text("f(x, y) = (x) ?(y) : # one\n 2") == "# one\nf(x, y) = x ? y : 2\n" && print_text(wrap_statement("x = (y ? (1) : (2))")) == combine_texts([wrap_statement("x = y ? 1 : 2"), "\n"]) &&
+           print_text(wrap_statement("x = if y 1 else 2 end")) == combine_texts([wrap_statement("x = if y\n        1\n    else\n        2\n    end"), "\n"]) &&
+           print_text(wrap_statement(combine_texts(["x = y ? ", name, " : ", name]))) == combine_texts([wrap_statement(combine_texts(["x = y ?\n        ", name, " :\n        ", name])), "\n"])
+end
+
 function test_printer_writes_a_chain_of_comparisons_in_one_form()
     name = fill_name("N", 90)
     return print_text("f(x, y) = (1<x)<y") == "f(x, y) = (1 < x) < y\n" && print_text("f(x, y) = ((1)<(x)<y+1)") == "f(x, y) = 1 < x < y + 1\n" &&

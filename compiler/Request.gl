@@ -3,8 +3,8 @@
 #
 # A variable of the instance is an argument, except when the code first assigns it at its top level, before any read. Only such a variable can
 # get another type. A request gives back each variable that it assigns and that belongs to no loop. Its value is the value of its last statement:
-# an expression or an assignment. A statement that gives no value in the language, such as a loop, an `if` or a call of a function without
-# `return`, gives the request no value.
+# an expression, an assignment, `test ? value : other` or `(statement; value)`. A statement that gives no value in the language, such as a loop,
+# an `if` or a call of a function without `return`, gives the request no value.
 
 const REQUEST_NAME = "request"
 const REQUEST_METHOD_LIMIT = 200000          # the most bytes of the name of the method that the closures of a request belong to
@@ -251,32 +251,7 @@ end
 # The variables of the instance that a request gets.
 function find_request_arguments(block::Node, variables::Vector{Int})
     states = make_zeros(length(variables))  # 1 when the request gets the variable, 2 when it assigns it first
-    for statement in block.children
-        if statement.kind == NODE_ASSIGNMENT
-            mark_used_variables!(states, statement.children[2], variables)
-            # The places get their values in the order that `check_taken_apart!` describes.
-            has_values = statement.children[2].kind == NODE_TUPLE
-            for place in list_given_places(statement)
-                if place.kind == NODE_NAME
-                    mark_assigned_variable!(states, place.name, variables)
-                elseif has_values
-                    mark_used_variables!(states, place, variables)
-                end
-            end
-            for place in list_given_places(statement)
-                mark_used_places!(states, place, variables)
-            end
-        elseif statement.kind == NODE_CLOSURE && statement.name != 0
-            # In the block of a local function, its name is the function itself.
-            place = find_number_place(variables, statement.name)
-            if place != 0 && states[place] == 0
-                states[place] = 2
-            end
-            mark_used_variables!(states, statement, variables)
-        else
-            mark_used_variables!(states, statement, variables)
-        end
-    end
+    mark_statement_variables!(states, block, variables)
     arguments = Int[]
     for index in 1:length(variables)
         if states[index] == 1
@@ -284,6 +259,43 @@ function find_request_arguments(block::Node, variables::Vector{Int})
         end
     end
     return arguments
+end
+
+# Mark the variables of a statement that always runs, and those of each statement in a block that is one.
+function mark_statement_variables!(states::Vector{Int}, statement::Node, variables::Vector{Int})
+    if statement.kind == NODE_BLOCK
+        for part in statement.children
+            mark_statement_variables!(states, part, variables)
+        end
+    elseif statement.kind == NODE_ASSIGNMENT
+        value = statement.children[2]
+        if value.kind == NODE_ASSIGNMENT || value.kind == NODE_BLOCK
+            mark_statement_variables!(states, value, variables)
+        else
+            mark_used_variables!(states, value, variables)
+        end
+        # The places get their values in the order that `check_taken_apart!` describes.
+        has_values = value.kind == NODE_TUPLE
+        for place in list_given_places(statement)
+            if place.kind == NODE_NAME
+                mark_assigned_variable!(states, place.name, variables)
+            elseif has_values
+                mark_used_variables!(states, place, variables)
+            end
+        end
+        for place in list_given_places(statement)
+            mark_used_places!(states, place, variables)
+        end
+    elseif statement.kind == NODE_CLOSURE && statement.name != 0
+        # In the block of a local function, its name is the function itself.
+        place = find_number_place(variables, statement.name)
+        if place != 0 && states[place] == 0
+            states[place] = 2
+        end
+        mark_used_variables!(states, statement, variables)
+    else
+        mark_used_variables!(states, statement, variables)
+    end
 end
 
 # Mark a variable of the instance that the request assigns before each use of it.
@@ -388,7 +400,7 @@ function check_request_paths!(reading::Reading, tree::Node)
     count = length(block.children)
     for index in 1:count
         statement = block.children[index]
-        if index == count && is_request_value(statement)
+        if index == count && (is_request_value(statement) || gives_path_value(statement))
             check_expression!(reader, statement, assigned)
         elseif !check_statement!(reader, statement, assigned)
             if index < count
@@ -409,7 +421,55 @@ function is_request_value(node::Node)
            node.kind == NODE_CALL && is_value_operator(node.name)
 end
 
+# Whether the last statement of a request is `test ? value : other` or `(statement; value)`, and each path through it ends with a value, with a call that can give one, or with a jump.
+function gives_path_value(node::Node)::Bool
+    if is_conditional(node)
+        value = node.children[2].children[1]
+        other = node.children[3].children[1]
+        return (ends_path(value) || gives_end_value(value)) && (ends_path(other) || gives_end_value(other)) && !(ends_path(value) && ends_path(other))
+    end
+    return node.kind == NODE_BLOCK && node.name == NAME_SEMICOLON && gives_end_value(node.children[length(node.children)])
+end
+
+# Whether the end of a path gives a value, or is a call that can give one.
+function gives_end_value(node::Node)::Bool
+    return is_request_value(node) || node.kind == NODE_ASSIGNMENT || gives_nothing(node) || is_last_call(node) || gives_path_value(node)
+end
+
+# Whether the end of a path is a call that can give a value. Only the check knows whether a function gives one.
+function is_last_call(node::Node)
+    return node.kind == NODE_CALL && !is_value_operator(node.name) && !ends_path(node) && (node.name == NAME_PUSH || !gives_no_value(node)) || node.kind == NODE_VALUE_CALL || node.kind == NODE_C_CALL
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------ the checker
+
+# Put a `NODE_STEPS` into the place of the last statement when its paths give a value (`BlockValue.gl`). Return how many hidden names the tree has then.
+function change_request_value!(names::TextTable, block::Node)
+    count = length(block.children)
+    last = block.children[count]
+    if !gives_path_value(last)
+        return 0
+    end
+    keep_last_calls!(last)
+    block.children[count] = make_steps(names, last, 1)
+    return 1
+end
+
+# Put the call at the end of each path into a `NODE_STEPS` with the name `nothing`. When it gives no value, the path gives `nothing` (`find_last_call_type!`).
+function keep_last_calls!(node::Node)
+    if node.kind == NODE_IF
+        keep_last_calls!(node.children[2])
+        keep_last_calls!(node.children[3])
+    elseif node.kind == NODE_BLOCK
+        count = length(node.children)
+        last = node.children[count]
+        if is_last_call(last)
+            node.children[count] = make_place_node(last, NODE_STEPS, NAME_NOTHING, [last])
+        else
+            keep_last_calls!(last)
+        end
+    end
+end
 
 # Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
@@ -434,6 +494,13 @@ function check_request_once!(checker::FunctionChecker)
     last = block.children[count]
     if !reaches_last
         skip_code!(checker, last)
+    elseif last.kind == NODE_STEPS
+        type = find_value_type!(checker, last)
+        if type == NAME_NOTHING_TYPE
+            add_request_value!(checker, last, NAME_NOTHING)
+        else
+            add_last_value!(checker, last, type)
+        end
     elseif is_request_value(last)
         add_last_value!(checker, last, find_value_type!(checker, last))
     elseif last.kind == NODE_CALL && !ends_path(last)

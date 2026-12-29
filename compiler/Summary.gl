@@ -953,6 +953,8 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         add_for_steps!(facts, checker, statement)
     elseif kind == NODE_TRY
         add_try_steps!(facts, checker, statement)
+    elseif kind == NODE_BLOCK
+        add_block_steps!(facts, checker, statement)
     elseif kind == NODE_RETURN && returns_nothing(statement)
         if length(statement.children) > 0
             add_value_steps!(facts, checker, statement.children[1])
@@ -2320,6 +2322,14 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return get_indexed_value(facts, node.name)
     elseif kind == NODE_KEPT
         return add_kept_steps!(facts, checker, node)
+    elseif kind == NODE_STEPS && node.type == NAME_NOTHING
+        add_block_steps!(facts, checker, node)
+        return 0
+    elseif kind == NODE_STEPS
+        for index in 1:(length(node.children) - 1)
+            add_statement_steps!(facts, checker, node.children[index])
+        end
+        return add_value_steps!(facts, checker, node.children[length(node.children)])
     elseif kind == NODE_LAST_INDEX && node.children[1].kind == NODE_CALL
         call = node.children[1]
         value = add_value_steps!(facts, checker, call)

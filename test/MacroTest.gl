@@ -227,7 +227,7 @@ end
 
 # As in Julia, `:(; b = 1)` is a tuple with names.
 function test_quote_in_parentheses_holds_one_value()
-    return are_rejected(make_quote_texts([":(a; b = 1)", ":(a;)", ":(\$a;\n \$b = [1])"]), 2, CODE_VALUE_FORM) && are_read(make_quote_texts([":(; b = 1)", ":(\n; \$a...)"]))
+    return are_read(make_quote_texts([":(a; b = 1)", ":(a;)", ":(\$a;\n \$b = [1])", ":((a; b))", ":(; b = 1)", ":(\n; \$a...)"]))
 end
 
 function test_quote_says_what_is_wrong_in_its_text()

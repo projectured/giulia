@@ -48,6 +48,7 @@ function make_macro_value(place, depth)
         return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", "`log 'a \$1' \$c`", ":name", "'x'", "nothing", "0x1f", "0x0102", "2a", "2.5b"))
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
+    is_chosen(place, 0.15) && return make_block_value(place, depth - 1)
     choice = choose(place, 1:(place.is_in_code ? 20 : 18))
     choice == 16 && return make_chain(place, depth)
     choice == 17 && return string(choose(place, VARIABLES), choose(place, (" ≤ ", " ≥ ", " ≠ ")), make(0))
@@ -69,6 +70,23 @@ function make_macro_value(place, depth)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
     choice == 19 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
     return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+end
+
+"A `?`, a block, an `if`, a `try` or an assignment that gives a value."
+function make_block_value(place, depth)
+    value() = make_macro_value(place, depth)
+    variable() = choose(place, VARIABLES)
+    statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value())))()
+    list(separator) = join([[statement() for _ in 1:choose(place, 0:2)]; value()], separator)
+    choice = choose(place, 1:10)
+    choice <= 3 && return string("(", value(), " ? ", value(), choose(place, (" : ", " :\n  ")), value(), ")")
+    choice == 4 && return string("(", variable(), " ? ", choose(place, (string(variable(), " = ", value()), string("(", variable(), " = ", value(), ")"), string("(", list("; "), ")"))), " : ", value(), ")")
+    choice == 5 && return string("(", statement(), "; ", list("; "), ")")
+    choice == 6 && return string("(", statement(), ";)")
+    choice == 7 && return string("(begin\n", list("\n"), "\nend)")
+    choice == 8 && return string("(if ", value(), "\n", list("\n"), "\n", choose(place, ("", string("elseif ", value(), "\n", list("\n"), "\n"))), "else\n", list("\n"), "\nend)")
+    choice == 9 && return string("(try\n", list("\n"), "\ncatch\n", list("\n"), "\nend)")
+    return string(variable(), " == (", variable(), " = ", value(), ")")
 end
 
 "Three or four values with a comparison between each two of them."

@@ -16,7 +16,11 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)",
     "(x; size) -> x", "(x; size::Int = 2) -> x", "(x, y = 1; size = 2, options...) -> x", "(; size = 2) -> size", "function (x; size = 2)\n return x\nend", "f(1)(2; b = 3, c...)", "point.draw(x; size = 2)", "x::typeof(f)", "function g(x::Vector{typeof(+)})\n return x\nend",
     "[f(x) for x in items]", "Int[x for x in items if x > 1]", "[a + b for (a, b) in items]", "[x + y + z for x in a for y in b if y > 1 for z in c]", "@m [f(x) for x in items if x > 1] b",
-    ":([\$f(x) for x in \$items])", "[begin\n y = x\n y\nend for x in items if f(begin\n z = x\n z\nend)]", "@m(for x in items\n [y for y in x]\nend, 1)"]
+    ":([\$f(x) for x in \$items])", "[begin\n y = x\n y\nend for x in items if f(begin\n z = x\n z\nend)]", "@m(for x in items\n [y for y in x]\nend, 1)",
+    "a ? b : c", "a ? b ? 1 : 2 : 3", "a ? (c = 1) : 2", "a ? c = 1 : 2", "a ? 1 : c = 2", "a ? (a; b) : (c = 2;)", "a ? (a; b) : c", "a ? b : (c; d)", "a ? begin\n 1\nend : begin\n f(a)\n 2\nend", "x += a ? 1 : 2", "const LIMIT = a ? 1 : 2",
+    "(c = 1)", "(c = 1;)", "(c = a; b)", "(f(a);)", "(f(a); g(b); a && f(b))", "((a; b); (c; d))", "1 + (a.b = 1)", "f((a += 1))", "a && (c = 1; b)", "a = b = 1", "return x = 1", "while (x = f()) !== nothing\n g(x)\nend",
+    "x = if a\n 1\nelseif b\n c = 2\n c\nelse\n 3\nend", "x = try\n f(a)\ncatch\n 0\nend", "f(begin\n c = 1\n c + 1\nend)", "if (a; b)\n c\nelseif (c; d)\n e\nend", "for x in (a; b)\n c\nend", "f(; a = (b; c))", "a[(b; c)]", "\"\$(a ? 1 : 2) \$((a; b)) \$(c = 1)\"",
+    "x -> (z = x)", "x -> (x;)", "x -> x ? 1 : 2", "x -> (y = x; y)", "x -> x && (y = 1; y)", "h(x) = x ? 1 : 2", "h(x) = (y = x; y)", "h(x, y = x ? 1 : 2) = y", ":(a ? b : c)", "quote\n a ? \$b : c\nend", "@m a ? b : c", "@m (a; b)"]
 
 make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
 

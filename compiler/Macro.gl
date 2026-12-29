@@ -11,7 +11,6 @@ const MACRO_MARK_FORM = "a function with a mark such as `@inline` is the last pa
 const MACRO_SIGN_FORM = "a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one"
 const QUOTE_IN_QUOTE = "a `quote` in a `quote` is not in the language; make the inner one in a function of its own"
 const VALUE_LINE_FORM = "write the `\$` in the line of the `.` or of the `::` before it, because Julia reads a `\$` in the next line as an operator"
-const CODE_VALUE_FORM = "`:( … )` holds one value; write more than one statement as `quote … end`"
 const VALUE_OF_QUOTE_FORM = "write a value in a `quote` as `\$name`, as `\$(value)`, or as `\$(list...)` for the elements of a list"
 const VALUE_IN_TEXT_FORM = "the code in a text of a `quote` holds no value of the macro; write `string(\"a \", \$name)`, or make the whole text outside of the `quote`"
 const TEXT_ABOVE_FORM = "Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment"
@@ -100,21 +99,27 @@ function has_part_with_lines(node::Node)::Bool
     if node.kind == NODE_CLOSURE || node.kind == NODE_MACRO_CALL || node.kind == NODE_QUOTE
         return true
     end
+    is_block = node.kind == NODE_BLOCK && node.name == 0
     for child in node.children
-        if length(child.children) > 0 && has_part_with_lines(child)
+        if (!is_block || child.kind == NODE_BLOCK) && is_block_value(node, child) || length(child.children) > 0 && has_part_with_lines(child)
             return true
         end
     end
-    return false
+    return (is_conditional(node) || is_guard(node)) && (has_long_statement(node.children[2]) || has_long_statement(node.children[3]))
 end
 
-# Whether a part of a macro call has lines of its own: a `begin` block, or a construct with an `end`.
+# Whether the one statement of a block of a `?` or of a guard has lines of its own.
+function has_long_statement(block::Node)
+    return length(block.children) == 1 && has_own_lines(block.children[1])
+end
+
+# Whether a value or a part of a macro call has lines of its own: a `begin` block, or a construct with an `end`.
 function has_own_lines(node::Node)
     if is_list_loop(node)
         return false
     end
-    return node.kind == NODE_BLOCK || is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
-           node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY
+    return (node.kind == NODE_BLOCK || node.kind == NODE_IF) && node.name == 0 || is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
+           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY
 end
 
 # -------------------------------------------------------------------------------------------------------------------------- parser
@@ -280,7 +285,8 @@ function parse_code_part!(parser::Parser)::Node
         leave_construct!(parser, context)
         return block
     end
-    node = finish_part!(parser, start, parse_expression!(parser, false))
+    # As in the tree of Julia, a part `(name = value)` is the assignment.
+    node = open_assignment(finish_part!(parser, start, parse_expression!(parser, false)))
     if node.kind == NODE_ASSIGNMENT
         return make_local_function(node)
     elseif is_guard_without_value(node)
@@ -404,7 +410,7 @@ function leave_quote!(parser::Parser, was_in_code::Bool, kept_count::Int)
     parser.kept_count = kept_count
 end
 
-# The code in the parentheses of `:( … )`. More than one value is a tuple.
+# The code in the parentheses of `:( … )`. With a `,` it is a tuple, and with a `;` a block.
 function parse_quoted_code!(parser::Parser)::Node
     place = parser.place
     start = take_token!(parser)
@@ -418,10 +424,6 @@ function parse_quoted_code!(parser::Parser)::Node
     is_alone = is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
     if is_alone
         take_token!(parser)
-    elseif !parser.has_fault && is_sign(get_token(parser), NAME_SEMICOLON)
-        skip_bracket!(parser)
-        parser.parentheses = 0
-        return finish_other(parser, start, CODE_VALUE_FORM)
     end
     parser.parentheses = 0
     if is_alone || parser.has_fault
@@ -712,15 +714,21 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------------- notes
 
-# Whether a child of a node is a `begin` block in the place of a value. The other blocks belong to a construct.
+# Whether a child of a node is a `begin` block or another construct with an `end` in the place of a value. The other blocks belong to a construct.
 function is_block_value(node::Node, child::Node)
-    return child.kind == NODE_BLOCK && node.kind != NODE_CLOSURE && node.kind != NODE_FUNCTION && node.kind != NODE_IF && node.kind != NODE_WHILE && node.kind != NODE_FOR &&
-           node.kind != NODE_TRY && node.kind != NODE_QUOTE && node.kind != NODE_CONSTANT
+    if child.kind != NODE_BLOCK
+        return (child.kind == NODE_IF || child.kind == NODE_TRY) && has_own_lines(child)
+    end
+    if node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR
+        # The first child is the test of an `if` or of a `while`, and the values of a `for`.
+        return child.name == 0 && child === node.children[1]
+    end
+    return child.name == 0 && node.kind != NODE_CLOSURE && node.kind != NODE_FUNCTION && node.kind != NODE_TRY && node.kind != NODE_QUOTE && node.kind != NODE_CONSTANT
 end
 
 # Whether a node is `begin … end` or `quote … end`.
 function is_code_construct(node::Node)
-    return node.kind == NODE_BLOCK || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK
+    return node.kind == NODE_BLOCK && node.name == 0 || node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK && node.children[1].name == 0
 end
 
 function get_code_block(node::Node)
@@ -935,12 +943,12 @@ function print_quote!(printer::Printer, node::Node, rest::Int)
     printer.values = values
     printer.value_texts = texts
     code = node.children[1]
-    if code.kind == NODE_BLOCK
+    if code.kind == NODE_BLOCK && code.name == 0
         indent = get_line_indent(printer)
         print!(printer, "quote")
         print_code_block!(printer, node, code, indent)
-    elseif (code.kind == NODE_TUPLE || code.kind == NODE_SPLAT_TUPLE) && code.name == 0
-        # A tuple has its own parentheses.
+    elseif (code.kind == NODE_TUPLE || code.kind == NODE_SPLAT_TUPLE) && code.name == 0 || code.kind == NODE_BLOCK && !is_enclosed_assignment(code)
+        # A tuple and `(first; second)` have their own parentheses.
         print!(printer, ":")
         print_value!(printer, code, false, rest)
     else
