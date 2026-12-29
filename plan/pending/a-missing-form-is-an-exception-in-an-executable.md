@@ -102,6 +102,8 @@ The last program with the chat has 83 of these bodies. A program can not make a 
    - **One find: the types that the run makes.** A type goes into the table before its parts are known, so an end in the middle of this work left it half made. The next use then found it there and went on with it. Now a missing form
      and a full stack take away the types that are not complete (`forget_unfinished_types`). A full stack that a `catch` takes had this fault already, in each kind of run (fault 321, in a commit of its own before the others): with `struct Link{T} value::T; next::Union{Nothing,Link{Pack{T}}} end`, the
      first use of a `Link{Char}` that only the run knows gave a `StackOverflowError`, and the second one ended the run with "the run made types whose names have more than 16 MB".
+   - **An open limit beside fault 321:** stock Julia gives the length 0 for both uses, with a warning about a full stack inside of Julia. Giulia gives a `StackOverflowError` for both. The repair makes the two answers equal, and it does not give the
+     answer of Julia: for this, the run process must find the type of a field only when something needs it.
    - **No other place** leaves something half changed: the selection writes a row only after its last stop, the operations write only after their last stop, and the static buffers get new texts at each use. The rows of the selection
      table hold only complete types.
    - **A small leak stays:** a stop inside of the work on a form can leave some lists of C memory, some hundred bytes at each throw.
