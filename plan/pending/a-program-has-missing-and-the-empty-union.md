@@ -127,7 +127,7 @@ proposal is to leave it out until a program needs it.
   - The state of a loop over `skipmissing(items)` is the place of the next item, as in a loop over a vector.
   - `coalesce` of a value of a union has an open result, because the run selects its method, as for `something`. `collect(skipmissing(sizes))` has the type `Vector`, because the run finds the type of the items.
   - Left out, because the editor does not need them: `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
-- [ ] **Step 4: the documents, the random programs and the measures.** *Open:* after the fifth land of 2026-12-29 and a merge with it, a new seed, `CloneTest`, `SeedTest`, the exact measures, and the load of the whole editor, which must have no error. *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
+- [ ] **Step 4: the documents, the random programs and the measures.** *Open:* after the land of `simple-spellings` and a merge with it, a new seed, `CloneTest`, `SeedTest`, the exact measures, and the load of the whole editor, which must have no error. *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
   - [x] The documents: the language, the library, decisions 275 and 276.
   - [x] The random programs have both forms, and show no difference from stock Julia: `type-parameters` (5 rounds), `executables` (3), `orders` (3), `memory` (8), `operations` (10) and `prints` (10).
     They found the case of a type parameter with a limit in section 7. They also found two methods for which `typeintersect` of stock Julia fills the stack, so the comparison leaves out such a pair.
@@ -143,7 +143,7 @@ proposal is to leave it out until a program needs it.
     - The code of `main` that finds an exact code in the block of the methods had the old length of the block. The merge had no conflict there.
     - The library keeps the numbers of `main`. The things of this branch have the numbers from 9001 on.
     - `[Union{}, Int]` is a `Vector{Type}` now, as in Julia.
-    - 33 near files pass, with 6,927 checks. The kinds of random comparisons, the seed and the exact measures wait for the fifth land.
+    - 33 near files pass, with 6,927 checks. The kinds of random comparisons, the seed and the exact measures wait for the land of `simple-spellings`.
 
 ## 7. What the question for the land names
 
@@ -216,6 +216,17 @@ end
 - *In ProjecturEd, no method has the form of program 2 or 3* (2026-12-28). The text of the converter for the whole editor with the tests of the platform has 0 errors and 360 warnings with `main` 41dedcc6d. With the branch, it had the same warnings and 3 errors, all from the fault below.
   The struct `Missing` of the converter had another name in this check, because the branch defines `Missing`. The load took 714 s with 2 processors, and up to 5.3 GB.
 
+**An alternative that keeps program 2 valid** (not built; a thought of the coordinator, 2026-12-29): the variable `first` can also hold what `size` can hold. The checker already has two types for each variable, the type of all its values and the type of its value now
+([decision 102](../../documentation/design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). So `first = size` can give `first` the type `Union{Absent,Int}` for all its values and `Absent` for now, as `first::Union{Absent,Int} = size` does today. The same works for `isa`,
+so the language would refuse less than `main`. There are two forms:
+
+- *Form 1: each copy of a variable gets the wide type.* It refuses none of the programs that a trial had: a copy that a closure or a loop reads. But the types get wider in valid code. With `start::Any`, a function has `start isa Int || return 0`, `total = start` and a loop with `total = total + item`. Its result
+  type is `Int`, and with the wide type it is `Any`. Then its callers get open calls too, and a number in `total` gets a box. How often ProjecturEd has this form is not counted. I do not propose it, because it makes valid code slower.
+- *Form 2: the variable gets the wide type only when its values have two types that do not join,* where the error stands today. A program that is valid today keeps its types and its code. The checker must keep the type of `size` beside the type of the value, for each assignment from a variable.
+  - *What it changes:* decision P8 of the owner says that a variable with values of two types is an error, because the error shows a mistake. With `size::Any`, `first = size` and then `first = "none"` would lose this error. With a union, only the types that the text of `size` names join, so the form needs the limit: only for a union, and not for `Any`.
+  - *The price for a reader:* the text of `first = size` does not show that `first` is open. `first::Union{Absent,Int} = size` does.
+- *The proposal:* land rule B as it is, because the error names the form to write. Form 2 is a step of its own, with a word of the owner. It is worth its work when the second load of the whole editor, or a later program, has methods that rule B or `isa` refuses.
+
 **A fault of the branch, repaired on 2026-12-28:** `===` with a local function was refused. Three tests of ProjecturEd have this form.
 
 ```julia
@@ -235,7 +246,7 @@ end
 - *The repair:* a local function tells no type, and so does a struct or a tuple that holds one. Then `item === callback` works as on `main`. A function with a name still tells its type.
 - *The tests:* "`===` with a local function" of [MissingTest.jl](../../test/MissingTest.jl) compares 13 calls with stock Julia. With the state before the repair, 7 of its functions are refused. The random programs of `operations` have the case too, as `compare_local(a)`: one round of
   4,000 actions shows no difference. 16 near files pass with 5,299 checks.
-- *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with the fifth land of 2026-12-29.
+- *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with `simple-spellings`.
 
 **The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
 error in Julia too: "Tuple field type cannot be Union{}".
@@ -261,4 +272,11 @@ error in Julia too: "Tuple field type cannot be Union{}".
 | `min(missing, 1)`, and other functions of the library with `missing` | `missing` | no method |
 | `skipmissing` of a tuple, a set or a dictionary, and `sum` of a `skipmissing` | works | no method |
 
-The land needs a word of the owner of its own.
+**What the question gives beside the rules:**
+
+- *The count of the methods of ProjecturEd that rule B refuses.* The load of 2026-12-28 found none. The second load comes with the final seed.
+- *The rows of the measures.* On 2026-12-28, against the `main` of that day: `set --whole` +1.43 %, `DictionaryCopies` +0.99 %, the first build +0.58 %, and `giulia` 4,248 bytes more. No row was over 2 %. The final seed gives new numbers.
+- *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
+- *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
+
+The proposal is yes to M6, to M7 and to the refused result type `Union{}`. The land needs a word of the owner of its own.
