@@ -530,6 +530,8 @@ function intersect!₇₁₂₀(set::U, other::W)::U where {U<:StoredSet, W<:Ind
     return filter!(key -> key in other, set)
 end
 
+function intersect₇₁₂₁ end
+
 function intersect₇₁₂₁(first::U, other::W) where {U<:IndexedSet, W<:IndexedSet}
     return intersect!(copy_keys(first), other)
 end
