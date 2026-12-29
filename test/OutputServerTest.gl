@@ -565,3 +565,59 @@ function show_tests(server::TestServer)::String
     answer = ask_server(server, ["test", "main"])
     return combine_texts([make_number_text(read_number_field(answer, "passed")), " passed, ran ", read_name_list(answer, "ran")])
 end
+
+const OWN_SHOW_PROGRAM = """
+    struct Holder
+        value::Any
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    function fail(value)
+        throw(value)
+    end
+
+    function main()
+        println(string(Box(1)))
+        fail(Holder(1))
+    end
+    """
+
+# Start the instance `first` with the program and an own `show`. Return what the executable of the program writes: the output, and the text of the fault.
+function run_beside_own_show(server::TestServer, method::String)::String
+    set_main(server, join_program(OWN_SHOW_PROGRAM, method))
+    ask_good(server, ["start", "main", "first"], "")
+    check_text(show_evaluation(server, "string(1)"), "\\\"1\\\"")
+    path = combine_texts([server.folder, "/program"])
+    ask_good(server, ["build", "main", "main()", path], "")
+    ended = run_program([path], UInt8[])
+    return combine_texts([ended.output, get_text_part(ended.message, 1, find_text_place(ended.message, "\n", 1))])
+end
+
+# A request and an executable beside an own `show` with a type parameter.
+function test_own_show_with_type_parameter()
+    declares(outside_effect)
+    server = start_test_server()
+    written = run_beside_own_show(server, "function Base.show(io::IO, value::Box{T}) where {T}\n    print(io, \"box\")\nend\n")
+    check_text(written, "box\nprogram: Holder(1)\n")
+    check_text(show_evaluation(server, "string(Any[1])"), "\\\"Any[1]\\\"")
+    check_text(show_evaluation(server, "action = print"), "typeof(print)")
+    check_text(show_evaluation(server, "(part -> string(part))(Any[1])"), "\\\"Any[1]\\\"")
+    check_text(show_evaluation(server, "string(Any[Box(1)])"), "\\\"Any[box]\\\"")
+    end_test_server(server)
+    return true
+end
+
+# An own `show` with an error can not write the value that ends the run, so the executable writes the name of its type. A request that can reach the method can not run.
+function test_own_show_with_error()
+    declares(outside_effect)
+    server = start_test_server()
+    check_text(run_beside_own_show(server, "function Base.show(io::IO, value::Holder)\n    print(io, value.size)\nend\n"), "Box{Int64}(1)\nprogram: Holder\n")
+    for request in ["string(Any[1])", "action = print", "(part -> string(part))(Any[1])", "string(Any[Box(1)])"]
+        check_refusal(send_request(server, ["evaluate", "first", "-"], request), "the request can not run, because show(IO, Holder) has an error") || error(request)
+    end
+    end_test_server(server)
+    return true
+end
