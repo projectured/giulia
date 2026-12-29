@@ -130,7 +130,7 @@ These plans are outside of the roadmap.
 | Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
 | Check on all processors | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md) |
 | Less garbage | [the compiler makes less garbage](../../plan/pending/the-compiler-makes-less-garbage.md) |
-| A holder again | [a holder starts again from the store](../../plan/pending/a-holder-starts-again-from-the-store.md) |
+| A holder again | [a holder starts again from the store](../../plan/done/a-holder-starts-again-from-the-store.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
 | Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 2 s in place of 10 to 16 s |
