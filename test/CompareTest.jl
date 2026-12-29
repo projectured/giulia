@@ -139,9 +139,9 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                 @test compare(words...) == """{"error": "$message"}"""
             end
             for words in (("--in",), ("--reached-by",), ("--in", "--reached-by", "PRICE"), ("--reached-by", "PRICE", "--in"), ("--names", "--counts"))
-                @test ask("compare", "main", "agent-a", words...) == chomp(Giulia.USAGE)
+                @test ask("compare", "main", "agent-a", words...) == chomp(Giulia.write_usage("compare"))
             end
-            @test ask("compare", "main", "--names") == chomp(Giulia.USAGE)
+            @test ask("compare", "main", "--names") == chomp(Giulia.write_usage("compare"))
         end
     end
 
@@ -156,7 +156,7 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             @test slots("list", "main", "shop") == ["bill.gl"] && slots("list", "main", "shop", "--reached-by", "print_bill") == []
             @test slots("uses", "main", "Line", "--reached-by", "get_weight") == ["get_weight(Line)"] && slots("uses", "main", "Line.count", "--reached-by", "get_weight") == []
             @test ask("list", "main", "--reached-by", "nothing") == """{"error": "the program has no nothing"}"""
-            @test ask("list", "main", "--reached-by") == ask("uses", "main", "--reached-by", "PRICE") == chomp(Giulia.USAGE)
+            @test ask("list", "main", "--reached-by") == chomp(Giulia.write_usage("list")) && ask("uses", "main", "--reached-by", "PRICE") == chomp(Giulia.write_usage("uses"))
         end
     end
 
@@ -246,6 +246,60 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             # The name of a struct, or of a field of it, selects the struct with the methods of the call of its values.
             ask("branch", "agent-a", "main"), ask("set", "agent-a"; input = "function (limit::AtLeast)(value::Int)\n    return value > limit.least\nend")
             @test all(name -> list_names(read_json(ask("compare", "main", "agent-a", name))) == ["(::AtLeast)(Int)"], ("AtLeast", "AtLeast.least"))
+        end
+    end
+
+    @testset "a definition reaches the call of a macro and the value of a constant" begin
+        with_program("""
+            # group main.gl
+
+            macro keep(target)
+                return target
+            end
+
+            const FULL = 100
+
+            @keep begin
+                struct Crate
+                    size::Int = FULL
+                end
+
+                const HALF = 50
+            end
+
+            function measure(x::Int)
+                return x
+            end
+
+            function measure(x::Bool)
+                return 1
+            end
+
+            function apply(f, x)
+                return f(x)
+            end
+
+            const SIZE = apply(measure, 2)
+
+            function start_crate(crate::Crate)
+                return crate.size
+            end
+
+            function start_constant()
+                return SIZE
+            end
+            """) do ask
+            list_slots(command...) = [found[1] for found in eachmatch(r"\"slot\": \"([^\"]*)\"", ask(command...))]
+            list_reached(name) = list_slots("list", "main", "--reached-by", name)
+            all_slots = list_slots("list", "main", "--in", "main.gl")
+            # The call has one text, so each of its definitions comes with the others, with the macro and with what the text names.
+            crate = filter(slot -> contains(slot, "keep") || slot in ("FULL", "Crate", "HALF"), all_slots)
+            @test length(crate) == 5 && list_reached("Crate") == list_reached("HALF") == crate && list_reached("start_crate") == [crate; "start_crate(Crate)"]
+            # The code of the constant gives a function to `apply`, which can call each of its methods.
+            @test list_reached("SIZE") == ["measure(Int)", "measure(Bool)", "apply(Any, Any)", "SIZE"] && list_reached("start_constant") == [list_reached("SIZE"); "start_constant()"]
+            ask("branch", "agent-a", "main"), ask("set", "agent-a"; input = "function measure(x::Bool)\n    return 2\nend\nconst FULL = 200")
+            @test all(name -> list_names(read_json(ask("compare", "main", "agent-a", "--reached-by", name))) == ["measure(Bool)"], ("SIZE", "start_constant"))
+            @test all(name -> list_names(read_json(ask("compare", "main", "agent-a", "--reached-by", name))) == ["FULL"], ("HALF", "start_crate"))
         end
     end
 

@@ -121,8 +121,11 @@ function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
     place = 1
     while place <= length(found.numbers)
         index = found.numbers[place]
-        # The call of a macro has the text of what it defines, so it has the names in this text too.
+        # The call of a macro has the text of all that it defines, so the call and these definitions come together.
         add_number!(found, get_defining_thing(bound, index))
+        for defined in list_defined_things(bound, index)
+            add_number!(found, defined)
+        end
         for used in list_used_things(bound, index)
             thing = load_thing!(bound, used)
             if is_live(thing) && !is_field(thing)
