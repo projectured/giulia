@@ -35,19 +35,45 @@ const READER_TEST_FILES = ["test/ReaderTest.gl", "test/PrinterTest.gl", "test/Ma
 "The files of a program that fit a condition, or that are no file with tests: the compiler and the helpers."
 keep_test_files(is_kept, program) = (; program..., files = filter(name -> !endswith(name, "Test.gl") || is_kept(name), program.files))
 
+"""
+The test files that run the program `server-tests`, each with the last file of its part. One file can not run all of these tests under its limit. The parts follow each other in
+`test/server-groups`.
+"""
+const SERVER_TEST_PARTS = ["ServerProgramTest" => "test/SmallMergeTest.gl", "ServerEditProgramTest" => "test/FieldUseTest.gl", "ServerGitProgramTest" => "test/LanguageServerTest.gl",
+                           "ServerStoreProgramTest" => "test/HolderTest.gl", "ServerInstanceProgramTest" => "test/WaitingCallsTest.gl"]
+
+"The part of the program `server-tests` that a test file runs, without the files of the server. A file of a part before it gives only its helpers, because a file with tests can use them."
+function choose_server_part(name)
+    program = first(SERVER_TEST_PROGRAMS)
+    files = filter(startswith("test/"), program.files)
+    number = findfirst(part -> first(part) == name, SERVER_TEST_PARTS)
+    find_end(part) = findfirst(==(last(part)), files)
+    helper_count = number == 1 ? 0 : find_end(SERVER_TEST_PARTS[number-1])
+    return (; program..., files = files[1:find_end(SERVER_TEST_PARTS[number])], helpers = files[1:helper_count])
+end
+
+"The files of a program that give only their helpers."
+list_helper_files(program) = get(program, :helpers, String[])
+
+"The text of a file without its tests, or an empty text when it has nothing else."
+function read_helpers(name)
+    text = replace(read_project_file(name), r"^(?:#[^\n]*\n)*function test_\w+\(\)\n.*?^end\n"ms => "")
+    return occursin(r"^(?:function|const|struct|mutable struct|abstract type) "m, text) ? text : ""
+end
+
 "The number of the program in the answer of a command, as a text, or `0` when the answer has none."
 read_program_number(answer) = something(match(r"\"program\": (\d+)", answer), ("0",))[1]
 
-"The count of the tests in the files of the folder `test` of a program."
+"The count of the tests that a program runs, from its files in the folder `test`."
 count_giulia_tests(program) =
-    sum(count(startswith("function test_"), eachline(joinpath(TEST_ROOT, name))) for name in program.files if startswith(name, "test/"))
+    sum(count(startswith("function test_"), eachline(joinpath(TEST_ROOT, name))) for name in setdiff(program.files, list_helper_files(program)) if startswith(name, "test/"))
 
 """
 Give some files to a new branch of a store, each as a group. The branch starts with the program of the branch `base`. The files of the compiler and of the server use each other, so they go in one edit. An edit runs
 the tests that it reaches, so an edit for each other file keeps each command short. Each edit names the program of the last answer, because nobody else changes
-the branch. `limit` is the most seconds of an edit. Return what is wrong as texts.
+the branch. A file in `helpers` gives no tests. `limit` is the most seconds of an edit. Return what is wrong as texts.
 """
-function give_files(send, branch, names; base = "main", limit = 120)
+function give_files(send, branch, names; base = "main", helpers = String[], limit = 120)
     problems = String[]
     code, answer = send("branch", branch, base)
     code == 0 || push!(problems, "the store makes no branch $branch")
@@ -60,7 +86,10 @@ function give_files(send, branch, names; base = "main", limit = 120)
     end
     sources = filter(!startswith("test/"), names)
     isempty(sources) || give("the compiler", join("# group $name\n\n$(read_project_file(name))\n" for name in sources))
-    foreach(name -> give(name, read_project_file(name), name), setdiff(names, sources))
+    for name in setdiff(names, sources)
+        text = name in helpers ? read_helpers(name) : read_project_file(name)
+        text == "" || give(name, text, name)
+    end
     return problems
 end
 
@@ -73,7 +102,7 @@ end
 
 "Give a program of tests to its branch, and run its tests. Return what is wrong as texts, with the reasons of the first tests that do not pass."
 function find_branch_problems(send, program; options...)
-    problems = give_files(send, program.branch, program.files; options...)
+    problems = give_files(send, program.branch, program.files; helpers = list_helper_files(program), options...)
     answer = find_wrong_answer(send, program.branch, program)
     answer === nothing && return problems
     push!(problems, "the program has $(count_giulia_tests(program)) tests, and the answer is $answer")

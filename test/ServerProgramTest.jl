@@ -1,4 +1,5 @@
-# The tests of the server in Giulia: the program of the server and these tests are a program in a branch of its own, and so are the tests of programs that run.
+# The tests of the server in Giulia: the program of the server and these tests are a program in a branch of its own, and so are the tests of programs that run. This file runs the first
+# part of the tests of the server, and `SERVER_TEST_PARTS` names the files with the other parts.
 
 load_helpers("PreparedStore")
 
@@ -29,5 +30,12 @@ check_branch(SERVER_BRANCH, read_server_problems())
     @test last(list_prepared_tests()) == "test/WholeServerTest.gl"
 end
 
+@testset "each file with tests of the server is in one part" begin
+    files = filter(startswith("test/"), first(SERVER_TEST_PROGRAMS).files)
+    parts = [choose_server_part(name) for (name, _) in SERVER_TEST_PARTS]
+    @test reduce(vcat, setdiff(part.files, part.helpers) for part in parts) == files
+end
+
 # The branches start with the server, so they get only the other files.
-test_programs_after_server([(; program..., files = filter(startswith("test/"), program.files)) for program in SERVER_TEST_PROGRAMS])
+run_tests = last(SERVER_TEST_PROGRAMS)
+test_programs_after_server([choose_server_part("ServerProgramTest"), (; run_tests..., files = filter(startswith("test/"), run_tests.files))])

@@ -66,14 +66,14 @@ memory limit. The command finds these files by the names in `load_helpers`: each
 
 ### The prepared store
 
-`TestProgramTest`, `ReaderProgramTest` and `ServerProgramTest` run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
+`TestProgramTest`, `ReaderProgramTest` and the five files of `SERVER_TEST_PARTS`, such as `ServerProgramTest`, run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
 store before the files, in a process of its own ([prepare-store.jl](../../test/prepare-store.jl)), and each of these files starts with a copy ([PreparedStore.jl](../../test/PreparedStore.jl)):
 
 - The store has the branch `server` with all files of `server/groups`. It also has the helpers of `test/server-groups` and the first file with tests there, whose run makes the machine code of the server.
 - Each program of tests is a branch that starts with `server`. The program of the compiler takes the place of the server in one edit, and the functions that both have keep their machine code.
 - The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor and the settings. So only the first run after a change of one of them makes the store again.
 - The line `the store with the server: 1.4 s, made with 547 G instructions, 91 % of the limit` shows what the store cost when it was made. The limit is 600 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
-- With `--part`, all three files are in one part, because each machine makes a store of its own.
+- With `--part`, all these files are in one part, because each machine makes a store of its own.
 - An error in the program of the server makes `ServerProgramTest` fail. The next run then makes the store again, because a busy machine can also give an error.
 
 A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
@@ -388,7 +388,8 @@ file leaves the list, start with an empty store. The script does not set how oft
 - A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
   `find_wrong_row` has the results for each value of the last byte of the argument.
 - Each test has 1 s of processor time. A test with many texts gets split, as the test of the printer for each place of `make_places`.
-- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two programs with the server in one copy of the prepared store. A second file can take some of its test files, because each file pays only for its own tests.
+- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the program `program-tests` and the first part of the program `server-tests` in one copy of the prepared store. The other parts have files of their own, because one file can not run all of these tests under [its limit](#the-limit-of-a-test-file): [ServerEditProgramTest.jl](../../test/ServerEditProgramTest.jl), [ServerGitProgramTest.jl](../../test/ServerGitProgramTest.jl), [ServerStoreProgramTest.jl](../../test/ServerStoreProgramTest.jl) and [ServerInstanceProgramTest.jl](../../test/ServerInstanceProgramTest.jl).
+- `SERVER_TEST_PARTS` in [TestPrograms.jl](../../test/TestPrograms.jl) names the last file of each part in the order of `test/server-groups`. A file of a part before it gives only its helpers, without its tests. When a part comes near its limit, move the end of a part, or add a part with a file.
 - The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The other programs search after each
   1,000,000 values: the compiler makes many values, and a search reads the whole stack.
 - A test that reaches a C function needs `declares(outside_effect)`.

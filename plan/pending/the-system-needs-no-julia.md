@@ -1171,8 +1171,9 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     server, not for this branch.
   - **The first half of this part is on `main`** since 2026-12-29 (2c1b6192e, the branch `server-tests-frame`): the frame, 338 tests, the rule for a new test and the limit of 1,200 G. The whole run of GitHub needed 23 minutes. In it,
     `ServerProgramTest` needed 164 s and `TestProgramTest` 112 s.
-  - **The rest waits for one prepared store.** The start of a new store with the server needs 535 G instructions, and each test about 1 G. So about 1,100 tests in `ServerProgramTest` are over 1,200 G. The session "Giulia CI" prepares a
-    way in which the test command makes one store with the branch `server` first, and each program of tests starts from a copy of it. This branch does not land before it, and it asks for no higher limit.
+  - **The rest starts from the prepared store.** The start of a new store with the server needs 535 G instructions, and each test about 1 G. The branch `cheaper-test-files` (on `main` since 2026-12-29, a5210cfc5) makes one store with the
+    branch `server` before the test files, and each program of tests starts from a copy of it. The 1,170 tests of `server-tests` still are too many for one file, so five test files run them (`SERVER_TEST_PARTS` in `test/TestPrograms.jl`).
+    A file with tests can use the helpers of a file before it. So a part gives the files of the parts before it without their tests. Rejected: a move of these about 70 helpers into files of their own, because it changes 40 files for the same result.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,134 tests.
