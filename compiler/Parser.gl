@@ -794,7 +794,7 @@ function make_typed_assignment(node::Node)
     return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], type], node.first, node.last, node.line, 0, 0, 0)
 end
 
-# The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns. A `begin` block with a mark is a value.
+# The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns. A `let`, and a `begin` block with a mark, are statements there.
 function make_value_block(text::String, value::Node)::Node
     if value.kind == NODE_BLOCK && value.name == 0 && !has_mark(text, value)
         return value
@@ -805,10 +805,15 @@ function make_value_block(text::String, value::Node)::Node
         statement = make_local_function(text, body)
     elseif is_guard_without_value(body)
         statement = make_guard(body)
-    elseif !is_statement(body)
+    elseif !is_statement(body) && !is_block_of_lines(body)
         statement = Node(NODE_RETURN, 0, [body], body.first, body.last, body.line, 0, 0, 0)
     end
     return Node(NODE_BLOCK, 0, [statement], body.first, body.last, body.line, 0, 0, 0)
+end
+
+# Whether a node is a `begin` block or a `let`. As the last value of a function, its value needs a `return`.
+function is_block_of_lines(node::Node)::Bool
+    return node.kind == NODE_LET || node.kind == NODE_BLOCK && node.name == 0
 end
 
 # Whether an expression is only a statement: it stands where a value can stand, and gives none.

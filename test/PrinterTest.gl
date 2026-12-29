@@ -866,8 +866,8 @@ function test_printer_keeps_a_block_in_each_place_of_a_value()
     for statement in ["x = (y ? 1 : 2) + 1", "x = -(y ? 1 : 2)", "x = (y ? f : g)(2)", "x = y || (z = 1; z > 2)", "x = y && (y ? true : false)", "x += (y = 1)", "x = y ? (z = 1) : (z = 2)", "x = y ? f(x) : (return 2)\n    return 1", "while (x = f(y)) !== nothing\n        g(x)\n    end",
                       "x = y = 1", "(f(x); g(y))", "x = y ? (1:2) : 3", "x = x > 1 ? (y ? 1 : 2) : y", "x = x > 1 ? (z = 1; z + y) : (f(x);)", "x = y ? 1 : 2:3", "x = 1 + (z = y)", "f(x; y = (z = y))", "x = [(z = i) for i in y]", "x = \"\$(z = y)\"",
                       "let x = x, (y, z) = f(x), i, g(x) = x, size::Int\n        f(y)\n    end", "let x::Int = 1\n        # one\n    end", "local z                                  # one", "let z = 1                                # one\n        f(z)\n    end", "local z, i = y", "local z::Int, i", "local z::Int = 1", "local g(x) = x", "local z = i = 1",
-                      "x = (local z = 1; z)", "map(let z = 1\n        i -> i + z\n    end, y)", "g(x) = let z = x\n        z\n    end",
-                      "x = @inbounds begin\n        z = y\n        z + 1\n    end", "@inbounds begin\n        f(x)\n    end", "x = @inline (z = y; z + 1)", "x = @inline (f(y);) ? 1 : 2", "x = (begin\n        @inline f(y)\n    end) ? 1 : 2", "map((i -> @inbounds begin\n        z = i\n        z + 1\n    end), y)", "f(y, i -> @inbounds begin\n        z = i\n        z + 1\n    end)", "g(x) = @inline (f(x); x)",
+                      "x = (local z = 1; z)", "map(let z = 1\n        i -> i + z\n    end, y)", "g(x) = x ? let z = x\n        z\n    end : 1", "map(y) do i\n        let z = i\n            return z\n        end\n    end",
+                      "x = @inbounds begin\n        z = y\n        z + 1\n    end", "@inbounds begin\n        f(x)\n    end", "x = @inline (z = y; z + 1)", "x = @inline (f(y);) ? 1 : 2", "x = (begin\n        @inline f(y)\n    end) ? 1 : 2", "map(y) do i\n        @inbounds begin\n            z = i\n            return z + 1\n        end\n    end", "g(x) = @inline (f(x); x)",
                       "@log (function g(x)\n        z = x\n        return z\n    end)", "@log 1 (@inline function g(x)\n        z = x\n        return z\n    end)"]
         push!(pairs, FormPair(wrap_statement(statement), wrap_statement(statement)))
     end
@@ -909,11 +909,15 @@ function test_printer_writes_a_short_method_in_one_form()
            print_text("# why\n\n# more\narea(box) = return 1 # one") == "# why\n\n# more\narea(box) = 1                                # one\n"
 end
 
-# A body with more than one statement, or with an `if`, needs the long form.
+# A body with more than one statement, with an `if`, with a `let`, or with a block that has a mark, needs the long form.
 function test_printer_writes_a_short_method_with_a_block_in_the_long_form()
     return print_text("area(x) = begin # one\n x = 1 # two\n return x\nend") == "function area(x)                             # one\n    x = 1                                    # two\n    return x\nend\n" &&
            print_text("area(x) = if x\n return 1\nelse\n return 2\nend") == "function area(x)\n    if x\n        return 1\n    else\n        return 2\n    end\nend\n" &&
            print_text("area(x) = begin return x end") == "function area(x)\n    return x\nend\n" &&
+           print_text("area(x) = let y = x # one\n return y # two\nend") == "function area(x)\n    let y = x                                # one\n        return y                             # two\n    end\nend\n" &&
+           print_text("area(x) = @inbounds begin\n f(x)\n return x\nend") == "function area(x)\n    @inbounds begin\n        f(x)\n        return x\n    end\nend\n" &&
+           print_text("area(x) = return let y = x\n y\nend") == "function area(x)\n    return let y = x\n        y\n    end\nend\n" &&
+           print_text("const A = x -> let y = x; return y end") == "const A = function (x)\n    let y = x\n        return y\n    end\nend\n" &&
            print_text("area(x) = other(y) = 1") == "function area(x)\n    other(y) = 1\nend\n"
 end
 

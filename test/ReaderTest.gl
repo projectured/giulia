@@ -262,8 +262,8 @@ function test_reader_takes_a_mark_before_a_statement_or_a_value()
         "@simd for i in a\n f(i, b)\nend\n@inbounds @simd ivdep for i = 1:2 a[i] = 1 end\n@simd for i in a\n for j in b\n end\nend", "@inbounds while a[1] > 2\n a[1] -= 1\nend\n@inbounds if a[1] == 1\nend",
         "x = @inbounds a[1] + 1, 2; x = @inbounds(a[1]) + 1; x = (@inbounds a[1]) + 1", "x = f(@inbounds(a[1]), @inbounds a[1]); x = a[@inline f(a, b)]", "x = @inbounds a[1] == 1; @async @inbounds a[1] = 2",
         "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)",
-        "@inbounds begin\n a[1] = 2\nend\nx = @inbounds begin\n a[1]\nend", "x = @inline (f(a, b); 1)\ng = x -> @inbounds begin\n f(x, a)\n x[1]\nend\nreturn g(a)", "@inline (f(a, b); f(b, a))", "x = @async @inbounds begin\n f(a, b)\nend",
-        "g(x) = @inbounds begin\n f(x, a)\n x[1]\nend\nreturn g(a)"]))
+        "@inbounds begin\n a[1] = 2\nend\nx = @inbounds begin\n a[1]\nend", "x = @inline (f(a, b); 1)\ng = x -> @inbounds begin\n f(x, a)\n return x[1]\nend\nreturn g(a)", "@inline (f(a, b); f(b, a))", "x = @async @inbounds begin\n f(a, b)\nend",
+        "g(x) = @inbounds begin\n f(x, a)\n return x[1]\nend\nreturn g(a)"]))
 end
 
 function test_reader_refuses_a_bad_mark_in_a_method()
@@ -728,14 +728,42 @@ function test_reader_takes_a_block_in_each_place_of_a_value()
     lets = ["(local c = 1; c)", "(f(a); local c = 1; c)", "let c = a, d\n d = c\n d\nend", "let (c, d) = f(a); c end", "let f(x) = x; f(a) end", "let c::Int = 1\n local d = c\n d\nend"]
     blocks = ["if a\n 1\nelseif b\n c = 2\n c\nelse\n error(a)\nend", "if a\n 1\nend", "try f(a) catch; 0 end", "try\n f(a)\ncatch exception\n return exception\nfinally\n f(b)\nend"]
     begins = ["begin\n c = 1\n c + 1\nend", "begin for i in 1:2; f(i); end end", "begin a || return 1 end", "begin g(x) = x + 1 end", "begin\n local c = 1\n c\nend"]
-    # In brackets, `begin` is the first index in Julia. Behind an `->`, an `if` and a `begin` are the block of the closure.
+    # In brackets, `begin` is the first index in Julia.
     places = ["x = VALUE", "x = 1\nx += VALUE", "f(VALUE, 1)", "f(a; b = VALUE)", "x = (VALUE, 2)", "a.size = VALUE", "a = 1 + (VALUE)", "x = a && (VALUE)", "if (VALUE) == 1\nend", "for i in (VALUE)\nend", "while (VALUE) == 1\nend",
               "x = \"\$((VALUE))\"", "let x = VALUE, y = x\n f(y)\nend", "local x = VALUE"]
     return are_read_in_places(places, short) && are_read_in_places(places, lets) && are_read_in_places(places, blocks) && are_read_in_places(places, begins) &&
            are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], short) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], blocks) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], lets) &&
            are_read_in_places(["x = Int[(VALUE) for i in a if (VALUE) == 1]"], ["a ? 1 : 2", "a ? (c = 1) : 2", "c = a; b", "if a\n 1\nelseif b\n c = 2\n c\nelse\n error(a)\nend", "try f(a) catch; 0 end"]) &&
-           are_read_in_places(["f(x -> VALUE)"], short) && are_read_in_places(["f(x -> VALUE)"], lets) &&
+           are_read_in_places(["f(x -> VALUE)", "g(x) = VALUE"], short) &&
            are_read_in_places(["x = VALUE"], ["1 + (c = 1)", "-(c = 1)", "b == (c = 1)", "(c = f(a)) === nothing || (c = 2)", "f(a; b = (c = 1))", "(b = (c = 1),)", "[(c = i) for i in a]", "\"\$(c = 1)\"", "\"\$((c = 1))\"", "f(a)[1:(c = 1)]", "(c = 1)::Int"])
+end
+
+# Directly behind an `->` and the `=` of a function, a block of lines is the block of the function, so its last value needs a `return`.
+function test_reader_takes_a_block_behind_an_arrow_with_a_return()
+    places = ["f(x -> VALUE)", "f(x -> (VALUE))", "f(x -> @inbounds VALUE)", "g(x) = VALUE", "g(x) = (VALUE)", "g(x) = @inline VALUE", "x = @async VALUE"]
+    blocks = ["let y = a; LAST end", "let\n f(a)\n LAST\nend", "begin LAST end", "begin\n f(a)\n LAST\nend"]
+    values = String[]
+    for block in blocks
+        push!(values, replace_text(block, "LAST", "return a"))
+    end
+    expressions = ["a ? (let y = a; y end) : 2", "a && (let y = a; y end)", "(f(a); a)", "(let y = a; y end) + 1", "return let y = a; y end", "f(let y = a; y end)"]
+    if !are_read_in_places(places, values) || !are_read_in_places(["g(x)::Int = VALUE"], values) || !are_read_in_places(["f(x -> VALUE)", "g(x) = VALUE"], expressions)
+        return false
+    end
+    cases = RefusedText[]
+    for place in places
+        for block in blocks
+            text = combine_texts([replace_text(place, "VALUE", replace_text(block, "LAST", "a + 1")), "\nreturn 1"])
+            line = 2
+            if has_new_line(block, 1, ncodeunits(block))
+                line = 4
+            end
+            push!(cases, make_refused_body(text, line, "nothing uses this value; write `return` before it"))
+        end
+    end
+    push!(cases, RefusedText("f(a) = let b = a; b end", 1, "nothing uses this value; write `return` before it"))
+    push!(cases, RefusedText("f(a) = @inbounds begin\n    a[1]\nend", 2, "nothing uses this value; write `return` before it"))
+    return are_refused(cases) && are_read(["f(a) = let b = a\n    return b\nend", "f(a) = @inbounds begin\n    return a[1]\nend", "f(a) = let b = a\n    g(b)\nend"])
 end
 
 # Whether the reader takes each value in each place of the body of a function.
