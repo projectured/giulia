@@ -122,6 +122,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 283 | a line `precompile` gets a wrong warning when its own method has an error. The repair is on `six-gaps`. `test/known-differences.tsv` has a line for it until then. | `own-errors` with the seed 1005 |
 | 288 | the printer leaves a line that is longer than the limit in a quote `:(const Entry = ScopedValue($c))`. 1 text of 4,200 shows it. "Giulia macro" writes the plan of its repair. | the text is in the messages of "Giulia ranges and lists" |
 | 121, 125 | a name or a text in an error message is not the one of Julia | `IndexTextWithOwnShow.jl` |
+| 306 | an own method of `round` with other keywords, `Base.round(value::Box; places::Int = 1)`, gets the false error "takes only the keyword `digits` or `sigdigits`". It happens when another error hides the type of the value. The branch for `round` in `find_language_method_type!` does not ask for a hidden type. | `own-errors` with the seeds 202612290297, 202612280011 and 202612280722 |
 
 **A crash, or a stop of the server or the compiler.**
 
@@ -200,15 +201,15 @@ number of parameters), 169 (a method that calls itself with deeper and deeper ty
 
 ## The next free numbers
 
-A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose.
+A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is kept for the rest of `own-errors` with the seed 202612290529.
 
 | Kind | Next free |
 | --- | --- |
-| fault | 305 |
-| decision | 306 |
+| fault | 308 |
+| decision | 307 |
 | kind of a question | 61 |
 | kind of a node | 73 |
 | entry of the machine | 188 |
 | helper | 151 |
 
-Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298. Decision 300 belongs to `compiler-says-what-it-needs`, 301 to the six gaps of "Giulia operation functions", 302 to the repair of "Giulia memory profiler", and 304 to its `--live`. 303 is a second number for the six gaps. The question kinds have owners too: 55 is on `main`, 56 is `open-arenas`, 57 is that repair, and 58 to 60 are `exact-codes-for-each-method`. The node kinds 70 and 71 are `lists-in-brackets`, and 72 is `simple-spellings`.
+Two numbers of decisions change before their land, because `main` or another branch has them: 290 of `exact-codes-for-each-method` becomes 299, and 284 of `argument-keys` becomes 298. Decision 300 belongs to `compiler-says-what-it-needs`, 301 to the six gaps of "Giulia operation functions", 302 to the repair of "Giulia memory profiler", and 304 to its `--live`. 303 is a second number for the six gaps. 306 is `watched-folders`: all monitors of a program share one open file. The question kinds have owners too: 55 is on `main`, 56 is `open-arenas`, 57 is that repair, and 58 to 60 are `exact-codes-for-each-method`. The node kinds 70 and 71 are `lists-in-brackets`, and 72 is `simple-spellings`.
