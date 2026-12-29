@@ -146,7 +146,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |
 | 276 | the reader refuses `program. .. , slot` | |
-| 290 | an operator as the name of a field without a type, in one line with the supertype: `struct JsonNothing <: JsonDocument~`. Julia takes it, and the reader of Giulia says "a value is missing". No known program writes it. | the random comparison `reader` with the seed 4003 |
 
 **A message, a report or an order that is not right.** The program itself is right.
 
@@ -184,7 +183,7 @@ number of parameters), 169 (a method that calls itself with deeper and deeper ty
 
 ## The next free numbers
 
-A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`.
+A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose.
 
 | Kind | Next free |
 | --- | --- |
