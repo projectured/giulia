@@ -52,6 +52,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `keep-lines-of-warnings` | Giulia type parameters | a small edit does not make the list of all warnings again. In the whole editor, that list is about 390 of the 436 million instructions of a small edit. | in work on 2026-12-29. Its tests and measures come next. It can go after place 3. |
 | `new-code-in-a-program` | Giulia executable | step 1 of [new code in a program](../../plan/pending/a-program-runs-new-code-in-its-own-process.md): the measurement. A probe gives the right result in 960 random rounds. | in work. The long measures wait until the places 2 and 3 are on `main`. |
 | `random-programs-and-tuples` | Giulia CI | the two comparisons that reported 23 false differences in the night of 2026-12-29 | written, not tested |
+| no branch yet | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. The assistant of ProjecturEd needs them for the connection with its agent. | started on 2026-12-29 |
 
 ## The branches at rest
 
@@ -130,7 +131,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 186 | `explain … --facts` for one method of a large program ends in the server | |
 | 189, 207 | an instance without a backup can end after a request that went over its time limit. The repair of 262 changes this part, so try both again after it. | `TimeLimitInsideSearch.jl` |
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
-| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". The server in Julia is right, and a new store with the same program is right too. It also stopped the count of the platform tests of ProjecturEd on 2026-12-29. "Giulia CI" makes a small program, and "Giulia server faults" repairs it on a branch. | `servers` and `store` with the seed 290095 |
+| 286 | `set … --from <version>` can end in the server in Giulia: "the index 1 is outside, the number of elements is 0". A normal store with a history of about 75 edits and a `collect` can meet it, also with the newest version. A new store with the same program is right, and so is the server in Julia. A stop with the same message ended the count of the platform tests of ProjecturEd on 2026-12-29. "Giulia server faults" repairs it on a branch and has the kept store. | `const l = 0`, and `struct A{B<:l}` with the fields `a::Vector{B}` and `b::B`; then `const l = Val{:f}`. `servers` and `store` with the seed 290095 |
 | 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. "Giulia server faults" repairs it on a branch. |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
