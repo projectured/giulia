@@ -1,6 +1,7 @@
 # `parse_code` gives the text as it was written
 
-> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. Step 1 is done on the branch `statements-in-a-text`, and the steps 2 and 3 on the branch `written-tree`. They wait for their lands. Each land is a question of its own. [Section 9](#9-the-answers-of-the-owner) has the answers.
+> **Status (2026-12-29):** the owner approved the plan and the start of its four steps in this order. The steps 1 to 3 are done. They land together with other branches as the common land, on the branch `common-land-final`, and the owner
+> approved this land. Step 4 is open: the session "Giulia projectured" does it.
 
 ## 1. The problem
 
@@ -229,7 +230,7 @@ nobody. With [section 4.5](#45-a-statement-that-is-not-in-the-language), a perso
 
 | The text | Does the language get it? | Where |
 |---|---|---|
-| `s += i * A` | Yes. It is built on the branch `simple-spellings`, which waits for its land. | step 1 of [the simple forms](a-program-keeps-the-simple-forms-of-julia.md) |
+| `s += i * A` | Yes. It is a part of the common land. | step 1 of [the simple forms](a-program-keeps-the-simple-forms-of-julia.md) |
 | `let t = A + 1, u = t; u * B end` | Yes. The owner approved the design, and nobody started it. | step 3 of the simple forms |
 | `(sleep(1.0); 2)` | Yes, with this plan's proposal: it is another spelling of `begin sleep(1.0); 2 end`, so it joins the same step. | step 3 of the simple forms |
 | `V .* A` | Yes. The owner approved the design. | step 5 of [the matrices](a-matrix-is-a-type-of-the-library.md) |
@@ -269,14 +270,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 1: more than one statement, and fault 288.** `parse_code` gives a `:toplevel` for two statements or more ([4.4](#44-a-text-with-more-than-one-statement)). The printer gives a constant in a `quote` a new line behind its `=`, and
   a closure one behind its `->` ([4.6](#46-fault-288)). *Done when* 10,000 random texts with up to five statements give the same statements as the parser of Julia, the text of the fault is a test, 40 rounds of the comparison `printer` with new seeds find no line that is too long,
   and the text of each program without such a constant stays the same. *Needs* nothing. The printer is a part of the compiler, so this step needs a new seed. It can go with another land that makes one.
-  **Done on 2026-12-29** on the branch `statements-in-a-text`, without the seed and the land:
+  **Done on 2026-12-29** on the branch `statements-in-a-text`. It is a part of the common land:
   - 10,000 random texts with one to five statements: 9,684 give the tree of Julia. Both refuse 49, and Giulia alone refuses 267, because they have a form that is not in the language. No tree is another one.
   - 40 rounds of `printer` with new seeds printed 47,254 texts, and none has a fault. The text of fault 288 is a test, and so are quotes with a name of each length from 2 to 41 letters.
   - The printer before the step and the one after it gave the same text for all 12,550 texts that the reader accepted, with the files of the compiler among them.
   - A call of `parse_code` adds 635,712 bytes to an executable, and a program with the parser gets 1,323 definitions.
 - [x] **Step 2: the written tree** ([4.2](#42-the-written-tree)). *Done when* `parse_written_code` gives the tree of Julia, without a table of exceptions, for 10,000 random texts with each form of the language and for each statement of the 935 files that
   Giulia accepts; `parse_code` gives the same trees as before; and an executable that calls only `parse_code` is not larger. *Needs* `simple-spellings` on `main`, because `+=`, `a < b < c` and the text above a definition come from it.
-  **Done on 2026-12-29** on the branch `written-tree`, without the land. The branch starts from `simple-spellings` and step 1.
+  **Done on 2026-12-29** on the branch `written-tree`. It is a part of the common land. The branch starts from `simple-spellings` and step 1.
   - **No tree is another one than that of Julia** in the last run, which has new seeds:
 
     | The texts | Equal | Only Giulia refuses | Both refuse | Only Julia refuses |
@@ -302,7 +303,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     So a test builds such a program.
 - [x] **Step 3: the comments, and the statements that are not in the language** ([4.3](#43-the-comments), [4.5](#45-a-statement-that-is-not-in-the-language)). *Done when* each of the 935 files gives all its comments with the same texts, in the same order and in the
   same lists as the reader of the editor in Julia; each refused statement is there with exactly its letters, and its end is the one of the parser of Julia for each of the 20,293 statements; and 10,000 texts that a random change broke keep all their letters. *Needs* step 2 and a new seed, because the rule for the end is in the parser of the compiler.
-  **Done on 2026-12-29** on the branch `written-tree`, without the seed and the land.
+  **Done on 2026-12-29** on the branch `written-tree`. It is a part of the common land.
   - **The 935 files of the editor** have 41,150 comments. 35,570 of them stand in the tree, and 5,580 in the letters of the 6,691 refused statements. With a name in the place of each refused statement, the tree of each file is that of Julia.
   - **The lists of the comments are those of the reader of the editor** for 934 files. The reader of the editor can not read the other one, `BoundedSync.jl`, because of a comment in a block such as `(a; b)`. This is a fault of the editor.
   - **The end of each of the 20,293 statements is that of Julia,** with the new rule in the compiler. It replaces two functions with a rule each, `skip_block!` and `skip_statement!`.
