@@ -91,9 +91,17 @@ in the table.
 - **A read does not wait:** 500 reads beside the first request for all tests had a median of 11 ms and at most 32 ms.
 - **While the tests run, the garbage of the reads stays.** The holder can search only when no process shares its memory. All tests ran for 133 s, 1,103 reads came, and the holder had 2,450 MB at the end. It was so before for a holder
   whose request runs long. The limit counts when the holder takes its place.
-- **A repeated request spends its time so:** 26 % in the walk over the 123,000 names that the test reaches, 42 % in the names of these functions for the report of an error (`make_run_names`), and the rest in the run and its start. 39 % of all
-  samples are in the system, which copies the pages that the request writes: 372,000 pages, a third of them in `find_answer!`. It wrote `is_open` into each question, also into one with a valid answer. Now it does not: the branch with the build that sorts only its new records has this change
-  too, and its form stays. The numbers in the table are from before this change.
+- **A repeated request spends its time so,** from 2,604 samples of two requests with the commit 380d3c082, for a request of 2.0 s:
+
+  | Part | Share | Time |
+  | --- | --- | --- |
+  | make the names of the 123,000 functions that the test reaches, for the text of an error (`make_run_names`) | 33 % | 0.7 s |
+  | walk over these functions (`find_reached_slots`) | 23 % | 0.5 s |
+  | ask the store for the place of the code of each one (`use_code_for!`) | 15 % | 0.3 s |
+  | the rest, with the run of the test | 29 % | 0.6 s |
+
+  30 % of all samples are in the system, spread over these parts. So the names alone bring the request to about 1.3 s, which is calculated. The kept builds of
+  the plan "a build copies what did not change" hold the same three lists for an executable.
 - **Two rules for a trial with a copy of a large store,** after three wrong comparisons on 2026-12-29:
   - A trial does not write `user_version` with a number of its own choice, so that the server keeps rows of another form. To start without old answers, it writes a number that no server has, and the server makes its tables again.
   - A trial does not change the run process without a new seed. The start sees another maker of the seed and compiles the branch `server` of the store, which holds an older source, so the trial measures that server. The script compares `server/code` of
