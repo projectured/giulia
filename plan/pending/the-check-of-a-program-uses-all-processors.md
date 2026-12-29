@@ -498,7 +498,7 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 |---|---|---|---|
 | 1 | The processes of the server get 8 GB in place of 4 GB. Tests, instances and `giulia run` keep 4 GB, because the limit is a part of what a test gives. | about 2.2 times the live memory of today: a request needs about two times its live memory, because the next search starts after as many bytes as live | A small request needs more addresses, and no more memory. A request that runs away takes 8 GB before it stops. |
 | 2 | Before a run stops, one more search moves all small values, and not only those of the pages that are less than half full. | the free pages of the stop: 1.55 GB in the one stop that was measured | Nothing for a run that does not come to the limit. Near the limit, each large array can start such a search. |
-| 3 | A holder starts again from the store ([its plan](a-holder-starts-again-from-the-store.md)). | room for many requests in a row, and none for one request that needs more than the limit alone | The next large `set` took 151 s in place of 81 s. |
+| 3 | A holder starts again from the store ([its plan](../done/a-holder-starts-again-from-the-store.md)). | room for many requests in a row, and none for one request that needs more than the limit alone | The next large `set` took 151 s in place of 81 s. |
 
 **Way 1 is built** and on `main` since 2026-12-27. [Decision 267](../../documentation/design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory) has the design and the numbers. What the build and its proof showed:
 
@@ -565,7 +565,7 @@ Each step lands alone, after its own word of the owner.
 - [x] **The limit of 8 GB for the server, way 1 of section 5.11.** *Done, on `main` since 2026-12-27 (`92d6f4d63`), with the word of the owner.*
 - [x] **The last search before a stop empties a row of pages, way 2 of section 5.11.** *Done, built and measured on 2026-12-27, with the word of the owner.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
-  **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
+  **[The plan of the threads](the-processors-share-the-answers-of-a-check.md) replaces this step.** The probe of this step reached 2.7 times with copies, and its goal was 4 times. The owner decided on 2026-12-27 that the workers of the check become threads with one memory.
 - [x] **Step 4: one list for the compile processes.** *Done. On `main` since 2026-12-26 (101245b2a), and measured with 32 processors on 2026-12-27: [section 5.10](#510-step-4-one-shared-list-the-largest-text-first).* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
   and gets the place of its next function. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
 - [ ] **Step 5: projectured and the simulation IDE.** The program comes from the converter of
