@@ -1,6 +1,6 @@
 # A test makes only the machine code that it calls
 
-> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. Steps 2 to 4 are not built, and step 2 starts only with the word of the owner.
+> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. The owner approved the start of step 2 on a branch on 2026-12-29: "yes, repair fault 315 first, then start step 2". It is on the branch `late-code` ([what step 2 found](#82-what-step-2-found)). Steps 3 and 4 are not built, and each one needs a word of the owner.
 >
 > - **The reason to open it again** is a measure with the whole ProjecturEd: the first edit after its load needed 163.5 s, because two tests compiled 154,641 codes, and 290 functions of them ran ([the measure](a-build-copies-what-did-not-change.md#6-the-first-edit-after-a-load)).
 > - **[Section 1.1](#11-what-changed-on-2026-12-29) says what is different now.** The sections 5, 6, 8 and 9 have the new form.
@@ -340,7 +340,7 @@ After the last test, the request writes codes into the store: only those that a 
 - **They start after the search for the reached codes,** as copies of the request. So each one has the program and the texts for LLVM in its memory. Today the request writes the numbers of the slots into each text before the copies start, in one process. In the new form, a compile process does this for the function that it takes.
 - **The order of their work:** first a wish, then the functions that a called function can call, by their distance from it. The depth is 2. Step 3 measures 1, 2 and 4.
 - **Each function has one process.** The shared list of today does not keep this promise: in the measure, 858 of 154,642 codes were made two times, which cost 5.8 s of the processor. The system call `lseek` does not move the place of a shared file in one step on Linux 7.0. The result stays correct, because both codes are equal.
-  The common memory uses one instruction of the processor for this step.
+  The common memory uses one instruction of the processor for this step. The shared list gets the lock of a file that a path opens (fault 315).
 - **They stop when the last test ends.** So a program whose tests call few functions needs few codes, and not all.
 - **The threads of the search for free memory change nothing.** They live only during one step of a search, so a copy of the request never misses one. The later threads of the check end before the copies start. This is a rule for [the plan of these threads](the-processors-share-the-answers-of-a-check.md).
 
@@ -418,6 +418,17 @@ Four steps. Each one lands alone, after its own word of the owner, and step 1 do
 - An edit of one function is at most 2 % slower in the exact measures.
 - The answer and the store have the same bytes with 1, 4 and 16 processors.
 - The first edit of the tests of the server in Giulia is not slower. Its new time comes into this plan.
+
+### 8.2 What step 2 found
+
+The setting is the variable `GIULIA_LATE_CODE` of the server: the largest number of missing functions that a request makes before the tests. Without it, all is as before. The design of [section 6](#6-how-it-works) holds. These points are new, and they are proposals of the assistant:
+
+- **The common memory is in C** ([LateCode.c](../../runtime/LateCode.c)), because the language has no operation that changes a number in one step for all processes. The server calls these functions like those of a library.
+- **A wish is one change of the state of the function,** and not an entry in a list. In the first form, signal 9 between two steps of a list could lose a wish, and the test waited without an end. The list is there too, but only as the fast way: a compile process without work looks at all states after a second.
+- **A test that calls a function without machine code has an outcome of its own,** and the server reports it as `blocked` by this function. This also holds when only a process that the test made called it.
+- **The request collects the numbers of all slots that a late function names** when it writes them into the store. The compile processes take them from this list. The list of the reached functions is not enough by its construction.
+- **The run process writes its answers into a file in memory** and not into a pipe. So the request can wait for the ends of all processes with one call.
+- **The shared list of the compile processes had fault 315,** which is repaired on a branch of its own.
 
 ## 9. The risks
 

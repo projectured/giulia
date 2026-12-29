@@ -125,12 +125,44 @@ static void note_time_limit(int number) {
 // Ends a run whose time is over.
 void end_at_time_limit(void) { end_run(TIME_OVER); }
 
-// Handles a place without access. A write into the value of a computed constant ends the run. When the place is the end of the stack, the run goes on at the
-// last `try` that waits, as `jump_to_handler` of `Machine.c` does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
-// middle of its work, so it ends the run.
+// The addresses without access that stand for functions whose code is not there yet, and the function that gives the code for the number of one of them, or NULL
+// when nobody can make it.
+static struct {
+    const char *start;
+    int64_t count;
+    const char *(*find)(int64_t index);
+} late_calls;
+
+void catch_late_calls(const char *start, int64_t count, const char *(*find)(int64_t index)) {
+    late_calls.start = start;
+    late_calls.count = count;
+    late_calls.find = find;
+}
+
+static int64_t late_time;               // the nanoseconds that this process waited for late code
+
+// Gives the code for a call of a function that has none yet. The processor then goes on at the start of the code, with each register as the call left it. A read
+// of such an address is not a call, but a fault of the compiler.
+static bool continue_late_call(const char *address, greg_t *registers) {
+    if (!late_calls.find || address < late_calls.start || address >= late_calls.start + late_calls.count) return false;
+    if ((const char *)registers[REG_RIP] != address) return false;
+    int error = errno;
+    int64_t start = read_steady_time();
+    const char *code = late_calls.find(address - late_calls.start);
+    if (!code) end_run(UNMADE);
+    late_time += read_steady_time() - start;
+    registers[REG_RIP] = (greg_t)code;
+    errno = error;
+    return true;
+}
+
+// Handles a place without access. A call of a function without code waits for its code. A write into the value of a computed constant ends the run. When the
+// place is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c` does: the return of this function gives the
+// processor the registers of the handler. A C function that needs more than the reserve can be in the middle of its work, so it ends the run.
 static void handle_full_stack(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;
     greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
+    if (continue_late_call(address, registers)) return;
     if (address < call_stack->page || address >= call_stack->page + STACK_LIMIT_SIZE) {
         if (write_constant_fault(call.program, address, (const char *)registers[REG_RIP], (const char *const *)registers[REG_RSP])) end_run(STOPPED);
         finish_output(true);
@@ -224,11 +256,11 @@ int64_t read_processor_time(void) {
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
-// The nanoseconds of a clock that nobody sets.
+// The nanoseconds of a clock that nobody sets. It stands still while the run waits for late code, so a test sees only its own time.
 int64_t read_steady_time(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec - late_time;
 }
 
 // Lets the thread sleep until a time of this clock, until one of some open files is ready, or until a signal. A sleep uses no processor time, so the limit of

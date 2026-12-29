@@ -478,6 +478,31 @@ function wait_for_file(file::Int, kind::Int, milliseconds::Int)
     return count > Int32(0)
 end
 
+# Wait until one of some files can be read or its other end closed, such as a file that stands for a process that ended. Return its place in the list.
+function wait_for_one_file(files::Vector{Int})
+    words = Int32[]
+    for file in files
+        push!(words, Int32(file))
+        push!(words, Int32(WAIT_FOR_READ))
+    end
+    while ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), words, UInt64(length(files)), Int32(0 - 1)) < Int32(0)
+        if get_error_number() != ERROR_INTERRUPTED
+            check_call(0 - 1, "wait for a file")
+        end
+    end
+    # The upper half of the second number of a file is what the system found.
+    index = 1
+    while words[2 * index] == Int32(WAIT_FOR_READ)
+        index = index + 1
+    end
+    return index
+end
+
+# Let each program that this process starts from now on get an open file with its number.
+function give_file_to_programs(file::Int)
+    check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(file), Int32(2), Int32(0))), "give a file to a program")
+end
+
 # Let the file with a number be another open file in this process.
 function replace_file(file::Int, other::Int)
     check_call(Int(ccall((:dup2, LIBC), Int32, (Int32, Int32), Int32(other), Int32(file))), "replace a file")
@@ -494,8 +519,15 @@ function start_lasting_program(arguments::Vector{String})
 end
 
 function start_program_process(arguments::Vector{String}, is_lasting::Bool)
-    inputs = make_pipe()
     outputs = make_pipe()
+    program = start_program_into(arguments, outputs[2], is_lasting)
+    close_file(outputs[2])
+    return StartedProgram(program.process, program.input, outputs[1], program.errors)
+end
+
+# The same for a program that writes into the open file `output`. When this is a file in memory, nobody must read it while the program runs.
+function start_program_into(arguments::Vector{String}, output::Int, is_lasting::Bool)
+    inputs = make_pipe()
     errors = make_memory_file()
     addresses = Int[]
     for argument in arguments
@@ -505,7 +537,7 @@ function start_program_process(arguments::Vector{String}, is_lasting::Bool)
     process = copy_process()
     if process == 0
         replace_file(0, inputs[1])
-        replace_file(1, outputs[2])
+        replace_file(1, output)
         replace_file(2, errors)
         # The server ignores the signal of a pipe that nobody reads, and a program must not.
         ccall((:signal, LIBC), Int, (Int32, Int), Int32(13), 0)
@@ -517,8 +549,7 @@ function start_program_process(arguments::Vector{String}, is_lasting::Bool)
         end_process(NOT_STARTED)
     end
     close_file(inputs[1])
-    close_file(outputs[2])
-    return StartedProgram(process, inputs[2], outputs[1], errors)
+    return StartedProgram(process, inputs[2], output, errors)
 end
 
 const NOT_STARTED = 127                      # the exit code of a program that the system can not start

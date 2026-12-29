@@ -3,6 +3,7 @@
 
 #include "Samples.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 int main(int argument_count, char **arguments) {
@@ -11,8 +12,10 @@ int main(int argument_count, char **arguments) {
     server_programs = &SERVER_PROGRAMS;
     int help_code = answer_help(argument_count - 1, arguments + 1);
     if (help_code >= 0) return help_code;
-    if (argument_count == 4 && strcmp(arguments[1], "run-tests") == 0) {
-        run_tests(arguments[2], arguments[3]);
+    // With late code, the last two arguments are the numbers of the files of `LateCode.c`.
+    if ((argument_count == 4 || argument_count == 6) && strcmp(arguments[1], "run-tests") == 0) {
+        bool has_late_code = argument_count == 6;
+        run_tests(arguments[2], arguments[3], has_late_code ? atoi(arguments[4]) : -1, has_late_code ? atoi(arguments[5]) : -1);
         return 0;
     }
     if (argument_count == 4 && strcmp(arguments[1], "run-profile") == 0) {
