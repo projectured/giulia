@@ -138,13 +138,13 @@ void set_name(Program *program, int64_t place, Text *name) {
     names[slot] = name;
 }
 
-// Gives the bytes of a file in small parts from large pieces, because a program has two small parts for each name, and an editor has 100,000 names.
-// A pipe can not take bytes back, so the reader takes no piece from it.
+// Gives the bytes of a file in small parts from larger pieces, because a program has two small parts for each name, and an editor has 100,000 names.
+// A pipe can not take bytes back, so the reader takes no piece from it. A piece is small, because its pages on the stack stay in the process.
 typedef struct {
     int file;
     bool takes_pieces;
     size_t place, end;                  // the bytes of the piece that the reader did not give yet
-    char bytes[1 << 16];
+    char bytes[1 << 13];
 } PieceReader;
 
 // Gives false when the file ends before.
@@ -155,7 +155,10 @@ static bool take_bytes(PieceReader *reader, void *bytes, size_t size) {
             ssize_t count = read(reader->file, reader->bytes, sizeof reader->bytes);
             if (count < 0 && errno == EINTR) continue;
             if (count < 0) fail("cannot read");
-            if (count == 0) return false;
+            if (count == 0) {
+                errno = 0;
+                return false;
+            }
             reader->place = 0;
             reader->end = count;
         }
