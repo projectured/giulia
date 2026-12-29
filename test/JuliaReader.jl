@@ -143,7 +143,7 @@ end
 
 "Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none."
 function has_made_statement(node)
-    node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote)) && !is_short_method(node) || return false
+    node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote, :struct)) && !is_short_method(node) || return false
     # The parser of Julia puts the test of an `elseif` into a block.
     Meta.isexpr(node, :elseif) && Meta.isexpr(node.args[1], :block) && return any(has_made_statement, [get_parts(node.args[1]); node.args[2:end]])
     ends_with_macro(part) = is_macro_call(part) || Meta.isexpr(part, (:&&, :||)) && ends_with_macro(part.args[2])
@@ -1211,9 +1211,20 @@ function describe_definitions(text::String, expected = nothing)
     return describe_trees(names, [definition.tree for definition in reading.definitions], expected)
 end
 
+"Whether the block of a method is one value. A function in the block can have a mark of its own, and it stands in more parentheses."
+function has_value_mark(text)
+    occursin(JuliaReader.VALUE_MARK, text) || return false
+    depth = 0
+    for part in eachmatch(r"""\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])+'|\(=value|[()]""", chopprefix(text, "(noinline "))
+        part.match == "(=value" && depth == 1 && return true
+        depth += startswith(part.match, '(') - (part.match == ")")
+    end
+    return false
+end
+
 "The trees of the compiler. Where the parser of Julia gives a method the one statement of its block as a value, the method has it here too."
 function describe_trees(names, trees, expected)
-    has_value(index) = expected !== nothing && length(expected) == length(trees) && occursin(JuliaReader.VALUE_MARK, expected[index])
+    has_value(index) = expected !== nothing && length(expected) == length(trees) && has_value_mark(expected[index])
     return [describe_node(names, tree; has_value = has_value(index)) for (index, tree) in enumerate(trees)]
 end
 

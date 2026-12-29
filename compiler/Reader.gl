@@ -1947,7 +1947,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         elseif reader.gives_value && !reader.reading.is_in_code
             add_error!(reader.reading, node.line, "`return` needs a value, because another path gives one")
         end
-        if reader.is_in_list
+        if reader.is_in_list && !reader.reading.is_in_code
             add_code_error!(reader.reading, node, LEAVES_LIST)
         elseif reader.finally_loops >= 0
             add_code_error!(reader.reading, node, LEAVES_FINALLY)

@@ -40,7 +40,7 @@ const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begi
     "if a\n b\nelseif c\n d\nelseif e\nelse\n f\nend", "if a\n b\nelse\nend", "if a b else end", "if a\nend", "a + b + c", "a + (b + c)", "(a + b) + c", "a + #= c =# b #= d =# + c", "-a + b",
     "+(a, b) + c", "(+)(a, b) + c", "2x * y * z", "a * 2x", "@inline(a + b + c)", "@inbounds (a + b) + c", "@inbounds(a + b) + c", "@inline(f(a)) + b + c", "x += 1", "x[f(1)] -= 2", "x[end] *= 2",
     "f(x).size ÷= 2", "a < b < c", "a ≤ f(x) != c ≠ d", "a <= b", "a ≥ b", "<=(a, b)", "a isa B == c", "for i in a, j = b\n break\nend", "for (a, b) in c, d in e\n f\nend",
-    "let; a; end", "let a = 1,\n b = 2\n a\nend", "let f(x) = x, g(y)::Int = y\n f\nend", "let function f(x) x end\n f\nend", "x = let a = 1; a end", "local a, b::Int", "local f(x) = x",
+    "let; a; end", "let a = 1,\n b = 2\n a\nend", "let f(x) = x, g(y)::Int = y\n f\nend", "let function f(x) x end\n f\nend", "f(:(let \$x; a end))", "f(:(let \$x, a = 1; a end))", "x = let a = 1; a end", "local a, b::Int", "local f(x) = x",
     "for i = 1:3\n for j in 1:2\n  c\n end\nend", "a; b\nc", ";a", "a;;b;", "a; # c\n;\nb", "(a\n); b", "", "# c", "f(; size)", "f(; size, b = 1)", "f(a, b = 1; c = 2)", "(size = 1,)",
     "(; size = 1)", "(; size, a.b)", "(; a..., b = 1)", ":(1)", ":( (1 ) )", ":(1 #= a =#)", ":(#= a =# ( # b \n 1) # c\n)", "a = # b\n 1", ":(#= a =# b, 1)", ":((1), 2)", "1:(2)", "1:(:(2)):3",
     ":(0x1f)", "0x1f", "0xffff", "0xffffffff", "0xffffffffffffffff", "0b101", "0o17", "\"\$(\"a\")b\$c\"", ":(\"a\$b\")", "`ls \$(name) \$a`", "`a\\`b  c`", "\"a\"\nf(x) = 1",
