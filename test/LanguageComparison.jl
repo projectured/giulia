@@ -26,7 +26,7 @@ const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?[\w\"]"
 
 # Behind `!` or `-`, Julia reads a quoted operator and the name after it as a product: `!:.size` is `(!:.) * size`. In the language, a product has its `*`, so the value ends before the name.
 const NAME_BEHIND_QUOTED_OPERATOR = r"[!-]\s*:(\.\.?|[-+*/÷%∘<>=!&|^~]+)(?=[\p{L}_])"
-const VALUE_ENDS_BEFORE_NAME = r"^(a new line or `;` is missing between two statements|(`,` or )?`\)` is missing)$"
+const VALUE_ENDS_BEFORE_NAME = r"^(a new line or `;` is missing between two statements|(`,` or )?`\)` is missing|`:[^\w\s]+[\p{L}_].*`: this is not in the language)$"s
 
 # A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
 # the question.
