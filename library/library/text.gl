@@ -590,3 +590,20 @@ end
 function sizeof₈₈₆₁(text::S)::Int where {S<:AbstractString}
     return ncodeunits(text)
 end
+
+# Two texts, or a character and a text, joined to a new text, as `"a" * "b"`.
+function Base.:(*)(first::String, second::String)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::String, second::Char)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::Char, second::String)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::Char, second::Char)::String
+    return string(first, second)
+end

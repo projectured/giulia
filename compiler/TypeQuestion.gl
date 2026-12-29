@@ -160,8 +160,6 @@ function describe_question_fault(program::Program, name::Int, type::Int)
         return combine_texts([text, "type of a `catch_backtrace()`, because it is another one in Julia"])
     elseif is_union_type(program.names, type)
         return combine_texts([text, "union, as in Julia"])
-    elseif name == NAME_NAMEOF && is_function_type(program.names, type)
-        return combine_texts([text, "type of a function; write `nameof(f)` for the name of the function"])
     elseif name == NAME_SUPERTYPE && find_other_supertype(program, type) != ""
         return combine_texts([text, get_text(program.names, type), ", because the type above it in Julia is ", find_other_supertype(program, type),
             ", which is no value in the language"])
@@ -203,8 +201,6 @@ function find_other_supertype(program::Program, type::Int)
         return "a `DenseVector`"
     elseif is_address_type(names, type)
         return "a `Ref`"
-    elseif is_type_of_types(type)
-        return "`Type`"
     elseif type == NAME_IO_CONTEXT
         return "`Base.AbstractPipe`"
     elseif leaves_part_open(program, type) && leaves_part_open(program, get_direct_supertype(program, type))
@@ -373,6 +369,8 @@ end
 function get_direct_supertype(program::Program, type::Int)
     if holds_tuples(program.names, type)
         return NAME_ANY
+    elseif is_type_of_types(type)
+        return NAME_ANY_TYPE
     elseif leaves_part_open(program, type)
         for supertype in list_described_supertypes(program, type)
             if supertype != get_type_name(program.names, type)
@@ -406,6 +404,8 @@ function get_language_type_name(program::Program, type::Int)
         return "GenericIOBuffer"
     elseif type == NAME_CONDITION
         return "GenericCondition"
+    elseif type == NAME_ANY_TYPE
+        return "AnyType"
     end
     name = get_type_name(names, type)
     if name >= FIRST_TYPE && name <= LAST_DEFINED_TYPE

@@ -158,7 +158,7 @@ const ServerPrograms *server_programs;
 static const char *const CALL_NAMES[] = {"open", "close", "pread", "pwrite", "pwrite", "ftruncate", "futimens", "stat", "lstat", "fstat", "scandir", "readlink", "realpath",
                                          "getcwd", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "getrandom", "tempdir", "getmode", "getlinkmode",
                                          "getsize", "openread", "poll", "write", "write", "print_error", "peekinput", "skipinput", "fflush",
-                                         "outputfile", "lseek"};
+                                         "outputfile", "lseek", "exit"};
 
 const char *get_call_name(int64_t call) { return CALL_NAMES[call - 1]; }
 
@@ -207,7 +207,7 @@ int count_names(int64_t call) {
         case CALL_RENAME: case CALL_SYMLINK: return 2;
         case CALL_CLOSE: case CALL_PREAD: case CALL_PWRITE_TEXT: case CALL_PWRITE_BYTES: case CALL_FTRUNCATE: case CALL_FUTIMENS: case CALL_FSTAT: case CALL_GETCWD:
         case CALL_GETRANDOM: case CALL_TEMPDIR: case CALL_POLL: case CALL_WRITE_TEXT: case CALL_WRITE_BYTES: case CALL_PRINT_ERROR: case CALL_PEEKINPUT:
-        case CALL_SKIPINPUT: case CALL_FFLUSH: case CALL_OUTPUTFILE: case CALL_LSEEK: return 0;
+        case CALL_SKIPINPUT: case CALL_FFLUSH: case CALL_OUTPUTFILE: case CALL_LSEEK: case CALL_EXIT: return 0;
         default: return 1;
     }
 }
@@ -287,11 +287,13 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
     int name_count = count_names(call);
     if ((name_count > 0 && has_zero(first)) || (name_count > 1 && has_zero(second))) return NAME_WITH_ZERO;
     if (call == CALL_PRINT_ERROR) return print_error(machine, (const Text *)first);
+    if (call == CALL_EXIT) stop_at_exit(table, number);
     if (call == CALL_FFLUSH) {
         finish_output(false);
         return 0;
     }
     if (machine->tasks->test_time && call_test_files && !is_outside_call(call)) return call_test_files(table, call, first, second, number, other);
+    note_outside_use();
     const char *path = name_count > 0 ? ((const Text *)first)->bytes : NULL, *target = name_count > 1 ? ((const Text *)second)->bytes : NULL;
     if (is_question_call(call) && call != CALL_OPENREAD) return answer_question(call, path, (Array *)(path ? second : first));
     struct stat status;

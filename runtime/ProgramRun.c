@@ -241,10 +241,22 @@ static void wait_for_call(int64_t time, bool has_fault) {
     }
 }
 
-// Calls a function of the program. The text of the programs that it started comes before the text about the step.
+// Calls the functions of `atexit` at the end of a step, whose values go away with it. An `exit` of one ends the program.
+static void end_step(void) {
+    int64_t code = call_end_functions();
+    SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    if (code >= 0) exit((int)code);
+}
+
+// Calls a function of the program. The text of the programs that it started comes before the text about the step. An `exit` ends the program with its code.
 static enum Outcome call_step(int64_t caller, int64_t slot, char *result, const char *state) {
     enum Outcome outcome = call_function(&program, caller, slot, result, state, header.time_limit);
     SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    int64_t code = take_exit_code();
+    if (code >= 0) {
+        end_step();
+        exit((int)code);
+    }
     return outcome;
 }
 
@@ -268,9 +280,11 @@ _Noreturn void run_program(int connection, const char *folder) {
     enum Outcome outcome = call_step(header.make_caller, header.make_slot, state, NULL);
     if (outcome != COMPLETE) {
         print_fault(0, outcome);        // there is no state to wait with
+        end_step();
         exit(1);
     }
     print_state(0, state);
+    end_step();
     int64_t time = get_time();
     for (int64_t step = 1;;) {
         time += header.pause;
@@ -280,11 +294,13 @@ _Noreturn void run_program(int connection, const char *folder) {
         outcome = call_step(header.advance_caller, header.advance_slot, next_state, state);
         if (outcome != COMPLETE) {
             print_fault(step, outcome);
+            end_step();
             continue;
         }
         char *old_state = state;
         state = next_state;
         next_state = old_state;
         print_state(step++, state);
+        end_step();
     }
 }

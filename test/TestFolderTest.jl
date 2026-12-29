@@ -467,7 +467,7 @@ find_run_process(process) = first(found.id for found in list_process_tree(getpid
                 text = "function test_real()\n declares(outside_effect)\n return save_names(\"$real\", [\"Ann\"]) == 3 && tempdir() == \"$temporary\"\nend\n"
                 @test contains(send("set", "main"; input = text), "\"errors\": []")
                 @test contains(send("test", "main"), "\"passed\": ") && read(joinpath(real, "names.txt"), String) == "Ann"
-                @test contains(send("test", "main"), "\"outside_count\": 1")
+                @test contains(send("test", "main"), "\"can_be_old_count\": 1") && contains(send("test", "main", "--again-outside"), "\"ran\": [\"test_real()\"]")
                 @test read_names_after(temporary) == filter(startswith("jl_"), readdir(temporary))
                 # A test that never ends has its folder until someone kills its run process.
                 text = "function test_loop()\n folder = mktempdir()\n while isdir(folder)\n end\n return true\nend\n"

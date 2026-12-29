@@ -59,13 +59,14 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     const int64_t *supertypes = get_type_list(description);
-    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : part->kind == VALUE_DATA_TYPE ? "`Type`" :
-                          is_type_of_types(table, type) ? "`Core.AnyType`" : NULL;
+    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : NULL;
     // An `IOContext` can change only in this language, and it is the only one of them with a type above it.
     if (part->kind == VALUE_MUTABLE_STRUCT && part->seed && supertypes[0]) missing = "`Base.AbstractPipe`";
     if (missing)
         stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s, which is no value in the language", name_type(table, type), missing);
     refuse_backtrace(table, type, "supertype");
+    // `Core.AnyType` is the last one in the list of `Type`, and in the lists of the types whose values are types, behind `Type`. Julia gives it for each of them.
+    if (part->kind == VALUE_DATA_TYPE || is_type_of_types(table, type)) return (int64_t)table[supertypes[supertypes[0]]];
     if (has_members(description)) stop_field(table, "`supertype` takes no union, as in Julia");
     // The first type of the list for `Pair{Int}` is its name `Pair`.
     int64_t first = 1 + (supertypes[0] && supertypes[1] == find_type_family(table, type));
@@ -108,8 +109,28 @@ static int64_t find_name_symbol(char **table, const char *name, int64_t count) {
 // The name that a type has now. It goes into the record of a test, so the test runs again after a new name.
 static const char *read_type_name(char **table, int64_t type) {
     if (!*name_type(table, type)) fail("the process does not have the name of a type");
-    record_type_name(table, type);
     return name_type(table, type);
+}
+
+// `nameof(f)` for the type of a function: the name in `typeof(f)`. And `nameof(typeof(f))`, which has a `#` before this name, as in Julia. The type of a closure has a made name with numbers in Julia,
+// which can change with each session. Here it is `#closure 2 of make_page` for `closure 2 of make_page(Int)`, and `#closure 1 of (::Label)` for a closure of the method of a value.
+static RARE int64_t find_function_name(char **table, int64_t type, bool is_type) {
+    static const char START[] = "typeof(", METHOD_START[] = " of ";
+    const char *name = read_type_name(table, type);
+    size_t size;
+    if (strncmp(name, START, sizeof START - 1) == 0) {
+        name += sizeof START - 1;
+        size = strlen(name) - 1;
+    } else {
+        if (!is_type) stop_field(table, "`nameof` has no name for a closure; it takes a type or a function with a definition");
+        // The first byte of the method can be the parenthesis of `(::Label)(Int)`.
+        const char *method = strstr(name, METHOD_START) + sizeof METHOD_START;
+        size = (size_t)(method - name) + strcspn(method, "({");
+    }
+    char text[size + 1];
+    text[0] = '#';
+    memcpy(text + 1, name, size);
+    return find_name_symbol(table, text + !is_type, (int64_t)size + is_type);
 }
 
 // `nameof(T)`: the name without the types in the braces. Julia has other names for a few types.
@@ -117,9 +138,10 @@ static int64_t find_type_name(char **table, int64_t type) {
     static const char *const other_names[][2] = {{"IOBuffer", "GenericIOBuffer"}, {"Base.Condition", "GenericCondition"}};
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
-    if (part->kind == VALUE_FUNCTION) stop_field(table, "`nameof` takes no type of a function; write `nameof(f)` for the name of the function");
+    if (part->kind == VALUE_FUNCTION) return find_function_name(table, type, true);
     refuse_backtrace(table, type, "nameof");
     if (has_members(description)) stop_field(table, "`nameof` takes no union, as in Julia");
+    if (strcmp(name_type(table, type), "Core.AnyType") == 0) return find_name_symbol(table, "AnyType", 7);
     const char *name = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "Array" : part->kind == VALUE_POINTER ? "Ptr" : has_part_names(part) ? "NamedTuple" :
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
     if (!name) {
@@ -148,14 +170,6 @@ static int64_t find_type_without_nothing(char **table, int64_t type) {
     return needed;
 }
 
-// `nameof(f)` for the type of a function: the name in `typeof(f)`.
-static int64_t find_function_name(char **table, int64_t type) {
-    static const char START[] = "typeof(";
-    const char *name = read_type_name(table, type);
-    if (strncmp(name, START, sizeof START - 1) != 0) stop_field(table, "`nameof` has no name for a closure; it takes a type or a function with a definition");
-    return find_name_symbol(table, name + sizeof START - 1, (int64_t)(strlen(name) - sizeof START));
-}
-
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Vector` for the type without its braces, `Type` for the type as a value, and NULL for each other question.
 // For `value isa T`, `asked` is `T`, and `other` is a value of an open type.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
@@ -168,7 +182,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     mark_type(table, part->type);
     switch ((enum TypeQuestion)question) {
     case TYPE_QUESTION_NAME: return find_type_name(table, part->type);
-    case TYPE_QUESTION_FUNCTION_NAME: return find_function_name(table, part->type);
+    case TYPE_QUESTION_FUNCTION_NAME: return find_function_name(table, part->type, false);
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
     case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);

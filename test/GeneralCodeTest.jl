@@ -924,6 +924,18 @@ end
     line = read_function(program, "precompile(describe, Cell{Int})")
     @test line.result_type != 0 && isempty(line.warning_messages)
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "describe(Cell)") == ""
+    # The same holds for an error in the method of the line itself.
+    program = ask_about(LINE_PROGRAM * "function describe(cell::Cell{T})::String where {T}\n    missing_function(1)\n    return \"a\"\nend\nprecompile(describe, (Cell{Int},))\n")
+    @test first.(find_errors(program)) == ["describe(Cell)"]
+    line = read_function(program, "precompile(describe, Cell{Int})")
+    @test line.result_type != 0 && isempty(line.warning_messages)
+    # Without an error in the program, the line keeps its warning, also when it is a call of another function that takes no value of these types.
+    program = ask_about(LINE_PROGRAM * "function take_text(text::String)\n    return text\nend\nfunction describe(cell::Cell{T})::String where {T}\n    return take_text(cell.value)\nend\n" *
+                        "precompile(describe, (Cell{Int},))\nprecompile(describe, (Cell{String},))\n")
+    @test find_errors(program) == []
+    @test read_function(program, "precompile(describe, Cell{Int})").warning_messages ==
+          ["the code for these types has a step that stops the run, so a call that selects its method in the run keeps the general code"]
+    @test read_function(program, "precompile(describe, Cell{String})").warning_messages == []
 end
 
 @testset "at most $(Compiler.LINE_CODE_LIMIT) lines give a method an exact code" begin

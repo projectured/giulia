@@ -119,6 +119,10 @@ function has_description(program::Program, type::Int)
     return has_type(program, type) && describe_unchecked_type(program.names, type) == ""
 end
 
+# The name in LLVM of the type of the values in the code of a description. The text of the type of a tuple with a thousand parts is long, and the code names the type for
+# each part, so only one line has the text.
+const DESCRIBED_TYPE = "%t\$0"
+
 # The code of the description of the type of a slot, with the slots of its supertypes and of the types that its part for Julia names. A type with
 # an error has the description of an abstract type. A kept slot can name a struct that an edit took away: its code is "".
 function compute_description(program::Program, slot::Int)
@@ -154,7 +158,7 @@ function compute_description(program::Program, slot::Int)
             if is_pointer_type(program, element_type)
                 push!(places, "i64 0")
             else
-                add_places!(program, places, element_type, llvm_type, "i32 0")
+                add_places!(program, places, element_type, DESCRIBED_TYPE, "i32 0")
             end
         end
     elseif type == NAME_ANY || type == NAME_TYPE_TYPE || is_union_type(names, type)
@@ -181,10 +185,10 @@ function compute_description(program::Program, slot::Int)
         elseif type == NAME_TASK
             kind = DESCRIPTION_TASK
         end
-        add_places!(program, places, type, llvm_type, "i32 0")
+        add_places!(program, places, type, DESCRIBED_TYPE, "i32 0")
         if !layout.is_mutable
             identity = IDENTITY_CONTENTS
-            add_parts!(program, parts, type, llvm_type, "i32 0")
+            add_parts!(program, parts, type, DESCRIBED_TYPE, "i32 0")
         end
     end
     is_wrong = kind == DESCRIPTION_ABSTRACT && is_own_type(names, type) && is_wrong_type(program, type)
@@ -198,7 +202,8 @@ function compute_description(program::Program, slot::Int)
     if type == NAME_ANY
         push!(supertypes, "i64 0")
     elseif type == NAME_TYPE_TYPE
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        # `Core.AnyType` is the last one. In Julia, it is below `Type` and above it.
+        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_ANY_TYPE]
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, type_of_types)]))
         end
     elseif is_union_type(names, type)
@@ -210,7 +215,7 @@ function compute_description(program::Program, slot::Int)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, part)]))
         end
     end
-    julia = make_julia_part(program, type, slots, llvm_type)
+    julia = make_julia_part(program, type, slots)
     calls_place = 0
     braces_place = 0
     start = 4 + length(places) + 1 + length(supertypes) + 2 + length(parts)
@@ -239,9 +244,10 @@ function compute_description(program::Program, slot::Int)
         push!(julia_types, "i64")
         push!(julia_values, combine_texts(["i64 ", word]))
     end
-    return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, i64, ",
+    return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n", DESCRIBED_TYPE, " = type ", llvm_type,
+        "\n@f\$0 = constant { i64, i64, i64, i64, ",
         write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), ", ", join_texts(julia_types, ", "),
-        " } { i64 ", make_number_text(kind), ", ", write_size(llvm_type), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
+        " } { i64 ", make_number_text(kind), ", ", write_size(DESCRIBED_TYPE), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
         ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ",
         make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
 end
@@ -249,6 +255,9 @@ end
 # The types above a type in its description. A type that leaves a type parameter open has the types above each of its values, with a limit at each open place. The name
 # `AbstractArray` is not in the list, because the run process finds it by the types in the braces.
 function list_described_supertypes(program::Program, type::Int)
+    if type == NAME_TYPE_TYPE
+        return Int[]                    # the list of `Type` has the types whose values are types
+    end
     has_open_part = type != NAME_ANY && !is_union_type(program.names, type) && leaves_part_open(program, type)
     supertypes = Int[]
     if has_open_part
@@ -462,7 +471,7 @@ end
 # same two words for each other field that a program can read. A tuple with names then has the type number of `Symbol`, whether only the run knows the
 # type of a part, and a text with the names, such as `width,height`. A `Val` has the count 0 and the type numbers of `Symbol`, `Int` and `Bool`. It holds no other
 # name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
-function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
+function make_julia_part(program::Program, type::Int, slots::Vector{Int})
     names = program.names
     kind = get_value_kind(program, type)
     part = [make_number_text(kind), "\$0", compute_object_seed(program, type)]
@@ -479,7 +488,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
             count = TASK_FIELD_COUNT
         end
         for index in 1:count
-            push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(get_memory_place(layout, index) - 1), ") to i64)"]))
+            push!(part, combine_texts(["ptrtoint (ptr getelementptr (", DESCRIBED_TYPE, ", ptr null, i32 0, i32 ", make_number_text(get_memory_place(layout, index) - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))
         end
         if kind == VALUE_NAMED_TUPLE
@@ -691,13 +700,15 @@ function make_call_text(program::Program, slot::Int)
 end
 
 
-# The rows `name X` for the name of the type of a slot, which is in a text of the run of a test: one for each thing in the name.
+# The rows `name X` for the name of the type or of the field of a slot, which is in a text of the run of a test: one for each thing in the name.
 function list_shown_names(program::Program, slot::Int)
     rows = Int[]
     names = program.names
     name = ""
     if is_type_slot(names, slot)
         name = get_julia_type_name(program, get_slot_type(names, slot))
+    elseif has_slot_start(names, slot, FIELD_SLOT_START)
+        name = get_text(names, get_inner_slot(names, slot))
     else
         name = get_call_name(program, slot)
     end

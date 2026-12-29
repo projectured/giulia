@@ -1,11 +1,14 @@
 // Runs one function again and again for its profile, each time in a new copy of this process, until there are enough samples or the time is over. So each run
 // starts as the first one does, and a function of a few milliseconds has enough samples too.
 //
+// For a profile of the memory, the function runs one time with a sample for each `FIRST_MEMORY_STEP` bytes. When this gives too few samples, it runs a second time with a smaller step, or with a
+// sample for each value, and only the second run counts. So no clock changes the answer, unless the time is over.
+//
 // The request and the answer are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them, as `runtime/TestRun.c` describes
 //   answer: the header, then the calls that waited at the end of a run that did not come to its end (the count of them, and the slot and the place of each
 //   one that `WaitingCalls` holds), then the text of the fault, as bytes that fill whole numbers, and then each list: its time, the count of its calls,
-//   and the slot and the place of each call, the innermost call first
+//   and the slot and the place of each call, the innermost call first. In a profile of the memory, bytes stand in place of its time
 
 #include "Samples.h"
 #include <errno.h>
@@ -22,6 +25,7 @@ typedef struct {
     int64_t time_limit;                 // in microseconds, of processor time for the runs, and of time until the last run starts
     int64_t sample_count;               // no more run starts after so many samples
     int64_t has_test_clock;             // whether the function is a test that declares no effect outside of the program
+    int64_t is_memory;                  // whether the samples are those of the memory
 } RequestHeader;
 
 typedef struct {
@@ -29,11 +33,15 @@ typedef struct {
     int64_t kind, first, second, text_size;     // its fault
     int64_t run_count, sample_count;
     int64_t processor_time, waiting_time;       // in ns, as the times after them
-    int64_t part_times[PART_COUNT], unknown_time;
+    int64_t part_times[PART_COUNT];
+    int64_t unknown_amount;             // in ns, or in bytes as the next number
+    int64_t taken_bytes;
     int64_t list_count;
 } AnswerHeader;
 
 enum { FAULT_TEXT_LIMIT = 1024 };       // a longer text of a fault loses its end
+enum { FIRST_MEMORY_STEP = 1 << 16 };   // in bytes
+enum { EXACT_BYTES = 4 << 20 };         // when a run takes at most so many bytes, each value is a sample
 enum { RESULT_ROOM = 8 << 20 };         // a result lies on the stack of its caller first, and no stack is larger
 
 // The copies share the samples and the fault with this process.
@@ -56,6 +64,7 @@ _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_l
         shared->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(shared->bytes, fault->text, shared->size);
     }
+    call_end_functions();
     _exit(outcome);
 }
 
@@ -68,7 +77,8 @@ static void write_answer(int file, AnswerHeader *answer, const SharedFault *faul
     answer->processor_time = samples->processor_time;
     answer->waiting_time = samples->waiting_time;
     memcpy(answer->part_times, samples->part_times, sizeof answer->part_times);
-    answer->unknown_time = samples->unknown_time;
+    answer->unknown_amount = samples->unknown_amount;
+    answer->taken_bytes = samples->taken_bytes;
     answer->list_count = samples->list_count;
     write_bytes(file, answer, sizeof *answer);
     int64_t numbers[WAITING_CALL_NUMBERS];
@@ -77,7 +87,7 @@ static void write_answer(int file, AnswerHeader *answer, const SharedFault *faul
     int64_t *words = allocate(2 * samples->list_count + 2 * samples->call_count, sizeof *words), count = 0;
     for (int64_t index = 0; index < samples->list_count; index++) {
         const SampledList *list = &samples->lists[index];
-        words[count++] = list->time;
+        words[count++] = list->amount;
         words[count++] = list->call_count;
         for (int64_t place = list->first_call; place < list->first_call + list->call_count; place++) {
             words[count++] = samples->calls[place].slot;
@@ -85,6 +95,44 @@ static void write_answer(int file, AnswerHeader *answer, const SharedFault *faul
         }
     }
     write_bytes(file, words, count * sizeof *words);
+}
+
+// Runs the function in a new copy, and gives how the copy ended. A copy that a signal ended gives `CRASHED`, and `signal` gets its number.
+static enum Outcome run_in_copy(int answer_file, SharedFault *fault, void *result, int64_t time_limit, int64_t *signal) {
+    pid_t process = make_copy();
+    if (process == 0) {
+        close(answer_file);
+        run_copy(fault, result, time_limit);
+    }
+    int status;
+    while (waitpid(process, &status, 0) < 0)
+        if (errno != EINTR) fail("cannot wait for a run");
+    if (WIFSIGNALED(status)) {
+        *signal = WTERMSIG(status);
+        return CRASHED;
+    }
+    if (WEXITSTATUS(status) >= CRASHED) fail("a copy could not run the function");
+    return WEXITSTATUS(status);
+}
+
+static Samples *map_samples(void) { return map_memory(sizeof(Samples), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_NORESERVE); }
+
+// Runs the function for its memory, and gives the samples that count. The second run does the same as the first one, so the answer has the end of the first one.
+static const Samples *run_for_memory(int answer_file, AnswerHeader *answer, SharedFault *fault, void *result) {
+    Samples *samples = map_samples();
+    prepare_memory_samples(samples, FIRST_MEMORY_STEP);
+    const int64_t start = read_steady_time();
+    answer->outcome = run_in_copy(answer_file, fault, result, header.time_limit, &answer->signal);
+    answer->run_count = 1;
+    const int64_t rest = header.time_limit - (read_steady_time() - start) / 1000;
+    if (samples->sample_count >= header.sample_count || answer->outcome == TIME_OVER || answer->outcome == CRASHED || rest <= 0) return samples;
+    Samples *more_samples = map_samples();
+    prepare_memory_samples(more_samples, samples->taken_bytes <= EXACT_BYTES ? 1 : samples->taken_bytes / header.sample_count);
+    const SharedFault first_fault = *fault;
+    int64_t signal;
+    const enum Outcome outcome = run_in_copy(answer_file, fault, result, rest, &signal);
+    *fault = first_fault;
+    return outcome == answer->outcome ? more_samples : samples;
 }
 
 void run_profile(const char *code_path, const char *agent_folder) {
@@ -100,30 +148,24 @@ void run_profile(const char *code_path, const char *agent_folder) {
     if (header.slot < 1 || header.slot > program.slot_count || !program.table[header.slot]) fail("the function has no code");
     prepare_calls(MEMORY_LIMIT);
     allow_made_types();
-    Samples *samples = map_memory(sizeof *samples, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_NORESERVE);
     SharedFault *fault = map_memory(sizeof *fault, PROT_READ | PROT_WRITE, MAP_SHARED);
     void *result = map_memory(RESULT_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    prepare_samples(samples);
     AnswerHeader answer = {.outcome = COMPLETE};
+    if (header.is_memory) {
+        const Samples *samples = run_for_memory(answer_file, &answer, fault, result);
+        write_answer(answer_file, &answer, fault, samples);
+        return;
+    }
+    Samples *samples = map_samples();
+    prepare_samples(samples);
     int64_t start = read_steady_time(), rest = header.time_limit;
     while (rest > 0 && answer.outcome != CRASHED && (answer.run_count == 0 || samples->sample_count < header.sample_count)) {
         SharedFault first_fault = *fault;
-        pid_t process = make_copy();
-        if (process == 0) {
-            close(answer_file);
-            run_copy(fault, result, rest);
-        }
-        int status;
-        while (waitpid(process, &status, 0) < 0)
-            if (errno != EINTR) fail("cannot wait for a run");
-        if (!WIFSIGNALED(status) && WEXITSTATUS(status) >= CRASHED) fail("a copy could not run the function");
+        const enum Outcome outcome = run_in_copy(answer_file, fault, result, rest, &answer.signal);
         answer.run_count++;
         // A later run that stops has the fault of the first one, or none when the time was over.
         if (answer.outcome != COMPLETE) *fault = first_fault;
-        else if (WIFSIGNALED(status)) {
-            answer.outcome = CRASHED;
-            answer.signal = WTERMSIG(status);
-        } else if (WEXITSTATUS(status) != TIME_OVER || answer.run_count == 1) answer.outcome = WEXITSTATUS(status);
+        else if (outcome != TIME_OVER || answer.run_count == 1) answer.outcome = outcome;
         // The function came to its end before, so here only the rest of the time was too short, and this is no end of the function.
         int64_t used = samples->processor_time / 1000, passed = (read_steady_time() - start) / 1000;
         rest = header.time_limit - (used > passed ? used : passed);

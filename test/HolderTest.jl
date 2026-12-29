@@ -590,7 +590,7 @@ end
             end
             """
         with_holders() do send, server, folder
-            @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"outside_count\": 1, \"problems\": []")
+            @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"problems\": []")
         end
     end
 
@@ -620,7 +620,7 @@ end
             """
         with_holders() do send, server, folder
             answer = last(send("set", "main"; input = program))
-            @test contains(answer, "\"tests\": {\"passed\": 1, \"outside_count\": 2, \"problems\": [")
+            @test contains(answer, "\"tests\": {\"passed\": 1, \"problems\": [")
             (used, left) = parse.(Int, match(r"the run used (\d+) bytes of memory, and the system has only (\d+) more for it", answer).captures)
             @test used < 2^20 && 0 < left <= Sys.total_memory()
         end

@@ -13,7 +13,7 @@ function write_precompile_answer(program::Program, slot::Int, tree::Node)
     if program.needed != 0
         return ""
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    answer = make_answer_without_code(checker)
     if length(checker.error_nodes) == 0 && checker.obstacle == 0
         answer.result_type = NAME_NOTHING_TYPE
     end
@@ -217,8 +217,12 @@ function stops_line_code(program::Program, line::Int)
     return stops_code(program, read_function_answer(program, ask(program, ASK_BODY, line)).called_slots[1])
 end
 
-# Whether the exact code of a line only waits for another function, which has an error. The error has its own message there.
-function is_line_code_blocked(program::Program, line::Int)
+# Whether an error of the program stops the exact code of a line, and not its types: the method of the line has an error, or the code only waits for another function, which has one. The
+# error has its own message there.
+function is_line_code_blocked(program::Program, line::Int, method::Int)
+    if length(read_function_answer(program, ask(program, ASK_BODY, method)).error_nodes) > 0
+        return true
+    end
     code = read_function_answer(program, ask(program, ASK_BODY, line)).called_slots[1]
     answer = read_function_answer(program, ask(program, ASK_BODY, code))
     return !is_function_valid(answer) && length(answer.error_nodes) == 0 && length(answer.warning_nodes) == 0
@@ -383,7 +387,7 @@ end
 function write_line_function(program::Program, slot::Int, body::String)
     names = program.names
     method = find_line_method(program, slot)
-    if method == 0 || is_line_code_blocked(program, slot)
+    if method == 0 || is_line_code_blocked(program, slot, method)
         return body
     end
     types = get_slot_types(names, slot)
