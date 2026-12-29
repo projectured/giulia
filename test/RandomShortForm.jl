@@ -25,6 +25,8 @@ const SHORT_FORM_DEFINITIONS = """
         return shelf
     end
 
+    run_form(value::Int, action) = action(value)
+
     Base.in(item::Int, shelf::FormShelf) = item == note_form!(shelf.log, 94, shelf.items[1])
 
     Base.lastindex(shelf::FormShelf) = note_form!(shelf.log, 93, length(shelf.items))
@@ -96,7 +98,7 @@ function write_form_block_value(writer, place, depth)
         writer.value_depth -= 1
         return text
     end
-    kind = rand(random, 1:9)
+    kind = rand(random, 1:10)
     kind <= 2 && return "($(write_form_condition(writer, place, 0)) ? $(value()) : $(value()))"
     kind <= 4 && return "($(rand(random, place.variables)) = $(value());)"
     if kind == 5
@@ -106,6 +108,14 @@ function write_form_block_value(writer, place, depth)
         first_name, second_name = next_local!(writer), next_local!(writer)
         inner = FormPlace([place.variables; first_name; second_name], place.others, place.in_loop)
         return "(let $first_name = $(value()), $second_name = $first_name + $(value())\n$(statement(inner))\n$(value(inner))\nend)"
+    end
+    if kind == 10
+        # The block of a closure, where the value needs a `return`. No loop of the function is around it.
+        name, new_name = next_local!(writer), next_local!(writer)
+        others = [place.others; name]
+        inner = FormPlace([place.variables; new_name], others, false)
+        head = "$name -> $(rand(random, ("", "", "@inbounds ")))let $new_name = $name + $(value(FormPlace(place.variables, others, false)))"
+        return "(run_form($(value()), $head\n$(statement(inner))\nreturn $(value(inner))\nend)::Int)"
     end
     kind == 7 && return "(if $(write_form_condition(writer, place, 0))\n$(statement())\n$(value())\nelse\n$(value())\nend)"
     kind == 8 && return "(try\n$(statement())\ncheck_form!(log, $(next_step!(writer)), $(value()))\ncatch\n$(value())\nend)"
@@ -217,7 +227,7 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
     value(inner = place) = write_form_number(writer, inner, 1)
     block(inner = place) = write_form_block(writer, inner, max(depth - 1, 0), 0, 1)
     name = rand(random, place.variables)
-    kind = rand(random, 1:9)
+    kind = rand(random, 1:10)
     if kind == 1
         push!(lines, "$name = if $(write_form_condition(writer, place, 1))", block(), value(), "elseif $(write_form_condition(writer, place, 0))", value(), "else", block(), value(), "end")
     elseif kind == 2 && writer.value_depth == 0
@@ -237,6 +247,12 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
         # The test runs before each pass, also behind a `continue`.
         counter = next_local!(writer)
         push!(lines, "local $counter = 0", "while ($counter += 1;) <= $(rand(random, 1:4))", block(FormPlace(place.variables, [place.others; counter], true)), "end")
+    elseif kind == 10
+        # A short function whose block has lines of its own. In an index, no `begin` can stand.
+        argument, new_name = next_local!(writer), next_local!(writer)
+        inner = FormPlace([place.variables; new_name], [place.others; argument], false)
+        is_let = writer.value_depth > 0 || form_chance(writer, 0.5)
+        push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))")
     else
         push!(lines, "$name = try", "check_form!(log, $(next_step!(writer)), $(value()))", "catch", value(), "finally", "note_form!(log, $(next_step!(writer)), 0)", "end")
     end

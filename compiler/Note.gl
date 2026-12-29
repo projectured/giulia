@@ -230,8 +230,7 @@ function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
-    elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) &&
-           (has_short_statement(node.children[3]) || returns_block(node.children[3]) && has_mark(reader.text, node.children[3].children[1].children[1]))
+    elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)
@@ -403,22 +402,12 @@ function has_short_statement(block::Node)
     return statement.kind == NODE_ASSIGNMENT || gives_no_value(statement)
 end
 
-# Whether a block only returns the value of a `begin` block. With a mark before it, the inner block can stand behind the `->` of a closure (`make_value_block`).
-function returns_block(block::Node)
-    if length(block.children) != 1 || block.children[1].kind != NODE_RETURN || length(block.children[1].children) != 1
-        return false
-    end
-    value = block.children[1].children[1]
-    return value.kind == NODE_BLOCK && value.name == 0
-end
-
 # Whether a value would be a statement behind the `->` of a closure (`make_value_block`). In the tree of the printer, a `NODE_MARK` is around a value with a mark.
 function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
-        marked = value.children[1]
-        return (marked.kind != NODE_BLOCK || marked.name != 0) && is_statement_behind_arrow(marked)
+        return is_statement_behind_arrow(value.children[1])
     end
-    return value.kind == NODE_ASSIGNMENT || has_own_lines(value) && value.kind != NODE_LET || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
+    return value.kind == NODE_ASSIGNMENT || has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
 end
 
 # The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in

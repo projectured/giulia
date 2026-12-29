@@ -305,6 +305,21 @@ const BLOCK_PROGRAM = """
             count > 3 ? "none of many" : (count = count + 1; string("none of ", count))
         end
     end
+    # Directly behind a `=` or a `->`, a `let` is the block of the function, and a `begin` with a mark is too.
+    find_area(width::Int, height::Int) = let size = width * height, width = size + 1
+        size > 40 && return width
+        return size
+    end
+    add_note!(notes::Vector{String}, note::String) = let text = string(note, "!")
+        push!(notes, text)
+    end
+    add_ends(items::Vector{Int}) = @inbounds begin
+        first_item = items[1]
+        return first_item + items[end]
+    end
+    # A block that is a part of an expression keeps its last value.
+    is_wide(width::Int) = width > 0 && (let half = div(width, 2); half > 1 end)
+    get_half(width::Int) = return let half = div(width, 2); half end
     function run_let(text::String)
         count = ncodeunits(text)
         parts = String[]
@@ -367,6 +382,18 @@ const BLOCK_PROGRAM = """
         end))
         push!(parts, string([let twice = index * 2; twice + 1 end for index in 1:3 if let odd = index % 2; odd == 1 end]))
         push!(parts, string(find_in_let(Int[1, 0, 4], 8), find_in_let(Int[1, -1, 4], 8), find_in_let(Int[1, 2, 3, count], 60)))
+        widen = value -> let value = value + count, count = 3
+            return value * count
+        end
+        subtract = item -> @inbounds let list = Int[item, 7]
+            return list[2] - list[1]
+        end
+        choose = value -> value > 5 ? (let half = div(value, 2); half end) : -value
+        total = 0
+        visit_items(item -> let twice = item * 2
+            total = total + twice
+        end, Int[1, 2, count])
+        add_note!(parts, string(find_area(count, 3), find_area(count, 40), widen(2), choose(count), choose(9), is_wide(count), get_half(count), total, add_ends(Int[count, 5]), change_items(subtract, Int[1, 2])))
         return join_texts(parts, "; ")
     end
     function run_local(text::String)

@@ -352,6 +352,10 @@ function describe_definition(expression; has_values = false)
         # `:(1)` and `:(true)` are the literal itself.
         value isa QuoteNode && !is_symbol(value) && (value = value.value)
         Meta.isexpr(value, :quote) && only(value.args) isa Bool && (value = only(value.args))
+        # `ScopedValue() do x … end` is `ScopedValue(x -> …)`.
+        if IS_IN_CODE[] && Meta.isexpr(value, :do, 2) && is_scoped_value_call(Expr(:call, value.args[1].args..., value.args[2]))
+            value = Expr(:call, value.args[1].args..., value.args[2])
+        end
         # Code for a macro can give a constant an operator, and each first value to a `ScopedValue`.
         is_type = value isa Symbol && !(value in LANGUAGE_VALUES) && !(IS_IN_CODE[] && value in VALUE_OPERATORS) || Meta.isexpr(value, :curly) || is_condition_type(value)
         if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || is_scoped_value(value) || IS_IN_CODE[] && is_scoped_value_call(value))

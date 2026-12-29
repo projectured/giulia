@@ -3104,6 +3104,26 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     return set_value_type!(checker, node, type)
 end
 
+# What the error about a call without a value says about the `return` of the called method, or "" for a call of the language.
+function get_missing_return(checker::FunctionChecker, node::Node)::String
+    call = node
+    if node.kind == NODE_INVOKE
+        call = node.children[1]
+    elseif node.kind == NODE_VALUE_CALL && node.name != 0
+        call = node.children[2]
+    end
+    if call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL || call.target == 0
+        return ""
+    end
+    slot = checker.called_slots[call.target]
+    if has_slot_start(checker.program.names, slot, SELECT_SLOT_START)
+        return "; a method that can fit has no `return` with a value"
+    elseif has_slot_start(checker.program.names, slot, LANGUAGE_SLOT_START)
+        return ""
+    end
+    return "; a block of lines gives a value only with `return`"
+end
+
 # Give the node of a value its type. The type is 0 for a value that has an error, and for one that never comes.
 function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
     if type == NEVER
@@ -3111,15 +3131,7 @@ function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
         keep_call_type!(node, type)
         return 0
     elseif type == NAME_NOTHING
-        reason = ""
-        call = node
-        if node.kind == NODE_INVOKE
-            call = node.children[1]
-        end
-        if call.kind == NODE_CALL && call.target != 0 && has_slot_start(checker.program.names, checker.called_slots[call.target], SELECT_SLOT_START)
-            reason = "; a method that can fit has no `return` with a value"
-        end
-        add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", reason]))
+        add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", get_missing_return(checker, node)]))
         node.type = 0
         return 0
     end

@@ -219,6 +219,10 @@ function make_box_and_drop_text()::String
     return "struct Box\n size::Int\nend\nfunction drop(x::Int)\nend\n"
 end
 
+function make_no_value_message(call::String)::String
+    return combine_texts([call, " gives no value; a block of lines gives a value only with `return`"])
+end
+
 function make_open_value_message(user::String, name::String)::String
     return combine_texts([user, " needs a value of an exact type, ", name, " gives Any; test it with `isa` first"])
 end
@@ -246,8 +250,8 @@ end
 # A function that gives no value, and the type of a value.
 function test_checker_finds_the_errors_of_calls_without_a_value_and_of_types_of_values()
     return find_first_wrong_body(make_box_and_drop_text(), [
-        make_body_error_case("Int", "g = () -> drop(k)\ny = g()\nreturn y", 3, "Closure {1, f(Int)}() gives no value"),
-        make_body_error_case("Int", "g = drop\ny = g(k)\nreturn y", 3, "drop(Int) gives no value"),
+        make_body_error_case("Int", "g = () -> drop(k)\ny = g()\nreturn y", 3, make_no_value_message("Closure {1, f(Int)}()")),
+        make_body_error_case("Int", "g = drop\ny = g(k)\nreturn y", 3, make_no_value_message("drop(Int)")),
         make_body_error_case("Int", "return k::String", 2, "k gives Int, which is never a String"),
         make_body_error_case("Any", "return k::Strin", 2, "there is no type Strin")]) == ""
 end
@@ -2043,7 +2047,19 @@ function test_checker_takes_a_function_without_a_value_only_as_a_statement()
     procedure = "function put(list::Vector{Int}, x::Int)\n if x < 1\n return\n end\n push!(list, x)\nend\n"
     return find_first_wrong_case([
         make_valid_case(combine_texts([procedure, "function f()\n put([1], 2)\nend"])),
-        make_error_case(combine_texts([procedure, "function f()\n x = put([1], 2)\nend"]), "f()", 2, "put(Vector{Int}, Int) gives no value")]) == ""
+        make_error_case(combine_texts([procedure, "function f()\n x = put([1], 2)\nend"]), "f()", 2, make_no_value_message("put(Vector{Int}, Int)"))]) == ""
+end
+
+function test_checker_names_the_return_of_a_block_without_a_value()
+    texts = ["width(x::Int) = let y = x\n    wrap(y)\nend\n", "width(x::Int) = begin\n    wrap(x)\nend\n", "width(x::Int) = @inbounds begin\n    wrap(x)\nend\n", "function width(x::Int)\n    wrap(x)\nend\n"]
+    cases = CheckCase[]
+    for text in texts
+        program = combine_texts(["wrap(x::Int) = x + 1\n", text, "function f()\n x = width(1)\n return x\nend"])
+        push!(cases, make_error_case(program, "f()", 2, make_no_value_message("width(Int)")))
+        push!(cases, make_valid_case(replace_text(program, "    wrap(", "    return wrap(")))
+        push!(cases, make_valid_case(replace_text(program, "x = width(1)\n return x", "width(1)")))
+    end
+    return find_first_wrong_case(cases) == ""
 end
 
 # A call with a value of an open type gives no value when one of its methods can come back without one
