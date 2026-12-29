@@ -48,7 +48,7 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `sockets` | Giulia tasks | part 4 of step 4 of [the tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): sockets. ProjecturEd needs them for the server that gives its tools to an agent. | built. The owner approved its land on 2026-12-29, after `six-gaps`, when the tests pass and no measure is more than 2 % worse. |
 | `watched-folders` | Giulia tasks | part 3 of step 4 of the same plan: `FolderMonitor`, which tells a program that a file in a folder changed. Ten test sets of ProjecturEd wait for it. | built on top of `sockets`, and its near tests pass. Each watched folder takes one of the 128 watches of a user, and that is too much for the editor. The owner decides how the folders of a program share one watch. The proof with random programs, part 5, started on 2026-12-29. |
 | `statements-in-a-text` | Giulia macro | step 1 of [the written text of code](../../plan/pending/parse-code-gives-the-text-as-it-was-written.md): `parse_code` takes a text with more than one statement, and the repair of fault 288 | built, and 10,000 random texts give the tree of Julia. It gets one seed and one land with `callers-of-constructors`, after `six-gaps` and `sockets`. Its land needs a word of the owner. |
-| no branch name yet | Giulia type parameters | the repair of the faults 293 and 292: `rename` and `set` name each open use of a field | the owner approved the build on 2026-12-29. Its land needs a word of the owner. |
+| `uses-in-general-codes` | Giulia type parameters | the repair of the faults 293 and 292: `rename`, `set` and `uses` name each open use of a field | built on 2026-12-29, and its 16 near test files pass. It can join the land of `statements-in-a-text`. Its land needs a word of the owner. |
 | `four-false-alarms` | Giulia CI | the comparisons `types`, `queries`, `loads` and `library` report four false differences less | the owner approved the build on 2026-12-29. Its land needs a word of the owner. |
 | `callers-of-constructors` | Giulia server faults | the repair of the faults 291 and 289 | built on 2026-12-29, and its 28 near test files pass. It gets one seed and one land with `statements-in-a-text`, after `six-gaps` and `sockets`. |
 
@@ -106,7 +106,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
-| 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
+| 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. The repair is on `uses-in-general-codes`. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
 | 300 | a type with an open parameter can become a wrong type, by the chance of the numbers in a store: `fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second)` stops with "a value of AbstractArray{Label} has no field second". The right type is `Couple{Label}`. One of 60 seeds of the server shows it, so `NewServerTest` can be red by chance. | the seed 31 of `make_seed_source`, with a script from "Giulia memory management" |
 | 298 | a field `places::Dict{Int,Any}` keeps a `Dict{Int,Int}` when an own method of the struct makes the value, as in `Two() = Two(Dict{Int,Int}())`. A later `two.places[2] = "a"` then stops: "no method changes a value of String into Int64". A direct call `One(Dict{Int,Int}())` is right. | `test_an_empty_dictionary_from_a_constructor`, from "Giulia converter 2" |
 | 297 | a struct with one field `Vector{Any}` and an own method `Compound(operations...)`: `Compound(Move[...])` selects the own method, and Julia selects the default constructor, which converts the list. The rule in `language.md` says that an own method comes first. | a program of 17 lines from "Giulia converter 2". Five chart sets of ProjecturEd stop because of it. |
@@ -166,7 +166,9 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 166 | an executable cuts a long message inside a character | `CutTextInExecutable.jl` |
 | 167 | two messages do not say what to write | |
 | 168 | `giulia profile --all` reports `unknown` for a function that only prints | |
-| 292 | `uses` leaves out a line `precompile`. The search does not set a mark back, so an answer can depend on the question before it. It was seen only in programs with an error. | `queries` with the seeds 290924, 291464, 291471 and 291487 |
+| 292 | `uses` leaves out a line `precompile`. The search does not set a mark back, so an answer can depend on the question before it. It was seen only in programs with an error. The repair is on `uses-in-general-codes`. | `queries` with the seeds 290924, 291464, 291471 and 291487 |
+| 301 | `uses` of one method leaves out a call with an error in a method with type parameters, when another definition calls this method. The guide says that such a call counts for every method. Only a program with an error shows it. | a program of 7 lines from "Giulia type parameters" |
+| 302 | `explain <method> --facts` leaves out the general code of a method with a type parameter, when another call has an exact code. The general code can throw a `MethodError`, and the answer does not say it. | `pass(value::P) where {P}` that calls `wrap(value)`, from "Giulia type parameters" |
 | 294 | `explain` says that no changed function made the difference, when a changed function took another count of random numbers or gave `Random.seed!` another number | a program of 10 lines from "Giulia CI"; `tasks` with the seeds 290062 and 290448 |
 | 174, 175 | the count of the blocked functions, and a warning that does not come | `CountOfBlockedFunctions.jl`, `WarningForMethodsWithTypeParameter.jl` |
 | 180, 196 | the lists of the open uses and of the callers are not exact after an edit | the random comparison `servers` |
@@ -199,7 +201,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 301 |
+| fault | 303 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
