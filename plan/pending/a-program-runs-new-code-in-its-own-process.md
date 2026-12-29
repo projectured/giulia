@@ -133,7 +133,7 @@ call `run_code` has the same bytes as today, and a test shows this.
 the JSON editor and its library, and 43 with the whole editor and its library, such as `Parser`, `peek`, `open_file` and `find_part`. A first count found only 6, because the text of the editor has numbers behind its names.
 
 A shared name does harm in two ways. With the same types of the arguments, one function replaces the other. With other types, both are methods of one function, so an open call of the program also reaches the method of the compiler. In
-the first trial with the JSON editor, `find_part` came into a program that does not use the compiler in this way.
+the first trial, the `find_part` of the compiler came into a JSON editor that does not use the compiler.
 
 In the trial, a script gave each shared name of the compiler a prefix, such as `compiler_find_part`. Then a program that does not use the compiler got the same machine code. A program can define any name, so a list of shared names is
 not enough. The assistant proposes that the part of the library with the compiler has a prefix on **each** name, which the making of this part writes and a test checks.
@@ -274,14 +274,14 @@ The compiler held 0.93 GB after the first check of the whole editor. One formula
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the measurement, on a branch without a land.** The compiler goes into two executables: the JSON editor and the whole editor. Both run `rho * 2`, `sum(x -> x * rho, 1:3)` and 100 different formulas,
+- [x] **Step 1: the measurement, on a branch without a land.** Done on 2026-12-29, on the branch `new-code-in-a-program`. No code of it is on `main`. The compiler goes into two executables: the JSON editor and the whole editor. Both run `rho * 2`, `sum(x -> x * rho, 1:3)` and 100 different formulas,
   with the store of the development. A small program tries the numbers of [section 6](#6-the-main-risk-the-types-that-the-run-makes). *Done when* the plan has these numbers for both, with and without the
   feature: the size of the file, the time of the start, the instructions of one key and one draw, the time from the text to the result for the first formula, the next one and all 100, and the memory after
   1, 100 and 1,000 formulas. Two more rows for the whole editor came on 2026-12-29: a text as an agent writes it, which opens a tab or changes a document with an operation, and the longest pause at a first call.
 
   - [x] The small program: the numbers of the types, machine code at the first call, a compile that fails, a stop, and the memory.
   - [x] The JSON editor.
-  - [ ] The whole editor.
+  - [x] The whole editor.
 
   | Result | What it means |
   |---|---|
@@ -318,6 +318,48 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - **The start is slower by about 1.5 ms (9 %), and this is over the limit of 2 %.** The instructions grow only by 1.6 %. The cause is found: at the start, the run process reads the names of all functions and types with two small
     reads of the file for each name, 26,141 reads without the compiler and 34,123 with it. A trial read all names in one piece. Then the start needs 12.3 ms without the compiler and 12.8 ms with it, against 15.2 ms and 17.1 ms in the
     same run. So this change makes the start of **each** executable faster by about 20 %, and the compiler then costs 0.5 ms. The assistant proposes this change for `main`, apart from this plan.
+
+  **The whole editor (2026-12-29).** The text of the night, 476,562 lines, without a window on the screen. The computer had other work. The counts of instructions are the middle one of three, a time of the start is the median of 7 starts,
+  in three rounds. The other times come from one or two runs.
+
+  | | without the compiler | with the compiler |
+  |---|---|---|
+  | functions in the file | 132,267 | 136,274 |
+  | size of the file | 80.8 MB | 84.8 MB |
+  | start until the window shows its picture | 2,686 million instructions, 288 to 299 ms | 2,688 million instructions, 291 to 294 ms |
+  | a key in an open file, with its picture | 80.6 million instructions | 80.5 million instructions |
+
+  | new code in the whole editor | time | own memory after it |
+  |---|---|---|
+  | before the compiler | | 273 MB |
+  | open the compiler, and prepare the first calls | 130 to 380 ms the first time, 16 ms when the store is in the memory of the system | 281 MB |
+  | the first formula, `rho * 2` | 6.3 ms | 281 MB |
+  | the next one, `rho * 3` | 5.2 to 5.5 ms | 282 MB |
+  | the first `sum(x -> x * rho, 1:3)` | 29 ms | 284 MB |
+  | the next one, with a search for free memory in it | 74 to 86 ms | 290 MB |
+  | 100 different formulas | 1.2 s, the median 6.9 ms, the slowest 39 ms | 292 MB |
+  | 1,000 different formulas, the compiler forgets | 12.5 s, the median 6.8 ms, the slowest 47 ms | 318 MB |
+
+  - Each limit of the table above holds. The slowest formula after the first one needed 86 ms, and the limit is 100 ms. The program holds 46 MB more after 1,000 formulas, and the limit is 100 MB. The start and a key cost the same.
+  - The editor with the compiler has the same picture after 42 keys. The editor that does not use the compiler, but whose program has it, has the same machine code and the same names, byte for byte.
+  - **The longest pause at a first call was 72 ms.** The 1,000 formulas had 703 first calls, 8 ms each on average.
+  - The size of the program does not matter for a formula. It costs the same as in the JSON editor, which has an eighth of the functions.
+  - **The start:** 193,029 small reads of the names, against 16 when the program reads them in one piece. Then the window opens in 261 ms in place of 283 to 317 ms, with and without the compiler.
+
+  **A text as an agent writes it.** The editor has `a.json` open. Each text ran two times. The column "picture" is the time until the window shows the result.
+
+  | the text | first run | second run | picture |
+  |---|---|---|---|
+  | open a tab: `show_document!(PrimitiveString("…"); title = "Agent")` | 17 ms | 5 to 9 ms | 74 ms |
+  | search a string in the document, and replace it with `post_operation!` | 67 and 245 ms | 9 to 14 ms, an exception, because the string is gone | 7 to 20 ms |
+  | add three entries in a loop | 28 and 41 ms | 10 to 15 ms | 4 to 13 ms |
+  | sort the entries by their key | 52 and 84 ms | 8 to 12 ms | 3 to 16 ms |
+  | filter the numbers and show them in a new tab | 180 ms | 16 ms | 44 ms |
+
+  - The pictures show each result: the new tab, the new string, the new entries and their new order. The undo is not tried.
+  - An exception in the text of an agent and an error of the checker leave the editor in work. The checker needs less than 1 ms for a text with an error in its form.
+  - **The language refuses forms that an agent writes often.** These stopped at the commit of this branch, d2035ab2f: `a ? b : c` as a value, `[f(x) for x in list]` with and without `if`, `sum(x for x in list)`, `r"…"`, `global x`, and `using`. Lists from rules are
+    on `main` since then. `a ? b : c` is a part of [the plan for the simple forms](a-program-keeps-the-simple-forms-of-julia.md). The others need an owner before the assistant runs code.
 
 - [ ] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
   cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
@@ -372,8 +414,8 @@ Steps 5 and 6 can go in any order.
 - **Tried with a small program (step 1):** the numbers of the types ([section 6](#6-the-main-risk-the-types-that-the-run-makes)), machine code at the first call, a compile that fails and a stop
   ([section 6.1](#61-a-function-gets-its-machine-code-at-its-first-call)), and the memory of 1,000 formulas ([section 7](#7-the-memory-of-the-compiler)).
 - **Tried with the JSON editor (step 1):** the size, the start, a key, a draw, and the time and the memory of 1,000 formulas.
-- **Only assumed:** the time of a formula in the whole editor, the memory of the compiler for it, the size of the small store, and that a function of the program can run at a check. Step 1 looks
-  at the first two and at the last one, and step 5 at the size.
+- **Tried with the whole editor (step 1):** the same, and five texts of an agent, without a window on the screen.
+- **Only assumed:** the size of the small store, and that a function of the program can run at a check. Step 5 looks at the size.
 - **Not looked at yet:** the names of the fields of a type are in a file only when the program uses them (`field X`), and code that selects a method of an open call names all methods of this call. Both can
   matter for steps 3 and 4.
 
