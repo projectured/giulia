@@ -309,7 +309,7 @@ static bool fit_whole_family(TypeMatch *match, const int64_t *form) {
 
 // Whether each value of a type can have the type of a form, and keep what this says about the type parameters.
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
-    check_stack();
+    check_type_stack(match->table);
     if (*form == TYPE_FORM_PARAMETER) {
         TypeSet held = *type;
         if (held.count) held.types[0] = get_stored_type(held.types[0]);
@@ -410,7 +410,7 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
 
 // Whether a type in braces is the one of the method at this place, and keep what this says about the type parameters.
 static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
-    check_stack();
+    check_type_stack(match->table);
     if (*form == TYPE_FORM_PARAMETER) {
         if (match->has_equal[form[1]]) return is_same_set(match, &match->equal[form[1]], type);
         match->has_equal[form[1]] = true;
@@ -450,7 +450,7 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
 
 // Whether a type is the type of a value, and not one above it. No value has the type `Tuple{Any}`, because each part of a tuple has its own type.
 static bool is_exact_type(TypeMatch *match, int64_t type) {
-    check_stack();
+    check_type_stack(match->table);
     const TypeDescription *description = read_member(match, type);
     if (description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_ABSTRACT || description->kind == DESCRIPTION_REPEATED || description->kind == DESCRIPTION_TUPLE) return false;
     TupleTypes parts;

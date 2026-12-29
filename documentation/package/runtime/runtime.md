@@ -172,8 +172,8 @@ The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as o
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
-In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either, because
-the run ends then and no `catch` takes this end.
+In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either: a row
+gets only types that are complete, and the run takes away only a type that is not complete yet.
 
 ### A method with type parameters
 

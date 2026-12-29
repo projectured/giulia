@@ -337,10 +337,12 @@ hide_union_tests(text) = replace(sort_order_names(text), r"(icmp eq i64 %x\d+, )
 
 """
 A text without the types that the compiler takes as an example. It names the first types that it finds, and the search has the order of the long numbers: in the warning about a call without a
-winner, in the answer about such a call, and in the step that puts one of the fields with a name into a box.
+winner, in the answer about such a call, and in the step that puts one of the fields with a name into a box. The two methods in the warning are those that fit the types of the example, so
+another example can have another pair.
 """
 function hide_examples(text)
-    text = replace(text, r"\d+:(?=the call )" => "", r"(?<=for values of the types ).*?(?=, and none)" => "", r"(?<=write a method for ).*?(?=, or make)" => "")
+    text = replace(text, r"\d+:(?=the call )" => "", r"(?<= fits )(?:(?! fits |, and none)[^\n])*(?= for values of the types )" => "", r"(?<=for values of the types ).*?(?=, and none)" => "",
+                   r"(?<=write a method for ).*?(?=, or make)" => "")
     return replace(text, r"(?<=puts a value of the type `)[^`]*" => "", BOX_STEP => s"\1")
 end
 
