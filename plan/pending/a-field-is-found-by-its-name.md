@@ -6,7 +6,7 @@
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
 > Step 4, the own `getproperty`, has its code on `main` since 2026-12-25, with the commit 83a85a973. [Section 19](#19-the-design-of-step-4) has its design, which the owner approved on the same day. Its large proof and its measures of times wait until the JSON editor runs. Step 6, the proof, comes last.
-> A part of a tuple with names that only the run knows is read by its name since 2026-12-25, for nine tests of the JSON editor. [Section 20](#20-the-design-of-a-part-of-a-tuple-with-names) has the design. Its part 1 is built, and two questions wait for the owner.
+> A part of a tuple with names that only the run knows is read by its name since 2026-12-25, for nine tests of the JSON editor. [Section 20](#20-the-design-of-a-part-of-a-tuple-with-names) has the design. Its part 1 is on `main`, and two questions wait for the owner.
 > The steps of this plan come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
@@ -1276,9 +1276,9 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 
 **Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
 
-1. *(done 2026-12-25, on the local branch `tuple-part-by-name`)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
+1. *(done 2026-12-25, and on `main` with the commit add2cfc36)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
    each test gets one struct with such a method, as the editor has.
-   `isdefined(value, name)` is not in this part: the local branch `named-tuple-forms` builds it, also for a value of the type `Any`. So this part lands after that branch.
+   `isdefined(value, name)` is not in this part. It is on `main` with the merge 5141ae639, also for a value of the type `Any`.
    **`keys(value)` of a tuple with names is in this part too,** a proposal after a request of 2026-12-25 from the session that converts the editor. 6 of the 127 tests of the key press need it, as in `for name in keys(changes)` with
    `changes = (; replacements...)`. It is one method, `keys(items::NamedTuple) = propertynames(items)`, and gives the names as in Julia. The tests are a known tuple, a tuple from the keywords of a call, one without parts, and one from a
    list of `Any`.
