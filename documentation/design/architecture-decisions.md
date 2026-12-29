@@ -7010,3 +7010,15 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 - **Rejected: the tool that limits a job gives the folder.** It would help only the runs that use such a tool, and it would also delete the texts for a person.
 - **Rejected: a removal by the process itself, at a softer signal.** A process that does not answer or has no memory can not do it.
 - **Shown by:** "no temporary file of a job stays" and "the next process removes the folder of a process that a signal ended" in [WorkersTest.jl](../../test/WorkersTest.jl).
+
+## 318. A dictionary from pairs of different types has the types of a list from a rule
+
+**Built** ([dictionary.gl](../../library/library/dictionary.gl)). **The owner** approved on 2026-12-29 that `Dict(:width => 1, :title => "x")` works as in Julia. The points below are proposals of the assistant. [library.md](../package/library/library.md#the-dictionaries) has the rule.
+
+- **The keys go into one list from a rule, and the values into another one.** The types of the two lists are those of the dictionary. Julia joins the types of the entries of a `Dict` with `promote_typejoin`, one entry after the other, and it has the same rule for `[x for x in items]`. So the library needs no new
+  code in the compiler or in the run process.
+- **Rejected: the rule of an array** ([decision 285](#285-the-array-and-the-variable-whose-values-have-two-types)). `[1 => 2, 1.5 => 3]` changes the `1` into `1.0`. `Dict(1 => 2, 1.5 => 3)` keeps the key `1` in Julia, and is a `Dict{Real,Int}`.
+- **`IdDict(1 => 2, 1.5 => 3)` is an `IdDict{Any,Int}`,** because Julia joins no types there: the keys or the values have a type only when all pairs have it.
+- **Pairs of one type have a method of their own,** so the compiler knows that `Dict(:a => 1, :b => 2)` is a `Dict{Symbol,Int}`. For pairs of different types it knows only `Dict`.
+- **Rejected: one method `Dict(entries::Pair...)` for all pairs,** as Julia has it. It would also take `Dict(pairs...)` when only the run knows the count. But a method with a repeated argument and no type parameter has one code for all calls, so the compiler did not know the type for pairs of one type.
+- **Shown by:** [DictionaryTypeTest.jl](../../test/DictionaryTypeTest.jl). 150 dictionaries from random pairs, with known and with open types, have the type, the entries and the print of stock Julia, in the order in which the program put the keys in.

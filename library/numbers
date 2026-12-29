@@ -1184,9 +1184,11 @@ write(String, Vector{UInt8}) bppop5584i
 7141 itszuurunz
 7141() adlmxb1j6h
 7141(7083) a2b72ihjnr
+7141(7083, 7083, Vararg{7083}) ot81i6ys3q
 7141(7083{#1,#2}, 7083{#1,#2}, Vararg{7083{#1,#2}}) fcbc3t0otm
 7141(7139) agz9kzqwv4
 7141(Tuple) cjebxfkcdx
+7141(Vector) w2r9u763o5
 7141(Vector{7083{#1,#2}}) enxryi2y4o
 7141(Vector{Tuple{#1,#2}}) irewsif893
 7141{#1,#2}() ni7gayn80n
@@ -1197,6 +1199,8 @@ write(String, Vector{UInt8}) bppop5584i
 7142 ohzcgrykup
 7142() vahfc32xbf
 7142(7083) ljsmaplyk0
+7142(7083, 7083, Vararg{7083}) qgxrw6uona
+7142(7083{#1,#2}, 7083{#1,#2}, Vararg{7083{#1,#2}}) vpiohnyq5c
 7142{#1,#2}() stlsnue9zu
 7142{#1,#2}(7083) xdwyhbgdi6
 7142{#1,#2}(7142{#1,#2}) gj3a4zgesd
@@ -1752,6 +1756,8 @@ write(String, Vector{UInt8}) bppop5584i
 8342(Union{AbstractVector,Tuple}) lgof15kvpa
 8343 rmy6u5nr3n
 8343(7083, Tuple) h29mlohdpd
+8343(Any, Tuple) j61zv34bqx
+8343(Vector, Vector) nrzwnhx1xn
 8344 e1y3nasky1 library/command.gl
 8345 n0a6c9cm73 library/environment.gl
 8346 ib2jmj5k08 library/process.gl
@@ -3290,3 +3296,11 @@ write(String, Vector{UInt8}) bppop5584i
 9448(Any, Any) q37q7kp4kt
 9449 eqtl686xl8
 9449(Vector) zau16sxgxc
+9483 ke7obajd01
+9483(Any) y6w9hxoaxa
+9484 kx4xz221xo
+9484(7083) qjfpkf6qif
+9484(Any) mdenvp1mwj
+9485 bee2p7qo7n
+9485(7083) i5mqqqhiwn
+9485(Any) omzgyye7ru

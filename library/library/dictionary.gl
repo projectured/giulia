@@ -57,6 +57,11 @@ function Dict₇₁₄₁(first::Pair{K,V}, second::Pair{K,V}, rest::Pair{K,V}..
     return entries
 end
 
+# Pairs of different types, as `Dict(:width => 1, :title => "x")`.
+function Dict₇₁₄₁(first::Pair{A,B}, second::Pair{C,D}, rest::Pair...) where {A, B, C, D}
+    return join_entries((first, second, rest...))
+end
+
 function Dict₇₁₄₁(entries::Vector{Pair{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end
@@ -65,23 +70,71 @@ function Dict₇₁₄₁(entries::Vector{Tuple{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end
 
-# The pairs of a tuple, as those of a function with `pairs::Pair...`. The first pair gives the types.
+# The pairs of a tuple, as those of a function with `pairs::Pair...`.
 function Dict₇₁₄₁(entries::T) where {T<:Tuple}
-    if length(entries) == 0
+    if entries isa Tuple{}
         return Dict{Any,Any}()
     end
     return make_dictionary(entries[1], entries)
 end
 
-function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T)::Dict{K,V} where {K, V, T<:Tuple}
+# A list whose type does not say the types of its keys and values, such as an `Any[]`.
+function Dict₇₁₄₁(entries::A) where {A<:Vector}
+    if length(entries) == 0
+        return Dict{Any,Any}()
+    end
+    return join_entries(entries)
+end
+
+# Pairs of one type give this type to the dictionary.
+function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T) where {K, V, T<:Tuple}
     dictionary = Dict{K,V}()
     for entry in entries
         if !(entry isa Pair{K,V})
-            throw(ArgumentError("the pairs of a `Dict` need one type; write the types, as in `Dict{Symbol,Any}(pairs)`"))
+            return join_entries(entries)
         end
         push!(dictionary, entry)
     end
     return dictionary
+end
+
+function make_dictionary₈₃₄₃(first, entries::T) where {T<:Tuple}
+    return join_entries(entries)
+end
+
+# A dictionary from entries of different types. A list from a rule has the nearest type above its elements, and this is the type that Julia gives the keys and the values here:
+# `Dict(1 => 2, 1.5 => 3)` is a `Dict{Real,Int}`. It changes no number, as `[1 => 2, 1.5 => 3]` does.
+function join_entries₉₄₈₃(entries::I) where {I}
+    return make_dictionary([get_entry_key(entry) for entry in entries],
+                           [get_entry_value(entry) for entry in entries])
+end
+
+function make_dictionary₈₃₄₃(keys::Vector{K}, values::Vector{V})::Dict{K,V} where {K, V}
+    dictionary = Dict{K,V}()
+    for number in 1:length(keys)
+        dictionary[keys[number]] = values[number]
+    end
+    return dictionary
+end
+
+# The two parts of an entry of a list.
+function get_entry_key₉₄₈₄(entry::Pair{K,V})::K where {K, V}
+    return entry.first
+end
+
+function get_entry_key₉₄₈₄(entry)
+    if !(entry isa Union{Tuple,Vector}) || length(entry) != 2
+        throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
+    end
+    return entry[1]
+end
+
+function get_entry_value₉₄₈₅(entry::Pair{K,V})::V where {K, V}
+    return entry.second
+end
+
+function get_entry_value₉₄₈₅(entry)
+    return entry[2]
 end
 
 function Dict₇₁₄₁(entries::D) where {K, V, D<:AbstractDict{K,V}}
@@ -117,6 +170,33 @@ end
 
 function IdDict₇₁₄₂(entry::Pair{K,V}) where {K, V}
     return IdDict{K,V}(entry)
+end
+
+function IdDict₇₁₄₂(first::Pair{K,V}, second::Pair{K,V}, rest::Pair{K,V}...) where {K, V}
+    entries = IdDict{K,V}()
+    push!(entries, first)
+    push!(entries, second)
+    for entry in rest
+        push!(entries, entry)
+    end
+    return entries
+end
+
+# Pairs of different types give the dictionary the type of their keys or of their values only when all pairs have it, as in Julia: `IdDict(1 => 2, 1.5 => 3)` is an `IdDict{Any,Int}`.
+function IdDict₇₁₄₂(first::Pair{K,V}, second::Pair{A,B}, rest::Pair...)::IdDict where {K, V, A, B}
+    entries = (first, second, rest...)
+    has_one_key_type = true
+    has_one_value_type = true
+    for entry in entries
+        has_one_key_type = has_one_key_type && entry isa Pair{K}
+        has_one_value_type = has_one_value_type && entry isa Pair{<:Any,V}
+    end
+    if has_one_key_type
+        return IdDict{K,Any}(entries)
+    elseif has_one_value_type
+        return IdDict{Any,V}(entries)
+    end
+    return IdDict{Any,Any}(entries)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- one entry
