@@ -80,6 +80,16 @@ const MISSING_BUILD = "does not have the build of this program any more, so buil
                 @test isempty(list_builds(store))
             end
 
+            @testset "the run process of such a program is the file `giulia`, which looks for its libraries beside the program" begin
+                @test build(path)
+                bytes = read(path)
+                run_process = String(bytes[1:only(reinterpret(Int, bytes[end-15:end-8]))])
+                @test run_process == replace(String(read(get_server_program())), "/giulia/no-lib" => raw"$ORIGIN/../lib"; count = 1)
+                @test first(send("collect")) == 0
+                rm(path)
+                @test first(send("collect")) == 0 && isempty(list_builds(store))
+            end
+
             first_program = find_main_program(store)
             @testset "a program finds the store that built it, and a second build is the same one" begin
                 @test build(path) && list_builds(store) == [[path, first_program, 1]]

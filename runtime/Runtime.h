@@ -959,13 +959,12 @@ void prepare_calls(size_t memory_size);
 void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
-#ifdef NEW_CODE
-void prepare_new_code(Program *program);
-#endif
 void record_made_types(void);
 bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
+// The program of the last call.
+Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
 // Each run after this one calls the function before its code starts, and at each way out of the run.

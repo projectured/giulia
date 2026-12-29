@@ -19,7 +19,7 @@ static CallStack stack;                 // of the first task of a run
 static bool is_stack_full;              // the last run had a full stack, also when a `catch` took the exception
 
 static struct {
-    const Program *program;
+    Program *program;
     SignatureCode *code;
     char **table;
     const char *function;
@@ -29,6 +29,8 @@ static struct {
     ucontext_t caller;
     volatile enum Outcome outcome;
 } call;
+
+Program *get_called_program(void) { return call.program; }
 
 static void (*follow_run)(const Program *program, bool is_start);
 

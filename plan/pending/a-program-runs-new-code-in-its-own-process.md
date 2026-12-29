@@ -437,7 +437,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
   The parts of the piece, each with a commit:
 
-  - [ ] `giulia` runs the program behind its own end, and the functions of `NewCode.h` belong to it. The build takes this file for a program that opens its store.
+  - [x] `giulia` runs the program behind its own end, and the functions of `NewCode.h` belong to it. The build takes this file for a program that opens its store. `OwnStoreTest` checks the bytes. `runtime/Executable.c` needs
+    no change for it.
   - [ ] `Code` as a text, with the test against `parse_code`.
   - [ ] `run_code` with given values, `UndefVarError`, `CodeException`, the kept compiler, and the rules for the numbers of the store.
   - [ ] The branch with the prefix on each name, and the documents.

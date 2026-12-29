@@ -1,11 +1,12 @@
-// The command `giulia`: the client of an agent, the server, and the processes that the server starts. An executable has another `main`, in
-// `ExecutableMain.c`.
+// The command `giulia`: the client of an agent, the server, and the processes that the server starts. Most executables have another `main`, in `ExecutableMain.c`. A program that compiles
+// new code calls functions of `giulia`, so its executable is a copy of this file with the program behind its end.
 
 #include "Samples.h"
 #include <stdio.h>
 #include <string.h>
 
 int main(int argument_count, char **arguments) {
+    run_executable(argument_count, arguments);
     set_value_print(print_open_value);
     call_test_files = call_system_in_test;
     server_programs = &SERVER_PROGRAMS;

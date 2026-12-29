@@ -174,7 +174,8 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
     slot_names = UInt8[]
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
-    bytes = read_run_process()
+    compiles_code = opens_own_store(bound, reached)
+    bytes = read_run_process(compiles_code)
     if options.is_small
         bytes = remove_debugger_names(bytes)
     end
@@ -212,7 +213,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     end
     append_bytes!(bytes, image.code)
     build = 0
-    if opens_own_store(bound, reached)
+    if compiles_code
         build = append_own_store!(bytes, get_working_folder())
     end
     append_word!(bytes, list_place)
@@ -477,8 +478,11 @@ function list_libraries(program::Program, slots::Vector{Int})
     return sorted
 end
 
-# The bytes of the small run process, which `giulia` carries for the executables.
-function read_run_process()
+# The bytes of the run process for an executable: the small one, which `giulia` carries, or `giulia` itself for a program that compiles new code.
+function read_run_process(compiles_code::Bool)
+    if compiles_code
+        return read_own_run_process()
+    end
     size = [0]
     address = ccall((:get_executable_run_process, RUNTIME), Int, (Ptr{UInt8},), size)
     bytes = make_bytes(size[1])

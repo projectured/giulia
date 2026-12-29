@@ -373,9 +373,6 @@ void run_executable(int argument_count, char **arguments) {
         program.table[slot] = (char *)program.code + place;
     }
     fill_empty_places(&program);
-#ifdef NEW_CODE
-    prepare_new_code(&program);
-#endif
     int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * (int64_t)sizeof *entries;
     executable.end_text_count = header.end_text_count;
     executable.end_texts = allocate(header.end_text_count + 1, sizeof(EndText));

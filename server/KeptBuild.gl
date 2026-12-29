@@ -29,6 +29,30 @@ function opens_own_store(bound::BoundProgram, reached::Vector{Int})
     return opener > 0 && has_number(reached, opener)
 end
 
+const NO_LIBRARY_FOLDER = "/giulia/no-lib"   # where `giulia` looks for its libraries before the system, as `runtime/compile.sh` writes it
+const LIBRARY_FOLDER = "\$ORIGIN/../lib"     # and an executable, with the same size
+
+# The bytes of the file `giulia` that runs, as the run process of an executable. The compiler in the program calls functions of `giulia` that the small run process does not have.
+function read_own_run_process()
+    file = open_file(OWN_FILE, OPEN_READ)
+    if file < 0
+        error("the server cannot read its own file")
+    end
+    bytes = read_at(file, 0, get_file_size(file))
+    close_file(file)
+    place = 1
+    while !has_bytes_at(bytes, place, NO_LIBRARY_FOLDER)
+        place = place + 1
+        if place + ncodeunits(NO_LIBRARY_FOLDER) > length(bytes)
+            error("the file of the server does not name the folder of its libraries")
+        end
+    end
+    for index in 1:ncodeunits(LIBRARY_FOLDER)
+        bytes[place + index - 1] = codeunit(LIBRARY_FOLDER, index)
+    end
+    return bytes
+end
+
 # Write the row of a build whose file is at its path. A `collect` can delete a program that no branch has any more while the build runs, and then the file has no store.
 function keep_build!(store::Store, build::Int, path::String, number::Int)
     start_writing!(store)
