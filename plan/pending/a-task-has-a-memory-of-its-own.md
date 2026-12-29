@@ -1067,6 +1067,13 @@ ten near test files pass, and the C test finds all 37 planted faults.
 - The C test finds all 37 planted faults of the C code. Without a fault it finds nothing.
 - The near test files pass: ArenaTest, ArenaReportTest, ArenaInstanceTest, OpenArenasTest, MemorySearchTest, SearchThreadsTest and DocumentationTest, 882 checks.
 
+**The proof after the merge with the common land,** on 2026-12-29 at 2dfea8506:
+
+- 480 random programs with arenas and tasks gave the results of stock Julia in 1,440 calls.
+- The C test finds all 37 planted faults of the C code. Without a fault it finds nothing.
+- 16 near test files pass. `ProfileTest` has a new case: a profile of the memory counts the bytes of the arenas and of the copies of their results. `MemorySearchTest` has one for `get_spare_memory`.
+- `ParseCodeTest` found a fault of the merge: the reader calls [Arena.gl](../../compiler/Arena.gl), and the list of the files of the branch `giulia-parser` did not name it. The list has the file now.
+
 **The memory of the largest program,** on 2026-12-29 at 741849cac: ProjecturEd with 31,372 definitions goes into an empty store with `load`, on 4 processors. One run for each row, while other programs used the computer, so the times are only rough.
 All four runs stored the same 803,991 states.
 
