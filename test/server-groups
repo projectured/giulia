@@ -153,6 +153,7 @@ test/FunctionTypeServerTest.gl
 test/ListCallServerTest.gl
 test/MacroServerTest.gl
 test/WholeTextTest.gl
+test/MergeTest.gl
 test/TestRunTest.gl
 test/OpenValueTest.gl
 test/ExplanationTest.gl
@@ -162,3 +163,4 @@ test/ManyAgentsTest.gl
 test/KeeperTest.gl
 test/StoreTest.gl
 test/CodeTest.gl
+test/StoreFormTest.gl
