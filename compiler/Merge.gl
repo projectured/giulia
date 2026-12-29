@@ -103,6 +103,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
         restore_owners!(merge, places[merge.emptied_things[item]])
         item = item + 1
     end
+    remove_emptied_calls!(merge)
     bind_open_names!(bound)
     for index in merge.taken_things
         drop_double_method!(merge, index)
@@ -473,12 +474,12 @@ function choose_content!(merge::Merge, item::Int)
     return take_source_content!(merge, item, source, target)
 end
 
-# The content of the source, for a thing that the target did not edit. A function, a type or a group that the source deleted stays here, and
+# The content of the source, for a thing that the target did not edit. A function, a type, a call of a macro or a group that the source deleted stays here, and
 # `remove_emptied_things!` then deletes it when nothing is in it.
 function take_source_content!(merge::Merge, item::Int, source::String, target::String)
     index = merge.places[item]
     thing = load_thing!(merge.bound, index)
-    if source == "" && (can_have_methods(thing) || thing.kind == KIND_GROUP)
+    if source == "" && (can_have_methods(thing) || thing.kind == KIND_GROUP || is_macro_call_thing(thing))
         push!(merge.emptied_things, item)
         return target
     end
@@ -606,6 +607,9 @@ function restore_owners!(merge::Merge, index::Int)
     thing = load_thing!(bound, index)
     if thing.kind == NODE_FUNCTION && !is_live(load_thing!(bound, thing.owner))
         restore_thing!(merge, thing.owner)
+        if !is_live(load_thing!(bound, thing.owner))
+            add_function_line!(bound, thing.owner, index)
+        end
     end
     if thing.group != 0 && !is_live(load_thing!(bound, thing.group))
         restore_thing!(merge, thing.group)
@@ -614,15 +618,52 @@ end
 
 function restore_thing!(merge::Merge, index::Int)
     bound = merge.bound
+    item = find_item(merge, index)
+    if item == 0 || get_version(merge, item, 0, PART_CONTENT) == ""
+        # The definition stands in the call of a macro, so the call comes back. The thing itself did not change when the target still uses its name.
+        item = find_source_call(merge, index)
+    end
+    if item != 0
+        thing = load_thing!(bound, merge.places[item])
+        set_thing!(bound, get_text(bound.program.names, thing.number), get_merged_version(merge, item, PART_NAME),
+                   get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(thing),
+                   get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES), get_version(merge, item, 0, PART_DECLARES),
+                   get_version(merge, item, 0, PART_KEEPS))
+        push!(merge.emptied_things, item)
+    end
+end
+
+# A method came from the source, and the target changed the call of a macro that defined its function or its struct. The thing is a function now, as after an edit, and its line goes
+# directly before the method.
+function add_function_line!(bound::BoundProgram, index::Int, method::Int)
+    set_content!(bound, index, make_function_line(bound, index))
+    group = load_thing!(bound, method).group
+    order = Int[]
+    sort_members!(bound, group)
+    for member in load_members!(bound, group)
+        if member == method
+            push!(order, index)
+        end
+        push!(order, member)
+    end
+    order_group!(bound, group, order)
+end
+
+# The call of a macro that defines a thing in the source, as its place in the lists of the merge, or 0.
+function find_source_call(merge::Merge, index::Int)
+    bound = merge.bound
+    number = load_thing!(bound, index).number
     for item in 1:length(merge.places)
-        if merge.places[item] == index
-            set_thing!(bound, get_text(bound.program.names, load_thing!(bound, index).number), get_merged_version(merge, item, PART_NAME),
-                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(load_thing!(bound, index)),
-                       get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES), get_version(merge, item, 0, PART_DECLARES),
-                       get_version(merge, item, 0, PART_KEEPS))
-            push!(merge.emptied_things, item)
+        content = get_version(merge, item, 0, PART_CONTENT)
+        if find_part(content, get_text(bound.program.names, number), 1) != 0 && !is_group_content(content)
+            for node in list_defined_nodes(bound.program.names, read_content_text(bound, content).tree)
+                if node.name == number
+                    return item
+                end
+            end
         end
     end
+    return 0
 end
 
 # A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal.
@@ -671,17 +712,31 @@ function has_types(bound::BoundProgram, content::String, slot::Int)
     return content == "" || find_slot(bound.program.names, read_content_text(bound, content).tree) == slot
 end
 
+# Delete each call of a macro that one side deleted, when nothing that only this call defines has a method. This comes before the open names get their things: a new text of
+# the call would take what another call defines now.
+function remove_emptied_calls!(merge::Merge)
+    bound = merge.bound
+    for item in merge.emptied_things
+        index = merge.places[item]
+        if is_macro_call_thing(load_thing!(bound, index)) && length(list_held_methods(bound, index)) == 0
+            remove_thing!(bound, index)
+        end
+    end
+end
+
 # Delete each function and each type without a method, and each empty group, that one side deleted. A function or a type stays while the other
-# side gives it a method, as a group stays while it has a thing.
+# side gives it a method, as a group stays while it has a thing. The call of a macro stays while something that only it defines has a method.
 function remove_emptied_things!(merge::Merge)
     bound = merge.bound
     for is_group in [false, true]
         for item in merge.emptied_things
             index = merge.places[item]
             thing = load_thing!(bound, index)
-            if is_group && thing.kind != KIND_GROUP || !is_group && !can_have_methods(thing)
+            is_owner = can_have_methods(thing) || is_macro_call_thing(thing)
+            is_moved = thing.content != "" && is_defined_in_call(thing)      # the source moved the definition into the call of a macro
+            if is_group && thing.kind != KIND_GROUP || !is_group && !is_owner
                 continue
-            elseif length(list_thing_methods(bound, index)) == 0 && !has_number(bound.given_things, index)
+            elseif (is_moved || length(list_held_methods(bound, index)) == 0) && !has_number(bound.given_things, index)
                 remove_thing!(bound, index)
             elseif merge.is_request && get_version(merge, item, 0, PART_CONTENT) == ""
                 keep_members!(merge, index)
@@ -690,7 +745,24 @@ function remove_emptied_things!(merge::Merge)
     end
 end
 
-# The request deleted a function, a type or a group, and the target put something into it.
+# The methods of a function or of a type, or those of the things that only the call of a macro defines, or the things of a group.
+function list_held_methods(bound::BoundProgram, index::Int)
+    if !is_macro_call_thing(load_thing!(bound, index))
+        return list_thing_methods(bound, index)
+    end
+    methods = Int[]
+    for defined in list_defined_things(bound, index)
+        thing = load_thing!(bound, defined)
+        if thing.owner == index && thing.content == ""
+            for method in list_thing_methods(bound, defined)
+                push!(methods, method)
+            end
+        end
+    end
+    return methods
+end
+
+# The request deleted a function, a type, a call of a macro or a group, and the target put something into it.
 function keep_members!(merge::Merge, owner::Int)
     bound = merge.bound
     thing = load_thing!(bound, owner)
@@ -698,7 +770,7 @@ function keep_members!(merge::Merge, owner::Int)
         refuse!(bound, combine_texts(["the group ", get_shown_name(bound, owner), " is not empty now"]))
         return
     end
-    for index in list_thing_methods(bound, owner)
+    for index in list_held_methods(bound, owner)
         is_known = false
         for conflict in merge.conflicts
             is_known = is_known || conflict.index == index
@@ -817,7 +889,7 @@ function separate_field!(merge::Merge, index::Int, field::Int, keeper::Int)
         end
         drop_conflict!(merge, field, PART_NAME)
     end
-    new_field = get_thing!(bound, make_thing_number!(bound))
+    new_field = get_thing!(bound, make_thing_number!(bound, KIND_NONE, load_thing!(bound, index).number, name))
     name_new_thing!(bound, new_field, name)
     replace_field!(bound, index, field, new_field)
     add_conflict!(merge, new_field, CONFLICT_STRUCT, get_text(names, load_thing!(bound, index).number), get_text(names, load_thing!(bound, keeper).number))
@@ -825,8 +897,9 @@ function separate_field!(merge::Merge, index::Int, field::Int, keeper::Int)
 end
 
 # Put one field into the definition of a struct in the place of another one.
-function replace_field!(bound::BoundProgram, index::Int, field::Int, new_field::Int)
+function replace_field!(bound::BoundProgram, owner::Int, field::Int, new_field::Int)
     names = bound.program.names
+    index = get_defining_thing(bound, owner)
     definition = read_content(bound, index)
     for use in collect_uses(names, definition.tree)
         if use.role == USE_MEMBER && use.node.name == load_thing!(bound, field).number
@@ -886,6 +959,7 @@ function show_conflicts!(merge::Merge)
                 if definition.tree.kind != NODE_FUNCTION_NAME
                     # A field that only the source has gets its number here, so the text can bring it back.
                     shown_definition = show_names!(bound, definition, Int[], false)
+                    show_call_number!(bound, conflict.index, shown_definition.tree, false)
                     source = print_content(bound.program.names, shown_definition.tree, shown_definition.notes)
                 end
             end

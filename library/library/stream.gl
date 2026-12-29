@@ -11,6 +11,9 @@ const NO_PLACE₇₀₂₆ = 29
 # A stream that a program reads. Its own methods of `has_byte!`, `move_bytes!` and `read_up_to!` take the bytes, and all other reads are made from these three.
 abstract type InputStream₈₃₄₉ <: IO end
 
+# What a program can read from. The reads that are the same for each stream are for these types, and an `IOBuffer` has its own methods of the three functions too.
+const ReadableStream₈₉₆₀ = Union{IOBuffer,InputStream}
+
 # An open file. `place` is where the bytes after those in `part` start in the file, and `next` is the index of the next byte in `part`. A pipe and a terminal have
 # no places, and `has_places` is `false` after the first read or write of one. After a program got the file, both use one place, and the system knows it.
 mutable struct IOStream₇₀₂₇ <: InputStream
@@ -311,7 +314,7 @@ function has_byte!₇₀₄₆(stream::IOStream)::Bool
     end
 end
 
-function eof₇₀₄₇(stream::T)::Bool where {T<:InputStream}
+function eof₇₀₄₇(stream::T)::Bool where {T<:ReadableStream}
     return !has_byte!(stream)
 end
 
@@ -341,13 +344,13 @@ function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOStream, count::
     return nothing
 end
 
-function read₆₈₃₈(stream::T)::Vector{UInt8} where {T<:InputStream}
+function read₆₈₃₈(stream::T)::Vector{UInt8} where {T<:ReadableStream}
     bytes = UInt8[]
     move_bytes!(bytes, stream, MORE_THAN_ALL)
     return bytes
 end
 
-function read₆₈₃₈(stream::T, count::Int)::Vector{UInt8} where {T<:InputStream}
+function read₆₈₃₈(stream::T, count::Int)::Vector{UInt8} where {T<:ReadableStream}
     if count < 0
         throw(ArgumentError("invalid GenericMemory size: the number of elements is either negative or too large for system address width"))
     end
@@ -356,16 +359,16 @@ function read₆₈₃₈(stream::T, count::Int)::Vector{UInt8} where {T<:InputS
     return bytes
 end
 
-function read₆₈₃₈(stream::T, count::N)::Vector{UInt8} where {T<:InputStream, N<:Integer}
+function read₆₈₃₈(stream::T, count::N)::Vector{UInt8} where {T<:ReadableStream, N<:Integer}
     return read(stream, Int(count))
 end
 
 # The rest of the file as a text.
-function read₆₈₃₈(stream::T, ::Type{String})::String where {T<:InputStream}
-    return String(copy(read(stream)))
+function read₆₈₃₈(stream::T, ::Type{String})::String where {T<:ReadableStream}
+    return String(read(stream))
 end
 
-function read₆₈₃₈(stream::T, ::Type{UInt8})::UInt8 where {T<:InputStream}
+function read₆₈₃₈(stream::T, ::Type{UInt8})::UInt8 where {T<:ReadableStream}
     if !has_byte!(stream)
         throw(EOFError())
     end
@@ -381,7 +384,7 @@ end
 function put_back!₈₉₃₂ end
 
 # Give a stream back the bytes that a read took at its end. A stream without a place for them loses them.
-function put_back!₈₉₃₂(stream::T, bytes::Vector{UInt8})::Nothing where {T<:InputStream}
+function put_back!₈₉₃₂(stream::T, bytes::Vector{UInt8})::Nothing where {T<:ReadableStream}
     return nothing
 end
 
@@ -392,7 +395,7 @@ function put_back!₈₉₃₂(stream::IOStream, bytes::Vector{UInt8})::Nothing
 end
 
 # The first byte is the lowest one of the number, as the processor keeps it. When fewer than 4 bytes are left, they stay there for the next read.
-function read₆₈₃₈(stream::T, ::Type{Int32})::Int32 where {T<:InputStream}
+function read₆₈₃₈(stream::T, ::Type{Int32})::Int32 where {T<:ReadableStream}
     bytes = read(stream, 4)
     if length(bytes) < 4
         put_back!(stream, bytes)
@@ -424,7 +427,7 @@ end
 function readline₇₀₅₁ end
 
 # Without `keep`, the line has neither its `\n` nor a `\r` before it.
-function readline₇₀₅₁(stream::T; keep::Bool = false)::String where {T<:InputStream}
+function readline₇₀₅₁(stream::T; keep::Bool = false)::String where {T<:ReadableStream}
     bytes = read_up_to!(stream, UInt8(10))
     if !keep && length(bytes) > 0 && bytes[end] == UInt8(10)
         pop!(bytes)
@@ -432,10 +435,10 @@ function readline₇₀₅₁(stream::T; keep::Bool = false)::String where {T<:I
             pop!(bytes)
         end
     end
-    return String(copy(bytes))
+    return String(bytes)
 end
 
-function readlines₆₈₃₉(stream::T; keep::Bool = false)::Vector{String} where {T<:InputStream}
+function readlines₆₈₃₉(stream::T; keep::Bool = false)::Vector{String} where {T<:ReadableStream}
     lines = String[]
     while has_byte!(stream)
         push!(lines, readline(stream; keep))
@@ -448,7 +451,7 @@ function eachline₆₈₄₀(stream::IOStream; keep::Bool = false)::Vector{Stri
 end
 
 function readuntil₇₀₅₂(stream::T, last::UInt8;
-                       keep::Bool = false)::Vector{UInt8} where {T<:InputStream}
+                       keep::Bool = false)::Vector{UInt8} where {T<:ReadableStream}
     bytes = read_up_to!(stream, last)
     if !keep && length(bytes) > 0 && bytes[end] == last
         pop!(bytes)
@@ -456,12 +459,13 @@ function readuntil₇₀₅₂(stream::T, last::UInt8;
     return bytes
 end
 
-function readuntil₇₀₅₂(stream::T, last::Char; keep::Bool = false)::String where {T<:InputStream}
+function readuntil₇₀₅₂(stream::T, last::Char; keep::Bool = false)::String where {T<:ReadableStream}
     return readuntil(stream, string(last); keep)
 end
 
 # The text up to the first place where `last` ends, or the rest of the file.
-function readuntil₇₀₅₂(stream::T, last::String; keep::Bool = false)::String where {T<:InputStream}
+function readuntil₇₀₅₂(stream::T, last::String;
+                       keep::Bool = false)::String where {T<:ReadableStream}
     count = ncodeunits(last)
     if count == 0
         return ""
@@ -480,7 +484,7 @@ function readuntil₇₀₅₂(stream::T, last::String; keep::Bool = false)::Str
             break
         end
     end
-    return String(copy(bytes))
+    return String(bytes)
 end
 
 function ends_with_text₇₀₅₃(bytes::Vector{UInt8}, text::String)::Bool
@@ -494,6 +498,97 @@ function ends_with_text₇₀₅₃(bytes::Vector{UInt8}, text::String)::Bool
         end
     end
     return true
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- the reads of a buffer
+#
+# The bytes of an `IOBuffer` are in `data`, and `place` is the place of the next one, for a read and for a write. It is 0 for a buffer that got a write and stands at its end.
+# Then `tail` is the array `data`. Else it is an array without room, so a write of a byte sees that the buffer stands at another place. A read of a buffer never waits.
+function has_byte!₇₀₄₆(stream::IOBuffer)::Bool
+    return stream.place != 0 && stream.place <= length(stream.data)
+end
+
+function peek₇₀₄₈(stream::IOBuffer)::UInt8
+    if !has_byte!(stream)
+        throw(EOFError())
+    end
+    return stream.data[stream.place]
+end
+
+function read₆₈₃₈(stream::IOBuffer, ::Type{UInt8})::UInt8
+    byte = peek(stream)
+    stream.place = stream.place + 1
+    return byte
+end
+
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOBuffer, count::Int)
+    if has_byte!(stream)
+        last = min(length(stream.data), stream.place + count - 1)
+        for place in stream.place:last
+            push!(bytes, stream.data[place])
+        end
+        stream.place = last + 1
+    end
+    return nothing
+end
+
+function put_back!₈₉₃₂(stream::IOBuffer, bytes::Vector{UInt8})::Nothing
+    if length(bytes) > 0
+        stream.place = stream.place - length(bytes)
+    end
+    return nothing
+end
+
+function read_up_to!₇₀₅₀(stream::IOBuffer, last::UInt8)::Vector{UInt8}
+    bytes = UInt8[]
+    while has_byte!(stream)
+        byte = read(stream, UInt8)
+        push!(bytes, byte)
+        if byte == last
+            return bytes
+        end
+    end
+    return bytes
+end
+
+function eachline₆₈₄₀(stream::IOBuffer; keep::Bool = false)::Vector{String}
+    return readlines(stream; keep)
+end
+
+function position₇₀₃₆(stream::IOBuffer)::Int
+    if stream.place == 0
+        return length(stream.data)
+    end
+    return stream.place - 1
+end
+
+# A place outside of the buffer is the nearest one in it, as in Julia.
+function seek₇₀₃₈(stream::IOBuffer, place::Int)::IOBuffer
+    if stream.place == 0
+        stream.tail = UInt8[]
+    end
+    stream.place = max(0, min(place, length(stream.data))) + 1
+    return stream
+end
+
+function seekstart₇₀₃₉(stream::IOBuffer)::IOBuffer
+    return seek(stream, 0)
+end
+
+function seekend₇₀₄₀(stream::IOBuffer)::IOBuffer
+    return seek(stream, length(stream.data))
+end
+
+function skip₇₀₄₁(stream::IOBuffer, count::Int)::IOBuffer
+    return seek(stream, position(stream) + min(count, length(stream.data)))
+end
+
+function isreadable₇₀₃₀(stream::IOBuffer)::Bool
+    return true
+end
+
+function iswritable₇₀₃₁(stream::IOBuffer)::Bool
+    return stream.writable
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------------ the writes

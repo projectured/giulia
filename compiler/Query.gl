@@ -638,7 +638,10 @@ end
 function list_run_slots(bound::BoundProgram, index::Int)
     names = bound.program.names
     thing = load_thing!(bound, index)
-    slots = [get_text(names, find_code_slot(bound.program, thing.slot))]
+    slots = String[]
+    if thing.slot != 0
+        push!(slots, get_text(names, find_code_slot(bound.program, thing.slot)))
+    end
     if thing.kind == NODE_CONSTANT
         for user in load_users!(bound, index)
             push!(slots, get_text(names, load_thing!(bound, user).slot))
@@ -997,7 +1000,7 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     end
     nodes = Int[]
     for use in collect_uses(names, tree)
-        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && get_used_name(names, use) == searched.name
+        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_DEFINED && get_used_name(names, use) == searched.name
         is_found = is_found && (use.role == USE_FIELD) == searched.is_field
         # A method of a struct is used only by a call, or by a line `precompile`. The name of the struct as a type uses the struct.
         is_call = is_called_use(names, use) || is_precompile_line(tree) && use.node.number == get_line_function(tree).number
@@ -1138,7 +1141,7 @@ function find_definitions(bound::BoundProgram, part::String, groups::Vector{Int}
         if is_group_chosen(groups, group.index)
             add_lines_with!(found, group.index, show_group_comment(bound, group.index), part)
             for index in list_definitions!(bound, group.index)
-                add_lines_with!(found, index, show_definition(bound, index), part)
+                add_lines_with!(found, index, show_own_definition(bound, index), part)
             end
         end
     end

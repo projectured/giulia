@@ -1,15 +1,63 @@
-# The writes of a character and of several values into a stream of the library. Each one gives the count of its bytes. The language has the writes into an `IOBuffer`, and it takes
-# there one text, one byte or one array of bytes.
+# The writes of a character, of a symbol, of a number, of an array of numbers and of several values into an output. Each one gives the count of its bytes. The language has the writes of a
+# text, of a byte and of an array of bytes into an `IOBuffer` and into an own type, and each stream of the library has its own. All other writes are made from these.
 
-function Base.write(stream::T, character::Char)::Int where {T<:Union{InputStream,StandardOutput}}
-    return write(stream, string(character))
+function Base.write(io::T, character::Char)::Int where {T<:IO}
+    return write(io, string(character))
 end
 
-function Base.write(stream::T, first, second,
-                    others...)::Int where {T<:Union{InputStream,StandardOutput}}
-    count = write(stream, first) + write(stream, second)
+function Base.write(io::T, name::Symbol)::Int where {T<:IO}
+    return write(io, string(name))
+end
+
+function Base.write(io::T, first, second, others...)::Int where {T<:IO}
+    count = write(io, first) + write(io, second)
     for other in others
-        count = count + write(stream, other)
+        count = count + write(io, other)
     end
     return count
+end
+
+# Add the bytes of a number, the lowest one first.
+function add_number!₈₉₆₁(bytes::Vector{UInt8},
+                         number::N)::Nothing where {N<:Union{Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}}
+    count = 8
+    if number isa Int32 || number isa UInt32
+        count = 4
+    elseif number isa Int16 || number isa UInt16
+        count = 2
+    elseif number isa Int8
+        count = 1
+    end
+    for place in 1:count
+        push!(bytes, UInt8((number >> (8 * (place - 1))) & 255))
+    end
+    return nothing
+end
+
+function add_number!₈₉₆₁(bytes::Vector{UInt8}, number::Float64)::Nothing
+    return add_number!(bytes, reinterpret(Int, number))
+end
+
+function add_number!₈₉₆₁(bytes::Vector{UInt8}, number::Float32)::Nothing
+    return add_number!(bytes, reinterpret(Int32, number))
+end
+
+function Base.write(io::T, value::Bool)::Int where {T<:IO}
+    return write(io, UInt8(value))
+end
+
+function Base.write(io::T, number::N)::Int where {T<:IO,
+                                                  N<:Union{Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}}
+    bytes = UInt8[]
+    add_number!(bytes, number)
+    return write(io, bytes)
+end
+
+function Base.write(io::T, numbers::V)::Int where {T<:IO,
+        V<:Union{Vector{Float32},Vector{Float64},Vector{Int16},Vector{Int32},Vector{Int8},Vector{Int},Vector{UInt16},Vector{UInt32},Vector{UInt64}}}
+    bytes = UInt8[]
+    for number in numbers
+        add_number!(bytes, number)
+    end
+    return write(io, bytes)
 end
