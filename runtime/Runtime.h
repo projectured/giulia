@@ -1001,6 +1001,10 @@ void set_search_threads(int64_t count);
 void note_copy(void);
 int64_t get_search_threads(void);
 void set_value_print(PrintValue *print_value);
+// From now on, a missing form is a `MissingFormError`, which a `catch` takes. When a handler takes it, `note` gets its fault, whose list has all calls, and the address behind the
+// call that came to the form.
+typedef void NoteMissingForm(const Fault *fault, const char *place);
+void throw_missing_forms(NoteMissingForm *note);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
 

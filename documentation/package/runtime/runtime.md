@@ -521,6 +521,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 | `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
 | `GIULIA_SEARCH_THREADS` | each run of a function | the largest number of the threads of a search for free memory, from 1 to 64 ([memory.md](memory.md#the-threads-of-a-search)). Another value is an error at the start |
 | `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches at its end ([memory.md](memory.md#the-report-about-the-searches)) |
+| `GIULIA_MISSING_FORM` | an executable | with the value `stop`, a form that Giulia does not have yet ends the run, also when a `catch` waits ([executable.md](executable.md#a-form-that-giulia-does-not-have-yet)) |
 | `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` | each run of a function | the first one that exists names the folder for files that nobody needs later: that of `tempdir()`, and the one in which [the folder of a test](#the-files-of-a-test) stands |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
 

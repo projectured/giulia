@@ -1063,7 +1063,7 @@ static void forget_new_types(char **table) {
     make_known_types(table);
 }
 
-// A full stack can end the work on new types in the middle. The program goes on when a `catch` takes the exception, and the next work must not find these types.
+// A full stack or a missing form can end the work on new types in the middle. The program goes on when a `catch` takes the exception, and the next work must not find these types.
 static void forget_unfinished_types(char **table) {
     if (__builtin_expect(ready_count < made_count, 0)) forget_new_types(table);
 }

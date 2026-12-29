@@ -481,6 +481,18 @@ file that you give to others, because the command needs it.
 
 If the program caught the error and threw it again, the calls between the first one and the `catch` are unknown; `unknown_calls_after` is the number of calls before that gap.
 
+If the program needs something that Julia has and Giulia does not have yet, a `MissingFormError` is thrown there. The program can catch it and continue, but the message is written to standard error in any case, once for each place:
+
+```
+$ ./editor 2> error.txt
+$ cat error.txt
+editor: a missing form: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+```
+
+`explain-fault` explains the last message of its input. To explain an earlier one, give it only the two lines of that message. In a test, the same place ends the run, and no `catch` takes the error. To end the executable there as well, set the environment variable
+`GIULIA_MISSING_FORM` to `stop`.
+
 A function whose last action is a call may be missing, because it is no longer active during that call. In this program, `run_editor` is not listed when `open_window` stops:
 
 ```

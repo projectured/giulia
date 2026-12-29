@@ -767,6 +767,7 @@ full stack. Full memory ends the process. A throw has the list of the calls that
 - **The list of the calls finds the frames in a table behind each block, a proposal:** LLVM writes how far the stack pointer is from the end of the frame at each place, and
   the server keeps it with the number of each call ([machine-code.md](../package/compiler/machine-code.md#the-table-of-the-calls)). The answers of `test`, `explain` and `evaluate`
   have the list in the field `calls` ([runtime.md](../package/runtime/runtime.md#the-calls-that-waited)).
+- **A form that Giulia does not have yet ends a test and is an exception in an executable** ([decision 317](#317-a-missing-form-is-an-exception-in-an-executable)).
 - **The value of `catch_backtrace()` is closed: the owner, 2026-12-22.** A program can keep it, pass it on and print it, and the call stands only in the text of a `catch`. It holds the function
   and the call of each entry, and no address, so each run gives the same value. The text comes later, with `showerror` in the library.
 - **A list has a fixed size, a proposal:** the first 15 calls and the last 5, because no answer shows more. So a `finally` and a `catch` keep it in the frame of their function, and a `try`
@@ -4365,7 +4366,7 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
   names an error.
 - **Rejected: each use of a function as a value needs its general code.** A test that can run is then blocked.
-- **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it.
+- **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it. An executable throws an exception there ([decision 317](#317-a-missing-form-is-an-exception-in-an-executable)).
 - **A tuple with too few parts is such a place.** The stop for `a, b = value` holds the assignment `a, _ = value`, so `a` gets its part before the `BoundsError`, as in Julia. A loop over `()` is no such place: it is code
   that never runs, because Julia runs it zero times.
 - **The called type of `Box{Int}(3)` is one more value of the call.** So the match and the comparison of two methods need no other rule for a method of a type in braces, and the default constructor is one of the
@@ -7090,3 +7091,24 @@ name(tag::Tag) = nameof(kind(tag))               # :Int64 for a Tag{Int}, and a 
 - **The limits of a question stay:** a union, `Type`, a vector for `supertype`, and a type whose fields Julia has and the language does not. The run ends there, and no `catch` takes this end.
 - **Rejected: machine code for the test in each caller.** It is faster by one call, and each question then needs its own code, its own steps in the summary of a function, and its own exceptions.
 - **Shown by:** "a question tests in the run whether its value is a type, as in stock Julia" in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl).
+
+## 317. A missing form is an exception in an executable
+
+**Built** by [the plan](../../plan/done/a-missing-form-is-an-exception-in-an-executable.md). **The owner,** 2026-12-29: in an executable, a form that Giulia does not have yet throws an exception of its own type. The text also goes to the error output of the program, when a `catch`
+takes the exception too, one time for each place. Without a `catch`, the program ends as before. A test, `evaluate`, `explain` and the random comparisons still end at such a form. **The points below are proposals of the assistant.**
+
+- **Why:** the editor has a `try` around each operation, because it must go on when one part of it has a fault ([decision 50](#50-a-fault-is-an-exception)). One missing form in one operation closed the window, and the document was lost.
+- **Why a test still ends:** a program with a `catch` could go another way than in Julia, and nobody would see it.
+- **The type is `MissingFormError`, with the field `msg`.** It is a type of the language, as `ConditionError` is. A program can not make one as a value.
+- **`stop_at_missing_form(text)` throws one for the converter.** **The owner,** 2026-12-29: a method that the converter can not write, and whose body only stops, must always write its message to the error output too. Such a body stands for a form
+  that Giulia or the converter does not have yet. So it calls this function in place of `error(text)`, and the call stops exactly as a missing form does. A test then ends at such a body, where a `catch` took the `ErrorException` before.
+- **Why a function with a name of its own:** the exception as a value could be thrown without the text in the error output, and a program could keep it or change its text. With the function, the run process alone makes the exception. **Rejected:** a mark at `error(text)`, because
+  one function would then have two meanings.
+- **The process writes the text for each handler,** also for a `finally` and a task. A `finally` with a `return` and a task that nobody waits for lose an exception too.
+- **A place is the call together with the text,** because one call in a function of the library can come to a missing form for many types. After 1,000 places the process writes no more of them: a text can hold a value of the program, such as an exponent, so a loop could
+  else write new texts without an end.
+- **A declaration says nothing about this exception,** as it says nothing about a full stack: Julia throws nothing there.
+- **The switch is one place of the run process,** which an executable sets at its start. The code of a program is the same in a test and in an executable, so a kept result of a test stays right.
+- **`GIULIA_MISSING_FORM=stop` ends the run in an executable too.** The random comparisons need it, and they test the same file that a person gets. **Rejected:** an option of `giulia build`, with which a comparison tests another file.
+- **The run process takes away the types that are not complete,** when a missing form or a full stack comes in the middle of the work on them. Without this, the next use found a half made type, and the same call gave another answer the second time.
+- **Shown by:** [MissingFormTest.jl](../../test/MissingFormTest.jl).

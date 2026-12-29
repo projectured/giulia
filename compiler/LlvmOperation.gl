@@ -700,6 +700,13 @@ function write_error!(writer::LlvmWriter, node::Node)
     write_error_throw!(writer, text)
 end
 
+# `stop_at_missing_form(text)` stops as a missing form does, with the text as the reason: a test ends, and an executable throws a `MissingFormError`.
+function write_missing_form_stop!(writer::LlvmWriter, node::Node)
+    text = write_value!(writer, node.children[1])
+    note_node!(writer, node)
+    write_limit_text_stop!(writer, text)
+end
+
 # Throw an `ErrorException` with a text of the language.
 function write_error_throw!(writer::LlvmWriter, text::String)
     fields = add_value!(writer, ["insertvalue { ptr } undef, ptr ", text, ", 0"])

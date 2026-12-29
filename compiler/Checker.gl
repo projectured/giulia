@@ -5004,7 +5004,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET
         return find_reinterpret_type!(checker, node)
-    elseif node.name == NAME_ERROR
+    elseif node.name == NAME_ERROR || node.name == NAME_STOP_AT_MISSING_FORM
         check_type_of!(checker, first, NAME_STRING, user)
         return NAME_NOTHING
     end
