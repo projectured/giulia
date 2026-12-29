@@ -1,0 +1,323 @@
+# The names that a run writes into a text, or by which the language finds a struct: which tests a new name repeats, and what `explain` says about it. Then the outside of a
+# program: the texts for the error output, and the input.
+
+const SHOWN_NAME_PROGRAM = """
+    struct Point
+        x::Int
+    end
+
+    struct Label
+        name::String
+    end
+
+    function Base.show(io::IO, label::Label)
+        print(io, "<", label.name, ">")
+    end
+
+    function get_size(point::Point)
+        return point.x
+    end
+
+    function hide(value::Any)::Any
+        return value
+    end
+
+    function test_exact()
+        return string(Point(1)) == "Point(1)"
+    end
+
+    function test_open()
+        return repr(hide([Point(1)])) == "Point[Point(1)]"
+    end
+
+    function test_field()
+        return ncodeunits(repr(Point(1))) == 8 && Point(3).x == 3
+    end
+
+    function test_own_method()
+        return string(hide(Label("a")), Label("b")) == "<a><b>"
+    end
+
+    function test_function()
+        return string(hide(get_size)) == "get_size"
+    end
+
+    function test_no_name()
+        return get_size(Point(2)) == 2
+    end
+    """
+
+function rename_and_show_tests(server::TestServer, name::String, new_name::String)::String
+    change_good(server, "main", "rename", [name, new_name], "")
+    return show_tests(server)
+end
+
+# A new name repeats exactly the tests that wrote it into a text. The old name gives the old results without a run.
+function test_new_name_repeats_tests_with_its_text()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], SHOWN_NAME_PROGRAM), ["\"tests\": {\"passed\": 6, "])
+    # `ncodeunits` of the new text is the same number.
+    check_text(rename_and_show_tests(server, "Point", "Place"), "4 passed, ran test_exact(), test_field(), test_open()")
+    note = "\"note\": \"the two runs differ, and no changed function did it; a name in a text of the run changed: Point is now Place\""
+    check_parts(ask_good(server, ["explain", "main", "test_exact()"], ""), [note, "\"last_calls\": [{\"call\": \"string(Place(1))\", "])
+    check_parts(ask_good(server, ["explain", "main", "test_open()"], ""), [note])
+    check_text(rename_and_show_tests(server, "Label", "Name"), "4 passed, ran ")
+    check_text(rename_and_show_tests(server, "Place", "Point"), "6 passed, ran ")
+    check_text(rename_and_show_tests(server, "get_size", "find_size"), "5 passed, ran test_function()")
+    end_test_server(server)
+    return true
+end
+
+const SHOWN_PAIR_PROGRAM = """
+    struct Pair{A,B}
+        first::A
+        second::B
+    end
+    function Base.show(io::IO, pair::Pair)
+        print(io, "p")
+    end
+    function make()::Any
+        return Pair{Int,Int}(1, 2)
+    end
+    function make_list()::Any
+        return [Pair{Int,Int}(1, 2)]
+    end
+    function test_take_apart()
+        first, second = make()
+        return first === 1 && second === 2
+    end
+    function test_splat()
+        return (make()..., 3)[1] === 1
+    end
+    function test_loop()
+        for part in make()
+            return part === 1
+        end
+        return false
+    end
+    function test_text()
+        return string(make_list()) == "[p]"
+    end
+    function test_no_name()
+        return make() !== 3
+    end
+    """
+
+# The language finds a pair by its name: it gives its two values to `a, b = value`, to `(value..., 3)` and to a loop, and an array of pairs shows no type. So a new name of the
+# struct repeats the tests where only the run knows that a value is a pair.
+function test_new_name_of_pair()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], SHOWN_PAIR_PROGRAM), ["\"tests\": {\"passed\": 5, "])
+    check_text(rename_and_show_tests(server, "Pair", "Couple"), "1 passed, ran test_loop(), test_splat(), test_take_apart(), test_text()")
+    check_text(rename_and_show_tests(server, "Couple", "Pair"), "5 passed, ran ")
+    end_test_server(server)
+    return true
+end
+
+const GONE_TYPE = "struct Item\n    size::Int\nend\n"
+
+const GONE_TYPE_PROGRAM = """
+    struct Holder{T}
+        value::T
+    end
+    struct Outer
+        item::Item
+    end
+    mutable struct Late
+        count::Int
+        item::Item
+        function Late()
+            return new(1)
+        end
+    end
+    function get_text()
+        return string([Item(1)])
+    end
+    function test_text()
+        return get_text() == "Item[Item(1)]"
+    end
+    """
+
+# An update asks for the print of `Vector{Item}` again before it checks the function that calls it, and then `Item` can have no definition. The struct `Late` has a field without a
+# value.
+function test_type_of_shown_values_goes_away()
+    declares(outside_effect)
+    texts = [GONE_TYPE, GONE_TYPE_PROGRAM]
+    place = 0
+    for type in ["Vector{Item}", "Vector{Vector{Item}}", "Vector{Tuple{Item,Int}}", "Vector{Union{Nothing,Item}}", "Tuple{Item,Int}", "@NamedTuple{first::Item}", "Union{Int,Item}",
+                 "Union{Int,Vector{Item}}", "Holder{Item}", "Vector{Holder{Item}}", "Outer", "Vector{Outer}", "Late", "Vector{Late}", "Item"]
+        for use in ["string(value)", "repr(value)", "string(value, 1)"]
+            place = place + 1
+            push!(texts, combine_texts(["function show_", make_number_text(place), "(value::", type, ")\n    return ", use, "\nend\n"]))
+        end
+    end
+    server = make_test_server()
+    change_good(server, "main", "set", String[], combine_texts(texts))
+    blocked = "\"test\": \"test_text()\", \"error_in\": \"get_text()\""
+    check_parts(change_main(server, "set", String[], "struct Item\n    size::MissingType\nend\n"), ["there is no type MissingType", blocked])
+    check_parts(change_good(server, "main", "set", String[], GONE_TYPE), ["\"passed\": 1, "])
+    check_parts(change_main(server, "delete", ["Item", "--all"], ""), [" was deleted", blocked])
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the outside
+
+const LOOK_AT_INPUT = """
+    function look_at_input()
+        bytes = Vector{UInt8}(undef, 1000)
+        return call_system(:peekinput, bytes)
+    end
+    """
+
+# A test reaches the outside only with the statement, and a text for the error output is no such effect.
+function test_statement_for_outside()
+    declares(outside_effect)
+    server = make_test_server()
+    input_test = "function test_input()\n    return look_at_input() == 0\nend\n"
+    wait_test = "function test_wait()\n    return call_system(:poll, 99, 1) == -9\nend\n"
+    error_test = "function test_error_text()\n    call_system(:print_error, \"to the person\\n\")\n    println(\"a line\")\n    return call_system(:print_error, \"é \\\"end\\\"\") == 0\nend\n"
+    errors = show_errors(set_main(server, combine_texts([LOOK_AT_INPUT, input_test, wait_test, error_test])))
+    check_parts(errors, ["test_input()", "test_wait()", "`call_system` has an effect outside of the program"])
+    if has_text_part(errors, "test_error_text")
+        error(errors)
+    end
+    statement = "()\n    declares(outside_effect)\n"
+    change_good(server, "main", "set", String[], combine_texts([replace_text(input_test, "test_input()\n", combine_texts(["test_input", statement])),
+                                                               replace_text(wait_test, "test_wait()\n", combine_texts(["test_wait", statement]))]))
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, ["\"passed\": 3, "])
+    has_text = has_text_part(answer, "to the person")
+    set_main(server, replace_text(error_test, "== 0", "== 1"))
+    explained = ask_server(server, ["explain", "main", "test_error_text()"])
+    check_parts(explained, ["\"output\": \"a line\\n\", \"error_output\": \"to the person\\né \\\"end\\\"\"}\n"])
+    end_test_server(server)
+    return !has_text
+end
+
+const OUTSIDE_STATE_PROGRAM = """
+    struct State
+        position::Int
+    end
+    function make_state()
+        call_system(:print_error, "start\\n")
+        return State(0)
+    end
+    function advance(state::State)
+        println("from ", state.position)
+        call_system(:print_error, "to")
+        return State(state.position + 1)
+    end
+    """
+
+# The outside is there for a request of an instance, and its text for the error output is in the answer.
+function test_error_output_of_requests()
+    declares(outside_effect)
+    server = start_with_values(OUTSIDE_STATE_PROGRAM, "")
+    first = ask_good(server, ["evaluate", "a", "-"], "call_system(:print_error, \"é\")\nprintln(\"b\")\ncall_system(:print_error, \"c\\n\")")
+    check_parts(first, ["\"output\": \"b\\n\", \"error_output\": \"éc\\n\"", "\"value\": \"0\""])
+    second = ask_good(server, ["evaluate", "a", "1 + 1"], "")
+    check_parts(second, ["\"value\": \"2\""])
+    check_value(server, "call_system(:poll, 99, 1)", "-9")
+    check_parts(send_request(server, ["evaluate", "a", "call_system(:print_error, \"before\")\ndiv(1, 0)"], "").text, ["\"outcome\": \"stopped\"", "\"error_output\": \"before\""])
+    end_test_server(server)
+    return !has_text_part(second, "output\"")
+end
+
+function test_error_output_of_run()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], OUTSIDE_STATE_PROGRAM)
+    run = start_command(server, ["run", "main", "10"])
+    # The first line names the program.
+    read_line_bytes(run.output)
+    for line in ["{\"step\": 0, \"error_output\": \"start\\n\"}", "{\"step\": 0, \"state\": {\"position\": 0}}", "{\"step\": 1, \"output\": \"from 0\\n\"}",
+                 "{\"step\": 1, \"error_output\": \"to\"}", "{\"step\": 1, \"state\": {\"position\": 1}}"]
+        check_text(read_line_bytes(run.output), line)
+    end
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+const WAITING_INPUT_PROGRAM = """
+    # A look at the input takes nothing from it, and the program says how much it used.
+    function read_input()
+        first = Vector{UInt8}(undef, 2)
+        while call_system(:peekinput, first) == -11
+            call_system(:poll, 0, 1)
+        end
+        bytes = Vector{UInt8}(undef, 100)
+        count = call_system(:peekinput, bytes)
+        if count <= 0 || length(first) != 2 || first[2] != bytes[2] || call_system(:skipinput, count + 1) != -22 || call_system(:skipinput, count) != count
+            return ""
+        end
+        return String(copy(bytes))
+    end
+    function wait_for_input(arguments::Vector{String})::Int
+        if length(arguments) == 1
+            println("ready")
+            call_system(:fflush)
+            try
+                read_input()
+            catch exception
+                exception isa InterruptException && return 7
+            end
+            return 8
+        end
+        other = @async begin
+            for index in 1:3
+                sleep(0.002)
+                println("turn ", index)
+            end
+        end
+        first = read_input()
+        wait(other)
+        call_system(:print_error, "got ")
+        call_system(:print_error, first)
+        text = read_input()
+        while text != ""
+            text = read_input()
+        end
+        print("the end")
+        call_system(:print_error, "done")
+        return 0
+    end
+    """
+
+# In an executable, a task that waits for the input lets another task run, the error output goes out at once, and Ctrl-C ends the wait.
+function test_input_of_executable()
+    declares(outside_effect)
+    server = make_build_server(WAITING_INPUT_PROGRAM)
+    build_file(server, "wait_for_input(Vector{String})", "wait-for-input", String[])
+    path = get_built_path(server, "wait-for-input")
+    program = start_program([path])
+    for turn in 1:3
+        check_text(read_line_bytes(program.output), combine_texts(["turn ", make_number_text(turn)]))
+    end
+    line = "a line\n"
+    try_to_write(program.input, get_text_address(line), ncodeunits(line))
+    # The text comes while the program still waits for more input.
+    limit = 0
+    while read_memory_file(program.errors) != "got a line\n" && limit < 5000
+        limit = limit + 1
+        wait_shortly()
+    end
+    check_text(read_memory_file(program.errors), "got a line\n")
+    ended = finish_program(program)
+    check_text(combine_texts([make_number_text(ended.code), " ", ended.output, " ", ended.message]), "0 the end got a line\ndone")
+    for round in 1:5
+        other = start_program([path, "wait"])
+        check_text(read_line_bytes(other.output), "ready")
+        send_signal(other.process, 2)
+        # The input is open until the program ended.
+        check_number(wait_for_process(other.process), 7)
+        close_file(other.input)
+        close_file(other.output)
+        close_file(other.errors)
+    end
+    end_test_server(server)
+    return true
+end

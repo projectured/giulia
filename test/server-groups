@@ -199,4 +199,5 @@ test/HolderTest.gl
 test/InstanceCommandTest.gl
 test/InstanceValueTest.gl
 test/BuildFileTest.gl
+test/ShownNameTest.gl
 test/WaitingCallsTest.gl
