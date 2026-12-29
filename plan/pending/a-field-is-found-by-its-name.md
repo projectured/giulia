@@ -1212,8 +1212,9 @@ But a value of `Page1` can be no other struct.
 
 These are times of the compiler as Julia code, the least of two runs. The own properties and the type above the structs do not matter: without them the times are the same.
 
-**What it means for the editor.** The converted text of 2026-12-29 has 679 structs with type parameters and 4,624 fields in them. 1,264 structs have a field `selection`. When each of these fields is used one time, there are 1.33 million comparisons. One
-needs about 29 µs in the server, so this is at most 38 s of the first build of the editor. The real number is lower and not measured.
+**What it means for the editor: about 3 s of its first build.** The store of the converted editor of 2026-12-29 has the answers of all its questions. 2,273 of them are about a field of a struct with type parameters, and they need 110,825 comparisons. In the
+measure above, a comparison needs 0.44 million instructions and 29 µs, so all of them need about 49 G instructions. Most of these structs have a use of only a few of their fields: with a use of each field, it would be 1.33 million comparisons. The number
+grows with the square of the program.
 
 **The proposal:** for a type that is one struct, `list_field_structs` gives this struct when it has the field, and else no struct. A trial of this rule in one process gave the same 5,536 answers for three programs, with structs with type parameters, unions,
 abstract types and `Any`. It is a change of one function, and it needs a new seed.
