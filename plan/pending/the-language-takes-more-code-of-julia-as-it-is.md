@@ -986,6 +986,31 @@ the type from its body, which can have fewer values than the place.
 The rule of the language stays: an own method that takes a closure of its caller needs a written result type. `Dict{String,Function}("a" => (() -> 1))` is still an error for this reason, because this method of the library has none. `ConvertPlaceTest` compares 13 calls with stock Julia: arrays, `push!`, fields, unions, local functions, and an
 own `convert` that takes a function.
 
+### The run took a method for a tuple with names whose parts have other types
+
+**A call that selects its method in the run took a wrong method, without a message** (fault 316):
+
+```julia
+function find_kind(y::Int, x::@NamedTuple{a::Any, b::T}) where {T}
+    return "own method"
+end
+function find_kind(y, x)
+    return "other method"
+end
+find_kind(hide(1), (a = 1, b = 2))      # `hide(value)::Any` gives a value of an open type
+```
+
+Stock Julia gives "other method", because `(a = 1, b = 2)` is no `@NamedTuple{a::Any, b::Int}`. Giulia gave "own method". Without the second method, stock Julia throws a `MethodError`, and Giulia ran the method.
+
+`@NamedTuple{a::Int}` is `NamedTuple{(:a,),Tuple{Int}}`, so its parts stand in braces and are equal types. The parts of a plain tuple are only below the written types. The compiler has both rules. `fit_type` in [TypeMatch.h](../../runtime/TypeMatch.h) used the second rule for a tuple with names too, and it uses the first one now. The
+fault needed a type parameter in the type of the tuple, and another argument of an open type. The tuple could stand alone, in a plain tuple, in a union, in `x::T...`, or behind a `<:`, as in `Vector{<:@NamedTuple{a::Holder{T}}}`.
+
+`NamedTupleSelectionTest` compares 26 types of an argument with stock Julia, with a known and with an open type of the other argument. `compare_tuple_selections` in [TypeParameterComparison.jl](../../test/TypeParameterComparison.jl) writes random methods with such types, and the comparison `type-parameters` uses it: 212 of 1,010
+calls of the seeds 1 to 3 had a difference before the repair, and none of 4,085 calls of the seeds 1 to 12 has one now. The match runs only when a call meets new types, because the run keeps the answer of a selection.
+
+**Fault 320 of the same calls is open.** For a value whose type has an open part, as the result of a function with the type `@NamedTuple{a::Any, b::Int}`, the call above takes "other method", and stock Julia takes "own method". `can_named_tuples_meet` in [NamedTuple.gl](../../compiler/NamedTuple.gl) says that such a value fits no
+method with a type parameter in the tuple, so the method is not in the list of the run.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
