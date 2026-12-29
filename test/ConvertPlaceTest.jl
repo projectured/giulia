@@ -677,6 +677,98 @@ const STOPPING_PROGRAM = """
 end
 
 # Nobody writes the call that the compiler puts around the value of a place, so a message names the `convert` in it.
+# The type of a closure comes from the check of the whole method around it, so the call that changes the value can not wait for this method. A local function is such a closure too.
+const CLOSURE_PLACE_PROGRAM = """
+    struct Call
+        make::Function
+    end
+    function Base.convert(::Type{Call}, make::Function)
+        return Call(make)
+    end
+    struct Named
+        form::Pair{String,Function}
+    end
+    mutable struct Chosen
+        form::Union{Nothing,Pair{String,Function}}
+    end
+    function call_form(form::Union{Nothing,Pair{String,Function}})
+        if form === nothing
+            return 0
+        end
+        return form.second()
+    end
+    function sum_forms(number::Int)
+        forms = Pair{String,Function}["plain" => (() -> number + 1), "other" => (() -> number + 2)]
+        sum = 0
+        for (name, make) in forms
+            sum = sum + make()::Int
+        end
+        return sum
+    end
+    function use_local_function()
+        function make_cells()
+            return Any[1, 2]
+        end
+        forms = Pair{String,Function}["plain" => (() -> make_cells()), "other" => (() -> length(make_cells()))]
+        return (forms[1].second(), forms[2].second())
+    end
+    function change_variable(number::Int)
+        forms = Pair{String,Function}["a" => (() -> number + 1)]
+        number = 10
+        return forms[1].second()
+    end
+    function push_forms()
+        forms = Pair{String,Function}[]
+        push!(forms, "a" => (() -> 1))
+        push!(forms, "b" => ((x::Int, y::Int) -> x + y))
+        forms[1] = "c" => (x -> x + 1)
+        return (forms[1].second(1), forms[2].second(2, 3), forms[1].first)
+    end
+    function make_forms(value::T) where {T}
+        return Pair{String,Any}["a" => (() -> value isa Int), "b" => value]
+    end
+    function make_form(number::Int)::Pair{String,Function}
+        return "a" => (() -> number)
+    end
+    function count_down(number::Int)::Int
+        if number == 0
+            return 0
+        end
+        forms = Pair{Function,String}[(() -> count_down(number - 1)) => "a"]
+        return forms[1].first() + 1
+    end
+    function fill_fields(number::Int)
+        chosen = Chosen("a" => (() -> number))
+        first = call_form(chosen.form)
+        chosen.form = "b" => (() -> number + 1)
+        second = call_form(chosen.form)
+        chosen.form = nothing
+        return (first, second, call_form(chosen.form), Named("c" => (() -> number + 2)).form.second())
+    end
+    function fill_unions(number::Int)
+        forms = Union{Nothing,Pair{String,Function}}["a" => (() -> number), nothing]
+        return (call_form(forms[1]), call_form(forms[2]), call_form(convert(Union{Nothing,Pair{String,Function}}, "b" => (() -> number + 1))))
+    end
+    function make_calls(number::Int)
+        calls = Call[() -> number, () -> number + 1]
+        return (calls[1].make(), calls[2].make())
+    end
+    function nest_forms()
+        forms = Pair{String,Pair{String,Function}}["a" => ("b" => (() -> 6))]
+        make = () -> Pair{String,Function}["c" => (() -> 7)]
+        return (forms[1].second.second(), make()[1].second())
+    end
+    function use_wrong_type()
+        return length(Pair{String,Int}["a" => (() -> 1)])
+    end
+    """
+
+@testset "a value with a closure of the method gets into its place as in stock Julia" begin
+    calls = ["sum_forms(3)", "use_local_function()", "change_variable(3)", "push_forms()", "make_forms(4)[1].second()", "make_forms(\"abc\")[1].second()", "make_form(5).second()", "count_down(3)",
+             "fill_fields(3)", "fill_unions(4)", "make_calls(8)", "nest_forms()", "use_wrong_type()"]
+    @test find_call_differences(CLOSURE_PLACE_PROGRAM, ["string($call)" for call in calls]; library = CONVERT_LIBRARY) == []
+end
+
 @testset "a message names the convert of a place" begin
     printing = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n"
     circle = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n return get_loop()\nend\nfunction get_loop()\n items = Radius[1]\n return items[1]\nend\n"
