@@ -1,6 +1,7 @@
 # A build copies what did not change
 
 > **Status (2026-12-29):** approved by the owner on the same day: the plan, step 1, and the store as the only source of a build. Step 1 is done, and both of its limits hold. Steps 2 to 4 each start and land only with the word of the owner.
+> The owner approved step 2 on its branch on the same day (18:22, in the window of the coordinator), without a land.
 > The details below are proposals of the assistant. Those of [section 3.1](#31-what-the-store-keeps) came after the approval.
 
 ## 1. The goal
@@ -54,9 +55,9 @@ One row for each kept build, in a new table:
 
 **The size** is about 16 MB for the whole editor. The store of the editor has 1.5 GB, so this is 1 %. SQLite needs 0.07 s to write such a row and 0.01 s to read it, measured with a small script.
 
-**Which rows stay:** a new build takes the place of the kept build of the same branch, start function and options. The store has at most 8 rows, and the oldest one goes away first. `collect` deletes the rows of the branches that are gone.
+**Which rows stay:** a new build takes the place of the kept build of the same branch, start function and options. The store has at most 8 rows, and the oldest one goes away first. `collect` deletes all rows, because it gives the programs other numbers. The next build is then a complete one.
 
-**Which row a build uses:** the newest one with the same start function, options and compiler whose program is the program of the build or an older one on its line. So the first build of a new branch uses the row of the branch that it comes from. Without such a row, the build is a complete one. It needs 8 s and
+**Which row a build uses:** that of its own branch with the same start function, safety level and compiler, or else the newest one of another branch. So the first build of a new branch uses the row of the branch that it comes from. The names and the texts do not depend on the processor or on `--small`, so these options have no row of their own. Without such a row, the build is a complete one. It needs 8 s and
 gives the same file.
 
 ### 3.2 When the list of the functions stays
@@ -83,8 +84,19 @@ that were left out can become necessary. A new search is the way of today, so a 
 
 ### 3.3 When the texts and the names stay
 
-The texts of the conditions and the names of a function are copied when the code of this function has the same answer, and when the edits since the last build
-changed only bodies of functions or added definitions. After another name or an edit of a struct, a condition can show another text although no code changed, so the build then makes all texts again.
+The build compares its program with the program of the kept build. The store lists the definitions that differ between two programs, also of two branches.
+
+**The build copies the names and the texts of a function** when the code of the function has the same answer, and when its own definition did not change. This holds only when each difference between the two programs is one of these:
+
+- another body of a method, with the same name and the same types of the arguments,
+- a new or a deleted definition whose name no other definition has.
+
+After any other difference, the build makes all names and texts again. Examples are another name, an edit of a struct, or a change of a macro.
+
+**The second rule is necessary** because a name is shown with its number when two definitions have it. A second function `split` in another group changes the shown name of the first one from `split` to `split₁₂`, and also each text with this name, although no code of the first one changed.
+The first form of this plan did not see this case (found on 2026-12-29, before the code).
+
+**Always made again:** the texts of the conditions of a struct, and those of a function that a macro defines. Their text comes from another definition than that of the function.
 
 This rule does not depend on the list. So a build with a new search saves these 2.7 s too, for example after a new type.
 
