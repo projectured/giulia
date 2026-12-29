@@ -106,23 +106,34 @@ end
 
 # A list of numbers below 2^31 is one value, with 4 bytes for each number. SQLite copies the bytes, as in `bind_text!`.
 function bind_numbers!(statement::Int, place::Int, numbers::Vector{Int})
-    words = Int32[]
-    for number in numbers
-        push!(words, Int32(number))
+    bind_words!(statement, place, make_words(numbers))
+end
+
+function make_words(numbers::Vector{Int})
+    words = Vector{Int32}(undef, length(numbers))
+    for index in 1:length(numbers)
+        words[index] = Int32(numbers[index])
     end
+    return words
+end
+
+function bind_words!(statement::Int, place::Int, words::Vector{Int32})
     ccall((:sqlite3_bind_blob, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), words, Int32(4 * length(words)), -1)
 end
 
 function read_numbers_column(statement::Int, column::Int)
-    count = div(Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))), 4)
-    words = Int32[]
-    numbers = Int[]
-    for index in 1:count
-        push!(words, Int32(0))
-    end
-    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), words, ccall((:sqlite3_column_blob, SQLITE), Int, (Int, Int32), statement, Int32(column - 1)), 4 * count)
-    for word in words
-        push!(numbers, Int(word))
+    words = read_words_column(statement, column)
+    numbers = Vector{Int}(undef, length(words))
+    for index in 1:length(words)
+        numbers[index] = Int(words[index])
     end
     return numbers
+end
+
+# The same list with its own 4 bytes for each number, for the long lists of the runs of the tests.
+function read_words_column(statement::Int, column::Int)
+    count = div(Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))), 4)
+    words = Vector{Int32}(undef, count)
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), words, ccall((:sqlite3_column_blob, SQLITE), Int, (Int, Int32), statement, Int32(column - 1)), 4 * count)
+    return words
 end

@@ -38,6 +38,8 @@ This document adds no decision. Each rule states what a decision or a requiremen
 a test. When the system uses a kept one, a new computation must give the same.
 
 - **Stands on:** [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse), which no other requirement is traded against.
+- **The one exception:** the result of a test that used something outside of the program, such as the clock of the system, because no record can hold what the system would give now. An answer counts
+  each such result, and `giulia test <branch> --again-outside` runs these tests again ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 - **A change that keeps a new kind of answer** needs a test with random edits, against an empty store or stock Julia.
 - **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), [KeptBoundTest.jl](../../test/KeptBoundTest.jl),
   [QuestionTest.jl](../../test/QuestionTest.jl), and the random comparisons `proof`,
@@ -190,13 +192,13 @@ program of Julia. It can not accept one and give another result. The only except
 ### GAR-RESULT-DEPENDS-ON-CODE
 
 **The result of a test depends only on the code.** The stack always has the same size, the time limit counts processor time, and the memory is
-one region of a fixed size. A result that the machine can change is not kept. A result that the kind of the processor can change holds only for this kind
+one region of a fixed size. A result that ended at a limit of the machine is not kept, and an answer counts each kept result that something outside of the program can change. A result that the kind of the processor can change holds only for this kind
 ([decision 141](../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). Planned: a file that a test reads is an input of its result, and the record holds its hash
 ([decision 62](../design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 - **Stands on:** [decision 14](../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code),
   [decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic).
-- **In the code:** the store keeps only the outcomes `passed` and `failed`. A test that called a C function runs each time, unless the program
+- **In the code:** the store keeps the outcomes `passed` and `failed`, and `stopped` for an error of the program. The result of a test that called a C function can be old, unless the program
   declares that the function depends only on its arguments ([runtime.md](../package/runtime/runtime.md#the-run-of-a-test)).
 - **Kept by:** [TestRunTest.jl](../../test/TestRunTest.jl) and the random comparisons `proof` and `again`.
 
