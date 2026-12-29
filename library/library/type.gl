@@ -255,3 +255,8 @@ function sizeof₈₈₆₁(::Type{N})::Int where {N<:Union{Bool,Char,Float32,Fl
     end
     return 8
 end
+
+# The bytes of a `Vector` with values of such a type.
+function sizeof₈₈₆₁(items::Vector{N})::Int where {N<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
+    return length(items) * sizeof(N)
+end

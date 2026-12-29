@@ -2580,6 +2580,7 @@ write(String, Vector{UInt8}) bppop5584i
 8861(8781) ve8kndf4ij
 8861(AbstractString) tm253cnnja
 8861(Type{<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}) cyvlix5par
+8861(Vector{<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}) pizbrg5a0c
 8862 uazmhr7tt2 library/trigonometry.gl
 8863 j8lp4g1o32
 8864 kydgteo2lv
