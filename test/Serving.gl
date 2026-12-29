@@ -166,3 +166,19 @@ function hide_numbers(text::String)::String
     end
     return make_text(bytes)
 end
+
+# The first use of a name with the small number of its thing in an answer, such as `remove₄`, or "".
+function find_numbered_name(answer::String, name::String)::String
+    for first in 1:ncodeunits(answer)
+        last = first + ncodeunits(name) - 1
+        if has_text_at(answer, first, name)
+            while last + 3 <= ncodeunits(answer) && get_byte(answer, last + 1) == 226 && get_byte(answer, last + 2) == 130 && get_byte(answer, last + 3) >= 128 && get_byte(answer, last + 3) <= 137
+                last = last + 3
+            end
+            if last > first + ncodeunits(name) - 1
+                return get_text_part(answer, first, last)
+            end
+        end
+    end
+    return ""
+end

@@ -144,3 +144,4 @@ server/Command.gl
 test/Reading.gl
 test/Serving.gl
 test/ScopedValueServerTest.gl
+test/FunctionTypeServerTest.gl
