@@ -166,6 +166,7 @@ test/GitBranchTest.gl
 test/BranchRuleTest.gl
 test/SaveTest.gl
 test/LoadTest.gl
+test/SavedOriginsTest.gl
 test/ManyAgentsTest.gl
 test/KeeperTest.gl
 test/ProgramRunTest.gl
