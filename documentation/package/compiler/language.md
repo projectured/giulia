@@ -221,7 +221,8 @@ among the methods as in Julia.
   such a value that only the run knows.
 - **A symbol whose text is no name** stands there as `Val{Symbol("git+file")}`, as Julia prints it. `Val{Symbol("dark")}` is `Val{:dark}`. The text has no comma, no brace, no quote, no `\`, no `$` and no control character.
 - **`Val(name)` with a variable** selects its method when the program runs, but only when `f` has a method with a `Val{…}`. `hasmethod(f, Tuple{Val{name}})` asks the same question. `hasmethod` takes each
-  written `Val` too: `Tuple{Val{:dark},Int}`, and `Tuple{Val,Int}` for a method that takes each `Val`. An `invoke` does not take a written `Val{:dark}` yet.
+  written `Val` too: `Tuple{Val{:dark},Int}`, and `Tuple{Val,Int}` for a method that takes each `Val`.
+  An `invoke` takes a written `Val{:dark}` too, as in `invoke(f, Tuple{Page,Val{:type}}, page, name)`. When the value is another one, the run throws a `TypeError`, whose text names `Val` without the braces.
 - **`K` is a value in the method,** as in `get_color(::Val{K}) where {K} = K`. It is no type there: the checker refuses `x::K`, and also a limit such as `where {K<:Symbol}`. In the code for a value that only the run knows, `K` has the type
   `Any`.
 - **Each place that holds the value has the type `Val`.** The checker refuses `Val{:dark}` as the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`. It also refuses `Val` and `Val{:dark}` as

@@ -5370,7 +5370,7 @@ function find_question_types!(checker::FunctionChecker, node::Node)
         type = 0
         if member.kind == NODE_CALL
             type = find_questioned_type!(checker, member.children[1])
-        elseif node.name == NAME_HASMETHOD && is_val_in_braces(checker.program.names, member.name)
+        elseif is_val_in_braces(checker.program.names, member.name)
             type = find_val_type!(checker, member)
         else
             type = find_type!(checker, member.name, member)
@@ -5428,7 +5428,13 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         value = call.children[index]
         member = members[index]
         is_open = is_open_type(program, written_types[index])
-        if member.kind == NODE_CALL && is_open && !(value.kind == NODE_NAME && value.name == member.children[1].name)
+        if member.kind == NODE_NAME && is_val_in_braces(names, member.name)
+            has_error = !check_invoked_val!(checker, value, types[index], member.name) || has_error
+            if is_run
+                # The run selects by the value, which is the written `Val` after its test.
+                selecting_types[index] = NAME_VAL
+            end
+        elseif member.kind == NODE_CALL && is_open && !(value.kind == NODE_NAME && value.name == member.children[1].name)
             variable = get_text(names, member.children[1].name)
             add_check_error!(checker, value, combine_texts(["the value for `typeof(", variable, ")` of a value of an open type is `", variable, "` itself in an `invoke`"]))
             has_error = true
@@ -5457,6 +5463,11 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     value_types = list_selecting_types(program, call.name, call.children, value_types)
     invoked = find_invoked_slot(program, slot, value_types)
     if invoked == 0
+    for index in 1:length(written_types)
+        if is_val_in_braces(names, written_types[index])
+            value_types[index] = written_types[index]
+        end
+    end
         return keep_call_type!(call, find_called_type!(checker, call, slot))
     elseif leaves_parameter_open(program, invoked, value_types)
         add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, get_general_slot(names, invoked))), " with a value of an open type",
@@ -5468,6 +5479,21 @@ end
 
 # The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the
 # `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart.
+# Check that a value of an `invoke` can be the written `Val{:dark}`. The code compares the value with it, because each `Val` has the same type in a place.
+function check_invoked_val!(checker::FunctionChecker, value::Node, type::Int, written::Int)
+    program = checker.program
+    names = program.names
+    found = type
+    if type == NAME_VAL && is_val_call(names, value)
+        found = get_selecting_val(names, value)
+    end
+    if found == written || found == NAME_VAL || is_open_type(program, found) && can_meet(program, found, NAME_VAL)
+        return true
+    end
+    add_check_error!(checker, value, combine_texts(["the `invoke` needs ", get_text(names, written), " here, ", describe_value(checker, value), " gives ", get_text(names, found)]))
+    return false
+end
+
 function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     names = program.names
