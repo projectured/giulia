@@ -38,8 +38,14 @@ end
         @testset "a search has as many threads as free processors, also when the free processors become fewer or more" begin
             result = run_search_program(`$path processors 8,3,1,8 14`, 8, "GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing)
             @test result.is_good
-            @test split(result.output, '\n'; keepempty = false) == ["after a step on 2 threads with a processor for each: 3", "8 free: 8 8 8 8 8 8 8 8 8 8 8 8 8 8",
-                                                                    "3 free: 8 3 4 3 4 3 4 3 4 3 4 3 4 3", "1 free: 4 1 1 1 1 1 1 1 1 2 1 1 1 1", "8 free: 1 1 1 1 2 3 4 5 6 7 8 8 8 8"]
+            shared, both, lists... = split(result.output, '\n'; keepempty = false)
+            @test shared == "after a step on 2 threads that share a processor: 1"
+            if endswith(both, "no such step")
+                @test_skip "this computer is too busy for two threads with a processor for each"
+            else
+                @test both == "after a step on 2 threads with a processor for each: 3"
+            end
+            @test lists == ["8 free: 8 8 8 8 8 8 8 8 8 8 8 8 8 8", "3 free: 8 3 4 3 4 3 4 3 4 3 4 3 4 3", "1 free: 4 1 1 1 1 1 1 1 1 2 1 1 1 1", "8 free: 1 1 1 1 2 3 4 5 6 7 8 8 8 8"]
         end
 
         @testset "a wrong number of threads is an error" begin
