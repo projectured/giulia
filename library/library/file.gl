@@ -51,7 +51,26 @@ function list_errors₆₇₈₆()::Vector{String}
             "32 EPIPE broken pipe", "34 ERANGE result too large", "36 ENAMETOOLONG name too long",
             "38 ENOSYS function not implemented", "39 ENOTEMPTY directory not empty",
             "40 ELOOP too many symbolic links encountered",
-            "75 EOVERFLOW value too large for defined data type"]
+            "49 EUNATCH protocol driver not attached", "61 ENODATA no data available",
+            "64 ENONET machine is not on the network", "71 EPROTO protocol error",
+            "75 EOVERFLOW value too large for defined data type", "84 EILSEQ illegal byte sequence",
+            "88 ENOTSOCK socket operation on non-socket",
+            "89 EDESTADDRREQ destination address required", "90 EMSGSIZE message too long",
+            "91 EPROTOTYPE protocol wrong type for socket", "92 ENOPROTOOPT protocol not available",
+            "93 EPROTONOSUPPORT protocol not supported",
+            "94 ESOCKTNOSUPPORT socket type not supported",
+            "95 ENOTSUP operation not supported on socket",
+            "97 EAFNOSUPPORT address family not supported", "98 EADDRINUSE address already in use",
+            "99 EADDRNOTAVAIL address not available", "100 ENETDOWN network is down",
+            "101 ENETUNREACH network is unreachable",
+            "103 ECONNABORTED software caused connection abort",
+            "104 ECONNRESET connection reset by peer", "105 ENOBUFS no buffer space available",
+            "106 EISCONN socket is already connected", "107 ENOTCONN socket is not connected",
+            "108 ESHUTDOWN cannot send after transport endpoint shutdown",
+            "110 ETIMEDOUT connection timed out", "111 ECONNREFUSED connection refused",
+            "112 EHOSTDOWN host is down", "113 EHOSTUNREACH host is unreachable",
+            "114 EALREADY connection already in progress", "121 EREMOTEIO remote I/O error",
+            "125 ECANCELED operation canceled"]
 end
 
 # The text of an error, such as `no such file or directory (ENOENT)`.
@@ -141,7 +160,11 @@ function throw_file_error₆₇₈₈(call::String, result::Int, path::String, o
         throw(ArgumentError(string("embedded NULs are not allowed in C strings: ",
                                    quote_name(name))))
     end
-    throw(IOError(string(call, ": ", describe_error(-result)), Int32(result)))
+    throw(make_file_error(call, result))
+end
+
+function make_file_error₉₀₀₂(call::String, result::Int)::IOError
+    return IOError(string(call, ": ", describe_error(-result)), Int32(result))
 end
 
 # A name as Julia writes it in a program, with quotes. A byte that needs `\x` or `\u` there stands as it is.

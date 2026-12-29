@@ -6668,3 +6668,22 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
+
+## 305. The connections are code of the library, and not names of `call_system`
+
+**Built** in part 4 of step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([socket.gl](../../library/library/socket.gl), [pipe.gl](../../library/library/pipe.gl), [address.gl](../../library/library/address.gl)). **The owner** approved
+the design of step 4 on 2026-12-25. It had seven names of `call_system` for the connections: `:socket`, `:bind`, `:listen`, `:accept`, `:connect`, `:getsockname` and `:lookup`. **The points below are proposals of the assistant.**
+
+- **The library calls the C functions with `ccall`,** and the run process has no new entry. Only the wait, the read, the write and the end of an open file go through `call_system`, as for a pipe, because the list of the tasks that wait is there.
+- **Why:** an executable that opens no connection has no code for one, and a change of the connections needs no new seed.
+- **The bytes of a C address are an array of the library.** The library writes the family, the port and the address in the order that Linux on this processor has.
+- **`TCPSocket` and `PipeEndpoint` are below one abstract type,** `LibuvStream`, and each one has one field, a `StreamState`. The shared code works on this struct, so each type in it is exact. A field of the state says if the stream still takes writes after the last byte that it reads.
+- **Rejected: the same fields in both structs,** and shared methods for each `T<:LibuvStream`. In the general code of such a method, a field has an open type, so a comparison such as `stream.writes > 0` brings the comparisons of all types into the file. An executable that runs one program then had 692 kB
+  in place of 557 kB. With the state it has 566 kB.
+- **`close` waits for the writes of other tasks,** as in Julia. The last of these writes closes the file. A read in another task that finds the end of the bytes does not wait for them.
+- **The search for the address of a name uses `getaddrinfo_a`** of the C library, which runs in a thread of this library. The thread takes no signal, and it does not touch the memory of the program: the name and the answer are in memory of `calloc`. A task looks at the state of the
+  search after 1 ms, and then after longer times up to 16 ms.
+- **Rejected: `getaddrinfo` in the task.** No other task runs until the answer comes, which can take 5 s for a computer that does not answer.
+- **Rejected: a process for each search.** Its start costs more than most searches, and a signal of it reaches the program.
+- **Rejected: a thread of the run process.** Threads are step 5 of the plan.
+- **Shown by:** [SocketTest.jl](../../test/SocketTest.jl), which runs each case in Giulia and in stock Julia.

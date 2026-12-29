@@ -5,7 +5,7 @@ load_helpers("FileComparison", "InstanceUse", "LanguageRun", "LanguageText", "Ne
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
 const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "function.gl", "substring.gl", "trim.gl", "standard.gl", "environment.gl",
-                        "command.gl", "process.gl", "write.gl", "pair.gl", "dictionary.gl", "reference.gl", "order.gl", "list.gl", "type.gl")
+                        "command.gl", "pipe.gl", "process.gl", "write.gl", "pair.gl", "dictionary.gl", "reference.gl", "order.gl", "list.gl", "type.gl")
 const PROCESS_LIBRARY = join(("# group library/$name\n" * read_library_file(name) for name in PROCESS_GROUPS), "\n")
 
 const DESCRIBE_TEXT = """
@@ -460,30 +460,6 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
         return join(order, " ")
     end
     """
-
-"The cases of a program text whose results differ from those of stock Julia. Each call gets a folder of its own, and each side has the same path."
-function list_different_cases(program, julia_module, names)
-    different = []
-    for name in names
-        results = map((true, false)) do is_julia
-            folder = "/tmp/giulia-process-test-$(getpid())"
-            rm(folder; recursive = true, force = true)
-            mkdir(folder)
-            try
-                is_julia || return only(run_calls(program, [name => folder]; time_limit = 20.0)).text
-                return Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(folder))
-            catch exception
-                return "the call threw " * sprint(showerror, exception)
-            finally
-                rm(folder; recursive = true, force = true)
-            end
-        end
-        lines = [split(result, r"[\n|]") for result in results]
-        lines[1] == lines[2] && continue
-        push!(different, (name, map(length, lines), first(filter(pair -> pair[1] != pair[2], collect(zip(lines...))), 6)))
-    end
-    return different
-end
 
 list_case_names(text) = [found[1] for found in eachmatch(r"^function (\w+)\((?:text|folder)::String\)::String"m, text) if !contains(text, "Vector{String}\nfunction $(found[1])")]
 

@@ -1,0 +1,524 @@
+# The streams whose reads and writes wait while other tasks run: an end of a pipe, and a connection of `socket.gl`. They share one code for the reads, the writes and the end.
+
+# The event of an open file with room for more bytes, and the end of a pipe that never waits.
+const WRITE_EVENT₈₃₉₇ = 4
+const READER_IS_OURS₈₃₉₈ = 1
+const WRITER_IS_OURS₈₃₉₉ = 2
+
+# The numbers of Linux for a new open file: `O_CLOEXEC`, `O_NONBLOCK`, and `F_SETFL`.
+const CLOSE_AT_START₈₄₀₀ = 524288
+const NEVER_WAIT₈₄₀₁ = 2048
+const SET_FILE_FLAGS₈₄₀₂ = 4
+
+# The number of `shutdown` of C that ends only the writes, and the error of a write that nobody can read.
+const END_OF_WRITES₉₀₁₇ = 1
+const BROKEN_PIPE₉₀₁₈ = 32
+
+# ------------------------------------------------------------------------------------------------------------------------------ the shared code
+#
+# A stream with an open file whose reads and writes wait. Each struct below it has one field, `state`, and the functions here work on it.
+abstract type LibuvStream₉₀₁₉ <: InputStream end
+
+mutable struct StreamState₉₃₃₄
+    file₉₃₃₉::Int                            # the number of the open file, or -1
+    status₉₃₄₀::Symbol                       # `:init`, `:connecting`, `:open`, `:eof`, `:closing` or `:closed`
+    is_readable₉₃₄₁::Bool
+    is_writable₉₃₄₂::Bool
+    stays_open₉₃₄₃::Bool                     # whether it still takes writes after the end of the bytes that it reads
+    part₉₃₄₄::Vector{UInt8}
+    next₉₃₄₅::Int                            # the index of the next byte in `part`
+    failure₉₃₄₆::Union{Nothing,IOError}      # of a read, which each later read throws again
+    writer₉₃₄₇::ReentrantLock                # of the task that writes, so that no other text comes into the middle of its text
+    writes₉₃₄₈::Int                          # how many tasks write or wait for the lock
+    is_idle₉₃₄₉::Base.Condition              # wakes the tasks that wait for the end of these writes
+
+    function StreamState₉₃₃₄(stays_open::Bool)
+        return new(-1, :init, false, false, stays_open, UInt8[], 1, nothing, ReentrantLock(), 0,
+                   Base.Condition())
+    end
+end
+
+# One end of a pipe, or a connection through a path. At the end of the bytes, it closes.
+struct PipeEndpoint₈₄₂₄ <: LibuvStream
+    state₉₃₅₀::StreamState
+
+    function PipeEndpoint₈₄₂₄()
+        return new(StreamState(false))
+    end
+end
+
+function Base.show(io::IO, stream::PipeEndpoint)
+    print(io, "Base.PipeEndpoint(", describe_state(stream.state), ")")
+end
+
+function describe_state₉₃₃₅(state::StreamState)::String
+    return string(describe_end(state), ", ", bytesavailable(state), " bytes waiting")
+end
+
+function describe_end₉₃₉₂(state::StreamState)::String
+    return string(describe_file(state.file), " ", state.status)
+end
+
+function describe_file₉₀₂₀(file::Int)::String
+    return string("RawFD(", file, ")")
+end
+
+function open_stream!₉₃₃₆(state::StreamState, file::Int, is_readable::Bool,
+                          is_writable::Bool)::Nothing
+    if state.status !== :init
+        error("pipe is already in use or has been closed")
+    end
+    state.file = file
+    state.status = :open
+    state.is_readable = is_readable
+    state.is_writable = is_writable
+    return nothing
+end
+
+function isopen₈₀(state::StreamState)::Bool
+    if state.status === :init
+        throw(ArgumentError("stream not initialized"))
+    end
+    return state.status !== :closed
+end
+
+function check_open₈₄₂₈(state::StreamState)
+    if !isopen(state) || state.status === :closing
+        throw(IOError("stream is closed or unusable", Int32(0)))
+    end
+    return nothing
+end
+
+function isreadable₇₀₃₀(state::StreamState)::Bool
+    return bytesavailable(state) > 0 || isopen(state) && state.status !== :eof && state.is_readable
+end
+
+function iswritable₇₀₃₁(state::StreamState)::Bool
+    return isopen(state) && state.status !== :closing && state.is_writable
+end
+
+# The writes that wait end first, as in Julia, so `close` can wait for the other side to read. The bytes that a read took and nobody used stay there.
+function close₈₁(state::StreamState)::Nothing
+    start_close!(state)
+    wait_for_writes(state)
+    return nothing
+end
+
+# Close the stream after the writes that wait: at once, or at the end of the last one.
+function start_close!₉₀₂₂(state::StreamState)::Nothing
+    if state.writes > 0
+        state.status = :closing
+    else
+        close_file!(state)
+    end
+    return nothing
+end
+
+# Each task that waits for the file goes on.
+function close_file!₉₀₂₃(state::StreamState)::Nothing
+    file = state.file
+    state.file = -1
+    state.status = :closed
+    if file >= 0
+        call_system(:close, file)
+    end
+    return nothing
+end
+
+function wait_for_writes₉₀₂₄(state::StreamState)::Nothing
+    while state.writes > 0
+        wait(state.is_idle)
+    end
+    return nothing
+end
+
+# End only the writes, after those that wait. The other side then reads the end of the bytes, and can still answer. A stream that only writes closes.
+function closewrite₈₄₂₉(state::StreamState)::Nothing
+    if !iswritable(state)
+        return nothing
+    elseif !state.is_readable
+        close(state)
+        return nothing
+    end
+    state.is_writable = false
+    wait_for_writes(state)
+    if isopen(state)
+        place = find_error_place()
+        ended = ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(state.file),
+                      Int32(END_OF_WRITES))
+        result = get_c_result(ended, unsafe_load(place))
+        if result < 0
+            close(state)
+            throw_file_error("shutdown", result, "")
+        end
+    end
+    return nothing
+end
+
+function bytesavailable₈₄₃₀(state::StreamState)::Int
+    return length(state.part) - state.next + 1
+end
+
+function has_byte!₇₀₄₆(state::StreamState)::Bool
+    while state.next > length(state.part)
+        failure = state.failure
+        if failure isa IOError
+            throw(failure)
+        elseif !isopen(state) || state.status === :eof
+            return false
+        elseif state.status === :closing && !state.is_readable
+            wait_for_writes(state)
+            return false
+        end
+        part = Vector{UInt8}(undef, STREAM_PART_SIZE)
+        result = call_system(:pread, state.file, part, -1)
+        if result > 0
+            state.part = part
+            state.next = 1
+        elseif result == 0
+            end_reads!(state)
+        elseif result == NOT_READY
+            call_system(:poll, state.file, READ_EVENT)
+        elseif result != -INTERRUPTED && isopen(state)
+            state.failure = make_file_error("read", result)
+            start_close!(state)
+        end
+    end
+    return true
+end
+
+# The other side sends no more bytes. A stream that can not write any more, or that does not stay open, closes.
+function end_reads!₉₀₂₅(state::StreamState)::Nothing
+    if state.status !== :closing && state.is_writable && state.stays_open
+        state.status = :eof
+    else
+        state.is_readable = false
+        start_close!(state)
+    end
+    return nothing
+end
+
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, state::StreamState, count::Int)::Nothing
+    rest = count
+    while rest > 0 && has_byte!(state)
+        part = state.part
+        last = min(length(part), state.next + rest - 1)
+        for index in state.next:last
+            push!(bytes, part[index])
+        end
+        rest = rest - (last - state.next + 1)
+        state.next = last + 1
+    end
+    return nothing
+end
+
+function read_up_to!₇₀₅₀(state::StreamState, last::UInt8)::Vector{UInt8}
+    bytes = UInt8[]
+    while has_byte!(state)
+        part = state.part
+        for index in state.next:length(part)
+            push!(bytes, part[index])
+            if part[index] == last
+                state.next = index + 1
+                return bytes
+            end
+        end
+        state.next = length(part) + 1
+    end
+    return bytes
+end
+
+function Base.write(state::StreamState, text::String)::Int
+    start_write!(state)
+    try
+        place = 0
+        while place < ncodeunits(text)
+            place = place + take_write_result!(state, call_system(:write, state.file, text, place))
+        end
+    finally
+        unlock(state.writer)
+        end_write!(state)
+    end
+    return ncodeunits(text)
+end
+
+function Base.write(state::StreamState, bytes::Vector{UInt8})::Int
+    start_write!(state)
+    try
+        place = 0
+        while place < length(bytes)
+            place = place + take_write_result!(state, call_system(:write, state.file, bytes, place))
+        end
+    finally
+        unlock(state.writer)
+        end_write!(state)
+    end
+    return length(bytes)
+end
+
+# Wait until no other task writes. The caller unlocks `writer` and calls `end_write!` at its end.
+function start_write!₉₂₉₆(state::StreamState)::Nothing
+    check_open(state)
+    if !state.is_writable
+        throw_file_error("write", -BROKEN_PIPE, "")
+    end
+    state.writes = state.writes + 1
+    try
+        lock(state.writer)
+    catch
+        end_write!(state)
+        rethrow()
+    end
+    return nothing
+end
+
+# How many bytes the stream took. Without room for one, it waits, and then another call writes them.
+function take_write_result!₉₂₉₇(state::StreamState, result::Int)::Int
+    if result >= 0
+        return result
+    elseif result == NOT_READY
+        call_system(:poll, state.file, WRITE_EVENT)
+    elseif result != -INTERRUPTED
+        throw_file_error("write", result, "")
+    end
+    return 0
+end
+
+# The end of the last write closes a stream that `close` waits for.
+function end_write!₉₀₂₇(state::StreamState)::Nothing
+    state.writes = state.writes - 1
+    if state.writes == 0
+        if state.status === :closing
+            close_file!(state)
+        end
+        notify(state.is_idle)
+    end
+    return nothing
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the functions of a stream
+#
+# The type of `state` stands at each place, so that these methods need no code for a value of any type.
+function isopen₈₀(stream::T)::Bool where {T<:LibuvStream}
+    return isopen(stream.state::StreamState)
+end
+
+function isreadable₇₀₃₀(stream::T)::Bool where {T<:LibuvStream}
+    return isreadable(stream.state::StreamState)
+end
+
+function iswritable₇₀₃₁(stream::T)::Bool where {T<:LibuvStream}
+    return iswritable(stream.state::StreamState)
+end
+
+function close₈₁(stream::T)::Nothing where {T<:LibuvStream}
+    return close(stream.state::StreamState)
+end
+
+function closewrite₈₄₂₉(stream::T)::Nothing where {T<:LibuvStream}
+    return closewrite(stream.state::StreamState)
+end
+
+function flush₇₀₃₂(stream::T)::Nothing where {T<:LibuvStream}
+    return nothing
+end
+
+function bytesavailable₈₄₃₀(stream::T)::Int where {T<:LibuvStream}
+    return bytesavailable(stream.state::StreamState)
+end
+
+function has_byte!₇₀₄₆(stream::T)::Bool where {T<:LibuvStream}
+    return has_byte!(stream.state::StreamState)
+end
+
+function peek₇₀₄₈(stream::T)::UInt8 where {T<:LibuvStream}
+    state = stream.state::StreamState
+    if !has_byte!(state)
+        throw(EOFError())
+    end
+    return state.part[state.next]
+end
+
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::T,
+                         count::Int)::Nothing where {T<:LibuvStream}
+    return move_bytes!(bytes, stream.state::StreamState, count)
+end
+
+function put_back!₈₉₃₂(stream::T, bytes::Vector{UInt8})::Nothing where {T<:LibuvStream}
+    state = stream.state::StreamState
+    state.part = bytes
+    state.next = 1
+    return nothing
+end
+
+function read_up_to!₇₀₅₀(stream::T, last::UInt8)::Vector{UInt8} where {T<:LibuvStream}
+    return read_up_to!(stream.state::StreamState, last)
+end
+
+# The bytes that are there now. Without one, it waits for the next ones. When no read took a byte of the part, the result is the part itself, and no copy.
+function readavailable₈₄₃₁(stream::T)::Vector{UInt8} where {T<:LibuvStream}
+    state = stream.state::StreamState
+    bytes = UInt8[]
+    if has_byte!(state)
+        if state.next == 1
+            bytes = state.part
+            state.part = UInt8[]
+        else
+            move_bytes!(bytes, state, bytesavailable(state))
+        end
+    end
+    return bytes
+end
+
+function Base.write(stream::T, text::String)::Int where {T<:LibuvStream}
+    return write(stream.state::StreamState, text)
+end
+
+function Base.write(stream::T, bytes::Vector{UInt8})::Int where {T<:LibuvStream}
+    return write(stream.state::StreamState, bytes)
+end
+
+function Base.write(stream::T, byte::UInt8)::Int where {T<:LibuvStream}
+    return write(stream.state::StreamState, UInt8[byte])
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the ends of a pipe
+#
+# The two open files of a new pipe: the end for the reads, and the end for the writes. `flags` says which of them never waits.
+function make_pipe_files₈₄₂₇(flags::Int)::Vector{Int}
+    files = [Int32(0), Int32(0)]
+    place = find_error_place()
+    made = ccall((:pipe2, LIBC), Int32, (Ptr{Int32}, Int32), files, Int32(CLOSE_AT_START))
+    result = get_c_result(made, unsafe_load(place))
+    if result < 0
+        throw_file_error("pipe", result, "")
+    end
+    for index in 1:2
+        if (flags & index) != 0
+            ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int), files[index], Int32(SET_FILE_FLAGS),
+                  NEVER_WAIT)
+        end
+    end
+    return [Int(files[1]), Int(files[2])]
+end
+
+# ----------------------------------------------------------------------------------------------------------- a stream of two streams, as in Julia
+#
+# A stream with one stream for the reads and another one for the writes. Its own methods of `pipe_reader` and `pipe_writer` give them.
+abstract type AbstractPipe₈₄₃₃ <: InputStream end
+
+function pipe_reader₈₄₃₄ end
+
+function pipe_writer₈₄₃₅ end
+
+function get_input₈₄₃₆(pipe::T)::InputStream where {T<:AbstractPipe}
+    stream = pipe_reader(pipe)
+    if stream isa InputStream
+        return stream
+    end
+    throw(ArgumentError("nothing can read from this stream"))
+end
+
+function has_byte!₇₀₄₆(pipe::T)::Bool where {T<:AbstractPipe}
+    return has_byte!(get_input(pipe))
+end
+
+function peek₇₀₄₈(pipe::T)::UInt8 where {T<:AbstractPipe}
+    return peek(get_input(pipe))
+end
+
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, pipe::T, count::Int)::Nothing where {T<:AbstractPipe}
+    move_bytes!(bytes, get_input(pipe), count)
+    return nothing
+end
+
+function put_back!₈₉₃₂(pipe::T, bytes::Vector{UInt8})::Nothing where {T<:AbstractPipe}
+    return put_back!(get_input(pipe), bytes)
+end
+
+function read_up_to!₇₀₅₀(pipe::T, last::UInt8)::Vector{UInt8} where {T<:AbstractPipe}
+    return read_up_to!(get_input(pipe), last)
+end
+
+function readavailable₈₄₃₁(pipe::T)::Vector{UInt8} where {T<:AbstractPipe}
+    return readavailable(get_input(pipe))
+end
+
+function bytesavailable₈₄₃₀(pipe::T)::Int where {T<:AbstractPipe}
+    return bytesavailable(get_input(pipe))
+end
+
+function isreadable₇₀₃₀(pipe::T)::Bool where {T<:AbstractPipe}
+    return isreadable(pipe_reader(pipe))
+end
+
+function iswritable₇₀₃₁(pipe::T)::Bool where {T<:AbstractPipe}
+    return iswritable(pipe_writer(pipe))
+end
+
+function isopen₈₀(pipe::T)::Bool where {T<:AbstractPipe}
+    return isopen(pipe_writer(pipe)) || isopen(pipe_reader(pipe))
+end
+
+function close₈₁(pipe::T)::Nothing where {T<:AbstractPipe}
+    close(pipe_writer(pipe))
+    close(pipe_reader(pipe))
+    return nothing
+end
+
+function closewrite₈₄₂₉(pipe::T)::Nothing where {T<:AbstractPipe}
+    closewrite(pipe_writer(pipe))
+    return nothing
+end
+
+function flush₇₀₃₂(pipe::T)::Nothing where {T<:AbstractPipe}
+    flush(pipe_writer(pipe))
+    return nothing
+end
+
+function Base.write(pipe::T, text::String)::Int where {T<:AbstractPipe}
+    return write(pipe_writer(pipe), text)
+end
+
+function Base.write(pipe::T, bytes::Vector{UInt8})::Int where {T<:AbstractPipe}
+    return write(pipe_writer(pipe), bytes)
+end
+
+function Base.write(pipe::T, byte::UInt8)::Int where {T<:AbstractPipe}
+    return write(pipe_writer(pipe), byte)
+end
+
+# A pipe for a program: the program writes into `in`, and this process reads from `out`.
+mutable struct Pipe₈₄₃₇ <: AbstractPipe
+    in₈₅₁₇::PipeEndpoint
+    out₈₅₁₈::PipeEndpoint
+
+    function Pipe₈₄₃₇()
+        return new(PipeEndpoint(), PipeEndpoint())
+    end
+end
+
+function Base.show(io::IO, pipe::Pipe)
+    print(io, "Pipe(", describe_end(pipe.in.state), " => ", describe_end(pipe.out.state), ", ",
+          bytesavailable(pipe), " bytes waiting)")
+end
+
+function pipe_reader₈₄₃₄(pipe::Pipe)::IO
+    return pipe.out
+end
+
+function pipe_writer₈₄₃₅(pipe::Pipe)::IO
+    return pipe.in
+end
+
+function closewrite₈₄₂₉(pipe::Pipe)::Nothing
+    close(pipe.in)
+    return nothing
+end
+
+function link_pipe!₈₄₃₈(pipe::Pipe)::Pipe
+    files = make_pipe_files(READER_IS_OURS + WRITER_IS_OURS)
+    open_stream!(pipe.out.state, files[1], true, false)
+    open_stream!(pipe.in.state, files[2], false, true)
+    return pipe
+end
