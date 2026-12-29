@@ -345,7 +345,9 @@ const LEFT_FILES = """
 
 const ENDLESS_TEST = """
     function test_loop()
-        while leave_files() == 0
+        count = leave_files()
+        while count >= 0
+            count = rem(count + 1, 1000)
         end
         return true
     end
@@ -366,7 +368,7 @@ function test_no_files_stay()
     # Somebody ends the run process, which is a child of the copy that sends the request.
     process = copy_process()
     if process == 0
-        set_main(server, replace_text(ENDLESS_TEST, "== 0", ">= 0"))
+        set_main(server, replace_text(ENDLESS_TEST, "1000", "999"))
         end_process(0)
     end
     while length(list_folder(folder)) == 0
