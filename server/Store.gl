@@ -100,9 +100,9 @@ CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NU
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 -- Each result is that of a run whose machine code and names came from one state of the store.
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, can_be_old INTEGER NOT NULL, ending BLOB NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
--- The names and the texts of the last builds of executables. An empty array of bytes is NULL.
-CREATE TABLE kept_builds (number INTEGER PRIMARY KEY AUTOINCREMENT, branch INTEGER NOT NULL, start INTEGER NOT NULL, level INTEGER NOT NULL, compiler INTEGER NOT NULL, program INTEGER NOT NULL,
-    needs BLOB NOT NULL, entries BLOB NOT NULL, names BLOB, conditions BLOB);
+-- The parts of the last builds of executables. `server` is the hash of the server that made them. An empty array is NULL.
+CREATE TABLE kept_builds (number INTEGER PRIMARY KEY AUTOINCREMENT, branch INTEGER NOT NULL, start INTEGER NOT NULL, level INTEGER NOT NULL, server INTEGER NOT NULL, program INTEGER NOT NULL,
+    table_count INTEGER NOT NULL, can_stay INTEGER NOT NULL, needs BLOB NOT NULL, entries BLOB NOT NULL, slots BLOB NOT NULL, reasons BLOB NOT NULL, types BLOB, ended BLOB, names BLOB, conditions BLOB);
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;"
 
 const LIST_GROUPS = 1                        # things that were a group
@@ -264,6 +264,7 @@ mutable struct Store
     machine::Int                             # the number of the text that says what makes the machine code and what runs it
     general_machine::Int                     # the same for the code of each x86-64 processor, which a seed has
     maker::Int                               # the same without the processor, for the results of the tests
+    server::Int                              # the hash of the program of this server, for the parts of the builds
     part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
@@ -279,7 +280,7 @@ mutable struct Store
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map(), make_number_map())
+    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map(), make_number_map())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -321,7 +322,7 @@ function open_store()
 end
 
 function connect_to_store()
-    return Store(0, open_store(), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
+    return Store(0, open_store(), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
                  make_branch_move(), "/", make_number_map(), make_number_map())
 end
 

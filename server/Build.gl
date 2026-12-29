@@ -50,7 +50,7 @@ struct Executable
     processor::String                        # the processor that the code is for, as LLVM names it
     fault::String
     start::Int                               # the slot of the start function
-    texts::BuildTexts                        # the names and the texts of the file, for the next build
+    parts::KeptBuild                         # the parts of the file for the next build
 end
 
 # What the command says about the file.
@@ -80,7 +80,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     end
     keep_build_answers!(bound)
     write_executable(path, executable.bytes)
-    keep_build_texts!(bound, branch, executable.start, executable.texts)
+    keep_build_parts!(bound, branch, executable.start, executable.parts)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
@@ -120,7 +120,7 @@ function keep_build_answers!(bound::BoundProgram)
 end
 
 function refuse_executable(reason::String)
-    return Executable(UInt8[], 0, 0, String[], "", reason, 0, make_no_texts())
+    return Executable(UInt8[], 0, 0, String[], "", reason, 0, make_no_build())
 end
 
 # The executable that starts with a function of a program. The same program, function, options and processor give the same
@@ -157,9 +157,13 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    slots = find_executable_slots(program, starts)
+    kept = read_kept_build(bound, branch, start)
+    changes = find_program_changes(bound, number, kept)
+    slots = find_kept_slots!(bound, kept, changes, starts)
+    if length(slots.reached) == 0
+        slots = find_executable_slots(program, starts)
+    end
     reached = slots.reached
-    ended = slots.ended
     target = get_local_target(program.store.store)
     instruction_sets = 0
     if options.is_general
@@ -174,7 +178,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     level = make_number_text(get_safety_level(program))
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
                             "\nprocessor ", target.processor.name, "\n"])
-    texts = make_build_texts(bound, branch, number, start, reached, image)
+    table_count = count_table_slots!(program, image, slots)
+    parts = make_build_parts!(bound, number, slots, image, table_count, kept, changes)
+    ended = list_end_texts(names, slots.ended, reached, image.slot_numbers)
     frames = join_frame_sizes(program.store.store, image)
     bytes = read_run_process()
     if options.is_small
@@ -187,29 +193,24 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 15 * 8 + 16 * (length(image.numbers) + length(ended)) + 8 + length(texts.names) + ncodeunits(source) + length(texts.conditions) + length(frames.others))
-    for word in [count_table_slots!(program, image, slots.left_out), length(image.numbers), image.slot_numbers[1], image.callers[1] | frames.first[length(image.offsets) + 1] << 32, form, code_place, length(image.code), ncodeunits(source),
-                 length(texts.conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others), options.search_threads]
+    code_place = round_to_page(list_place + 15 * 8 + 16 * (length(image.numbers) + length(ended)) + 8 + length(parts.names) + ncodeunits(source) + length(parts.conditions) + length(frames.others))
+    for word in [table_count, length(image.numbers), image.slot_numbers[1], image.callers[1] | frames.first[length(image.offsets) + 1] << 32, form, code_place, length(image.code), ncodeunits(source),
+                 length(parts.conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others), options.search_threads]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
         append_word!(bytes, image.numbers[index])
         append_word!(bytes, image.offsets[index] | frames.first[index] << 32)
     end
-    for slot in ended
-        type = get_inner_slot(names, slot)
-        if type == NAME_ANY
-            append_word!(bytes, 0)
-        else
-            append_word!(bytes, find_slot_number(image.slot_numbers, reached, get_type_slot(names, type)))
-        end
-        append_word!(bytes, find_slot_number(image.slot_numbers, reached, get_end_text_slot(names, slot)))
+    for word in ended
+        append_word!(bytes, word >> 32)
+        append_word!(bytes, word & 4294967295)
     end
     # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
-    append_word!(bytes, count_name_entries(texts.names))
-    append_bytes!(bytes, texts.names)
+    append_word!(bytes, count_name_entries(parts.names))
+    append_bytes!(bytes, parts.names)
     append_text!(bytes, source)
-    append_bytes!(bytes, texts.conditions)
+    append_bytes!(bytes, parts.conditions)
     append_bytes!(bytes, frames.others)
     while length(bytes) < code_place
         push!(bytes, UInt8(0))
@@ -217,14 +218,31 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_bytes!(bytes, image.code)
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
-    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, texts)
+    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, parts)
+end
+
+# The functions for the texts of the values in `ended`, in the order of the numbers of the types: the number of the type, or 0 for each type, in the upper half, and the number of the function.
+function list_end_texts(names::TextTable, ended::Vector{Int}, reached::Vector{Int}, slot_numbers::Vector{Int})
+    words = Int[]
+    for slot in ended
+        type = get_inner_slot(names, slot)
+        number = 0
+        if type != NAME_ANY
+            number = find_slot_number(slot_numbers, reached, get_type_slot(names, type))
+        end
+        push!(words, number << 32 | find_slot_number(slot_numbers, reached, get_end_text_slot(names, slot)))
+    end
+    return sort_numbers(words)
 end
 
 # The number of slots in the table of an executable. The code of an open call also names the methods that the file leaves out. The run process fills their places in the table too, so that a
 # call of one ends with a reason.
-function count_table_slots!(program::Program, image::CodeImage, left_out::Vector{Int})
+function count_table_slots!(program::Program, image::CodeImage, slots::ExecutableSlots)
     count = image.largest
-    for slot in left_out
+    if slots.table_count > count
+        count = slots.table_count
+    end
+    for slot in slots.left_out
         number = get_slot_number!(program, slot)
         if number > count
             count = number
