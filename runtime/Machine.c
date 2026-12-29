@@ -6567,6 +6567,16 @@ size_t get_written_memory(void) {
     return size;
 }
 
+// The most bytes that a search and `give_back_free_memory` can give back: what the run took since its last search, and the pages that it wrote and that hold no value now. A copy of a process starts
+// with the count of this process, so the living values of a large program do not count.
+size_t get_spare_memory(void) {
+    if (!memory.is_used) return 0;
+    free_ended_pages();
+    size_t size = memory.since + memory.arena_since;
+    for (int64_t page = 0; page < memory.dirty_count; page++) size += memory.pages[page].is_dirty && memory.pages[page].state == PAGE_UNUSED ? PAGE_SIZE : 0;
+    return size;
+}
+
 // Gives the system back each free page that the run wrote, also those that `give_back_pages` keeps for the run. A process calls it after a search and before
 // it waits.
 void give_back_free_memory(void) { give_back_pages(0); }
