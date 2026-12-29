@@ -14,9 +14,7 @@ write_guide_function(code, number) = replace(is_definition(code) ? code : "funct
 
 # The sentence of the guide, the code with the missing form, and the code that the guide names in its place.
 const MISSING_FORMS = [
-    ("`if` has no value", ["size = if flag\n    1\nelse\n    2\nend\nreturn size"], "size = 1\nif flag\n    size = 2\nend\nreturn size"),
-    ("there is no `a ? b : c`", ["return flag ? 1 : 2"], "if flag\n    return 1\nend\nreturn 2"),
-    ("there is no `a = b = 1`", ["first = other = 1\nreturn first + other"], "first = 1\nother = 1\nreturn first + other"),
+    ("`test ? 1 : \"a\"` is an error", ["return flag ? 1 : \"a\""], "size = if flag\n    1\nelse\n    2\nend\nfirst = other = size\nreturn flag ? first : max((other = 1;), other)"),
     ("it cannot contain `\$name`", ["\"The size of \$name.\"\nfunction use_NUMBER()\n    return 1\nend"], "\"The size of a name.\"\nfunction use_NUMBER()\n    return 1\nend"),
     ("Write `UInt8(x & 255)` instead of `x % UInt8`", ["return count % UInt8"], "return UInt8(count & 255)"),
     ("You cannot pass a type as the function in such a call", ["return foldr(Pair, items)"], "return foldr((step, rest) -> Pair(step, rest), items)"),
