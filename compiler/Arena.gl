@@ -1,0 +1,333 @@
+# The open arenas of a program.
+#
+# `run_in_arena(f)` calls `f`, a function without arguments, with a memory of its own for the new values of the call, an arena. The end of the call copies its result out and frees all other
+# values of the arena at one time, without a look at them. `run_in_arena(f; search_after = size)` starts a search of the arena when the call took so many bytes. `make_beside(f, owner)` calls
+# `f`, and its new values lie in the memory of the older value `owner`. `place_beside(owner, value)` does the same for the code of one value, without a call. `search_arena()` searches the arena
+# of the innermost `run_in_arena` now, and `set_search_limit!(size)` says how many bytes the run takes between two searches of the common memory; 0 gives the choice back to the run process.
+#
+# An older value never refers to a value of a younger arena. So a write of a reference into a value has a check (`write_kept!`): the run process copies a small value that can not change, or the
+# arena joins the memory of the owner. The first values of a new value need no check, because no value is younger. The code has the checks and the blocks only in a program with the word
+# `run_in_arena` (`has_arenas!`). In each other program, a block is the plain call of its function. documentation/design/memory-with-threads.md has the rules, and `runtime/Arena.h` the memories.
+
+const ARENA_WORD = "run_in_arena"
+const SEARCH_AFTER = "search_after"
+const RUN_IN_ARENA_FORM = "write `run_in_arena() do … end` or `run_in_arena(f)`, with the keyword `search_after` for the bytes between two searches"
+const MAKE_BESIDE_FORM = "write `make_beside(owner) do … end` or `make_beside(f, owner)`"
+
+# Whether a name is that of a function of the arenas.
+function is_arena_name(name::Int)
+    return name >= NAME_RUN_IN_ARENA && name <= NAME_SET_SEARCH_LIMIT
+end
+
+# Whether the text of a definition calls `run_in_arena`. Almost no text has the word, so only one with it needs its tree, which knows a call from a comment.
+function opens_arena(program::Program, text::String)
+    return has_arena_word(text) && has_arena_call(read_source(program, text))
+end
+
+function has_arena_call(node::Node)::Bool
+    if node.kind == NODE_CALL && node.name == NAME_RUN_IN_ARENA
+        return true
+    end
+    for child in node.children
+        if has_arena_call(child)
+            return true
+        end
+    end
+    return false
+end
+
+function has_arena_word(text::String)
+    for index in 1:(ncodeunits(text) - ncodeunits(ARENA_WORD) + 1)
+        if codeunit(text, index) == Int('r') && has_text_at(text, index, ARENA_WORD)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of the program can open an arena, so that the code needs its blocks and its checks. A second use of the word changes no answer that asks this.
+function has_arenas!(writer::LlvmWriter)
+    if writer.arena_state == 0
+        writer.arena_state = 1
+        if ask(writer.checker.program, ASK_ARENA_USES, NAME_RUN_IN_ARENA) != ""
+            writer.arena_state = 2
+        end
+    end
+    return writer.arena_state == 2
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+# Check the form of a call. The parser gives the closure of a `do` block as the first child.
+function check_arena_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    reading = reader.reading
+    error_count = length(reading.error_lines)
+    read_call_keywords!(reading, node)
+    for child in node.children
+        if child.kind != NODE_KEYWORD || child.name != 0
+            check_expression!(reader, get_argument(child), assigned)
+        end
+    end
+    if length(reading.error_lines) > error_count
+        return
+    end
+    message = describe_arena_values(reading.names, node)
+    if message != ""
+        add_code_error!(reading, node, message)
+    end
+end
+
+# What is wrong with the values of a call, or "".
+function describe_arena_values(names::TextTable, node::Node)
+    count = length(node.children) - count_keywords(node)
+    if node.name == NAME_RUN_IN_ARENA
+        for child in node.children
+            if child.kind == NODE_KEYWORD && get_text(names, child.name) != SEARCH_AFTER
+                return RUN_IN_ARENA_FORM
+            end
+        end
+        if count != 1
+            return RUN_IN_ARENA_FORM
+        end
+    elseif node.name == NAME_MAKE_BESIDE && count != 2
+        return MAKE_BESIDE_FORM
+    elseif node.name == NAME_PLACE_BESIDE && count != 2
+        return "write `place_beside(owner, value)`"
+    elseif node.name == NAME_SEARCH_ARENA && count != 0
+        return "`search_arena()` takes no value"
+    elseif node.name == NAME_SET_SEARCH_LIMIT && count != 1
+        return "write `set_search_limit!(size)`"
+    end
+    return ""
+end
+
+# The type of a call. A block gives what its function gives.
+function find_arena_call_type!(checker::FunctionChecker, node::Node, user::String)::Int
+    if node.name == NAME_RUN_IN_ARENA
+        type = find_first_call_type!(checker, node)
+        if length(node.children) == 2
+            check_type_of!(checker, node.children[2].children[1], NAME_INT, combine_texts(["the keyword ", SEARCH_AFTER]))
+        end
+        return type
+    elseif node.name == NAME_MAKE_BESIDE
+        type = find_first_call_type!(checker, node)
+        find_value_type!(checker, node.children[2])
+        return type
+    elseif node.name == NAME_PLACE_BESIDE
+        find_value_type!(checker, node.children[1])
+        return find_value_type!(checker, node.children[2])
+    elseif node.name == NAME_SET_SEARCH_LIMIT
+        check_type_of!(checker, node.children[1], NAME_INT, user)
+    end
+    return NAME_NOTHING
+end
+
+# The steps of a call: those of its values and of the call of its function. A search and its limit are an effect, as `GC.gc()` is.
+function add_arena_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if node.name == NAME_RUN_IN_ARENA || node.name == NAME_MAKE_BESIDE
+        for index in 2:length(node.children)
+            add_value_steps!(facts, checker, get_argument(node.children[index]))
+        end
+        return add_value_steps!(facts, checker, node.children[1])
+    elseif node.name == NAME_PLACE_BESIDE
+        add_value_steps!(facts, checker, node.children[1])
+        return add_value_steps!(facts, checker, node.children[2])
+    end
+    for child in node.children
+        add_value_steps!(facts, checker, child)
+    end
+    add_step!(facts, STEP_EFFECT, 0, node.name, node)
+    if node.name == NAME_SET_SEARCH_LIMIT
+        add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the code
+
+function write_arena_call!(writer::LlvmWriter, node::Node)
+    if node.name == NAME_RUN_IN_ARENA
+        return write_arena_block!(writer, node)
+    elseif node.name == NAME_MAKE_BESIDE
+        call = node.children[1]
+        called = write_value!(writer, call.children[1])
+        owner = write_value!(writer, node.children[2])
+        note_node!(writer, node)
+        has_block = write_beside_start!(writer, owner, node.children[2].type)
+        return write_beside_end!(writer, has_block, write_first_call!(writer, call, called))
+    elseif node.name == NAME_PLACE_BESIDE
+        owner = write_value!(writer, node.children[1])
+        note_node!(writer, node)
+        has_block = write_beside_start!(writer, owner, node.children[1].type)
+        return write_beside_end!(writer, has_block, write_value!(writer, node.children[2]))
+    elseif node.name == NAME_SEARCH_ARENA
+        if has_arenas!(writer)
+            note_node!(writer, node)
+            add_line!(writer, ["call void ", use_helper!(writer, HELPER_SEARCH_ARENA), "(ptr %table)"])
+        end
+        return "zeroinitializer"
+    end
+    size = write_value!(writer, node.children[1])
+    note_node!(writer, node)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_SET_SEARCH_LIMIT), "(ptr %table, i64 ", size, ")"])
+    return "zeroinitializer"
+end
+
+# `run_in_arena(f)`: the function and the limit, the start of the arena, the call, and the end with the address of the result. The result is read again after the end, because its values can have
+# other addresses then. An exception that leaves the call ends the arena in the run process.
+function write_arena_block!(writer::LlvmWriter, node::Node)
+    call = node.children[1]
+    called = write_value!(writer, call.children[1])
+    limit = "0"
+    if length(node.children) == 2
+        limit = write_value!(writer, node.children[2].children[1])
+    end
+    note_node!(writer, node)
+    if !has_arenas!(writer)
+        return write_first_call!(writer, call, called)
+    end
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_START_ARENA), "(ptr %table, i64 ", limit, ")"])
+    result = write_first_call!(writer, call, called)
+    type = node.type
+    if type == 0 || !holds_reference(writer.checker, type)
+        write_block_end!(writer, "null", BLOCK_END_PLAIN)
+        return result
+    end
+    llvm_type = get_llvm_type!(writer.checker, type)
+    memory = make_memory!(writer, llvm_type)
+    add_line!(writer, ["store ", llvm_type, " ", result, ", ptr ", memory])
+    kind = BLOCK_END_ADDRESS
+    if llvm_type != "ptr"
+        kind = get_type_number!(writer, type)
+    end
+    write_block_end!(writer, memory, kind)
+    return add_value!(writer, ["load ", llvm_type, ", ptr ", memory])
+end
+
+function write_block_end!(writer::LlvmWriter, memory::String, kind::String)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_END_BLOCK), "(ptr %table, ptr ", memory, ", i64 ", kind, ")"])
+end
+
+# Let the memory of a value take the new values. A value without an address has no memory of its own, and a program without arenas has only one memory.
+function write_beside_start!(writer::LlvmWriter, owner::String, type::Int)
+    has_block = type != 0 && is_reference(writer.checker, type) && has_arenas!(writer)
+    if has_block
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_START_BESIDE), "(ptr %table, ptr ", owner, ")"])
+    end
+    return has_block
+end
+
+# The end moves no value, so the result keeps its address.
+function write_beside_end!(writer::LlvmWriter, has_block::Bool, result::String)
+    if has_block
+        write_block_end!(writer, "null", BLOCK_END_PLAIN)
+    end
+    return result
+end
+
+# Whether a value of a type is the address of a value in the memory of the program. The type can name a closure of the method that the checker checks, which only the checker knows.
+function is_reference(checker::FunctionChecker, type::Int)
+    program = checker.program
+    if type == NAME_STRING || is_open_type(program, type) || is_shared_type(program.names, type)
+        return true
+    end
+    return !is_plain_or_address(program.names, type) && get_llvm_type!(checker, type) == "ptr"
+end
+
+# Whether a value of a type is such an address or has one inside.
+function holds_reference(checker::FunctionChecker, type::Int)::Bool
+    if !has_data(checker, type)
+        return false
+    elseif is_reference(checker, type)
+        return true
+    elseif is_plain_or_address(checker.program.names, type)
+        return false
+    end
+    for field_type in get_layout!(checker, type).field_types
+        if holds_reference(checker, field_type)
+            return true
+        end
+    end
+    return false
+end
+
+# The value that the code writes into the older value `owner`: `value` with each reference as the run process keeps it. The check comes before the write, and it moves no value.
+function write_kept!(writer::LlvmWriter, owner::String, value::String, type::Int)::String
+    checker = writer.checker
+    if writer.arena_state == 1 || !holds_reference(checker, type) || !has_arenas!(writer)
+        return value
+    elseif is_reference(checker, type)
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_KEEP_REFERENCE), "(ptr %table, ptr ", owner, ", ptr ", value, ")"])
+    end
+    layout = get_layout!(checker, type)
+    llvm_type = get_llvm_type!(checker, type)
+    kept = value
+    for field in 1:length(layout.field_types)
+        field_type = layout.field_types[field]
+        if holds_reference(checker, field_type)
+            place = make_number_text(get_memory_place(layout, field) - 1)
+            part = write_kept!(writer, owner, add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", place]), field_type)
+            kept = add_value!(writer, ["insertvalue ", llvm_type, " ", kept, ", ", get_llvm_type!(checker, field_type), " ", part, ", ", place])
+        end
+    end
+    return kept
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- the helpers
+
+# The entries of the machine for the arenas, as `runtime/Runtime.h` has them.
+const KEEP_REFERENCE_PLACE = 148             # the functions for the start and the end of a block and for the search follow it
+const PAGE_MEMORIES_PLACE = 158
+const SET_SEARCH_LIMIT_PLACE = 184
+# What the end of a block gets in place of the number of a type.
+const BLOCK_END_ADDRESS = "-1"
+const BLOCK_END_PLAIN = "0"
+
+# The first test of the check of a write: no block is open. While one is open, the run process decides (`runtime/ArenaValue.h`).
+function write_keep_reference_helper()
+    return combine_texts(["define internal ptr @keep_reference(ptr %table, ptr %owner, ptr %value) alwaysinline #0 {
+start:
+", read_machine(PAGE_MEMORIES_PLACE), "  %has_block = icmp ne ptr %f, null
+  br i1 %has_block, label %open, label %done
+open:
+  %keep_entry = getelementptr ptr, ptr %m, i64 ", make_number_text(KEEP_REFERENCE_PLACE - 1), "
+  %keep = load ptr, ptr %keep_entry
+  %kept = call ptr %keep(ptr %table, ptr %owner, ptr %value)
+  br label %done
+done:
+  %result = phi ptr [ %value, %start ], [ %kept, %open ]
+  ret ptr %result
+}
+"])
+end
+
+# The helper that calls the run process at the start or the end of a block, for a search, or for its limit.
+function write_block_helper(helper::Int)
+    requires(helper >= HELPER_START_ARENA && helper <= HELPER_SET_SEARCH_LIMIT)
+    arguments = ["i64 %limit", "ptr %owner", "ptr %result, i64 %type", "", "i64 %size"][helper - HELPER_START_ARENA + 1]
+    if arguments != ""
+        arguments = combine_texts([", ", arguments])
+    end
+    place = KEEP_REFERENCE_PLACE + 1 + helper - HELPER_START_ARENA
+    if helper == HELPER_SET_SEARCH_LIMIT
+        place = SET_SEARCH_LIMIT_PLACE
+    end
+    if helper == HELPER_START_BESIDE || helper == HELPER_END_BLOCK
+        # While no block is open, all new values lie in the common memory, so a `make_beside` changes nothing and opens no block. Its end then finds no open block.
+        return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {
+start:
+", read_machine(PAGE_MEMORIES_PLACE), "  %has_block = icmp ne ptr %f, null
+  br i1 %has_block, label %open, label %done
+open:
+  %entry = getelementptr ptr, ptr %m, i64 ", make_number_text(place - 1), "
+  %change = load ptr, ptr %entry
+  call void %change(ptr %table", arguments, ")
+  br label %done
+done:
+  ret void
+}
+"])
+    end
+    return combine_texts(["define internal void ", get_helper_name(helper), "(ptr %table", arguments, ") alwaysinline #0 {\n", read_machine(place),
+        "  call void %f(ptr %table", arguments, ")\n  ret void\n}\n"])
+end

@@ -1188,6 +1188,7 @@ end
 function run_test_plan(bound::BoundProgram, request::TestRequest, plans::Vector{TestPlan})
     output = make_memory_file()
     fault = make_memory_file()
+    prepare_copies()
     process = copy_process()
     if process == 0
         replace_file(2, fault)

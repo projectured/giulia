@@ -2339,7 +2339,7 @@ function read_call_keywords!(reading::Reading, node::Node)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
             elseif is_list_of_names(child) && is_language_name(node.name)
                 add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
-            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
+            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_RUN_IN_ARENA && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2410,6 +2410,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     elseif node.name == NAME_DISABLE_SIGINT
         check_disable_sigint!(reader, node, assigned)
+        return
+    elseif is_arena_name(node.name)
+        check_arena_call!(reader, node, assigned)
         return
     elseif node.name == NAME_IO_CONTEXT
         mark_pairs!(node)

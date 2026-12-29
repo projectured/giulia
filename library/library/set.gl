@@ -103,7 +103,7 @@ function make_room!₇₀₉₆(index::KeyIndex)
         count = 2 * count
     end
     close_gaps!(index.hashes, index.hashes)
-    index.places = make_empty_places(count)
+    index.places = place_beside(index, make_empty_places(count))
     for number in 1:length(index.hashes)
         fill_place!(index.places, index.hashes[number], number)
     end
@@ -165,7 +165,7 @@ end
 
 function empty_index!₇₁₀₀(index::KeyIndex)
     empty!(index.hashes)
-    index.places = make_empty_places(8)
+    index.places = place_beside(index, make_empty_places(8))
     index.count = 0
     return nothing
 end

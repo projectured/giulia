@@ -991,6 +991,10 @@ function describe_value(value)
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
+    args[1] === :run_in_arena && check(is_arena_call(args[2:end]))
+    args[1] in (:make_beside, :place_beside) && check(length(args) == 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    args[1] === :search_arena && check(length(args) == 1)
+    args[1] === :set_search_limit! && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     if args[1] === :isa
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
@@ -1055,6 +1059,13 @@ end
 function describe_typed_scoped_value(args)
     check(length(args) == 2 && length(args[1].args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     return join_parts("ScopedValue", join_parts("::", describe_value(args[2]), describe_type(args[1].args[2])))
+end
+
+"Whether `run_in_arena` has one function, and no other keyword than `search_after`."
+function is_arena_call(values)
+    is_named(value) = Meta.isexpr(value, (:kw, :parameters))
+    keywords = [keyword for value in filter(is_named, values) for keyword in (value.head === :kw ? [value] : value.args)]
+    return count(!is_named, values) == 1 && all(keyword -> keyword === :search_after || Meta.isexpr(keyword, :kw, 2) && keyword.args[1] === :search_after, keywords)
 end
 
 "`with(f, NAME => value)` with one pair or more. Only a `with` has pairs."

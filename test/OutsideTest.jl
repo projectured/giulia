@@ -309,8 +309,13 @@ end
         # A look at the input takes nothing from it, and the program says how much it used.
         function read_input()
             first = Vector{UInt8}(undef, 2)
-            while call_system(:peekinput, first) == -11
-                call_system(:poll, 0, 1)
+            result = call_system(:peekinput, first)
+            # A signal that comes during the look gives the error 4, and then the program looks again.
+            while result == -11 || result == -4
+                if result == -11
+                    call_system(:poll, 0, 1)
+                end
+                result = call_system(:peekinput, first)
             end
             bytes = Vector{UInt8}(undef, 100)
             count = call_system(:peekinput, bytes)

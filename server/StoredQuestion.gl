@@ -51,7 +51,7 @@ end
 function load_question!(program::Program, number::Int)
     link = program.store
     question = program.questions[number]
-    push!(link.questions, StoredQuestion(0, 0, 0, false, Int[], false, 0, 0))
+    push!(link.questions, place_beside(link, StoredQuestion(0, 0, 0, false, Int[], false, 0, 0)))
     if link.check == 0
         return
     end
@@ -93,7 +93,7 @@ end
 
 # A record of the store in the form of the memory.
 function convert_reads!(program::Program, stored_reads::Vector{Int})
-    reads = Vector{Int}(undef, length(stored_reads))
+    reads = place_beside(program, Vector{Int}(undef, length(stored_reads)))
     index = 1
     while index < length(stored_reads)
         reads[index] = load_stored_question!(program, stored_reads[index])
@@ -162,7 +162,7 @@ function load_records!(program::Program, number::Int)
         stored.records_turn = link.turn
         stored.records_answer = 0
         if length(question.records) > 0
-            question.records = list_new_records(question.records)
+            question.records = place_beside(question, list_new_records(question.records))
         end
     end
     name = find_name_number!(program, question.name)

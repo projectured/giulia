@@ -4791,8 +4791,12 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
-    elseif calls_first_value(node.name)
+    elseif node.name == NAME_WITH
         return find_with_type!(checker, node)
+    elseif node.name == NAME_DISABLE_SIGINT
+        return find_first_call_type!(checker, node)
+    elseif is_arena_name(node.name)
+        return find_arena_call_type!(checker, node, user)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
     elseif node.name == NAME_STRING_CALL && count_keywords(node) > 0

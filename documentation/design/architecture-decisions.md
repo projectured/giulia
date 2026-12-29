@@ -4748,7 +4748,7 @@ const Checked = restrictions(condition, exact_types)
 
 **Built in [Machine.c](../../runtime/Machine.c), [Server.gl](../../server/Server.gl) and [Holder.gl](../../server/Holder.gl)** by step 1 of
 [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the late search and the limit of 8 GB with the plan on 2026-12-23. The way to
-build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB. The limits of
+build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, and since [decision 294](#294-a-block-can-have-a-memory-of-its-own) 512 MB. The limits of
 [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when less than 8 GB of memory are free.
 
 - **Why:** each search goes through all values that live, and they grow with the program: up to 429 MB for 9,200 functions. The check takes 17.7 GB for them, so with the usual limits it searches 58 times, which takes
@@ -6868,6 +6868,26 @@ of each value that moved. Helper threads now share these two steps with the thre
 - **Cost:** the run process of an executable has 365,280 bytes, 13.5 kB more (3.8 %), and `giulia` 945,736 bytes, 26 kB more (2.8 %). [Decision 171](#171-a-small-build-leaves-out-the-names-for-a-debugger) then takes more away than this: 327,936 and 851,528 bytes. The start of an executable needs 202,315 instructions, 5,000 more, because it looks for three more functions of the C library. One long chain of values needs about two times the time of the marks on one thread, because the threads give the one next value to each other. An array of values in a random order gains almost nothing.
 - **Shown by:** [SearchThreadsTest.jl](../../test/SearchThreadsTest.jl), where a program in C makes the same random values with 1, 2, 3 and 8 threads and compares each place after each search. With `GIULIA_CHECK_MEMORY`, each search with helpers marks again on one thread and compares. The comparison
   `memory` runs its random programs also with three threads. The check for data races of the C compiler found nothing in runs with 8 threads.
+
+## 294. A block can have a memory of its own
+
+**Built** ([Arena.gl](../../compiler/Arena.gl), [Arena.h](../../runtime/Arena.h) and [ArenaValue.h](../../runtime/ArenaValue.h)), and the compiler uses it for its own work ([questions.md](../package/compiler/questions.md)). **The owner** approved on 2026-12-28 the design, its differences from the first form, and the build of its seven parts.
+**The form: a proposal,** in [section 12 of the plan](../../plan/pending/a-task-has-a-memory-of-its-own.md#12-step-2-in-detail-the-open-arena-on-one-thread). `run_in_arena() do … end` gives the new values of a block pages of their own, an arena. At the end of the block, its result is copied out, and all other pages become free together. No search visits them.
+
+- **A program can not make a wrong reference with it.** Each write of a reference into an older value has a check. When the value would live shorter than its owner, the run process copies a small value that can not change. In each other case, the arena joins the memory of the owner: its pages stay, and a later search frees them. So a block that does not fit the form costs memory, and never gives a wrong result.
+- **`make_beside(owner) do … end`** puts new values into the memory of an older value, for example a new row of a table that lives longer than the block. `place_beside(owner, value)` is the short form for one value.
+- **Only a program that calls `run_in_arena` has the checks,** and then in each of its functions. The word in a comment or in a text does not count. In each other program, a block is the plain call of its function, and the machine code is the same as without this decision.
+- **The first values of a new value have no check.** Inside `make_beside`, a new value lies in an older memory than the values that it gets. The end of the block looks at each new value one time and makes each reference right. Until then, no search covers an arena around the block.
+- **Times,** on a computer with other work: 12 ns for an empty block, 25 ns for a block with one value, 3.4 ns for a check that reaches C, and 0.4 to 0.9 µs for the end of a block with 1 GB.
+- **`GIULIA_SEARCH_REPORT`** gives the number of the blocks and of the joins, and the bytes that joined. It can not name the place of a write, because an executable has no table of its calls and no names of the functions of the language.
+- **Rejected:** a check only in the functions that a block can reach. This list changes with most edits, and each change would give many functions another machine code. **Rejected:** a check at each first value inside `make_beside`, because each function that makes a value would need it, also in C. **Rejected:** two inner functions that only the library can use, because an exception between them leaves the wrong memory in use.
+- **Cost:** each executable has the C code of the arenas, also when the program does not use them. This is 24.6 kB in the smallest executable. Without the tables for a walk of the stack ([decision 171](#171-a-small-build-leaves-out-the-names-for-a-debugger)), it has 331,867 bytes, as before the search on many threads and the arenas. Its start needs 0.8 % more instructions. A compile of a small source needs 1.0 % more.
+- **What the compiler gains:** each computation of the five kinds of questions with the most garbage runs in an arena. The compiler as an executable compiles its own source with 8.5 % fewer instructions and 24 % less memory. The first check of the whole
+  editor needs 24 searches of all memories in place of 124, and gives the same 448,787 states. **The owner** chose on 2026-12-28 half of the limit of the common memory for a request: 49 searches, 1.69 GB in the largest process in place of 2.18 GB, and
+  72 s in place of 65 s in one run each. Without arenas, one run needed 72 s and 2.20 GB. A small request gains nothing, so its first 1,000 answers run without an arena.
+- **The compiler inside a Julia process has no arenas,** because its memory there has no pages. **The owner** said on 2026-12-28 that this can wait for the bootstrap.
+- **Shown by:** [ArenaTest.jl](../../test/ArenaTest.jl), [ArenaReportTest.jl](../../test/ArenaReportTest.jl), and the random programs of the comparison `arenas`, which give the results of stock Julia with 7 settings of the memory. Each other test file can run with an arena around nearly each method of its programs ([ArenaUse.jl](../../test/ArenaUse.jl)). [OpenArenasTest.jl](../../test/OpenArenasTest.jl) does the same in C, where random blocks, writes, joins and searches run
+  against a model. The tests found all 18 planted faults of the language and all 37 of the C code.
 
 ## 295. The log has one scoped value, which the start of a program gives
 

@@ -106,6 +106,7 @@ mutable struct LlvmWriter
     kept_names::Vector{Int}                  # the name of each `NODE_KEPT` with a value
     kept_values::Vector{String}              # and this value
     early_names::Vector{Int}                 # the names of the ones whose value stands before the list of their index
+    arena_state::Int                         # whether the program can open an arena: 0 before the first question, 1 for no and 2 for yes
 end
 
 function make_writes_check()
@@ -135,7 +136,7 @@ end
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], false, Int[], "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], UInt8[], 0, UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
-                      String[], Int[], String[], Int[], String[], Int[])
+                      String[], Int[], String[], Int[], String[], Int[], 0)
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -1099,8 +1100,14 @@ function write_load_variable!(writer::LlvmWriter, variable::Int)::String
 end
 
 function write_store_variable!(writer::LlvmWriter, variable::Int, value::String)
-    type = get_llvm_type!(writer.checker, writer.checker.variable_types[variable])
-    add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", value, ", ptr ", write_variable_address!(writer, variable)])
+    checker = writer.checker
+    type = get_llvm_type!(checker, checker.variable_types[variable])
+    address = write_variable_address!(writer, variable)
+    stored = value
+    if is_shared(checker, variable)
+        stored = write_kept!(writer, address, value, checker.variable_types[variable])
+    end
+    add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", stored, ", ptr ", address])
 end
 
 # The address of the value of a variable: in the memory of the function, or for a shared variable in its box.
@@ -1596,7 +1603,7 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
     # Julia changes the value into the type of the elements before it looks at the index.
     placed = write_changed!(writer, place, source, value, place.type)
     address = write_element_address!(writer, place, owner, number)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, ELEMENT_KIND])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_kept!(writer, owner, placed, place.type), ", ptr ", address, ELEMENT_KIND])
     note_write!(writer, place.children[1].type, owner, number)
 end
 
@@ -1611,7 +1618,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         placed = write_changed!(writer, node, source, value, place.type)
         write_field_touch!(writer, place, object, 0)
         address = write_place_address!(writer, object, get_filled_type(program, place), fixed_place.place)
-        add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+        add_line!(writer, ["store ", get_value_type(writer, place), " ", write_kept!(writer, object, placed, place.type), ", ptr ", address, FIELD_KIND])
         note_open_write!(writer, object, make_number_text(fixed_place.place))
         return placed
     elseif struct_type == 0
@@ -1630,7 +1637,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
     address = write_field_address!(writer, place, object, struct_type)
     placed = write_changed!(writer, node, source, value, place.type)
     write_field_touch!(writer, place, object, 0)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_kept!(writer, object, placed, place.type), ", ptr ", address, FIELD_KIND])
     note_write!(writer, struct_type, object, make_number_text(place.target))
     return placed
 end
@@ -3159,7 +3166,7 @@ end
 # Whether an expression is a call that can give no value. A function gives none when it has the result type `Any` and passes on the value of a call that gave
 # none. A null address then stands for the value, so only a value of an open type can be missing. A task whose function gives no value has no result, and the
 # object of an open use of the field `result` can be a task.
-function can_miss_value(program::Program, node::Node)
+function can_miss_value(program::Program, node::Node)::Bool
     if node.type != NAME_ANY
         return false
     elseif node.kind == NODE_FIELD
@@ -3167,7 +3174,7 @@ function can_miss_value(program::Program, node::Node)
         return struct_type == NAME_TASK || struct_type == 0 && get_text(program.names, node.name) == "result"
     end
     return calls_method(node) || node.kind == NODE_CALL && node.name == NAME_FETCH || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE ||
-           node.kind == NODE_CALL && calls_first_value(node.name)
+           node.kind == NODE_CALL && (calls_first_value(node.name) || node.name == NAME_PLACE_BESIDE && can_miss_value(program, node.children[2]))
 end
 
 # Stop the run when a use needs the value of a call that gives none.

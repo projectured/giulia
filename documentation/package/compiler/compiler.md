@@ -109,6 +109,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [FieldNumber.gl](../../../compiler/FieldNumber.gl) | the field with a number, as in `getfield(label, 1)`: its check and its code |
 | [TypeQuestion.gl](../../../compiler/TypeQuestion.gl) | the questions about a type, such as `nameof`, `supertype`, `<:` and `subtypes`: their check, the answers of the compiler, their code, and the lists of types that only the run process reads |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
+| [Arena.gl](../../../compiler/Arena.gl) | the open arenas: the forms of `run_in_arena`, `make_beside`, `place_beside`, `search_arena` and `set_search_limit!`, the check, the facts and the code of each one, and the check of a write of a reference |
 | [PlacedValue.gl](../../../compiler/PlacedValue.gl) | the value of a place that a method of `convert` changes: the call that the check puts around the value, and the code of this call at the place |
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |

@@ -535,6 +535,7 @@ void start_live_watch(char **table, LiveReport *report, bool makes_list) {
     live_watch.start = count_memory(table);
     live_watch.next = live_watch.start + report->moment_bytes;
     memory.is_searched = true;          // so that the first search does not give up
+    memory.has_no_arenas = true;        // an arena opens and ends at another place when a search comes, so the two runs would take other bytes
     follow_taken_bytes = follow_live_bytes;
     follow_search = look_at_live_values;
 }

@@ -28,6 +28,7 @@ const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
 const ANSWER_PAUSE = 100                     # the milliseconds that a holder waits for an agent to take more bytes of an answer
 const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
 const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
+const COPY_ROOM = 268435456                  # the written bytes from which a process gives its garbage back before it waits for copies of itself
 const SEARCH_LIMIT = 134217728               # the bytes after which the next holder of an edit searches before its first request
 const KEPT_ANSWER_COUNT = 1000               # the new answers of a plan of tests from which on a copy makes the next holder; to compute so many takes about 40 ms
 const HOLDER_MEMORY = "GIULIA_HOLDER_MEMORY" # the setting with the megabytes that a holder can have when it takes the answers of a plan of tests
@@ -243,9 +244,21 @@ function search_memory!(holder::Holder)
     for bound in holder.programs
         drop_unused_answers!(bound.program)
     end
+    give_garbage_back()
+    holder.searched_memory = get_written_memory()
+end
+
+function give_garbage_back()
     GC.gc()
     ccall((:give_back_free_memory, RUNTIME), Cvoid, ())
-    holder.searched_memory = get_written_memory()
+end
+
+# Do this before a process makes copies of itself and waits for them, when it wrote much memory. Its garbage would stay for the whole wait, and a copy that uses a page of it again
+# would need a page of its own.
+function prepare_copies()
+    if get_written_memory() >= COPY_ROOM
+        give_garbage_back()
+    end
 end
 
 # Whether each process that shares the memory of the holder ends within some milliseconds. A search moves no value out of a shared page, so it frees little
@@ -488,6 +501,7 @@ function start_next_holder!(holder::Holder, connection::Int, number::Int, replac
         end
         holder.process = get_process_number()
         take_held_program!(holder, bound, number)
+        bound.program.computed = Int[]
         holder.written = 0
         holder.is_given = false
         holder.edit = make_request_edit()

@@ -719,9 +719,12 @@ end
 
     @testset "a request searches late when the machine has the free memory, and its answer stays the same" begin
         program = join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:4000)
+        # An arena frees the garbage of an answer without a search, so the difference is clear only without arenas.
         results = map(("0", "100000000")) do search_reserve
-            with_holders(; searches_seldom = true, search_reserve, seed = 1) do send, server, folder
-                return measure_largest_memory(() -> send("set", "main"; input = program), server)
+            withenv("GIULIA_ARENAS" => "0") do
+                with_holders(; searches_seldom = true, search_reserve, seed = 1) do send, server, folder
+                    return measure_largest_memory(() -> send("set", "main"; input = program), server)
+                end
             end
         end
         @test results[1][1] == results[2][1] && first(results[1][1]) == 0
@@ -735,7 +738,7 @@ end
 
             function test_error_number()
                 declares(outside_effect)
-                ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 0)
+                ccall((:delay_searches, RUNTIME), Cvoid, (Int, Int), 0, 100)
                 place = ccall((:__errno_location, LIBC), Int, ())
                 ccall((:memset, LIBC), Int, (Int, Int32, Int), place, Int32(17), 1)
                 GC.gc()

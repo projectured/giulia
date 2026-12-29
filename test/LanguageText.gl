@@ -695,6 +695,17 @@ function make_pieces()::Vector{String}
         "NamedTuple{(:y,)}((1,))", "NamedTuple{x}(x)", "NamedTuple{x}(x...)", "NamedTuple{x}()", "NamedTuple{x}(y = 1)",
         "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}",
         "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
+        # The forms of the open arenas.
+        "run_in_arena(x)", "run_in_arena() do\n f(x)\nend", " run_in_arena() do f(x) end", "run_in_arena(; search_after = 5) do\n f(x)\nend",
+        "run_in_arena(search_after = x) do\n return x\nend", "run_in_arena(x; search_after = 1)", "run_in_arena(x, search_after = 1)",
+        "run_in_arena()", "run_in_arena(x, 1)", "run_in_arena(x; a = 1)", "run_in_arena(search_after = 1)",
+        "run_in_arena(x; search_after = 1, search_after = 2)", "run_in_arena", "x.run_in_arena", "run_in_arena(x)[1]",
+        "make_beside(x) do\n f(x)\nend", " make_beside(x) do f(x) end", "make_beside(f, x)", "make_beside(() -> x, x.y)", "make_beside(x)",
+        "make_beside()", "make_beside(f, x, 1)", "make_beside(f, x; a = 1)", "make_beside() do\nend", "make_beside", "place_beside(x, f(x))",
+        " place_beside(x, [1])[1]", "place_beside(x)", "place_beside(x, 1, 2)", "place_beside(x, a = 1)", "place_beside", "search_arena()",
+        " search_arena()", "search_arena(1)", "search_arena", "set_search_limit!(x)", "set_search_limit!()", "set_search_limit!(1, 2)",
+        "set_search_limit!(a = 1)", "set_search_limit!",
+        "run_in_arena(x...)", "place_beside(x...)", "run_in_arena(x; search_after)",
         # The forms of a task, of a wait and of the condition on which tasks wait.
         "disable_sigint(x)", "disable_sigint() do\n f(x)\nend",
         " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)",

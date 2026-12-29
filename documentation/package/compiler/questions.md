@@ -62,6 +62,7 @@ layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each rea
 | `ASK_NAME_ROLE` | what a name says to each other answer: if the program has the thing, and if it is the name of a test. Most new names change nothing here. |
 | `ASK_TYPE_NAMES` | the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`. It is an input. The tree of each definition has the type in the place of the name, so no other answer reads the name. |
 | `ASK_SCOPED_VALUES` | the scoped values of the program. It is an input. Only a new task and a summary that rests on a `declares` read it, because such a method can reach each of them ([decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). |
+| `ASK_ARENA_USES` | the methods that call `run_in_arena`. It is an input. The code of each method that writes a reference asks only if there is one, so a second use of the word gives no method other code ([machine-code.md](machine-code.md#open-arenas)). |
 | `ASK_SIGNATURE` | the types of the arguments of a method and its type parameters with their limits, or an empty text for a method without type parameters. A selection reads it for each method that can take the call, so an edit of the body of a method checks no caller again. |
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places. The compiler makes the tree of a default constructor `new Row(String, Int)` from the fields of its struct, and the tree of a method of default values `default f(Int)` and of a slot with keywords `draw(String; size::Int)` from the definition of its method. The tree of a method of the language, such as `language !=(Color, Color)`, comes from its text in [LanguageMethod.gl](../../../compiler/LanguageMethod.gl). The tree of the body of a method with keywords is the definition. |
@@ -171,6 +172,20 @@ A large program has hundreds of thousands of questions, so what each question ke
 - **The first record of a question** has a list with room for one record, and the reads of a record have exactly their room.
 - **An input that gets another text** leaves the old one behind (`count_replaced_answer!`). When these old texts have 16 MB together (`REPLACED_SIZE_LIMIT`), the next `update_program!` drops each text that no
   question names (`drop_unused_answers!` in [ProgramStore.gl](../../../server/ProgramStore.gl)). A program without a store keeps all texts.
+
+A computation makes many values, and only its text stays. So the computations of the five kinds that make most of the garbage, `ASK_TREE`, `ASK_RESULT_TYPE`, `ASK_BODY`, `ASK_COPY` and
+`ASK_CODE`, each run in an [arena](../runtime/memory.md#the-open-arenas) (`makes_much_garbage` and `compute_record!`). All their values become free together at the end, without a search. Two rules keep
+this right and fast:
+
+- **A value that stays in the tables of the program** lies beside them: `place_beside(program, …)` makes a new question, a list of reads or a list of open questions there. Without it, the program still gives
+  the same answers, but the arena joins the common memory at this write, and its values wait for a search. With `GIULIA_SEARCH_REPORT`, a check of the compiler as a file says how many arenas joined.
+- **A text needs no `place_beside`.** The write copies it out of the arena.
+
+**The first 1,000 answers of a request run without an arena** (`ANSWERS_WITHOUT_ARENA`). While a block is open, each write of a reference runs the whole check, and a request with few answers never needs a search. So
+it would pay and gain nothing. `program.computed` counts the answers, and a holder empties it for each request.
+
+Such an arena can hold others inside it, because `find_inside!` finds a missing answer in the middle of a computation. The compiler in Julia has no arenas: there, `run_in_arena(f)` is `f()`
+([CompilerInJulia.jl](../../../src/CompilerInJulia.jl)).
 
 ## After an edit
 

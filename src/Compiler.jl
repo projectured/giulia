@@ -6,13 +6,14 @@ module Compiler
 
 using Libdl: Libdl
 using SHA: sha256
-using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler
+using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler, number_slots
 using ..CompilerMemory: CompilerMemory, Elements, FIRST_PLACE, Place, RESULT_PLACE, Region, Value, compute_offsets, get_end, set_next!
 
 const CODE = compile_compiler(CompilerInJulia, CompilerInJulia.SOURCE)
 const PART_NAMES, PART_TEXTS = CODE.slots, CODE.texts
 
 compute_part_version(text::String) = bytes2hex(sha256(string(text, "\n", join(CODE.other_texts, "\n"))))
+const SLOT_NUMBERS = number_slots(PART_NAMES, CODE.closures)
 const PART_VERSIONS = map(compute_part_version, PART_TEXTS)
 
 const MACHINE_SOURCE = joinpath(@__DIR__, "CompilerMachine.c")
@@ -21,7 +22,7 @@ const RANDOM_SOURCE = joinpath(RUNTIME_FOLDER, "Random.c")
 const FILE_SOURCE = joinpath(RUNTIME_FOLDER, "File.c")
 const COMMAND_SOURCE = joinpath(RUNTIME_FOLDER, "Command.c")
 foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE,
-                             joinpath.(RUNTIME_FOLDER, ("Machine.c", "MadeType.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h"))...))
+                             joinpath.(RUNTIME_FOLDER, ("Arena.h", "ArenaValue.h", "Machine.c", "MadeType.h", "OldValue.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h", "TypeQuestion.h"))...))
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
     run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE $FILE_SOURCE $COMMAND_SOURCE`)
@@ -59,11 +60,12 @@ const get_loaded_code = OncePerProcess{LoadedCode}() do
         close(file)
         Libdl.dlopen(path)
     end
-    count = length(PART_NAMES)
-    mark_entries = cld(count + 1, 8)
-    table = fill(C_NULL, mark_entries + 1 + count)
+    count, closure_count = length(PART_NAMES), length(CODE.closures)
+    mark_entries = cld(count + closure_count + 1, 8)
+    table = fill(C_NULL, mark_entries + 1 + count + closure_count)
     @ccall $(Libdl.dlsym(library, :prepare_table))(pointer(table, mark_entries + 1)::Ptr{Cvoid})::Cvoid
     table[mark_entries+1+count:-1:mark_entries+2] = map_code(CODE.blocks)
+    table[mark_entries+2+count:end] = map_code(CODE.closure_blocks)
     signatures = collect(keys(CODE.callers))
     callers = Dict(zip(signatures, map_code([CODE.callers[signature] for signature in signatures])))
     return LoadedCode(ReentrantLock(), Libdl.dlsym(library, :call_compiler), Libdl.dlsym(library, :get_fault_reason), table, mark_entries + 1,

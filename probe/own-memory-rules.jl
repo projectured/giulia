@@ -494,6 +494,11 @@ function end_block!(machine::Machine, task::Worker, word::Union{Nothing,Word}, t
     pop!(task.blocks)
     if arena !== nothing
         target === nothing && (target = find_innermost(task))
+        # A large result joins, so that its bytes are not in the memory two times.
+        if word !== nothing && find_memory(machine.slots[word.place].memory) === arena && is_chance(machine, 0.15)
+            join!(machine, task, arena, target)
+            count!(machine, :result_joined)
+        end
         push!(task.blocks, block)                     # the copy still counts for the block
         word === nothing || (word.place = copy_out!(machine, task, word.place, arena, target))
         pop!(task.blocks)
@@ -548,7 +553,7 @@ function can_search(machine::Machine, task::Worker, index::Int)::Bool
     return true
 end
 
-"The first half of a search of an arena: it marks, and copies some live values to new places."
+"The first half of a search of an arena and of all arenas inside of it: it marks, and copies some live values to new places of their memories."
 function start_search!(machine::Machine, task::Worker, index::Int)
     arena = find_memory(task.blocks[index].arena)
     machine.mark += 1
@@ -582,8 +587,8 @@ function start_search!(machine::Machine, task::Worker, index::Int)
     moves = Pair{Int,Int}[]
     for place in marked
         slot = machine.slots[place]
-        (find_memory(slot.memory) !== arena || place in words || slot.has_c_address || is_fixed(machine, place) || is_chance(machine, 0.5)) && continue
-        copy = allocate!(machine, task, arena, slot.kind, Base.copy(slot.fields), slot.content, slot.size, slot.twin)
+        (place in words || slot.has_c_address || is_fixed(machine, place) || is_chance(machine, 0.5)) && continue
+        copy = allocate!(machine, task, slot.memory, slot.kind, Base.copy(slot.fields), slot.content, slot.size, slot.twin)
         machine.slots[copy].number = slot.number
         machine.slots[copy].maker = slot.maker
         machine.slots[copy].mark = mark
@@ -628,7 +633,6 @@ function finish_search!(machine::Machine, task::Worker)
     search = task.search
     task.search = nothing
     new_places = Dict(search.moves)
-    # A value of an inner arena stays in its place, but what it refers to can go. So a WeakRef must not lead to it any more.
     covers(slot) = is_out(machine, :outer_search_empties_inner_weak) ? find_memory(slot.memory) === search.memory : is_around(search.memory, slot.memory)
     is_dead(place) = covers(machine.slots[place]) && machine.slots[place].mark != search.mark
     for slot in machine.slots
@@ -636,7 +640,7 @@ function finish_search!(machine::Machine, task::Worker)
     end
     for (place, slot) in enumerate(machine.slots)
         slot.is_free && continue
-        find_memory(slot.memory) === search.memory || continue
+        is_around(search.memory, slot.memory) || continue
         (slot.mark != search.mark || haskey(new_places, place)) && release!(machine, place)
     end
     is_out(machine, :arena_search_empties_the_copies) || empty!(task.copies)

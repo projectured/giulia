@@ -683,7 +683,7 @@ function write_setfield!(writer::LlvmWriter, node::Node)
         end
         write_field_touch!(writer, use, object, 0)
         placed = write_converted!(writer, value, new_type, use.type)
-        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address, FIELD_KIND])
+        add_line!(writer, ["store ", get_value_type(writer, use), " ", write_kept!(writer, object, placed, use.type), ", ptr ", address, FIELD_KIND])
         note_write!(writer, struct_type, object, make_number_text(use.target))
         return value
     end

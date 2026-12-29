@@ -154,6 +154,8 @@ function find_hidden_error(program, slot)
     return exact_slots
 end
 
+load_helpers("ArenaUse")
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 
 """
@@ -162,6 +164,7 @@ program get the next ones. With `is_direct`, the calls with a value of an open t
 process for the method.
 """
 function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, settings...)
+    haskey(ENV, "GIULIA_TEST_ARENAS") && (text = put_program_in_arenas(text; settings...))
     program = ask_about(text; settings...)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
@@ -235,8 +238,9 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0, 0, "")
         !is_complete || exception in ("", "StackOverflowError", "InterruptException") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
-                   Giulia.WaitingCalls(waiting_count, waiting))
+        result = CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
+                            Giulia.WaitingCalls(waiting_count, waiting))
+        haskey(ENV, "GIULIA_TEST_ARENAS") ? hide_arenas(result) : result
     end
 end
 
