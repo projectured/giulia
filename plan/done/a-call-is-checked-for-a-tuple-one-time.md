@@ -1,7 +1,6 @@
 # A call is checked for a tuple one time
 
-State: built on the branch `method-types-once`, not landed. **The owner** approved the repair of `check_tuple_selection!` on a branch on 2026-12-28. On 2026-12-29 **the owner** approved the land and the push, together with the
-lists in brackets, the log and the memory profile, when all tests pass and no measure is more than 2 % worse because of it.
+State: all steps are done, and the change lands with the joined land of the lists in brackets, the log and the memory profile. **The owner** approved the repair of `check_tuple_selection!` on a branch on 2026-12-28. On 2026-12-29 **the owner** approved the land and the push in this joined land, when all tests pass and no measure is more than 2 % worse because of it.
 
 ## 1. The problem
 
@@ -31,8 +30,7 @@ Not taken: a table in the memory of the process with the types of each method. N
 - [x] The merge of `lists-and-log` 687ad5962, which the joined land starts from, and the near tests again: 16 files pass. `OperationServerTest` has new counts, because the result of a test that stopped now stays, so an edit runs only the
   test whose call takes the method. The new counts also hold for 687ad5962 without this change.
 - [x] The comparisons again: 16 rounds each of `questions`, `type-parameters` and `properties`, no difference. A process of `questions` needs 6 GB, so a job for it needs 9 GB.
-- [ ] The exact measures against 687ad5962.
-- [ ] The land, with the seed of the joined land.
+- [x] The exact measures against 687ad5962. No row is more than 1.0 % worse. Section 5.
 
 ## 4. The numbers
 
@@ -50,3 +48,17 @@ One processor, a job with 6 GB, a new store for each load, on 2026-12-28. The co
 | the file of the store after the edits | 900 MB | 903 MB |
 
 The answers of the load and of the five edits have the same bytes on both sides.
+
+## 5. The exact measures
+
+The branch e1029c923 against 687ad5962, on 2026-12-29. These rows of instructions and of counts moved by more than 0.5 %:
+
+| Row | before | with the repair |
+| --- | --- | --- |
+| the check of 200 functions with 10 open calls each, 2000 methods, instructions | 2,533 million | 750 million, 70.4 % fewer |
+| answers that the first edit writes, a program where the run selects much | 2,518 | 2,544, 1.0 % more, because the answers of the new question are among them |
+| `list main --in main.gl`, 10000 functions, instructions | 22.34 million | 22.19 million, 0.7 % fewer |
+| a rename of a function with 1000 callers, 10000 functions, instructions | 2.05 million | 2.03 million, 0.8 % fewer |
+
+The row "from an edit of an older program to its results, 20 edits by others, instructions" has two values, about 157 and 163 million, on both sides. In one run of each side, the repair looked 3.5 % worse, because the run before it gave the low
+value. Eight runs of each side in turns have 163.2 million before and 163.1 million with the repair in the middle.
