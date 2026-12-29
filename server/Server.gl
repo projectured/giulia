@@ -396,7 +396,8 @@ function find_request_branch(arguments::Vector{String})
         branch = arguments[2]
     end
     # The client gives a folder of samples its whole path. An instance has a name in the place of a branch.
-    if ncodeunits(branch) > BRANCH_LIMIT || (arguments[1] == "profile" && (starts_with_text(branch, "/") || (length(arguments) >= 3 && arguments[3] == LIVE_OPTION)))
+    is_folder_or_instance = starts_with_text(branch, "/") || (length(arguments) >= 3 && arguments[3] == LIVE_OPTION)
+    if ncodeunits(branch) > BRANCH_LIMIT || (is_folder_or_instance && arguments[1] == "profile")
         return ""
     end
     return branch

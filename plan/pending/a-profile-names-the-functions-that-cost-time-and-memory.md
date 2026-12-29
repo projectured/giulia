@@ -390,7 +390,8 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 
 - [x] The list of a function and of an instance, the help text, `profile.md`, the guides and [decision 304](../../documentation/design/architecture-decisions.md#304-the-list-of-the-living-values-has-one-way-to-each-value).
 - [x] The near tests, with the new file `LiveProfileTest`: 7 files pass.
-- [ ] `CloneTest` with a seed of this branch. With the older seed in git it is over its limit of instructions.
+- [x] `CloneTest` uses 96 % of its limit of instructions with a trial seed of this branch. With the older seed in git it uses 116 %.
+- [ ] The merge of `main`, a new seed and the comparisons. The land of `--live` needs the word of the owner.
 
 ## 14. The results of step 4, the part for the server
 
