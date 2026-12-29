@@ -1,6 +1,6 @@
 # A test makes only the machine code that it calls
 
-> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. The owner approved the start of step 2 on a branch on 2026-12-29: "yes, repair fault 315 first, then start step 2". It is on the branch `late-code` ([what step 2 found](#82-what-step-2-found)). Steps 3 and 4 are not built, and each one needs a word of the owner.
+> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. The owner approved the start of step 2 on a branch on 2026-12-29: "yes, repair fault 315 first, then start step 2". Step 2 is built, and only the variable `GIULIA_LATE_CODE` turns it on ([what step 2 found](#82-what-step-2-found)). With it, the first edit of the whole ProjecturEd needs 15 % of the time and 9 % of the processor time. Steps 3 and 4 are not built, and each one needs a word of the owner.
 >
 > - **The reason to open it again** is a measure with the whole ProjecturEd: the first edit after its load needed 163.5 s, because two tests compiled 154,641 codes, and 290 functions of them ran ([the measure](a-build-copies-what-did-not-change.md#6-the-first-edit-after-a-load)).
 > - **[Section 1.1](#11-what-changed-on-2026-12-29) says what is different now.** The sections 5, 6, 8 and 9 have the new form.
@@ -385,7 +385,7 @@ Four steps. Each one lands alone, after its own word of the owner, and step 1 do
 - [x] **Step 1: the probe.** Done on 2026-12-26. The numbers are in sections 2 and 3. The gain is just above the limit below, and the owner stopped the plan after this step. The probe was a copy of the source, and no branch has it. It counts, without a change of the compiler, how many of the new codes run after an edit: 100 random edits of one function and 20 edits of a struct, in the program for one key press and in the compiler as a program. It also writes down the order in which each test calls its functions for the first time, and
   calculates section 3 again with this order.
   *Done when* the plan has these numbers. If the best form then saves less than 2 s of the first `set` with 8 processors, or less than 15 s of the processor, the plan goes back to the owner.
-- [ ] **Step 2: a run of tests asks for a missing function.** The entry for each missing function, the common memory, the file in memory for the late codes, and all data before the run. The compile processes make only the wishes. Only a setting of the tests of Giulia uses it.
+- [x] **Step 2: a run of tests asks for a missing function.** The entry for each missing function, the common memory, the file in memory for the late codes, and all data before the run. The compile processes make only the wishes. Only a setting of the tests of Giulia uses it.
   *Done when:*
   - A random comparison finds no difference between a run with all code and a run that starts with no function: the results, the functions that ran, the selections, the kept results, and the bytes of the store. It also stops a run with signal 9 at random moments, and puts a fault into LLVM for one function.
   - The tests of the server in Giulia pass with the setting, because they make processes of their own.
@@ -453,6 +453,22 @@ So step 3 must change the expected numbers in these 6 tests and in the 10 files.
 | the same `set` with all code before the tests | 1.60 s | 2.81 s |
 
 This chain is the worst case: the tests call all functions, and each one only after the one before it. So one compile process works, and the others wait. The functions that the free processors make ahead in step 3 are for this case.
+
+**The whole ProjecturEd.** One job on 2026-12-29 with 8 GB and 3 processors loaded the program, made the first executable, and then made the first edit four times, each time from a copy of the same store. The order was late, all, all, late. The edit changes `get_document_title(TaskStream)`, and 2 tests reach it.
+The computer was busy, so the time on the clock is rough. The numbers are the means of two runs:
+
+| The first edit | All code before the tests | Late code | Share | Limit of step 3 |
+|---|---|---|---|---|
+| time | 164.7 s | 25.0 s | 15 % | 20 % |
+| time of the processor | 454.6 s | 41.4 s | 9 % | 12 % |
+| largest memory of all processes together | 7.5 GB | 4.0 GB | 53 % | 100 % |
+| codes for the tests in the store after it | 154,643 | 46,619 | 30 % | |
+
+So all three limits of step 3 hold, and the plan does not go back to the owner here.
+
+**A point for step 3: a later edit must not pay for the functions that nobody called.** After the first edit, 108,024 functions still have no code. Then `giulia test application --again` needs 4.0 s in place of 2.8 s, and 4.4 s of the processor in place of 2.9 s, because each request finds the texts of all these functions again and prepares them.
+The rule of [section 6.5](#65-a-small-edit-stays-as-it-is) does not help, because it counts all functions without code, and there are always more than 16 of them. A proposal of the assistant for step 3: the exchange gets only the slots, and a compile process reads the text of a function from the store when a test calls it. And step 3
+gets one more limit: the second edit of the whole ProjecturEd is at most 2 % slower than with all code.
 
 ## 9. The risks
 
