@@ -107,6 +107,8 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 293 | `rename` or `set` of a field can miss a use, name no open use, and leave a program that stops with a `FieldError`. It happens when the use is in a method with a type parameter that a call selects while the program runs, and another call gives this method an exact code for another struct. `uses` misses the same place. A test that runs the method finds the error. | a program of 20 lines from "Giulia CI"; `queries` with the seed 290822 |
+| 298 | a field `places::Dict{Int,Any}` keeps a `Dict{Int,Int}` when an own method of the struct makes the value, as in `Two() = Two(Dict{Int,Int}())`. A later `two.places[2] = "a"` then stops: "no method changes a value of String into Int64". A direct call `One(Dict{Int,Int}())` is right. | `test_an_empty_dictionary_from_a_constructor`, from "Giulia converter 2" |
+| 297 | a struct with one field `Vector{Any}` and an own method `Compound(operations...)`: `Compound(Move[...])` selects the own method, and Julia selects the default constructor, which converts the list. The rule in `language.md` says that an own method comes first. | a program of 17 lines from "Giulia converter 2". Five chart sets of ProjecturEd stop because of it. |
 | 105 | after an `update`, `evaluate` can read a type that the instance keeps with the layout of another one | |
 | 109 | a closure is not `===` to itself when two codes of its method made it | `ClosureOfTwoCodes.jl` |
 | 210 | a saved program that is loaded again can have an open name where the number of a field was | the random comparisons of a night |
@@ -131,6 +133,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 287 | `abstract type T{P<:B} end` without a type `B`, and a struct with a field `a::T`: a test that names the struct asks for the machine code of the type `B`, and the server stops. | six lines of "Giulia CI"; the second part of `forms` with the seed 295185. The repair is on `faults-286-287`. |
 | 289 | a constant whose value gives a closure to a method with a type parameter cannot leave the program, and the server stops: "the index 1 is outside, the number of elements is 0". A `giulia delete` of the constant shows it too. The repair is on `callers-of-constructors`. | a test in `ComputedConstantServerTest.jl` on the branch; the saved request of "Giulia converter 2" |
 | 291 | all tests run while a method has an error, and a test reaches this method through a default constructor that the run selects: "the machine code has no function". The search for the tests that cannot run did not find the callers of such a constructor. The repair is on `callers-of-constructors`. | a test in `OperationServerTest.jl` on the branch |
+| 296 | `set` of the 6,834 definitions of the kernel tests of ProjecturEd ends in the server: "the index 11 is outside, the number of elements is 10". The final count of these tests waits for it. | the saved request of "Giulia converter 2", which looks for a small program |
 | 295 | the server in Julia stops with `KeyError: key "Closure " not found` when a closure with an error goes to a method with a type parameter. The server in Giulia gives the correct answer. | `const TABLE::Int = call_it(() -> missing_size)`, where `call_it(compute::F)::Int where {F}` calls `compute()` |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it | `DictionaryValueWithOtherType.jl` |
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
@@ -139,6 +142,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
+| 299 | `Pair{String,Function}["a" => (() -> 1)]`: a closure in a pair needs a written result type | a program from "Giulia converter 2" |
 | 147, 148 | a method with a parameter `Ptr{T}`, and `unsafe_convert(Type{Ptr{T}}, x)` in an open call | |
 | 158 | `kind(a, b)` with a type in the variable `kind`: step 4.5 of the plan of the calls | |
 | 195 | an edit that brings a missing type and its method again is refused | |
@@ -194,7 +198,7 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 296 |
+| fault | 300 |
 | decision | 306 |
 | kind of a question | 61 |
 | kind of a node | 73 |
