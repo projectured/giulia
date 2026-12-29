@@ -1,0 +1,33 @@
+# The helpers of the tests that look into the files of a store.
+
+# The first number that a query gives in the newest state of the store.
+function count_in_store(server::TestServer, query::String)::Int
+    store = open_test_store(server)
+    number = read_first_number(store.database, query)
+    disconnect_store!(store)
+    return number
+end
+
+# Check that the bytes of each block in the code file are those of its row, and that no block has a place of another one.
+function check_blocks(server::TestServer)::Bool
+    store = open_test_store(server)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    statement = prepare_statement(store.database, "SELECT answer, place, size, hash FROM code ORDER BY place")
+    last = 0
+    while next_row!(statement)
+        answer = make_number_text(read_number_column(statement, 1))
+        start = read_number_column(statement, 2) - BLOCK_START_SIZE
+        size = read_number_column(statement, 3) + BLOCK_START_SIZE
+        if start < last
+            error(combine_texts(["the block of the answer ", answer, " has a place of another block"]))
+        end
+        if compute_stored_hash(make_text(read_at(file, start, size))) != read_number_column(statement, 4)
+            error(combine_texts(["the block of the answer ", answer, " has other bytes"]))
+        end
+        last = start + size
+    end
+    end_rows!(statement)
+    close_file(file)
+    disconnect_store!(store)
+    return last > 0
+end
