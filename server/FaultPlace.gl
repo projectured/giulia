@@ -104,7 +104,7 @@ function add_fault_calls!(named::WaitingCalls, bound::BoundProgram, executable::
     if block == 0 || slot == 0
         return false
     end
-    image = make_code_image(program, [slot], String[], target)
+    image = make_code_image(program, [slot], String[], target, false)
     if image.fault != ""
         return false
     end

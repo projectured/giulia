@@ -1,34 +1,35 @@
-# Says which functions of a program need the time of a run. The run process runs a function again and again, and takes a sample after each millisecond of its
-# processor time: the calls that wait at this moment (`runtime/ProfileRun.c`). The answer has the names. A profile keeps nothing in the store but the code
-# that it compiled.
+# Says which functions of a program need the time of a run, or take its memory. The run process runs a function again and again, and takes a sample after each millisecond of its
+# processor time: the calls that wait at this moment. For the memory, a sample comes with the values that the run takes (`runtime/ProfileRun.c`). The answer has the names. A profile keeps nothing in the
+# store but the code that it compiled.
 
 const PROFILE_SAMPLE_COUNT = 1000            # no more run starts after so many samples
 const PROFILE_TIME_LIMIT = 10000000          # microseconds, of processor time and of time until the last run starts
-const PROFILE_HEADER_COUNT = 16              # the numbers at the start of the answer of the run process
+const PROFILE_HEADER_COUNT = 17              # the numbers at the start of the answer of the run process
 const SAMPLED_CALL_LIMIT = 1000              # the most calls of a list, as in `runtime/Runtime.h`
 const SHOWN_METHOD_COUNT = 10                # how much an answer has without `--all`
 const SHOWN_LIST_COUNT = 5
 const SHOWN_CALL_COUNT = 5
 
 # What a request asks of a profile. `level` is the safety level, or `PROCESS_LEVEL` for that of the process. With `has_all`, the answer has each method and each
-# list with all its calls.
+# list with all its calls. With `is_memory`, it is a profile of the memory.
 struct ProfileRequest
     is_valid::Bool
     time_limit::Int
     has_all::Bool
+    is_memory::Bool
     level::Int
 end
 
-# A list of calls, the innermost one first, and the ns of processor time in which it was the list of the run. The slots are names in the memory, and the
-# places are those of `WaitingCalls`. The innermost call has the place 0 when the run was in the code of its method.
+# A list of calls, the innermost one first, and its amount: the ns of processor time in which it was the list of the run, or the bytes that the run took in it. The slots are names in the memory, and
+# the places are those of `WaitingCalls`. The innermost call has the place 0 when the run was in the code of its method.
 struct SampledList
-    time::Int
+    amount::Int
     slots::Vector{Int}
     places::Vector{Int}
 end
 
 # What the run process gives. `outcome`, `signal`, `fault` and `calls` are those of the first run that did not come to its end. The times are ns. `part_times` has
-# those in the code of the program, in the machine, in the search for free memory and in C functions, and last that without a complete list.
+# those in the code of the program, in the machine, in the search for free memory and in C functions. `unknown` is the time or the bytes without a complete list, and `taken_bytes` what a run took.
 struct ProfileRun
     outcome::Int
     signal::Int
@@ -39,33 +40,38 @@ struct ProfileRun
     processor_time::Int
     waiting_time::Int
     part_times::Vector{Int}
+    unknown::Int
+    taken_bytes::Int
     lists::Vector{SampledList}
 end
 
-# The time of each method: `own` has that of the lists in which the method is the innermost one, and `whole` that of the lists that have it.
-struct MethodTimes
+# The time or the bytes of each method: `own` has those of the lists in which the method is the innermost one, and `whole` those of the lists that have it.
+struct MethodAmounts
     slots::Vector{Int}
     own::Vector{Int}
     whole::Vector{Int}
 end
 
-# Read the options behind the function of the command: `--time <seconds>` and `--all`.
+# Read the options behind the function of the command: `--memory`, `--time <seconds>` and `--all`.
 function read_profile_request(options::Vector{String}, level::Int)
     time_limit = PROFILE_TIME_LIMIT
     has_all = false
+    is_memory = false
     index = 1
     while index <= length(options)
         if options[index] == "--all"
             has_all = true
+        elseif options[index] == "--memory"
+            is_memory = true
         elseif options[index] == "--time" && index < length(options) && read_time_limit(options[index + 1]) > 0
             index = index + 1
             time_limit = read_time_limit(options[index])
         else
-            return ProfileRequest(false, 0, false, level)
+            return ProfileRequest(false, 0, false, false, level)
         end
         index = index + 1
     end
-    return ProfileRequest(true, time_limit, has_all, level)
+    return ProfileRequest(true, time_limit, has_all, is_memory, level)
 end
 
 # Give the profile of a function without arguments.
@@ -80,27 +86,45 @@ function answer_profile(store::Store, holder::Holder, branch::String, reference:
         refuse_request(store, show_names(bound, reason))
     end
     result_type = get_text(program.names, ask_function_answer(bound, slot).result_type)
-    run = run_profile(bound, slot, result_type, request.time_limit)
+    run = run_profile(bound, slot, result_type, request)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
     write_text_field!(writer, "function", get_text(program.names, slot))
-    write_number_field!(writer, "runs", run.run_count)
+    if !request.is_memory
+        write_number_field!(writer, "runs", run.run_count)
+    end
     if run.outcome != OUTCOME_PASSED
         write_key!(writer, "end")
         open_object!(writer)
         write_outcome!(writer, bound, TestResult(slot, run.outcome, run.signal, RESULT_STAYS, Int[], Int[], Int[], String[], run.fault, run.calls, make_waiting_tasks(0)))
         close_object!(writer)
     end
-    write_number_field!(writer, "samples", run.sample_count)
-    write_number_field!(writer, "processor_ms", div(run.processor_time + 500000, 1000000))
-    write_number_field!(writer, "waiting_ms", div(run.waiting_time + 500000, 1000000))
-    write_profile_parts!(writer, run.part_times)
-    total = sum_times(run.part_times)
-    write_method_times!(writer, bound, compute_method_times(program, run.lists), total, request.has_all)
-    write_sampled_lists!(writer, bound, run.lists, total, request.has_all)
+    write_profile_run!(writer, bound, run, request)
     close_object!(writer)
     return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+end
+
+# Write the samples of a run: their number, their sum, the methods and the calls.
+function write_profile_run!(writer::JsonWriter, bound::BoundProgram, run::ProfileRun, request::ProfileRequest)
+    write_number_field!(writer, "samples", run.sample_count)
+    total = run.unknown
+    if request.is_memory
+        for list in run.lists
+            total = total + list.amount
+        end
+        write_number_field!(writer, "taken_bytes", run.taken_bytes)
+        write_number_field!(writer, "unknown", compute_share(run.unknown, total))
+    else
+        for time in run.part_times
+            total = total + time
+        end
+        write_number_field!(writer, "processor_ms", div(run.processor_time + 500000, 1000000))
+        write_number_field!(writer, "waiting_ms", div(run.waiting_time + 500000, 1000000))
+        write_profile_parts!(writer, run, total)
+    end
+    write_method_amounts!(writer, bound, compute_method_amounts(bound.program, run.lists), total, request.has_all)
+    write_sampled_lists!(writer, bound, run.lists, total, request)
 end
 
 # The slot of the function without arguments that a request means. Its name can come without the parentheses.
@@ -126,7 +150,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the run
 
 # Compile what the function reaches, and run it for its profile.
-function run_profile(bound::BoundProgram, slot::Int, result_type::String, time_limit::Int)
+function run_profile(bound::BoundProgram, slot::Int, result_type::String, request::ProfileRequest)
     program = bound.program
     reached = find_reached_slots(program, ASK_CODE, [slot])
     use = use_code!(program, reached, [result_type])
@@ -143,7 +167,7 @@ function run_profile(bound::BoundProgram, slot::Int, result_type::String, time_l
     end
     bytes = UInt8[]
     has_test_clock = is_test_slot(program, slot) && !declares_outside_effect(program, slot)
-    for word in [largest, length(reached), find_slot_number(use.numbers, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock)]
+    for word in [largest, length(reached), find_slot_number(use.numbers, reached, slot), use.callers[1], request.time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock), Int(request.is_memory)]
         append_word!(bytes, word)
     end
     for index in 1:length(reached)
@@ -167,11 +191,11 @@ function read_profile_run(slots::NumberMap, output::String)
     text = read_memory(get_text_address(output) + 8 * (place - 1), size)
     place = place + div(size + 7, 8)
     part_times = Int[]
-    for index in 11:15
+    for index in 11:14
         push!(part_times, words[index])
     end
     lists = SampledList[]
-    for index in 1:words[16]
+    for index in 1:words[17]
         list = SampledList(words[place], Int[], Int[])
         for call in 1:words[place + 1]
             push!(list.slots, find_value(slots, words[place + 2 * call]))
@@ -180,18 +204,95 @@ function read_profile_run(slots::NumberMap, output::String)
         place = place + 2 + 2 * words[place + 1]
         push!(lists, list)
     end
-    return ProfileRun(words[1], words[2], read_run_fault(slots, words[3], words[4], text), calls, words[7], words[8], words[9], words[10], part_times, lists)
+    return ProfileRun(words[1], words[2], read_run_fault(slots, words[3], words[4], text), calls, words[7], words[8], words[9], words[10], part_times, words[15], words[16], lists)
 end
 
-# ----------------------------------------------------------------------------------------------------------------------------- the times
+# ------------------------------------------------------------------------------------------------------------- the samples of a server
 
-function sum_times(times::Vector{Int})
-    sum = 0
-    for time in times
-        sum = sum + time
+# The words at the start of a file of samples, as `Samples` of `runtime/Samples.h` has them.
+const SAMPLES_HEADER_COUNT = 15
+const SAMPLES_UNKNOWN = 10
+const SAMPLES_LIST_COUNT = 11
+const SAMPLES_CALL_COUNT = 12
+const SAMPLES_IS_MEMORY = 13
+const SAMPLES_LIST_PLACE = 14
+const SAMPLES_CALL_PLACE = 15
+
+# Whether a folder has the samples of a server.
+function has_samples(folder::String)
+    return has_file(combine_texts([folder, "/", SEED_SLOTS_FILE]))
+end
+
+# Give the profile of the samples that a server and the copies of its process wrote into a folder.
+function answer_samples(store::Store, folder::String, has_all::Bool)
+    lines = split_lines(read_file(combine_texts([folder, "/", SEED_SLOTS_FILE])))
+    number = read_program_number(lines[1])
+    if read_first_number(store.database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(number)])) == 0
+        refuse_request(store, "this store does not have the program of these samples")
     end
-    return sum
+    bound = open_program(store, number)
+    if compute_text_sha256(show_program(bound, false)) != lines[2]
+        refuse_request(store, "this store does not have the program of these samples")
+    end
+    slots = make_number_map()
+    for index in 3:length(lines)
+        tab = find_byte(lines[index], 9)
+        slot = get_number!(bound.program.names, get_text_part(lines[index], tab + 1, ncodeunits(lines[index])))
+        set_value!(slots, read_program_number(get_text_part(lines[index], 1, tab - 1)), slot)
+    end
+    sums = make_zeros(SAMPLES_HEADER_COUNT)
+    lists = SampledList[]
+    process_count = 0
+    for entry in list_folder(folder)
+        if entry.name != SEED_SLOTS_FILE
+            words = read_samples!(lists, slots, combine_texts([folder, "/", entry.name]))
+            for index in 1:length(words)
+                sums[index] = sums[index] + words[index]
+            end
+            if length(words) > 0 && words[1] > 0
+                process_count = process_count + 1
+            end
+        end
+    end
+    amount = sums[SAMPLES_UNKNOWN]
+    for list in lists
+        amount = amount + list.amount
+    end
+    run = ProfileRun(OUTCOME_PASSED, 0, make_no_fault(), WaitingCalls(0, Int[], Int[]), process_count, sums[1], sums[2], sums[3], [sums[5], sums[6], sums[7], sums[8]], sums[SAMPLES_UNKNOWN], amount, lists)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "processes", process_count)
+    write_profile_run!(writer, bound, run, ProfileRequest(true, 0, has_all, sums[SAMPLES_IS_MEMORY] > 0, 0))
+    close_object!(writer)
+    return make_shown_answer(show_names(bound, make_text(writer.bytes)))
 end
+
+# Add the lists of a process to some lists, and return the words at the start of its file, or none when it ended before it wrote them.
+function read_samples!(lists::Vector{SampledList}, slots::NumberMap, path::String)
+    file = open_file(path, OPEN_READ)
+    if file < 0
+        return Int[]
+    end
+    header = read_numbers(file, SAMPLES_HEADER_COUNT)
+    if length(header) > 0 && header[SAMPLES_LIST_COUNT] > 0
+        words = convert_to_numbers(read_at(file, header[SAMPLES_LIST_PLACE], 32 * header[SAMPLES_LIST_COUNT]))
+        calls = convert_to_numbers(read_at(file, header[SAMPLES_CALL_PLACE], 8 * header[SAMPLES_CALL_COUNT]))
+        for index in 1:header[SAMPLES_LIST_COUNT]
+            list = SampledList(words[4 * index - 2], Int[], Int[])
+            first = words[4 * index - 1]
+            for place in (first + 1):(first + words[4 * index])
+                push!(list.slots, find_value(slots, calls[place] & 4294967295))
+                push!(list.places, calls[place] >> 32)
+            end
+            push!(lists, list)
+        end
+    end
+    close_file(file)
+    return header
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the amounts
 
 # The place of the first call of a list that belongs to a method of the program. The code of a made slot, such as that of a selection or of the address of a C
 # function, belongs to the method that called it. The place is behind the list when it has no method.
@@ -204,9 +305,9 @@ function find_innermost_method(program::Program, list::SampledList)
 end
 
 # A method that calls itself counts one time for each sample.
-function compute_method_times(program::Program, lists::Vector{SampledList})
-    times = MethodTimes(Int[], Int[], Int[])
-    places = make_number_map()                   # the place of a method in `times`
+function compute_method_amounts(program::Program, lists::Vector{SampledList})
+    amounts = MethodAmounts(Int[], Int[], Int[])
+    places = make_number_map()                   # the place of a method in `amounts`
     last_lists = make_number_map()               # the last list that counted for a method
     for number in 1:length(lists)
         list = lists[number]
@@ -217,26 +318,26 @@ function compute_method_times(program::Program, lists::Vector{SampledList})
                 set_value!(last_lists, slot, number)
                 place = find_value(places, slot)
                 if place == 0
-                    push!(times.slots, slot)
-                    push!(times.own, 0)
-                    push!(times.whole, 0)
-                    place = length(times.slots)
+                    push!(amounts.slots, slot)
+                    push!(amounts.own, 0)
+                    push!(amounts.whole, 0)
+                    place = length(amounts.slots)
                     set_value!(places, slot, place)
                 end
-                times.whole[place] = times.whole[place] + list.time
+                amounts.whole[place] = amounts.whole[place] + list.amount
                 if index == first
-                    times.own[place] = times.own[place] + list.time
+                    amounts.own[place] = amounts.own[place] + list.amount
                 end
             end
         end
     end
-    return times
+    return amounts
 end
 
 # The calls of a list as an answer shows them. A method that calls itself, also through others, is there one time: the calls from its first call to its last one are
-# not in the list. The innermost call has no place, so that the list is the same wherever the run was in its method. With a limit, only the first calls are
-# there, and lists that differ only in the others become one.
-function fold_list(program::Program, list::SampledList, limit::Int)
+# not in the list. The innermost call has no place, so that the list is the same wherever the run was in its method. With `has_place`, it keeps the place of the call that made the value. With a limit, only the
+# first calls are there, and lists that differ only in the others become one.
+function fold_list(program::Program, list::SampledList, limit::Int, has_place::Bool)
     slots = Int[]
     places = Int[]
     first = find_innermost_method(program, list)
@@ -256,27 +357,27 @@ function fold_list(program::Program, list::SampledList, limit::Int)
             push!(places, list.places[index])
         end
     end
-    folded = SampledList(list.time, Int[], Int[])
+    folded = SampledList(list.amount, Int[], Int[])
     for offset in 1:length(slots)
         if offset <= limit
             push!(folded.slots, slots[length(slots) + 1 - offset])
             push!(folded.places, places[length(slots) + 1 - offset])
         end
     end
-    if length(folded.places) > 0
+    if length(folded.places) > 0 && !has_place
         folded.places[1] = 0
     end
     return folded
 end
 
-# The places of the times from the largest one to the smallest one, at most `limit` of them and none of 0.
-function find_largest_times(times::Vector{Int}, limit::Int)
+# The places of the amounts from the largest one to the smallest one, at most `limit` of them and none of 0.
+function find_largest_amounts(amounts::Vector{Int}, limit::Int)
     order = Int[]
-    is_taken = make_zeros(length(times))
+    is_taken = make_zeros(length(amounts))
     while length(order) < limit
         largest = 0
-        for index in 1:length(times)
-            if is_taken[index] == 0 && times[index] > 0 && (largest == 0 || times[index] > times[largest])
+        for index in 1:length(amounts)
+            if is_taken[index] == 0 && amounts[index] > 0 && (largest == 0 || amounts[index] > amounts[largest])
                 largest = index
             end
         end
@@ -292,34 +393,34 @@ end
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
 # A share in percent, rounded.
-function compute_share(time::Int, total::Int)
+function compute_share(amount::Int, total::Int)
     if total == 0
         return 0
     end
-    return div(200 * time + total, 2 * total)
+    return div(200 * amount + total, 2 * total)
 end
 
-function write_profile_parts!(writer::JsonWriter, times::Vector{Int})
-    names = ["code", "machine", "search", "c_functions", "unknown"]
-    total = sum_times(times)
+function write_profile_parts!(writer::JsonWriter, run::ProfileRun, total::Int)
+    names = ["code", "machine", "search", "c_functions"]
     write_key!(writer, "where")
     open_object!(writer)
     for index in 1:length(names)
-        write_number_field!(writer, names[index], compute_share(times[index], total))
+        write_number_field!(writer, names[index], compute_share(run.part_times[index], total))
     end
+    write_number_field!(writer, "unknown", compute_share(run.unknown, total))
     close_object!(writer)
 end
 
-# Write the methods in the order of their own time. Without `has_all`, only those with a share.
-function write_method_times!(writer::JsonWriter, bound::BoundProgram, times::MethodTimes, total::Int, has_all::Bool)
+# Write the methods in the order of their own amount. Without `has_all`, only those with a share.
+function write_method_amounts!(writer::JsonWriter, bound::BoundProgram, amounts::MethodAmounts, total::Int, has_all::Bool)
     limit = SHOWN_METHOD_COUNT
     if has_all
-        limit = length(times.slots)
+        limit = length(amounts.slots)
     end
-    order = find_largest_times(times.own, limit)
+    order = find_largest_amounts(amounts.own, limit)
     if has_all
-        for index in find_largest_times(times.whole, limit)
-            if times.own[index] == 0
+        for index in find_largest_amounts(amounts.whole, limit)
+            if amounts.own[index] == 0
                 push!(order, index)
             end
         end
@@ -327,13 +428,13 @@ function write_method_times!(writer::JsonWriter, bound::BoundProgram, times::Met
     write_key!(writer, "methods")
     open_list!(writer)
     for index in order
-        own = compute_share(times.own[index], total)
+        own = compute_share(amounts.own[index], total)
         if own > 0 || has_all
             start_value!(writer)
             open_object!(writer)
-            write_text_field!(writer, "method", show_name(bound, times.slots[index]))
+            write_text_field!(writer, "method", show_name(bound, amounts.slots[index]))
             write_number_field!(writer, "own", own)
-            write_number_field!(writer, "with_calls", compute_share(times.whole[index], total))
+            write_number_field!(writer, "with_calls", compute_share(amounts.whole[index], total))
             close_object!(writer)
         end
     end
@@ -341,18 +442,18 @@ function write_method_times!(writer::JsonWriter, bound::BoundProgram, times::Met
 end
 
 # Write the most frequent lists of calls.
-function write_sampled_lists!(writer::JsonWriter, bound::BoundProgram, lists::Vector{SampledList}, total::Int, has_all::Bool)
+function write_sampled_lists!(writer::JsonWriter, bound::BoundProgram, lists::Vector{SampledList}, total::Int, request::ProfileRequest)
     limit = SHOWN_CALL_COUNT
     list_limit = SHOWN_LIST_COUNT
-    if has_all
+    if request.has_all
         limit = SAMPLED_CALL_LIMIT
         list_limit = length(lists)
     end
     keys = make_text_table()
     folded_lists = SampledList[]
-    times = Int[]
+    amounts = Int[]
     for list in lists
-        folded = fold_list(bound.program, list, limit)
+        folded = fold_list(bound.program, list, limit, request.is_memory)
         if length(folded.slots) > 0
             key = UInt8[]
             for index in 1:length(folded.slots)
@@ -362,18 +463,18 @@ function write_sampled_lists!(writer::JsonWriter, bound::BoundProgram, lists::Ve
                 append_byte!(key, 32)
             end
             place = get_number!(keys, make_text(key))
-            if place > length(times)
+            if place > length(amounts)
                 push!(folded_lists, folded)
-                push!(times, 0)
+                push!(amounts, 0)
             end
-            times[place] = times[place] + list.time
+            amounts[place] = amounts[place] + list.amount
         end
     end
     write_key!(writer, "calls")
     open_list!(writer)
-    for place in find_largest_times(times, list_limit)
-        share = compute_share(times[place], total)
-        if share > 0 || has_all
+    for place in find_largest_amounts(amounts, list_limit)
+        share = compute_share(amounts[place], total)
+        if share > 0 || request.has_all
             start_value!(writer)
             open_object!(writer)
             write_number_field!(writer, "share", share)
