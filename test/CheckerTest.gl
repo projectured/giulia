@@ -801,6 +801,15 @@ function test_checker_lets_a_caller_wait_for_a_method_whose_braces_do_not_fit()
         find_wrong_wait_for_unfit_braces("h(x::Plain{Int})::Int", "h(Any[Plain()][1])", "h(Plain{Int})", plain)]) == ""
 end
 
+# The argument `rows::Box{Int}...` has the type `Vararg{Box{Int}}`. Its braces fit when those of `Box{Int}` do.
+function test_checker_takes_a_method_for_each_number_of_values()
+    checked = check_text(combine_texts(["struct Box{T} item::T end\nfunction count_all(values...)::Int return length(values) end\n",
+                                        "function count_rows(rows::Box{Int}...)::Int return length(rows) end\n",
+                                        "function use_it() return count_all(1, true) + count_rows(Box(1), Box(2)) + count_rows() end\n"]))
+    check = get_slot_check(checked, "use_it()")
+    return length(check.errors) == 0 && check.blocked_by == ""
+end
+
 # Two methods that accept the same calls are one method in Julia
 
 function make_item_types()::String

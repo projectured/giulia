@@ -542,7 +542,7 @@ function describe_parts_fault(program::Program, type::Int)::String
 end
 
 # Whether the braces of a type or of a type in it do not fit their definition, as those of `Tuple{Row{Int},Int}` for a struct `Row` without type parameters. Such a type
-# has no layout.
+# has no layout. An argument such as `rows::Row{Int}...` has the type `Vararg{Row{Int}}`, in which only the type of the values can have such braces.
 function has_unfit_braces(program::Program, type::Int)::Bool
     names = program.names
     if is_plain_type(type)
@@ -555,7 +555,7 @@ function has_unfit_braces(program::Program, type::Int)::Bool
             return true
         end
     end
-    return describe_parts_fault(program, type) != ""
+    return !is_repeated_part(names, type) && describe_parts_fault(program, type) != ""
 end
 
 # Why a type in braces needs another text, or "": Julia makes one type of a union and of the same union without a member that is below another one, and the braces of
