@@ -13,6 +13,9 @@ const JULIA_TYPES = """
     const Event = Base.Event
     const ConcurrencyViolationError = Base.ConcurrencyViolationError
     const reset = Base.reset
+    const Semaphore = Base.Semaphore
+    const acquire = Base.acquire
+    const release = Base.release
     """
 
 const DESCRIBE_TEXT = TEXT_FUNCTIONS * """
@@ -80,6 +83,7 @@ const WORLD_TEXT = DESCRIBE_TEXT * """
         guarded::Vector{LockedCondition}
         events::Vector{Event}
         channels::Vector{Channel}
+        semaphores::Vector{Semaphore}
     end
     function note!(world::World, place::Int, value)
         push!(world.log, combine_texts([make_number_text(place), ":", describe(value), ":", make_number_text(DEPTH[])]))
@@ -155,7 +159,7 @@ const WORLD_TEXT = DESCRIBE_TEXT * """
     function make_world()
         owned = ReentrantLock()
         return World(String[], Task[], [ReentrantLock(), owned], [Base.Condition(), Base.Condition()], [LockedCondition(), LockedCondition(owned)], [Event(), Event(true)],
-                     [Channel(0), Channel(1), Channel(3)])
+                     [Channel(0), Channel(1), Channel(3)], [Semaphore(1), Semaphore(2)])
     end
     """
 
@@ -227,7 +231,7 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
     # A closure starts with no loop and no `catch` around it.
     make_block() = "$(inside(true, false, false))$indent    return $(number())\n"
     for _ in 1:choose(generator, depth < 3 ? (2:7) : (1:3))
-        kind = choose(generator, 1:(generator.uses_test ? 56 : 40))
+        kind = choose(generator, 1:(generator.uses_test ? 57 : 41))
         is_deep = depth >= 5
         if kind <= 3
             push!(lines, "note!(world, $(place()), $(number()))")
@@ -293,7 +297,7 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
             push!(lines, "if $(number()) < $(number())\n$indent    $(choose(generator, leaves))\n$(indent)end")
         elseif kind == 37
             push!(lines, choose(generator, ("total = total + rand(-5:5)", "Random.seed!($(number()))")))
-        elseif kind >= 41
+        elseif kind >= 42
             push!(lines, make_test_statement(generator, number, value -> "note!(world, $(place()), $value)"))
         elseif kind == 40 && generator.call_count > 0 && !is_deep
             generator.call_count -= 1
@@ -301,6 +305,14 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
             block = "$(inside(true, false, false; names = [names; name]))$indent    return $(choose(generator, (number(), name)))\n"
             items = join((number() for _ in 1:choose(generator, 1:4)), ", ")
             push!(lines, "for result$(place()) in asyncmap(($name::Int) -> begin\n$block$(indent)end, [$items]; ntasks = $(choose(generator, 0:3)))\n$indent    note!(world, $(generator.place), result$(generator.place))\n$(indent)end")
+        elseif kind == 41 && !is_deep
+            semaphore = get_part("semaphores", 2)
+            if generator.has_exceptions && choose(generator, 1:3) == 1
+                push!(lines, "$(choose(generator, ("acquire", "release")))($semaphore)")
+            else
+                name = "value$(place())"
+                push!(lines, "$name = acquire($semaphore) do\n$(make_block())$(indent)end", "total = total + $name::Int")
+            end
         elseif kind in (38, 39)
             # Each task has its own numbers. The bits of a float say more than its text.
             count = choose(generator, 1:12)

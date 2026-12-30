@@ -196,6 +196,7 @@ iterate(7206{#1,Int}, #1) h6ww490wpf
 iterate(7206{<:Any,Int}) v07d825pys
 iterate(7207{Int32}) x5vp7olff5
 iterate(7207{Int32}, Int32) ri3lonfeqv
+iterate(8374, Int) t20n6e4li0
 iterate(8504{<:8349}) hf1b4bipta
 iterate(8504{<:8349}, Nothing) mfi0op7hq5
 iterate(8614, Int) bfsv5rboy5
@@ -236,6 +237,7 @@ length(7195{String}) tj9gdm4tse
 length(7207{Int32}) bf3fakyn7j
 length(7207{Int}) zlwi7ir391
 length(7209{<:Any,Int}) qmojbifje0
+length(8374) ke4pnpkigv
 length(8614) mn5ztuqo7l
 length(8819) ki2vackzrc
 length(8835{<:AbstractVector}) cpju00qrjy
@@ -973,6 +975,8 @@ write(String, Vector{UInt8}) bppop5584i
 7032(8493) f0fl4mlls1
 7032(8495) z9qe7zep7t
 7032(9107) sqqhi9n2vw
+7032(IO) hb0p7ycs4n
+7032(IOContext) iq3rhmp7j6
 7033 osu037wici
 7033(7027, Int) hyxdg2d6n2
 7034 jq6760zeta
@@ -1961,6 +1965,7 @@ write(String, Vector{UInt8}) bppop5584i
 8430(8495) wu0yas9rit
 8430(9107) n7ps4yykdg
 8430(9108) nbtia4ve0v
+8430(IOBuffer) r6scf2fdea
 8431 w59rdhhnld
 8431(8433) eh81orjh7t
 8431(8494) k633c2p2kv
@@ -3594,3 +3599,17 @@ write(String, Vector{UInt8}) bppop5584i
 9612(Union{String,7195{String}}, Int) xuxg6a7tdo
 9613 zhqu7cioph
 9613(String, String) oeq7g75kyq
+9614 n303yxnbxn
+9614() vo1ypct62i
+9615 jkafcyej7y
+9615(String) gp89ev928h
+9616 jfgfg4p1kj
+9616(Int) r3r3dwjfwj
+9617 y2nsapdlff
+9617(9616) splyyihq0n
+9617(Function, 9616) bg4otb25b7
+9618 r31bu5vpxe
+9618(9616) tgvo55n2k7
+9619 ugefaxhm04
+9620 pswn7e2a2t
+9621 q41qlem964

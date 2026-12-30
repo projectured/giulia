@@ -1,0 +1,107 @@
+# The levels of `--safety`: the level 2 checks each condition and each declaration, the level 1 leaves out the conditions with the level 2 and what a method provides, and the
+# level 0 checks none.
+
+const SAFETY_PROGRAM = """
+    function get_share(part::Int, whole::Int)
+        requires(0 <= part && part <= whole)
+        provides(share -> 0 <= share && share <= 100)
+        if part > 40 && part < 100
+            return 500
+        end
+        return div(part * 100, whole)
+    end
+    function get_checked(part::Int, whole::Int)
+        requires(whole > 0, 2)
+        return div(part, whole)
+    end
+    function count_up(count::Int)
+        return count + 1
+    end
+    function test_requires()
+        return get_share(500, 100) == 5
+    end
+    function test_provides()
+        return get_share(50, 100) == 50
+    end
+    function test_division()
+        return get_share(5, 0) == 0
+    end
+    function test_checked()
+        return get_checked(5, 0) == 0
+    end
+    function test_count()
+        return count_up(1) == 2
+    end
+    """
+
+# Each problem of an answer of the tests: the test with its reason, or with its outcome when it has none.
+function list_problem_reasons(answer::String)::String
+    start = "{\"test\": \""
+    lines = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        next = find_text_place(answer, start, place + 1)
+        ending = next
+        if ending == 0
+            ending = ncodeunits(answer) + 1
+        end
+        entry = get_text_part(answer, place, ending - 1)
+        reason = list_field_values(entry, "reason")
+        if reason == ""
+            reason = list_field_values(entry, "outcome")
+        end
+        push!(lines, combine_texts([list_field_values(entry, "test"), ": ", reason]))
+        place = next
+    end
+    return join_texts(lines, "\n")
+end
+
+function make_safety_server()::TestServer
+    server = make_test_server()
+    set_main(server, SAFETY_PROGRAM)
+    return server
+end
+
+function test_tests_at_each_level()
+    declares(outside_effect)
+    server = make_safety_server()
+    check_parts(ask_server(server, ["show", "main", "get_checked"]), ["requires(whole > 0, 2)"])
+    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_checked(): the caller broke `whole > 0` of `get_checked(Int, Int)`\ntest_division(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\ntest_provides(): `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500\ntest_requires(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`")
+    level_1 = ask_server(server, ["test", "main", "--safety", "1"])
+    check_text(list_problem_reasons(level_1), "test_checked(): a division by zero, or the smallest number divided by -1\ntest_division(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\ntest_provides(): failed\ntest_requires(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`")
+    # Only the methods with a condition and the tests compile again. Each test declares `no_outside_effect`, and only the level 2 has the code of this declaration. A method
+    # without a condition and without this declaration has one code for the three levels.
+    check_parts(level_1, ["\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\", \"test_count()\", \"test_division()\", \"test_provides()\", \"test_requires()\"]"])
+    level_0 = ask_server(server, ["test", "--safety", "0", "main"])
+    check_text(list_problem_reasons(level_0), "test_checked(): a division by zero, or the smallest number divided by -1\ntest_division(): a division by zero, or the smallest number divided by -1\ntest_provides(): failed\ntest_requires(): failed")
+    check_parts(level_0, ["\"compiled\": [\"get_share(Int, Int)\"]"])
+    check_text(ask_server(server, ["test", "main", "--safety", "3"]), "{\"error\": \"the option --safety takes the level 0, 1 or 2\"}\n")
+    end_test_server(server)
+    return true
+end
+
+# `explain` runs the test again at its level.
+function test_explain_at_each_level()
+    declares(outside_effect)
+    server = make_safety_server()
+    check_parts(ask_server(server, ["explain", "main", "test_provides()", "--safety", "1"]), ["\"outcome\": \"failed\""])
+    check_parts(ask_server(server, ["explain", "main", "test_division()", "--safety", "0"]), ["\"expression\": \"part * 100 ÷ whole\""])
+    check_parts(ask_server(server, ["explain", "main", "test_division()"]), ["\"expression\": \"requires(0 <= part && part <= whole)\""])
+    end_test_server(server)
+    return true
+end
+
+function test_instance_keeps_its_level()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SAFETY_PROGRAM)
+    check_parts(ask_server(server, ["start", "main", "first", "--safety", "0"]), ["\"safety\": 0"])
+    check_parts(ask_server(server, ["evaluate", "first", "get_share(500, 100)"]), ["\"value\": \"500\""])
+    check_parts(ask_server(server, ["instances"]), ["\"safety\": 0"])
+    check_parts(ask_server(server, ["start", "main", "second"]), ["\"safety\": 2"])
+    check_parts(ask_server(server, ["evaluate", "second", "get_share(500, 100)"]), ["the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"])
+    ask_good(server, ["stop", "first"], "")
+    ask_good(server, ["stop", "second"], "")
+    end_test_server(server)
+    return true
+end

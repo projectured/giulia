@@ -274,14 +274,15 @@ function write_document_methods(random, type::DocumentType)
     head, where_text = write_document_head(random, type)
     read = isempty(cells) ? "    return getfield(object, name)\n" : length(cells) == length(names) ? "    return getfield(object, name)[]\n" :
            "    if $(make_test(cells))\n        return getfield(object, name)[]\n    end\n    return getfield(object, name)\n"
-    first_part = ""
+    first_part, result = "", ""
     if "selection" in cells && rand(random) < 0.7
         first_part = "    if name === :selection\n        return open_choice(getfield(object, name)[])\n    end\n"
     elseif rand(random) < 0.3
-        # The name can be one of a field or another one.
+        # The name can be one of a field or another one. The language finds one exact type for the values of a method, or the text writes the result.
+        result = "::Any"
         first_part = "    if name === :$(rand(random, DOCUMENT_NAMES))\n        return $(rand(random, ("string(\"made \", name)", "tell(getfield(object, :$(rand(random, names))))", "7")))\n    end\n"
     end
-    rand(random) < 0.9 && push!(texts, "function Base.getproperty(object::$head, name::Symbol)$where_text\n$first_part$read\nend\n")
+    rand(random) < 0.9 && push!(texts, "function Base.getproperty(object::$head, name::Symbol)$result$where_text\n$first_part$read\nend\n")
     # A write into a struct that can not change ends the run in Giulia, so only a `mutable struct` has the write of the language. It would put another value in the place of a cell.
     form = rand(random, type.is_mutable && isempty(cells) ? ("checked", "plain") : ("checked", "checked", "cell"))
     if form != "plain"

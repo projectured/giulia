@@ -1,0 +1,1980 @@
+# The merge of single definitions, `merge --only` and `merge --known`: what comes, what the answer says about it, and which decisions it takes.
+
+# A store whose requests can have a `collect` before each command that writes.
+struct SmallTest
+    server::TestServer
+    has_collect::Bool
+end
+
+function make_small_test(has_collect::Bool)::SmallTest
+    return SmallTest(make_test_server(), has_collect)
+end
+
+function end_small_test(t::SmallTest)
+    end_test_server(t.server)
+end
+
+# The answer of a command with its input, without the last new line. A command that edits a branch gets the number of its program.
+function send_small(t::SmallTest, words::Vector{String}, input::String)::String
+    command = words[1]
+    if t.has_collect && (command == "merge" || command == "branch" || command == "set")
+        ask_good(t.server, ["collect"], "")
+    end
+    text = ""
+    if command == "set" || command == "delete" || command == "rename" || command == "move" || command == "bind"
+        rest = String[]
+        for place in 3:length(words)
+            push!(rest, words[place])
+        end
+        text = change_branch(t.server, words[2], command, rest, input).text
+    else
+        text = send_request(t.server, words, input).text
+    end
+    if ncodeunits(text) > 0 && get_byte(text, ncodeunits(text)) == 10
+        return get_text_part(text, 1, ncodeunits(text) - 1)
+    end
+    return text
+end
+
+function ask_small(t::SmallTest, words::Vector{String})::String
+    return send_small(t, words, "")
+end
+
+function set_small(t::SmallTest, branch::String, input::String)::String
+    return send_small(t, ["set", branch], input)
+end
+
+function make_small_branches(t::SmallTest, names::Vector{String}, from::String)
+    for name in names
+        ask_small(t, ["branch", name, from])
+    end
+end
+
+# The text of `show` without the number of the program.
+function show_small(t::SmallTest, branch::String)::String
+    text = send_request(t.server, ["show", branch], "").text
+    place = ncodeunits("# program ") + 1
+    while place <= ncodeunits(text) && get_byte(text, place) >= 48 && get_byte(text, place) <= 57
+        place = place + 1
+    end
+    return get_text_part(text, place, ncodeunits(text))
+end
+
+# Stop the test when an answer of a merge is not a good one: it has conflicts, is refused or has errors.
+function check_small_good(answer::String)::Bool
+    if has_text_part(answer, "\"conflicts\"") || starts_with(answer, "{\"error\"") || !has_text_part(answer, "\"errors\": []")
+        error(combine_texts(["not a good answer: ", answer]))
+    end
+    return true
+end
+
+# Merge `source` into `target` with more words and a text, and check that the answer is good.
+function merge_small(t::SmallTest, source::String, target::String, words::Vector{String}, input::String)::String
+    all_words = ["merge", source, target]
+    for word in words
+        push!(all_words, word)
+    end
+    answer = send_small(t, all_words, input)
+    check_small_good(answer)
+    return answer
+end
+
+# The slots of the conflicts of an answer, with ", " between them.
+function list_small_conflicts(answer::String)::String
+    start = "{\"slot\": \""
+    slots = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        slot = read_value_text(answer, place + ncodeunits(start))
+        place = place + ncodeunits(start) + ncodeunits(slot)
+        if has_text_at(answer, place, "\", \"part\"")
+            push!(slots, slot)
+        end
+        place = find_text_place(answer, start, place)
+    end
+    return join_texts(slots, ", ")
+end
+
+function check_small_part(text::String, part::String)::Bool
+    return check_parts(text, [part])
+end
+
+function check_small_absent(text::String, part::String)::Bool
+    if has_text_part(text, part)
+        error(combine_texts(["not expected: ", part, "\nin: ", text]))
+    end
+    return true
+end
+
+function count_small_parts(text::String, part::String)::Int
+    count = 0
+    place = find_text_place(text, part, 1)
+    while place > 0
+        count = count + 1
+        place = find_text_place(text, part, place + 1)
+    end
+    return count
+end
+
+function check_small_count(text::String, part::String, expected::Int)::Bool
+    return check_text(combine_texts([part, ": ", make_number_text(count_small_parts(text, part))]), combine_texts([part, ": ", make_number_text(expected)]))
+end
+
+# The usage text of `merge` as an answer, without its last new line.
+function read_small_usage()::String
+    text = write_usage("merge")
+    return get_text_part(text, 1, ncodeunits(text) - 1)
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the expected part of an answer
+
+# What occurred to a named definition.
+struct SmallResult
+    name::String
+    result::String
+end
+
+# A thing that merged definitions use, with these definitions.
+struct SmallUse
+    name::String
+    users::Vector{String}
+end
+
+function make_small_list(texts::Vector{String})::String
+    return combine_texts(["[", join_texts(texts, ", "), "]"])
+end
+
+function make_small_names(names::Vector{String})::String
+    quoted = String[]
+    for name in names
+        push!(quoted, combine_texts(["\"", name, "\""]))
+    end
+    return make_small_list(quoted)
+end
+
+function make_small_uses(things::Vector{SmallUse})::String
+    entries = String[]
+    for thing in things
+        push!(entries, combine_texts(["{\"definition\": \"", thing.name, "\", \"used_by\": ", make_small_names(thing.users), "}"]))
+    end
+    return make_small_list(entries)
+end
+
+function make_small_counts(with_used::Int, still_open::Int)::String
+    return combine_texts(["\"with_used\": ", make_number_text(with_used), ", \"still_open\": ", make_number_text(still_open)])
+end
+
+# The fields of the answer of `merge --only` that say what it did.
+function make_only_report(only::Vector{SmallResult}, missing_things::Vector{SmallUse}, differ::Vector{SmallUse}, source_tests::Vector{String}, with_used::Int,
+                          still_open::Int)::String
+    results = String[]
+    for entry in only
+        push!(results, combine_texts(["{\"definition\": \"", entry.name, "\", \"result\": \"", entry.result, "\"}"]))
+    end
+    return combine_texts(["\"only\": ", make_small_list(results), ", \"missing\": ", make_small_uses(missing_things), ", \"differ\": ", make_small_uses(differ),
+                          ", \"source_tests\": ", make_small_names(source_tests), ", ", make_small_counts(with_used, still_open)])
+end
+
+# The same for `merge --known`, which names the new methods and the deleted definitions.
+function make_known_report(missing_things::Vector{SmallUse}, differ::Vector{SmallUse}, source_tests::Vector{String}, new_methods::Vector{String},
+                           deleted::Vector{String}, with_used::Int, still_open::Int)::String
+    return combine_texts(["\"missing\": ", make_small_uses(missing_things), ", \"differ\": ", make_small_uses(differ), ", \"source_tests\": ",
+                          make_small_names(source_tests), ", \"new_methods\": ", make_small_names(new_methods), ", \"deleted\": ", make_small_names(deleted), ", ",
+                          make_small_counts(with_used, still_open)])
+end
+
+# The fields of an answer between the number of the program and the changes, or the whole answer when it has no such part.
+function read_small_report(answer::String)::String
+    last = find_text_place(answer, ", \"changes\": ", 1)
+    if !starts_with(answer, "{\"program\": ") || last == 0
+        return answer
+    end
+    first = find_text_place(answer, ", ", 1) + 2
+    return get_text_part(answer, first, last - 1)
+end
+
+function check_small_report(answer::String, expected::String)::Bool
+    return check_text(read_small_report(answer), expected)
+end
+
+function check_small_number(found::Int, expected::Int)::Bool
+    return check_text(make_number_text(found), make_number_text(expected))
+end
+
+# A function with one `Int`, with a value and an optional line before the value.
+function make_small_function(name::String, value::String)::String
+    return combine_texts(["function ", name, "(x::Int)\n    return ", value, "\nend"])
+end
+
+function make_small_checked(name::String, line::String, value::String)::String
+    return combine_texts(["function ", name, "(x::Int)\n    ", line, "\n    return ", value, "\nend"])
+end
+
+# ------------------------------------------------------------------------------------------------------------------ each kind of definition
+
+# The definitions of the tests: one of each kind that a small merge can bring.
+const SMALL_KINDS = """
+    # group main.gl
+
+    const LIMIT = 100
+
+    struct State
+        position::Int
+    end
+
+    function wrap(x::Int)
+        return x + 1
+    end
+
+    function size(x::Int)
+        return x
+    end
+
+    function size(x::Bool)
+        return 1
+    end
+
+    function share(x::Int)
+        requires(x > 0)
+        return x
+    end
+
+    function guard(x::Int)
+        keeps(reads_only)
+        return x
+    end
+
+    function area(x::Int)
+        return x
+    end
+
+    function old(x::Int)
+        return x
+    end
+
+    struct Color
+        red::Int
+    end
+
+    function Base.:(==)(a::Color, b::Color)
+        return a.red == b.red
+    end
+
+    function Base.length(a::Color)
+        return a.red
+    end
+
+    struct Row{T}
+        items::Vector{T}
+        size::Int
+    end
+
+    function Row{T}(size::Int) where {T}
+        return Row{T}(T[], size)
+    end
+
+    function get_first(items::Vector{T}) where {T}
+        return items[1]
+    end
+
+    maintains(Color, color -> color.red > 0)
+
+    # group shape.gl
+
+    function side(x::Int)
+        return x
+    end
+
+    function edge(x::Int)
+        return x
+    end
+    """
+
+# A definition or a group that a text can edit: its name, its text with `VALUE` for the value of an agent, and the slot of the conflict when two agents edit it.
+struct SmallEdit
+    name::String
+    text::String
+    slot::String
+end
+
+function make_small_edit(index::Int)::SmallEdit
+    if index == 1
+        return SmallEdit("wrap", make_small_function("wrap", "x + VALUE"), "wrap(Int)")
+    elseif index == 2
+        return SmallEdit("size(Int)", make_small_function("size", "x + VALUE"), "size(Int)")
+    elseif index == 3
+        return SmallEdit("State", "struct State\n    position::Int\n    speedVALUE::Int\nend", "State")
+    elseif index == 4
+        return SmallEdit("LIMIT", "const LIMIT = VALUE", "LIMIT")
+    elseif index == 5
+        return SmallEdit("share", make_small_checked("share", "requires(x > VALUE)", "x"), "share(Int)")
+    elseif index == 6
+        return SmallEdit("guard", make_small_checked("guard", "keeps(WORD)", "x"), "guard(Int)")
+    elseif index == 7
+        return SmallEdit("==(Color, Color)", "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + VALUE\nend", "==(Color, Color)")
+    elseif index == 8
+        return SmallEdit("length", "function Base.length(a::Color)\n    return a.red + VALUE\nend", "length(Color)")
+    elseif index == 9
+        return SmallEdit("Row{#1}(Int)", "function Row{T}(size::Int) where {T}\n    return Row{T}(T[], size + VALUE)\nend", "Row{#1}(Int)")
+    elseif index == 10
+        return SmallEdit("get_first", "function get_first(items::Vector{T}) where {T}\n    return items[VALUE]\nend", "get_first(Vector)")
+    elseif index == 11
+        return SmallEdit("maintains", "maintains(Color, color -> color.red > VALUE)", "maintains(Color)")
+    end
+    return SmallEdit("shape.gl", combine_texts([make_small_function("side", "x + VALUE"), "\n", make_small_function("cornerVALUE", "x")]), "side(Int)")
+end
+
+const SMALL_EDIT_COUNT = 12
+
+function make_small_edit_text(edit::SmallEdit, value::Int)::String
+    word = "throws_nothing"
+    if value == 2
+        word = "ends"
+    end
+    return replace_text(replace_text(edit.text, "VALUE", make_number_text(value)), "WORD", word)
+end
+
+# A new function of an edit of a group goes into this group.
+function set_small_edit(t::SmallTest, branch::String, edit::SmallEdit, value::Int)
+    words = ["set", branch]
+    if edit.name == "shape.gl"
+        push!(words, edit.name)
+    end
+    send_small(t, words, make_small_edit_text(edit, value))
+end
+
+# A store with a `collect` before each command that writes, `SMALL_KINDS` in `main`, and the branches of the agents.
+function make_kinds_test()::SmallTest
+    t = make_small_test(true)
+    set_small(t, "main", SMALL_KINDS)
+    make_small_branches(t, ["alice", "bob", "carol"], "main")
+    return t
+end
+
+# Alice edits each definition with the value 2, gives a function another name, deletes one and writes a new one.
+function edit_kinds_of_alice(t::SmallTest)
+    for index in 1:SMALL_EDIT_COUNT
+        set_small_edit(t, "alice", make_small_edit(index), 2)
+    end
+    ask_small(t, ["rename", "alice", "area", "surface"])
+    ask_small(t, ["delete", "alice", "old"])
+    set_small(t, "alice", make_small_function("alone", "x"))
+end
+
+function edit_kinds_of_bob(t::SmallTest)
+    for index in 1:SMALL_EDIT_COUNT
+        set_small_edit(t, "bob", make_small_edit(index), 3)
+    end
+    ask_small(t, ["rename", "bob", "area", "width"])
+    set_small(t, "bob", make_small_function("old", "x + 3"))
+end
+
+function edit_kinds_of_carol(t::SmallTest)
+    set_small(t, "carol", make_small_function("alone_too", "x"))
+end
+
+# Alice's program gets one edit, and nothing else: the merge of `name` gives what the same edit of the branch `same` gives.
+function check_only_alice(t::SmallTest, name::String)::Bool
+    merge_small(t, "alice", combine_texts(["one ", name]), ["--only", name], "")
+    one = show_small(t, combine_texts(["one ", name]))
+    check_text(one, show_small(t, combine_texts(["same ", name])))
+    if one == show_small(t, "main")
+        error(combine_texts(["the merge of ", name, " changed nothing"]))
+    end
+    return true
+end
+
+function check_only_edits(first::Int, last::Int)::Bool
+    t = make_kinds_test()
+    edit_kinds_of_alice(t)
+    for index in first:last
+        edit = make_small_edit(index)
+        one = combine_texts(["one ", edit.name])
+        same = combine_texts(["same ", edit.name])
+        make_small_branches(t, [one, same], "main")
+        set_small_edit(t, same, edit, 2)
+        check_only_alice(t, edit.name)
+    end
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_of_functions_struct_and_constant()
+    declares(outside_effect)
+    return check_only_edits(1, 4)
+end
+
+function test_small_merge_of_conditions_and_methods_of_language()
+    declares(outside_effect)
+    return check_only_edits(5, 8)
+end
+
+function test_small_merge_of_braces_struct_condition_and_group()
+    declares(outside_effect)
+    return check_only_edits(9, 12)
+end
+
+function test_small_merge_of_rename_and_deletion()
+    declares(outside_effect)
+    t = make_kinds_test()
+    edit_kinds_of_alice(t)
+    make_small_branches(t, ["one surface", "same surface", "one old", "same old"], "main")
+    ask_small(t, ["rename", "same surface", "area", "surface"])
+    ask_small(t, ["delete", "same old", "old"])
+    check_only_alice(t, "surface")
+    check_only_alice(t, "old")
+    end_small_test(t)
+    return true
+end
+
+# The definitions of a text of `show`, without those of some functions.
+function list_small_definitions(shown::String, removed::Vector{String})::String
+    text = shown
+    while ncodeunits(text) > 0 && get_byte(text, ncodeunits(text)) == 10
+        text = get_text_part(text, 1, ncodeunits(text) - 1)
+    end
+    definitions = String[]
+    first = 1
+    place = find_text_place(text, "\n\n", first)
+    while place > 0
+        push!(definitions, get_text_part(text, first, place - 1))
+        first = place + 2
+        place = find_text_place(text, "\n\n", first)
+    end
+    push!(definitions, get_text_part(text, first, ncodeunits(text)))
+    kept = String[]
+    for definition in definitions
+        is_removed = false
+        for name in removed
+            if starts_with(definition, combine_texts(["function ", name, "("]))
+                is_removed = true
+            end
+        end
+        if !is_removed
+            push!(kept, definition)
+        end
+    end
+    return join_texts(kept, "\n\n")
+end
+
+# `--known` brings each edit of what both have: all but two new functions and one that went away, which the answer names.
+function test_small_merge_known_of_each_kind()
+    declares(outside_effect)
+    t = make_kinds_test()
+    edit_kinds_of_alice(t)
+    make_small_branches(t, ["known"], "main")
+    make_small_branches(t, ["moved"], "alice")
+    ask_small(t, ["move", "moved", "edge", "main.gl"])
+    ask_small(t, ["rename", "moved", "State.position", "place"])
+    answer = merge_small(t, "moved", "known", ["--known"], "")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    no_names = String[]
+    check_small_report(answer, make_known_report(no_uses, no_uses, no_names, no_names, ["old(Int)"], 0, 3))
+    known = list_small_definitions(show_small(t, "known"), ["old"])
+    check_text(known, list_small_definitions(show_small(t, "moved"), ["corner2", "alone"]))
+    if known == list_small_definitions(show_small(t, "alice"), ["corner2", "alone"])
+        error("the program of Alice is the same")
+    end
+    end_small_test(t)
+    return true
+end
+
+# Only Bob changed the definitions, or nobody did. The source has another program with an edit that does not come.
+function test_small_merge_of_definitions_that_source_did_not_change()
+    declares(outside_effect)
+    t = make_kinds_test()
+    edit_kinds_of_bob(t)
+    edit_kinds_of_carol(t)
+    words = ["--only"]
+    for index in 1:SMALL_EDIT_COUNT
+        push!(words, make_small_edit(index).name)
+    end
+    push!(words, "area")
+    push!(words, "old")
+    for target in ["bob", "main"]
+        to = combine_texts(["to ", target])
+        make_small_branches(t, [to], target)
+        set_small(t, to, make_small_function("own", "x"))
+        before = show_small(t, to)
+        all_words = ["merge", "carol", to]
+        for word in words
+            push!(all_words, word)
+        end
+        check_small_part(ask_small(t, all_words), "\"changes\": [], \"errors\": []")
+        check_text(show_small(t, to), before)
+    end
+    end_small_test(t)
+    return true
+end
+
+# The name that `show --numbers` gives to the function `width` of Bob, with the name `surface` for it.
+function make_surface_text(t::SmallTest)::String
+    numbered = find_numbered_name(ask_small(t, ["show", "bob", "--numbers"]), "function width")
+    if numbered == ""
+        error("Bob has no function width with a number")
+    end
+    return make_small_function(replace_text(replace_text(numbered, "function ", ""), "width", "surface"), "x")
+end
+
+# The text of the decision of an edit of both: Alice's text decides about the odd ones, and Bob's about the others.
+function make_decision_text(index::Int)::String
+    value = 3
+    if index % 2 == 1
+        value = 2
+    end
+    return make_small_edit_text(make_small_edit(index), value)
+end
+
+# Each definition that both changed asks with one conflict, and a text decides it.
+function check_decided_edits(t::SmallTest, first::Int, last::Int)::Bool
+    for index in first:last
+        edit = make_small_edit(index)
+        check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "bob", "--only", edit.name])), edit.slot)
+        merge_small(t, "alice", "bob", ["--only", edit.name, "-"], make_decision_text(index))
+    end
+    return true
+end
+
+# The small merges of the edits from `first` to `last` and then the full merge give the same program as one full merge with the same decisions. The edits that no small
+# merge decided get their decisions in the full merge.
+function check_decisions_of_both(first::Int, last::Int, has_others::Bool)::Bool
+    t = make_kinds_test()
+    edit_kinds_of_alice(t)
+    edit_kinds_of_bob(t)
+    make_small_branches(t, ["at once"], "bob")
+    surface = make_surface_text(t)
+    check_decided_edits(t, first, last)
+    texts = String[]
+    rest = String[]
+    for index in 1:SMALL_EDIT_COUNT
+        push!(texts, make_decision_text(index))
+        if index < first || index > last
+            push!(rest, make_decision_text(index))
+        end
+    end
+    push!(texts, surface)
+    if has_others
+        check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "bob", "--only", "surface"])), "width")
+        merge_small(t, "alice", "bob", ["--only", "surface", "-"], surface)
+        check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "bob", "--only", "old"])), "old(Int)")
+        merge_small(t, "alice", "bob", ["old", "--only", "old"], "")
+        check_small_absent(show_small(t, "bob"), "function old(")
+        check_small_absent(show_small(t, "bob"), "alone")
+    else
+        push!(rest, surface)
+    end
+    if has_others
+        if length(rest) == 0
+            merge_small(t, "alice", "bob", String[], "")
+        else
+            merge_small(t, "alice", "bob", ["-"], join_texts(rest, "\n"))
+        end
+    else
+        merge_small(t, "alice", "bob", ["old", "-"], join_texts(rest, "\n"))
+    end
+    merge_small(t, "alice", "at once", ["old", "-"], join_texts(texts, "\n"))
+    check_text(show_small(t, "bob"), show_small(t, "at once"))
+    check_small_part(show_small(t, "bob"), "function alone(")
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_of_both_changed_functions_and_struct()
+    declares(outside_effect)
+    return check_decisions_of_both(1, 4, false)
+end
+
+function test_small_merge_of_both_changed_conditions_and_methods()
+    declares(outside_effect)
+    return check_decisions_of_both(5, 8, false)
+end
+
+function test_small_merge_of_both_changed_braces_and_group()
+    declares(outside_effect)
+    return check_decisions_of_both(9, 12, false)
+end
+
+function test_small_merge_of_both_changed_name_and_deletion()
+    declares(outside_effect)
+    return check_decisions_of_both(1, 0, true)
+end
+
+# ------------------------------------------------------------------------------------------------------------------ a later merge starts from what came
+
+# A store where `main` has `wrap` with `x + 1`.
+function make_later_test(has_collect::Bool)::SmallTest
+    t = make_small_test(has_collect)
+    set_small(t, "main", make_small_function("wrap", "x + 1"))
+    return t
+end
+
+# A program as a whole, so that no later merge adds a second one.
+function get_small_program(t::SmallTest, branch::String)::Int
+    return read_merge_number(t.server, branch)
+end
+
+function check_later_library(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    # Bob takes a new function of Carol. The next merge of the two brings no second one.
+    make_small_branches(t, ["carol", "bob"], "main")
+    set_small(t, "carol", make_small_function("clamp_low", "x"))
+    set_small(t, "bob", make_small_function("own", "x"))
+    merge_small(t, "carol", "bob", ["--only", "clamp_low"], "")
+    merge_small(t, "carol", "bob", String[], "")
+    check_small_count(show_small(t, "bob"), "function clamp_low", 1)
+    # Alice gives her fix to the library, which can then go on. Her next merge asks nothing.
+    make_small_branches(t, ["library", "alice"], "main")
+    set_small(t, "alice", make_small_function("wrap", "x + 2"))
+    set_small(t, "alice", make_small_function("own", "x"))
+    merge_small(t, "alice", "library", ["--only", "wrap"], "")
+    check_small_absent(show_small(t, "library"), "own")
+    make_small_branches(t, ["alice-2"], "alice")
+    merge_small(t, "library", "alice", String[], "")
+    check_small_part(show_small(t, "alice"), "x + 2")
+    set_small(t, "library", make_small_function("wrap", "x + 3"))
+    merge_small(t, "library", "alice-2", String[], "")
+    check_parts(show_small(t, "alice-2"), ["x + 3", "own"])
+    # A definition that came already does not come again, and the program stays.
+    merge_small(t, "alice", "library", ["--only", "own"], "")
+    number = get_small_program(t, "library")
+    check_small_part(ask_small(t, ["merge", "alice", "library", "--only", "own"]), "\"changes\": []")
+    check_small_number(get_small_program(t, "library"), number)
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_with_library()
+    declares(outside_effect)
+    return check_later_library(false)
+end
+
+function test_small_merge_later_with_library_and_collect()
+    declares(outside_effect)
+    return check_later_library(true)
+end
+
+# The library does not have the program from which Dan takes `wrap`, so the merge must search behind it.
+function check_later_search_behind(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    make_small_branches(t, ["dan", "base"], "main")
+    set_small(t, "base", make_small_function("wrap", "x + 4"))
+    make_small_branches(t, ["eve"], "base")
+    set_small(t, "eve", make_small_function("other", "x"))
+    make_small_branches(t, ["eve-old"], "eve")
+    set_small(t, "base", make_small_function("wrap", "x + 5"))
+    if !has_collect
+        ask_small(t, ["delete-branch", "eve-old"])
+    end
+    merge_small(t, "eve", "dan", ["--only", "wrap"], "")
+    check_small_part(show_small(t, "dan"), "x + 4")
+    merge_small(t, "base", "eve", String[], "")
+    if has_collect
+        ask_small(t, ["delete-branch", "eve-old"])
+    end
+    merge_small(t, "base", "dan", String[], "")
+    check_small_part(show_small(t, "dan"), "x + 5")
+    check_small_absent(show_small(t, "dan"), "other")
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_searches_behind_program()
+    declares(outside_effect)
+    return check_later_search_behind(false)
+end
+
+function test_small_merge_later_searches_behind_program_with_collect()
+    declares(outside_effect)
+    return check_later_search_behind(true)
+end
+
+function check_later_gone_and_back(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    # Hal has the version of Fay from Gil, whose branch goes away. The next merge starts from the program of Fay.
+    make_small_branches(t, ["fay", "gil", "hal"], "main")
+    set_small(t, "fay", make_small_function("wrap", "x + 6"))
+    ask_small(t, ["merge", "fay", "gil", "--only", "wrap"])
+    ask_small(t, ["merge", "gil", "hal", "--only", "wrap"])
+    ask_small(t, ["delete-branch", "gil"])
+    set_small(t, "fay", make_small_function("wrap", "x + 7"))
+    merge_small(t, "fay", "hal", String[], "")
+    check_small_part(show_small(t, "hal"), "x + 7")
+    # Kim and Lea take a version of Fay, and Kim goes back to the old text. This is an edit that Lea does not have.
+    make_small_branches(t, ["kim", "lea"], "main")
+    ask_small(t, ["merge", "fay", "kim", "--only", "wrap"])
+    ask_small(t, ["merge", "fay", "lea", "--only", "wrap"])
+    set_small(t, "kim", make_small_function("wrap", "x + 1"))
+    ask_small(t, ["merge", "kim", "lea", "--known"])
+    check_small_part(show_small(t, "lea"), "x + 1")
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_after_deleted_branch_and_old_text()
+    declares(outside_effect)
+    return check_later_gone_and_back(false)
+end
+
+function test_small_merge_later_after_deleted_branch_and_old_text_with_collect()
+    declares(outside_effect)
+    return check_later_gone_and_back(true)
+end
+
+# Otto gets an edit of a method of Nora, and Pia gets the method from Otto. She has all that Nora has, also the function of the method. So a merge has nothing to say,
+# and another name of the function is no question.
+function check_later_method_of_other(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    make_small_branches(t, ["nora", "pia"], "main")
+    set_small(t, "nora", make_small_function("slim", "x"))
+    make_small_branches(t, ["otto"], "nora")
+    set_small(t, "pia", make_small_function("other", "x"))
+    ask_small(t, ["merge", "pia", "nora"])
+    set_small(t, "nora", make_small_function("slim", "x + 1"))
+    merge_small(t, "nora", "otto", ["--known"], "")
+    merge_small(t, "otto", "pia", ["--only", "slim"], "")
+    number = get_small_program(t, "pia")
+    make_small_branches(t, ["pia-2"], "pia")
+    check_small_part(ask_small(t, ["merge", "nora", "pia", "--known"]), "\"changes\": []")
+    check_small_number(get_small_program(t, "pia"), number)
+    ask_small(t, ["rename", "nora", "slim", "lean"])
+    merge_small(t, "nora", "pia-2", ["--known"], "")
+    check_small_part(show_small(t, "pia-2"), "function lean(")
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_after_method_of_other_branch()
+    declares(outside_effect)
+    return check_later_method_of_other(false)
+end
+
+function test_small_merge_later_after_method_of_other_branch_with_collect()
+    declares(outside_effect)
+    return check_later_method_of_other(true)
+end
+
+# The same when a method went away.
+function check_later_gone_method(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    make_small_branches(t, ["nora-2", "pia-3"], "main")
+    set_small(t, "nora-2", combine_texts([make_small_function("thin", "x"), "\nfunction thin(x::Bool)\n    return x\nend"]))
+    make_small_branches(t, ["otto-2"], "nora-2")
+    set_small(t, "pia-3", make_small_function("other", "x"))
+    ask_small(t, ["merge", "pia-3", "nora-2"])
+    ask_small(t, ["delete", "nora-2", "thin(Bool)"])
+    merge_small(t, "nora-2", "otto-2", ["--only", "thin(Bool)"], "")
+    merge_small(t, "otto-2", "pia-3", ["--only", "thin"], "")
+    ask_small(t, ["rename", "nora-2", "thin", "narrow"])
+    merge_small(t, "nora-2", "pia-3", ["--known"], "")
+    check_small_part(show_small(t, "pia-3"), "function narrow(")
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_after_gone_method()
+    declares(outside_effect)
+    return check_later_gone_method(false)
+end
+
+function test_small_merge_later_after_gone_method_with_collect()
+    declares(outside_effect)
+    return check_later_gone_method(true)
+end
+
+# Quin gives a function another name and edits its method. Rose takes only the method, so the name comes with the next merge.
+function check_later_new_name(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    make_small_branches(t, ["quin", "rose"], "main")
+    ask_small(t, ["rename", "quin", "wrap", "fold"])
+    set_small(t, "quin", make_small_function("fold", "x + 9"))
+    merge_small(t, "quin", "rose", ["--only", "fold(Int)"], "")
+    check_small_part(show_small(t, "rose"), "function wrap(x::Int)\n    return x + 9")
+    merge_small(t, "quin", "rose", String[], "")
+    check_small_part(show_small(t, "rose"), "function fold(x::Int)\n    return x + 9")
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_brings_new_name()
+    declares(outside_effect)
+    return check_later_new_name(false)
+end
+
+function test_small_merge_later_brings_new_name_with_collect()
+    declares(outside_effect)
+    return check_later_new_name(true)
+end
+
+function make_small_sizes(value::Int)::String
+    lines = String[]
+    for index in 1:70
+        push!(lines, combine_texts(["const SIZE_", make_number_text(index), " = ", make_number_text(value + index)]))
+    end
+    return join_texts(lines, "\n")
+end
+
+# Each of more than 64 definitions has a start of its own.
+function check_later_many_definitions(has_collect::Bool)::Bool
+    t = make_later_test(has_collect)
+    send_small(t, ["set", "main", "size.gl"], make_small_sizes(0))
+    make_small_branches(t, ["ivy", "jon"], "main")
+    set_small(t, "ivy", make_small_sizes(100))
+    merge_small(t, "ivy", "jon", ["--only", "size.gl", "--all"], "")
+    set_small(t, "ivy", make_small_sizes(200))
+    merge_small(t, "ivy", "jon", String[], "")
+    check_text(show_small(t, "jon"), show_small(t, "ivy"))
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_later_of_many_definitions()
+    declares(outside_effect)
+    return check_later_many_definitions(false)
+end
+
+function test_small_merge_later_of_many_definitions_with_collect()
+    declares(outside_effect)
+    return check_later_many_definitions(true)
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the set of a function, methods written again
+
+# The set of a function comes with the function, and the answer names it also when it goes away.
+function test_small_merge_of_set_of_function()
+    declares(outside_effect)
+    t = make_small_test(false)
+    method = make_small_function("area", "x")
+    other_method = "function area(x::Bool)\n    return 1\nend"
+    set_small(t, "main", combine_texts(["keeps(area, ends)\n\n", method]))
+    make_small_branches(t, ["alice", "bob", "carol", "dan"], "main")
+    set_small(t, "alice", combine_texts(["keeps(area, ends, reads_only)\n\n", other_method]))
+    # A method alone brings no set.
+    merge_small(t, "alice", "bob", ["--only", "area(Bool)"], "")
+    check_parts(show_small(t, "bob"), ["keeps(area, ends)\n", "x::Bool"])
+    answer = merge_small(t, "alice", "bob", ["--only", "area"], "")
+    check_small_part(answer, "{\"definition\": \"area\", \"result\": \"from alice\"}")
+    check_small_part(show_small(t, "bob"), "keeps(area, ends, reads_only)\n")
+    set_small(t, "carol", "function area end")
+    answer = merge_small(t, "carol", "dan", ["--only", "area"], "")
+    check_small_part(answer, "{\"definition\": \"area\", \"result\": \"from carol\"}")
+    check_small_absent(show_small(t, "dan"), "keeps")
+    # Both sides changed the set, and the text decides.
+    check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "carol", "--only", "area"])), "area")
+    merge_small(t, "alice", "carol", ["--only", "area", "-"], "keeps(area, reads_only)")
+    check_small_part(show_small(t, "carol"), "keeps(area, reads_only)\n")
+    end_small_test(t)
+    return true
+end
+
+function write_method_again(t::SmallTest, branch::String, value::String)
+    ask_small(t, ["delete", branch, "f(Int)"])
+    set_small(t, branch, make_small_function("f", value))
+end
+
+function merge_method(t::SmallTest, source::String, target::String, words::Vector{String}, input::String)::String
+    all_words = ["merge", source, target, "--only", "f(Int)"]
+    for word in words
+        push!(all_words, word)
+    end
+    return send_small(t, all_words, input)
+end
+
+# The result for `f(Int)` of an answer that names only this definition.
+function find_method_result(answer::String)::String
+    start = "\"only\": [{\"definition\": \"f(Int)\", \"result\": \""
+    place = find_text_place(answer, start, 1)
+    if place == 0 || !has_text_part(answer, combine_texts([start, read_value_text(answer, place + ncodeunits(start)), "\"}], "]))
+        error(combine_texts(["no result of f(Int): ", answer]))
+    end
+    return read_value_text(answer, place + ncodeunits(start))
+end
+
+function make_method_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts([make_small_function("f", "x"), "\n", make_small_function("use", "f(x)")]))
+    return t
+end
+
+# The method of the source comes, and the old one with the same types goes away. A later full merge has nothing more to say.
+function test_small_merge_of_method_written_again()
+    declares(outside_effect)
+    t = make_method_test()
+    make_small_branches(t, ["alice", "bob"], "main")
+    write_method_again(t, "alice", "x")
+    write_method_again(t, "bob", "x + 1")
+    for source in ["alice", "bob"]
+        to = combine_texts(["to-", source])
+        make_small_branches(t, [to], "main")
+        check_text(find_method_result(merge_method(t, source, to, String[], "")), combine_texts(["from ", source]))
+        merge_small(t, source, to, String[], "")
+        check_text(show_small(t, to), show_small(t, source))
+    end
+    end_small_test(t)
+    return true
+end
+
+# The target changed the old method. This is a question, and the later merge does not ask it again. With `--replace`, there is no question.
+function test_small_merge_of_method_written_again_and_changed()
+    declares(outside_effect)
+    t = make_method_test()
+    make_small_branches(t, ["bob", "carol", "dan"], "main")
+    write_method_again(t, "bob", "x + 1")
+    set_small(t, "carol", make_small_function("f", "x + 2"))
+    make_small_branches(t, ["carol-2"], "carol")
+    check_text(list_small_conflicts(merge_method(t, "bob", "carol", String[], "")), "f(Int)")
+    check_text(find_method_result(merge_method(t, "bob", "carol", ["-"], make_small_function("f", "x + 2"))), "from the text")
+    merge_small(t, "bob", "carol", String[], "")
+    check_small_part(show_small(t, "carol"), "x + 2")
+    check_small_count(show_small(t, "carol"), "function f(", 1)
+    check_text(find_method_result(merge_method(t, "bob", "carol-2", ["--replace"], "")), "from bob")
+    check_text(show_small(t, "carol-2"), show_small(t, "bob"))
+    # Both sides wrote the method again with one text.
+    write_method_again(t, "dan", "x + 1")
+    check_text(find_method_result(merge_method(t, "bob", "dan", String[], "")), "the same in both")
+    merge_small(t, "bob", "dan", String[], "")
+    check_text(show_small(t, "dan"), show_small(t, "bob"))
+    end_small_test(t)
+    return true
+end
+
+# The target has the method that the source uses, with another text and under another number. So it is not missing.
+function test_small_merge_of_used_method_written_again()
+    declares(outside_effect)
+    t = make_method_test()
+    make_small_branches(t, ["bob", "eve"], "main")
+    write_method_again(t, "bob", "x + 1")
+    set_small(t, "bob", make_small_function("use", "f(x) + 1"))
+    answer = ask_small(t, ["merge", "bob", "eve", "--only", "use"])
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(answer, make_only_report([SmallResult("use(Int)", "from bob")], no_uses, [SmallUse("f(Int)", ["use(Int)"])], String[], 0, 2))
+    end_small_test(t)
+    return true
+end
+
+function make_box_method(value::Int)::String
+    return combine_texts(["function f(x::Box)\n    return ", make_number_text(value), "\nend"])
+end
+
+# Only after the struct came, the two methods have the same types. The later merge compares both.
+function test_small_merge_of_methods_with_new_struct()
+    declares(outside_effect)
+    t = make_method_test()
+    make_small_branches(t, ["fred", "eve"], "main")
+    set_small(t, "fred", "function h(x::Box)\n    return 1\nend")
+    make_small_branches(t, ["gwen-2"], "fred")
+    ask_small(t, ["delete", "fred", "h(Box)"])
+    set_small(t, "fred", "struct Box\n    size::Int\nend\nfunction h(x::Box)\n    return 1\nend")
+    merge_small(t, "fred", "gwen-2", ["--only", "h(Box)", "Box"], "")
+    merge_small(t, "fred", "gwen-2", String[], "")
+    check_text(show_small(t, "gwen-2"), show_small(t, "fred"))
+    # The same with another text in the target. The agent decides, and the later merge does not ask again.
+    set_small(t, "fred", make_box_method(1))
+    set_small(t, "eve", make_box_method(2))
+    check_text(list_small_conflicts(ask_small(t, ["merge", "fred", "eve", "--only", "f(Box)", "Box"])), "f(Box)")
+    merge_small(t, "fred", "eve", ["--only", "f(Box)", "Box", "-"], make_box_method(3))
+    merge_small(t, "fred", "eve", String[], "")
+    check_small_part(show_small(t, "eve"), make_box_method(3))
+    end_small_test(t)
+    return true
+end
+
+# A `bind` gives the method of the source other types, and the decision writes a new method with them.
+function test_small_merge_of_method_with_bound_types()
+    declares(outside_effect)
+    t = make_method_test()
+    make_small_branches(t, ["fred"], "main")
+    set_small(t, "fred", "struct Box\n    size::Int\nend")
+    set_small(t, "fred", make_box_method(1))
+    set_small(t, "fred", "struct Tray\nend")
+    make_small_branches(t, ["hal"], "fred")
+    ask_small(t, ["bind", "fred", "Box", "Tray"])
+    set_small(t, "hal", make_box_method(2))
+    write_tray = replace_text(make_box_method(3), "Box", "Tray")
+    check_text(list_small_conflicts(ask_small(t, ["merge", "fred", "hal", "--only", "f"])), "f(Box)")
+    merge_small(t, "fred", "hal", ["f(Box)", "--only", "f", "-"], write_tray)
+    merge_small(t, "fred", "hal", String[], "")
+    check_small_part(show_small(t, "hal"), write_tray)
+    end_small_test(t)
+    return true
+end
+
+function make_case_method(value::Int)::String
+    return combine_texts(["function g(x::Case)\n    return ", make_number_text(value), "\nend"])
+end
+
+# Whether a branch has one method of `g`, with a value, for some struct `Case`. A struct that was deleted has a number behind its name.
+function check_case_method(t::SmallTest, branch::String, value::Int)::Bool
+    shown = show_small(t, branch)
+    numbered = find_numbered_name(shown, "Case")
+    if numbered != ""
+        shown = replace_text(shown, combine_texts([numbered, ")"]), "Case)")
+    end
+    check_small_part(shown, make_case_method(value))
+    return check_small_count(shown, "function g(", 1)
+end
+
+# A store where the source deleted the struct and wrote the method again, so its method has an open name.
+function make_case_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts(["struct Case\nend\n", make_case_method(1)]))
+    make_small_branches(t, ["ivy", "jon", "kim", "leo"], "main")
+    ask_small(t, ["delete", "ivy", "g(Case)"])
+    ask_small(t, ["delete", "ivy", "Case"])
+    return t
+end
+
+# The method gets the struct of the target, and only then the two methods have the same types. The merge compares both: it asks only when both sides changed the
+# method, and a later full merge keeps the method and does not ask again.
+function test_small_merge_of_method_with_open_name()
+    declares(outside_effect)
+    t = make_case_test()
+    set_small(t, "ivy", make_case_method(1))
+    merge_small(t, "ivy", "jon", ["--only", "g(Case)"], "")
+    check_case_method(t, "jon", 1)
+    check_text(list_small_conflicts(ask_small(t, ["merge", "ivy", "jon"])), "")
+    check_case_method(t, "jon", 1)
+    set_small(t, "ivy", make_case_method(2))
+    merge_small(t, "ivy", "kim", ["--only", "g(Case)"], "")
+    check_case_method(t, "kim", 2)
+    check_text(list_small_conflicts(ask_small(t, ["merge", "ivy", "kim"])), "")
+    check_case_method(t, "kim", 2)
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_of_method_with_open_name_and_conflict()
+    declares(outside_effect)
+    t = make_case_test()
+    set_small(t, "ivy", make_case_method(2))
+    set_small(t, "leo", make_case_method(3))
+    make_small_branches(t, ["leo-2"], "leo")
+    check_text(list_small_conflicts(ask_small(t, ["merge", "ivy", "leo", "--only", "g(Case)"])), "g(Case)")
+    check_small_part(ask_small(t, ["merge", "ivy", "leo", "--only", "g(Case)"]), "\"conflicts\"")
+    check_small_part(send_small(t, ["merge", "ivy", "leo", "--only", "g(Case)", "-"], make_case_method(4)), "\"result\": \"from the text\"")
+    check_text(list_small_conflicts(ask_small(t, ["merge", "ivy", "leo"])), "")
+    check_case_method(t, "leo", 4)
+    merge_small(t, "ivy", "leo-2", ["--only", "g(Case)", "--replace"], "")
+    check_text(list_small_conflicts(ask_small(t, ["merge", "ivy", "leo-2"])), "")
+    check_case_method(t, "leo-2", 2)
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ groups, open names and structs
+
+# A group holds a definition only in one program.
+function make_group_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts(["struct Box\n    size::Int\nend\n", make_small_function("f", "x")]))
+    send_small(t, ["set", "main", "other.gl"], "function f(x::Bool)\n    return x\nend")
+    make_small_branches(t, ["alice", "bob", "carol", "dan"], "main")
+    return t
+end
+
+# The struct stands in another group of the source, and it has a new field there. The field comes too, with its name.
+function test_small_merge_of_group_with_moved_struct()
+    declares(outside_effect)
+    t = make_group_test()
+    ask_small(t, ["move", "alice", "Box", "other.gl"])
+    set_small(t, "alice", "struct Box\n    size::Int\n    depth::Int\nend")
+    merge_small(t, "alice", "main", ["--only", "main.gl"], "")
+    check_text(show_small(t, "main"), show_small(t, "alice"))
+    merge_small(t, "alice", "bob", ["--only", "main.gl", "--replace"], "")
+    check_text(show_small(t, "bob"), show_small(t, "alice"))
+    end_small_test(t)
+    return true
+end
+
+# The source deleted a function, and one of its methods stands in another group. The function goes away with its last method.
+function test_small_merge_of_group_with_deleted_function()
+    declares(outside_effect)
+    t = make_group_test()
+    ask_small(t, ["delete", "carol", "f"])
+    merge_small(t, "carol", "dan", ["--only", "main.gl"], "")
+    check_small_part(show_small(t, "dan"), "function f(x::Bool)")
+    merge_small(t, "carol", "dan", String[], "")
+    check_text(show_small(t, "dan"), show_small(t, "carol"))
+    end_small_test(t)
+    return true
+end
+
+# The source has the function that the open name means. Each method comes with this function in its use, so the answer names what is missing.
+function test_small_merge_of_open_name_in_body_and_condition()
+    declares(outside_effect)
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts([make_small_function("b", "size_of(x)"), "\n", make_small_checked("c", "requires(size_of(x) > 0)", "x")]))
+    make_small_branches(t, ["alice"], "main")
+    set_small(t, "alice", make_small_function("size_of", "x"))
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "main", "--only", "b(Int)"]),
+                       make_only_report([SmallResult("b(Int)", "from alice")], [SmallUse("size_of(Int)", ["b(Int)"])], no_uses, String[], 1, 2))
+    check_small_report(ask_small(t, ["merge", "alice", "main", "--only", "c(Int)"]),
+                       make_only_report([SmallResult("c(Int)", "from alice")], [SmallUse("size_of(Int)", ["c(Int)"])], no_uses, String[], 1, 1))
+    end_small_test(t)
+    return true
+end
+
+function make_small_struct(name::String, field::String)::String
+    return combine_texts(["struct ", name, "\n    ", field, "::Int\nend"])
+end
+
+function make_small_reader(name::String, field::String)::String
+    return combine_texts(["function read(value::", name, ")\n    return value.", field, "\nend"])
+end
+
+# A struct has a field that another struct of the target has.
+function test_small_merge_of_field_of_another_struct()
+    declares(outside_effect)
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts([make_small_struct("Box", "size"), "\n", make_small_reader("Box", "size")]))
+    make_small_branches(t, ["alice"], "main")
+    ask_small(t, ["delete", "alice", "Box"])
+    field = find_numbered_name(show_small(t, "alice"), "size")
+    if field == ""
+        error("the field has no number")
+    end
+    set_small(t, "alice", combine_texts([make_small_struct("Bag", field), "\n", make_small_reader("Bag", field)]))
+    make_small_branches(t, ["bob", "carol"], "main")
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "Bag", "read"])
+    check_small_part(answer, "\"conflicts\": [{\"slot\": \"Bag.size\", \"part\": \"struct\", \"from\": \"struct Bag\\n    size::Int\\nend\", \"into\": \"struct Box\\n    size::Int\\nend\"}]")
+    merge_small(t, "alice", "bob", ["--only", "Bag", "read", "-"], combine_texts([make_small_struct("Bag", "size"), "\n", make_small_reader("Bag", "size")]))
+    check_parts(show_small(t, "bob"), [make_small_struct("Bag", "size"), make_small_reader("Bag", "size"), make_small_struct("Box", "size"),
+                                       make_small_reader("Box", "size")])
+    # The merge of the method alone brings no struct, so it has no question.
+    answer = ask_small(t, ["merge", "alice", "carol", "--only", "read"])
+    numbered = find_numbered_name(answer, "Bag")
+    if numbered == ""
+        error(combine_texts(["Bag has no number: ", answer]))
+    end
+    check_small_part(answer, combine_texts(["\"message\": \"", numbered, " was deleted\""]))
+    end_small_test(t)
+    return true
+end
+
+function make_call_of(name::String)::String
+    return make_small_function("f", combine_texts([name, "()"]))
+end
+
+function make_value_of(name::String)::String
+    return combine_texts(["function ", name, "()\n    return 1\nend"])
+end
+
+function make_name_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts([make_call_of("g"), "\n", make_value_of("u"), "\n", make_value_of("v")]))
+    make_small_branches(t, ["alice", "bob", "carol", "dan"], "main")
+    return t
+end
+
+# A small merge and a full merge of two branches ask about the same method.
+function check_same_question(t::SmallTest, source::String, target::String, name::String, slot::String)::Bool
+    check_text(list_small_conflicts(ask_small(t, ["merge", source, target, "--only", name])), slot)
+    return check_text(list_small_conflicts(ask_small(t, ["merge", source, target])), slot)
+end
+
+# The open name `g` gets another function in each branch, because one agent renames a function and the other one writes a new one. The small merge does not bring
+# the new name of the source, and it asks as a full merge does.
+function test_small_merge_of_name_with_two_meanings()
+    declares(outside_effect)
+    t = make_name_test()
+    ask_small(t, ["rename", "alice", "u", "g"])
+    set_small(t, "bob", make_value_of("g"))
+    check_same_question(t, "alice", "bob", "f", "f(Int)")
+    # Each agent gives the call a function, and one function then gets the open name in the target.
+    set_small(t, "carol", make_call_of("u"))
+    set_small(t, "dan", make_call_of("v"))
+    ask_small(t, ["rename", "dan", "u", "g"])
+    check_same_question(t, "carol", "dan", "f", "f(Int)")
+    end_small_test(t)
+    return true
+end
+
+# A condition asks as a body does. When each side has the function of another one of two open names, there is no question.
+function test_small_merge_of_open_names_in_condition()
+    declares(outside_effect)
+    t = make_small_test(false)
+    set_small(t, "main", make_small_checked("c", "requires(low() < high())", "x"))
+    make_small_branches(t, ["erin", "finn", "gina"], "main")
+    set_small(t, "erin", make_value_of("low"))
+    set_small(t, "finn", make_value_of("low"))
+    set_small(t, "gina", make_value_of("high"))
+    check_same_question(t, "erin", "finn", "c", "c(Int)")
+    answer = ask_small(t, ["merge", "erin", "gina"])
+    check_text(list_small_conflicts(answer), "")
+    check_small_absent(answer, "{\"slot\": \"c(Int)\", \"line\"")
+    end_small_test(t)
+    return true
+end
+
+# The open name gets its struct in the merge, so a definition with an error in a condition is not the one of the source.
+function test_small_merge_of_error_in_condition()
+    declares(outside_effect)
+    t = make_small_test(false)
+    make_small_branches(t, ["alice"], "main")
+    set_small(t, "main", "struct A\nend")
+    set_small(t, "alice", "function i(x::Int)\n    declares(throws, A{Vector{Int}})\n    return isless(x, 1)\nend")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "main", "--only", "i"]),
+                       make_only_report([SmallResult("i(Int)", "from both")], no_uses, no_uses, String[], 0, 0))
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ what a definition uses, and its names
+
+# A store where Alice has a group `shape.gl` with a struct, a method of it and two functions, and a second method of `wrap` in `other.gl`.
+function make_uses_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", "const LIMIT = 9")
+    make_small_branches(t, ["alice", "bob"], "main")
+    send_small(t, ["set", "alice", "shape.gl"], combine_texts(["struct Row\n    width::Int\nend\nfunction Row(x::Bool)\n    return Row(1)\nend\n",
+                                                               make_small_function("clamp_low", "x"), "\n", make_small_function("wrap", "clamp_low(x) + LIMIT")]))
+    send_small(t, ["set", "alice", "other.gl"], "function wrap(row::Row)\n    return row.width\nend")
+    return t
+end
+
+# A method brings its function and its group, and an error names what is missing. The group has only what came.
+function test_small_merge_brings_function_and_group()
+    declares(outside_effect)
+    t = make_uses_test()
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "wrap(Int)"])
+    check_small_part(show_errors(answer), "clamp_low")
+    shown = hide_numbers(show_small(t, "bob"))
+    main_shown = show_small(t, "main")
+    main_shown = get_text_part(main_shown, 1, ncodeunits(main_shown) - 1)
+    place = find_text_place(main_shown, "main.gl", 1)
+    with_group = combine_texts([get_text_part(main_shown, 1, place - 1), "main.gl, shape.gl",
+                                get_text_part(main_shown, place + ncodeunits("main.gl"), ncodeunits(main_shown))])
+    expected = combine_texts([with_group, "\n\n# group shape.gl\n\n", make_small_function("wrap", "clamp_low(x) + LIMIT"), "\n"])
+    check_text(replace_text(shown, "ₙ", ""), expected)
+    # Alice gives another name to the function that did not come. This is no question for Bob.
+    ask_small(t, ["rename", "alice", "clamp_low", "raise"])
+    merge_small(t, "alice", "bob", ["--only", "raise"], "")
+    check_small_part(show_small(t, "bob"), "return raise(x) + LIMIT")
+    end_small_test(t)
+    return true
+end
+
+# A method of a struct brings the struct with its fields, and a struct brings its methods. A group has only the methods that stand in it.
+function test_small_merge_of_struct_and_group()
+    declares(outside_effect)
+    t = make_uses_test()
+    make_small_branches(t, ["dan", "eve", "finn"], "main")
+    merge_small(t, "alice", "dan", ["--only", "Row(Bool)"], "")
+    merge_small(t, "alice", "eve", ["--only", "Row"], "")
+    check_text(show_small(t, "dan"), show_small(t, "eve"))
+    check_parts(show_small(t, "eve"), ["width::Int", "function Row(x::Bool)"])
+    merge_small(t, "alice", "finn", ["--only", "shape.gl"], "")
+    check_small_part(show_small(t, "finn"), "function wrap(x::Int)")
+    check_small_absent(show_small(t, "finn"), "row::Row")
+    end_small_test(t)
+    return true
+end
+
+# A method of a function of the language brings its group, and not the function, which each program has.
+function test_small_merge_of_method_of_language()
+    declares(outside_effect)
+    t = make_uses_test()
+    send_small(t, ["set", "alice", "color.gl"], "struct Color\n    red::Int\nend\nfunction Base.length(color::Color)\n    return color.red\nend\nfunction Base.length(row::Row)\n    return row.width\nend")
+    make_small_branches(t, ["hugo"], "main")
+    check_text(ask_small(t, ["merge", "alice", "hugo", "--only", "length"]),
+               "{\"error\": \"more than one thing has the name length: length(Color), length(Row); write its types too\"}")
+    check_small_part(ask_small(t, ["merge", "alice", "hugo", "--only", "length(Color)"]), "Color")
+    check_small_part(show_small(t, "hugo"), "# group color.gl\n\nfunction Base.length(")
+    merge_small(t, "alice", "hugo", ["--only", "Color"], "")
+    check_small_part(show_small(t, "hugo"), "function Base.length(color::Color)")
+    check_small_absent(show_small(t, "hugo"), "row::Row")
+    end_small_test(t)
+    return true
+end
+
+# The refusals of names that the merge can not take, and the name of a thing that the source deleted.
+function test_small_merge_refuses_names()
+    declares(outside_effect)
+    t = make_uses_test()
+    check_text(ask_small(t, ["merge", "alice", "bob", "--only", "Row.width"]), "{\"error\": \"Row.width is a field; it comes only with its struct\"}")
+    set_small(t, "bob", make_small_function("own", "x"))
+    for name in ["own", "none", "wrap(Bool)", "none.gl"]
+        check_text(ask_small(t, ["merge", "alice", "bob", "--only", name]), combine_texts(["{\"error\": \"the branch alice has no ", name, "\"}"]))
+    end
+    make_small_branches(t, ["gwen"], "main")
+    set_small(t, "gwen", make_small_function("wrap", "x"))
+    ask_small(t, ["merge", "gwen", "alice"])
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "wrap"])
+    check_text(hide_numbers(answer), "{\"error\": \"more than one thing has the name wrap: wrapₙ, wrapₙ; write its number too\"}")
+    # The name of a thing that both have, and that the source deleted, means the thing of the target. A function of the target still uses it, so the answer writes the number of the
+    # deleted one beside the open name.
+    set_small(t, "bob", make_small_function("use_limit", "x + LIMIT"))
+    ask_small(t, ["delete", "alice", "LIMIT"])
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "LIMIT"])
+    check_small_part(hide_numbers(answer), "\"changes\": [{\"slot\": \"LIMITₙ\", \"change\": \"removed\"}]")
+    check_text(ask_small(t, ["merge", "alice", "bob", "--only"]), read_small_usage())
+    check_text(ask_small(t, ["merge", "alice", "bob", "--only", "-"]), read_small_usage())
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the answer of a small merge
+
+function make_small_case_test(name::String, value::String)::String
+    return combine_texts(["function test_", name, "()\n    return ", value, "\nend"])
+end
+
+# The library has `wrap` and `size`. Alice's program uses them, and Bob takes two functions of her program without the rest of it.
+function make_report_test()::SmallTest
+    t = make_small_test(false)
+    send_small(t, ["set", "main", "library.gl"], combine_texts([make_small_function("wrap", "x + 1"), "\n", make_small_function("size", "x")]))
+    make_small_branches(t, ["library", "alice", "bob"], "main")
+    send_small(t, ["set", "alice", "row.gl"], combine_texts([
+        "struct Row\n    width::Int\nend\nconst LIMIT = 7\n", make_small_function("clamp_low", "x + LIMIT"), "\n",
+        "function clamp_low(x::Bool)\n    return 0\nend\n", make_small_function("draw", "clamp_low(x) + size(x) + wrap(x)"), "\n",
+        "function make_row(x::Int)\n    return Row(draw(x))\nend\n", make_small_function("rest", "x"), "\n",
+        make_small_case_test("draw", "make_row(1).width > 0"), "\n", make_small_case_test("rest", "rest(1) == 1")]))
+    set_small(t, "alice", make_small_function("size", "x + 0"))
+    set_small(t, "alice", make_small_function("wrap", "x + 2"))
+    return t
+end
+
+# The uses of `size` and `wrap`, which the target has in another version.
+function list_differing_uses()::Vector{SmallUse}
+    return [SmallUse("size(Int)", ["draw(Int)"]), SmallUse("wrap(Int)", ["draw(Int)"])]
+end
+
+# What the answer says comes and what is missing, also through a field. `--with-used` brings what is missing, as many definitions as the answer said, and nothing else.
+function test_small_report_of_missing_things()
+    declares(outside_effect)
+    t = make_report_test()
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "make_row", "draw"])
+    check_small_report(answer, make_only_report([SmallResult("draw(Int)", "from alice"), SmallResult("make_row(Int)", "from alice")],
+                                                [SmallUse("Row", ["make_row(Int)"]), SmallUse("clamp_low(Int)", ["draw(Int)"])], list_differing_uses(),
+                                                ["test_draw()"], 3, 9))
+    # A definition that uses only a field needs its struct too.
+    make_small_branches(t, ["gwen"], "main")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "gwen", "--only", "test_draw"]),
+                       make_only_report([SmallResult("test_draw()", "from alice")], [SmallUse("Row", ["test_draw()"]), SmallUse("make_row(Int)", ["test_draw()"])],
+                                        no_uses, String[], 5, 10))
+    answer = merge_small(t, "alice", "bob", ["--only", "make_row", "draw", "--with-used"], "")
+    check_small_report(answer, make_only_report([SmallResult("draw(Int)", "the same in both"), SmallResult("make_row(Int)", "the same in both")], no_uses,
+                                                list_differing_uses(), ["test_draw()"], 0, 6))
+    added = String[]
+    start = "{\"slot\": \""
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        slot = read_value_text(answer, place + ncodeunits(start))
+        place = place + ncodeunits(start) + ncodeunits(slot)
+        if has_text_at(answer, place, "\", \"change\": \"added\"")
+            push!(added, slot)
+        end
+        place = find_text_place(answer, start, place)
+    end
+    check_text(join_texts(added, ", "), "LIMIT, Row, clamp_low(Int)")
+    end_small_test(t)
+    return true
+end
+
+# The fix of the function of the library goes from the program into the library without another thing, and comes back without a question. With `--known`, no new
+# definition comes, and the answer names the new methods of the known functions.
+function test_small_report_of_library_and_known()
+    declares(outside_effect)
+    t = make_report_test()
+    merge_small(t, "alice", "bob", ["--only", "make_row", "draw", "--with-used"], "")
+    answer = merge_small(t, "alice", "library", ["--only", "wrap"], "")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(answer, make_only_report([SmallResult("wrap(Int)", "from alice")], no_uses, no_uses, ["test_draw()"], 0, 10))
+    check_text(show_small(t, "library"), replace_text(show_small(t, "main"), "x + 1", "x + 2"))
+    merge_small(t, "library", "alice", String[], "")
+    answer = merge_small(t, "alice", "bob", ["--known"], "")
+    check_small_report(answer, make_known_report(no_uses, no_uses, ["test_draw()"], ["clamp_low(Bool)"], String[], 0, 4))
+    check_parts(show_small(t, "bob"), ["x + 2", "x + 0"])
+    check_small_absent(show_small(t, "bob"), "rest")
+    end_small_test(t)
+    return true
+end
+
+# A new name, another place and another condition of what did not come are open edits, and a used function differs by its condition alone.
+function test_small_report_of_open_edits()
+    declares(outside_effect)
+    t = make_report_test()
+    make_small_branches(t, ["carol", "dan"], "main")
+    set_small(t, "carol", make_small_function("wrap", "size(x)"))
+    ask_small(t, ["rename", "carol", "library.gl", "shelf.gl"])
+    set_small(t, "carol", make_small_checked("size", "requires(x > 0)", "x"))
+    make_small_branches(t, ["eve", "finn"], "main")
+    send_small(t, ["set", "eve", "row.gl"], make_small_function("other", "x"))
+    ask_small(t, ["move", "eve", "size", "row.gl"])
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "eve", "finn", "--only", "other"]),
+                       make_only_report([SmallResult("other(Int)", "from eve")], no_uses, no_uses, String[], 0, 1))
+    check_small_report(ask_small(t, ["merge", "carol", "dan", "--only", "wrap"]),
+                       make_only_report([SmallResult("wrap(Int)", "from carol")], no_uses, [SmallUse("size(Int)", ["wrap(Int)"])], String[], 0, 2))
+    end_small_test(t)
+    return true
+end
+
+# The tests come as each other definition. A deleted function and a use of a function that the target does not have are named. Then the full merge has only the rest.
+function test_small_report_of_deletion_and_tests()
+    declares(outside_effect)
+    t = make_report_test()
+    merge_small(t, "alice", "bob", ["--only", "make_row", "draw", "--with-used"], "")
+    merge_small(t, "alice", "bob", ["--known"], "")
+    ask_small(t, ["delete", "alice", "size"])
+    set_small(t, "alice", make_small_function("draw", "rest(x)"))
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "bob", "--known"]),
+                       make_known_report([SmallUse("rest(Int)", ["draw(Int)"])], no_uses, ["test_draw()"], ["clamp_low(Bool)"], ["size(Int)"], 1, 5))
+    set_small(t, "alice", make_small_function("draw", "rest(x) + 1"))
+    answer = merge_small(t, "alice", "bob", ["--known", "--with-used"], "")
+    check_small_report(answer, make_known_report(no_uses, no_uses, ["test_draw()", "test_rest()"], ["clamp_low(Bool)"], ["size(Int)"], 0, 4))
+    merge_small(t, "alice", "bob", ["--only", "test_draw", "test_rest"], "")
+    check_small_part(show_small(t, "bob"), "function size(")
+    merge_small(t, "alice", "bob", String[], "")
+    check_text(show_small(t, "bob"), show_small(t, "alice"))
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the methods and the fields that are used
+
+# A definition with what is missing without it, and how many definitions `--with-used` brings.
+struct SmallCase
+    name::String
+    text::String
+    missing_names::Vector{String}
+    with_used::Int
+end
+
+function make_small_cases()::Vector{SmallCase}
+    return [SmallCase("pick", "function pick(x::Any)\n    return size(x)\nend", ["size(Bool)", "size(String)"], 2),
+            SmallCase("choose", "function choose(x::Bool)\n    return size(x)\nend", ["size(Bool)"], 1),
+            SmallCase("wrap", make_small_function("wrap", "add(x)"), ["add(Int, Int)"], 2),
+            SmallCase("add", "function add(x::Int, y::Int = double(x))\n    return x + y\nend", ["double(Int)"], 1),
+            SmallCase("frame", make_small_function("frame", "label(x) + label(x; width = 2)"), ["label(Int)"], 3),
+            SmallCase("label", "function label(x::Int; width::Int = double(3))\n    return size(true) + width\nend", ["double(Int)", "size(Bool)"], 2),
+            SmallCase("scale", "function scale(x::Int; by::Int, more::Int = size(true))\n    return double(x) * by + more\nend", ["double(Int)", "size(Bool)"], 2),
+            SmallCase("paint", "function paint(x::Any)\n    return tint(x; by = 2)\nend", ["tint(Bool)", "tint(Int)"], 2),
+            SmallCase("force", "function force(x::Any)\n    return invoke(size, Tuple{Bool}, x)\nend", ["size(Bool)"], 1),
+            SmallCase("use", make_small_function("use", "double(true)"), ["double"], 1),
+            SmallCase("move", "function move(state::State)\n    return state.position + state.speed\nend", ["State.speed"], 0)]
+end
+
+# A store where Alice has all cases and what they use.
+function make_cases_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts(["struct State\n    position::Int\nend\n", make_small_function("size", "x")]))
+    make_small_branches(t, ["alice"], "main")
+    texts = String["function size(x::Bool)\n    return 1\nend\nfunction size(x::String)\n    return 2\nend\n", make_small_function("double", "x + x"),
+                   "\nfunction tint(x::Int; by::Int)\n    return by\nend\nfunction tint(x::Bool; by::Int = 1)\n    return 2\nend\nstruct State\n    position::Int\n    speed::Int\nend\n"]
+    others = combine_texts(texts)
+    cases = make_small_cases()
+    case_texts = String[]
+    for case in cases
+        push!(case_texts, case.text)
+    end
+    set_small(t, "alice", combine_texts([others, join_texts(case_texts, "\n")]))
+    return t
+end
+
+# The slot of the named definition of an answer of `--only`.
+function read_case_slot(answer::String)::String
+    start = "\"definition\": \""
+    place = find_text_place(answer, start, 1)
+    if place == 0
+        error(combine_texts(["no definition: ", answer]))
+    end
+    return read_value_text(answer, place + ncodeunits(start))
+end
+
+function check_small_case(t::SmallTest, case::SmallCase)::Bool
+    make_small_branches(t, [case.name], "main")
+    slot = read_case_slot(ask_small(t, ["merge", "alice", case.name, "--only", case.name]))
+    answer = ask_small(t, ["merge", "alice", case.name, "--only", case.name])
+    missing_things = SmallUse[]
+    for name in case.missing_names
+        push!(missing_things, SmallUse(name, [slot]))
+    end
+    differ = SmallUse[]
+    if case.name == "move"
+        push!(differ, SmallUse("State", [slot]))
+    end
+    check_small_report(answer, make_only_report([SmallResult(slot, "the same in both")], missing_things, differ, String[], case.with_used, 16))
+    answer = ask_small(t, ["merge", "alice", case.name, "--only", case.name, "--with-used"])
+    if case.name == "move"
+        check_small_part(answer, "\"missing\": [{")
+    else
+        check_small_part(answer, "\"missing\": [], ")
+    end
+    return check_small_count(answer, "\"change\": \"added\"", case.with_used)
+end
+
+function check_small_cases(first::Int, last::Int)::Bool
+    t = make_cases_test()
+    cases = make_small_cases()
+    for place in first:last
+        check_small_case(t, cases[place])
+    end
+    end_small_test(t)
+    return true
+end
+
+function test_small_merge_of_used_methods_of_calls()
+    declares(outside_effect)
+    return check_small_cases(1, 4)
+end
+
+function test_small_merge_of_used_methods_with_keywords()
+    declares(outside_effect)
+    return check_small_cases(5, 8)
+end
+
+function test_small_merge_of_used_functions_as_values_and_fields()
+    declares(outside_effect)
+    t = make_cases_test()
+    cases = make_small_cases()
+    for place in 9:11
+        check_small_case(t, cases[place])
+    end
+    # The struct comes only by its name.
+    merge_small(t, "alice", "move", ["--only", "State"], "")
+    check_small_part(ask_small(t, ["merge", "alice", "move", "--only", "move"]), "\"missing\": [], ")
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the methods of the language that are used
+
+function make_language_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", "struct Color\n    red::Int\nend\nabstract type Shape end\nstruct Disk <: Shape\n    size::Int\nend")
+    make_small_branches(t, ["alice", "bob", "carol"], "main")
+    set_small(t, "alice", combine_texts([
+        "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\nfunction Base.length(a::Color)\n    return a.red\nend\n",
+        "function Base.length(a::Shape)\n    return 5\nend\nfunction is_other(a::Color, b::Color)\n    return a != b\nend\n",
+        "function measure(x::Disk)\n    return length(x)\nend\n", make_small_function("total", "length(Color(x))"), "\n",
+        make_small_case_test("other", "is_other(Color(1), Color(2))"), "\n", make_small_case_test("total", "total(3) == 3"), "\n",
+        make_small_case_test("measure", "measure(Disk(2)) == 5")]))
+    return t
+end
+
+# A definition that calls such a method needs it, also through `!=`, and the tests of such a method are found although no text names it.
+function test_small_merge_of_used_methods_of_language()
+    declares(outside_effect)
+    t = make_language_test()
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "bob", "--only", "is_other", "measure"]),
+                       make_only_report([SmallResult("is_other(Color, Color)", "from alice"), SmallResult("measure(Disk)", "from alice")],
+                                        [SmallUse("==(Color, Color)", ["is_other(Color, Color)"]), SmallUse("length(Shape)", ["measure(Disk)"])], no_uses,
+                                        ["test_measure()", "test_other()"], 2, 7))
+    check_small_report(ask_small(t, ["merge", "alice", "carol", "--only", "length(Shape)", "==(Color, Color)"]),
+                       make_only_report([SmallResult("==(Color, Color)", "from alice"), SmallResult("length(Shape)", "from alice")], no_uses, no_uses,
+                                        ["test_measure()", "test_other()"], 0, 7))
+    check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "length(Color)"]), "\"source_tests\": [\"test_total()\"], ")
+    answer = merge_small(t, "alice", "bob", ["--only", "is_other", "measure", "--with-used"], "")
+    check_small_part(answer, "\"missing\": [], ")
+    check_small_part(show_small(t, "bob"), "function Base.length(a::Shape)")
+    end_small_test(t)
+    return true
+end
+
+# A closure is a part of its method, and a function as a value can need each of its methods.
+function make_closure_test()::SmallTest
+    t = make_language_test()
+    set_small(t, "alice", combine_texts([
+        "function apply(action::Function, x::Any)\n    return action(x)::Int\nend\n",
+        "function hide(x::Int)\n    add = y::Int -> length(Color(y)) + total(y)\n    return add(x)\nend\n",
+        "function pass(x::Disk)\n    return apply(length, x) + apply(total, 1)\nend\n", make_small_case_test("hide", "hide(1) == 2"), "\n",
+        make_small_case_test("pass", "pass(Disk(1)) == 6")]))
+    make_small_branches(t, ["dan", "eve", "finn"], "main")
+    return t
+end
+
+function test_small_merge_of_closure_and_function_as_value()
+    declares(outside_effect)
+    t = make_closure_test()
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "dan", "--only", "hide", "pass"]),
+                       make_only_report([SmallResult("hide(Int)", "from alice"), SmallResult("pass(Disk)", "from alice")],
+                                        [SmallUse("apply(Function, Any)", ["pass(Disk)"]), SmallUse("length(Color)", ["hide(Int)", "pass(Disk)"]),
+                                         SmallUse("length(Shape)", ["pass(Disk)"]), SmallUse("total", ["pass(Disk)"]), SmallUse("total(Int)", ["hide(Int)", "pass(Disk)"])], no_uses,
+                                        ["test_hide()", "test_pass()"], 4, 12))
+    check_small_part(ask_small(t, ["merge", "alice", "eve", "--only", "length(Shape)"]), "\"source_tests\": [\"test_measure()\", \"test_pass()\"], ")
+    check_small_part(ask_small(t, ["merge", "alice", "finn", "--only", "length(Color)"]),
+                     "\"source_tests\": [\"test_hide()\", \"test_pass()\", \"test_total()\"], ")
+    answer = merge_small(t, "alice", "dan", ["--only", "hide", "pass", "test_hide", "test_pass", "--with-used"], "")
+    check_parts(answer, ["\"missing\": [], ", "\"passed\": 2, \"problems\": []"])
+    end_small_test(t)
+    return true
+end
+
+# The code of a definition with a keyword without a default value never reaches the body.
+function test_small_merge_of_tests_through_keyword_body()
+    declares(outside_effect)
+    t = make_closure_test()
+    set_small(t, "alice", combine_texts(["function stretch(x::Disk; by::Int)\n    return length(x) * by\nend\n",
+                                         make_small_case_test("stretch", "stretch(Disk(1); by = 2) == 10")]))
+    make_small_branches(t, ["gwen"], "main")
+    check_small_part(ask_small(t, ["merge", "alice", "gwen", "--only", "length(Shape)"]),
+                     "\"source_tests\": [\"test_measure()\", \"test_pass()\", \"test_stretch()\"], ")
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ what occurred to each named definition
+
+# A store with ten functions in `main`, and the branches of Alice and Bob with their edits of them.
+function make_occurred_test()::SmallTest
+    t = make_small_test(false)
+    texts = String[]
+    for name in ["both", "mine", "kept", "parts", "text", "gone", "ended", "lost", "away", "title"]
+        if name == "parts"
+            push!(texts, make_small_checked("parts", "requires(x > 0)", "x"))
+        else
+            push!(texts, make_small_function(name, "x"))
+        end
+    end
+    set_small(t, "main", join_texts(texts, "\n"))
+    make_small_branches(t, ["alice", "bob"], "main")
+    set_small(t, "alice", join_texts([make_small_function("both", "x + 1"), make_small_function("mine", "x + 1"), make_small_function("text", "x + 1"),
+                                      make_small_function("lost", "x + 1"), make_small_function("away", "x + 1"), make_small_function("fresh", "x")], "\n"))
+    set_small(t, "bob", join_texts([make_small_function("both", "x + 1"), make_small_function("kept", "x + 2"), make_small_function("text", "x + 2"),
+                                    make_small_function("gone", "x + 2"), make_small_function("away", "x + 2"), make_small_function("own", "x")], "\n"))
+    set_small(t, "alice", make_small_checked("parts", "requires(x > 1)", "x"))
+    set_small(t, "bob", make_small_checked("parts", "requires(x > 0)", "x + 2"))
+    ask_small(t, ["rename", "alice", "title", "caption"])
+    ask_small(t, ["delete", "alice", "ended"])
+    ask_small(t, ["delete", "alice", "gone"])
+    ask_small(t, ["delete", "bob", "lost"])
+    make_small_branches(t, ["carol"], "bob")
+    return t
+end
+
+function list_occurred_words()::Vector{String}
+    return ["--only", "both", "mine", "kept", "parts", "text", "ended", "gone", "lost", "away", "caption", "fresh"]
+end
+
+# The part of an answer for these words, with no missing thing and no open edit: the results stand in the order of the names.
+function make_occurred_report(results::Vector{String})::String
+    names = ["away(Int)", "both(Int)", "caption(Int)", "ended(Int)", "fresh(Int)", "gone(Int)", "kept(Int)", "lost(Int)", "mine(Int)", "parts(Int)", "text(Int)"]
+    entries = SmallResult[]
+    for place in 1:length(names)
+        push!(entries, SmallResult(names[place], results[place]))
+    end
+    no_uses::Vector{SmallUse} = SmallUse[]
+    return make_only_report(entries, no_uses, no_uses, String[], 0, 0)
+end
+
+function test_small_report_of_each_outcome()
+    declares(outside_effect)
+    t = make_occurred_test()
+    words = ["merge", "alice", "bob"]
+    for word in list_occurred_words()
+        push!(words, word)
+    end
+    check_text(list_small_conflicts(ask_small(t, words)), "away(Int), gone(Int), lost(Int), text(Int)")
+    decided = ["merge", "alice", "bob", "away", "gone"]
+    for word in list_occurred_words()
+        push!(decided, word)
+    end
+    push!(decided, "-")
+    answer = send_small(t, decided, join_texts([make_small_function("text", "x + 3"), make_small_function("lost", "x + 3")], "\n"))
+    check_small_good(answer)
+    results = ["removed", "the same in both", "from alice", "alice deleted it", "from alice", "alice deleted it", "bob has a newer version", "from the text",
+               "from alice", "from both", "from the text"]
+    check_small_report(answer, make_occurred_report(results))
+    end_small_test(t)
+    return true
+end
+
+# The definitions of a text of `show`, one in each entry, in the order of the texts.
+function sort_small_definitions(shown::String, added::String)::String
+    text = list_small_definitions(shown, String[])
+    definitions = String[]
+    first = 1
+    place = find_text_place(text, "\n\n", first)
+    while place > 0
+        push!(definitions, get_text_part(text, first, place - 1))
+        first = place + 2
+        place = find_text_place(text, "\n\n", first)
+    end
+    push!(definitions, get_text_part(text, first, ncodeunits(text)))
+    if added != ""
+        push!(definitions, added)
+    end
+    sort_texts!(definitions)
+    return join_texts(definitions, "\n\n")
+end
+
+# With `--replace`, the version of the source holds in each case, and only a definition that the source never had stays.
+function test_small_report_with_replace()
+    declares(outside_effect)
+    t = make_occurred_test()
+    words = ["merge", "alice", "carol"]
+    for word in list_occurred_words()
+        push!(words, word)
+    end
+    push!(words, "--replace")
+    answer = ask_small(t, words)
+    check_small_good(answer)
+    results = ["from alice", "the same in both", "from alice", "alice deleted it", "from alice", "alice deleted it", "from alice", "from alice", "from alice",
+               "from alice", "from alice"]
+    check_small_report(answer, make_occurred_report(results))
+    check_text(sort_small_definitions(show_small(t, "carol"), ""), sort_small_definitions(show_small(t, "alice"), make_small_function("own", "x")))
+    # The programs are the same in these definitions, so `--replace` has nothing to do until the target has a newer version.
+    merge_small(t, "alice", "carol", String[], "")
+    check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "kept", "--replace"]), "\"changes\": []")
+    set_small(t, "carol", make_small_function("kept", "x + 9"))
+    check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "kept"]), "\"result\": \"carol has a newer version\"")
+    check_small_part(show_small(t, "carol"), "x + 9")
+    check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "kept", "--replace"]), "\"result\": \"from alice\"")
+    check_small_absent(show_small(t, "carol"), "x + 9")
+    end_small_test(t)
+    return true
+end
+
+function set_kept_size(t::SmallTest, branch::String, words::String)
+    set_small(t, branch, make_small_checked("size", combine_texts(["keeps(", words, ")"]), "x"))
+end
+
+# The `keeps` of a method is a part of its text.
+function test_small_merge_of_keeps_of_method()
+    declares(outside_effect)
+    t = make_small_test(false)
+    set_small(t, "main", combine_texts([make_small_function("size", "x"), "\n", make_small_function("wrap", "size(x)")]))
+    make_small_branches(t, ["alice", "bob", "carol"], "main")
+    set_small(t, "alice", "const Strict = restrictions(ends, reads_only)")
+    set_small(t, "alice", make_small_function("wrap", "size(x) + 1"))
+    set_kept_size(t, "alice", "Strict")
+    # A used method differs by its set alone, and this is an open edit beside the new constant.
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(ask_small(t, ["merge", "alice", "bob", "--only", "wrap"]),
+                       make_only_report([SmallResult("wrap(Int)", "from alice")], no_uses, [SmallUse("size(Int)", ["wrap(Int)"])], String[], 0, 2))
+    # The set that the method names is missing, and `--with-used` brings it.
+    check_small_report(ask_small(t, ["merge", "alice", "carol", "--only", "size"]),
+                       make_only_report([SmallResult("size(Int)", "from alice")], [SmallUse("Strict", ["size(Int)"])], no_uses, String[], 1, 2))
+    merge_small(t, "alice", "carol", ["--only", "size", "--with-used"], "")
+    check_small_part(show_small(t, "carol"), "const Strict = restrictions(ends, reads_only)")
+    # The target has a newer set, and `--replace` takes the one of the source.
+    set_kept_size(t, "carol", "ends")
+    check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "size"]), "\"result\": \"carol has a newer version\"")
+    check_small_part(show_small(t, "carol"), "keeps(ends)")
+    check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "size", "--replace"]), "\"result\": \"from alice\"")
+    check_small_part(show_small(t, "carol"), "keeps(Strict)")
+    end_small_test(t)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ decisions without a conflict, and options
+
+# A merge without a conflict refuses the decisions of a text or of things that go away, and changes nothing.
+function check_refused_decision(t::SmallTest, reason::String, remedy::String, words::Vector{String})::Bool
+    before = show_small(t, "main")
+    expected = combine_texts(["{\"error\": \"", reason, " already, so there is no conflict to decide; ", remedy, "\"}"])
+    all_words = ["merge", "alice", "main"]
+    for word in words
+        push!(all_words, word)
+    end
+    push!(all_words, "-")
+    check_text(send_small(t, all_words, make_small_function("wrap", "x + 4")), expected)
+    all_words = ["merge", "alice", "main", "wrap"]
+    for word in words
+        push!(all_words, word)
+    end
+    check_text(ask_small(t, all_words), expected)
+    return check_text(show_small(t, "main"), before)
+end
+
+function test_small_merge_refuses_decision_without_conflict()
+    declares(outside_effect)
+    t = make_small_test(false)
+    set_small(t, "main", make_small_function("wrap", "x"))
+    make_small_branches(t, ["alice"], "main")
+    set_small(t, "alice", make_small_function("wrap", "x + 1"))
+    set_small(t, "main", make_small_function("wrap", "x + 2"))
+    check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "main"])), "wrap(Int)")
+    # Another agent decides the conflict in the other branch, before the decision of the first one comes.
+    merge_small(t, "main", "alice", ["-"], make_small_function("wrap", "x + 3"))
+    none = String[]
+    check_refused_decision(t, "alice has all edits of main", "send the merge without a text and without things that go away", none)
+    merge_small(t, "alice", "main", String[], "")
+    check_small_part(show_small(t, "main"), "x + 3")
+    change = "`giulia set` and `giulia delete` change a definition"
+    check_refused_decision(t, "main has all edits of alice", change, none)
+    check_refused_decision(t, "main has all edits of these definitions", change, ["--only", "wrap"])
+    check_refused_decision(t, "main has all edits of these definitions", change, ["--known"])
+    # An empty text is no decision.
+    merge_small(t, "alice", "main", ["-"], "")
+    merge_small(t, "alice", "main", ["--known", "-"], "")
+    end_small_test(t)
+    return true
+end
+
+function make_options_test()::SmallTest
+    t = make_small_test(false)
+    set_small(t, "main", make_small_function("wrap", "x"))
+    make_small_branches(t, ["alice", "bob"], "main")
+    set_small(t, "alice", make_small_function("wrap", "x + 1"))
+    set_small(t, "bob", make_small_function("wrap", "x + 2"))
+    return t
+end
+
+# Without `--replace`, an edit of both asks, also with `--known`. The text can also have a new definition, which the source does not know.
+function test_small_merge_of_known_with_text()
+    declares(outside_effect)
+    t = make_options_test()
+    check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "bob", "--known"])), "wrap(Int)")
+    check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "bob", "--only", "wrap"])), "wrap(Int)")
+    answer = merge_small(t, "alice", "bob", ["--known", "-"], combine_texts([make_small_function("wrap", "own(x) + 3"), "\n", make_small_function("own", "x")]))
+    no_uses::Vector{SmallUse} = SmallUse[]
+    no_names = String[]
+    check_small_report(answer, make_known_report(no_uses, no_uses, no_names, no_names, no_names, 0, 0))
+    check_small_part(show_small(t, "bob"), "own(x) + 3")
+    end_small_test(t)
+    return true
+end
+
+# A store where Alice has the functions `low`, `high` and `total`, and Carol, who comes from her, has another `total` and no other two.
+function make_target_test()::SmallTest
+    t = make_options_test()
+    set_small(t, "alice", join_texts([make_small_function("low", "x"), make_small_function("high", "x"), make_small_function("total", "low(x)")], "\n"))
+    make_small_branches(t, ["carol"], "alice")
+    set_small(t, "carol", make_small_function("total", "high(x)"))
+    ask_small(t, ["delete", "carol", "low"])
+    ask_small(t, ["delete", "carol", "high"])
+    return t
+end
+
+# When the version of the target holds, `--with-used` brings what this version uses. Bob deleted both functions, and his `total` uses only one. A call with a list uses
+# only the methods that it can select, as a call with values.
+function test_small_merge_with_used_of_version_of_target()
+    declares(outside_effect)
+    t = make_target_test()
+    answer = merge_small(t, "alice", "carol", ["--only", "total", "--with-used"], "")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(answer, make_only_report([SmallResult("total(Int)", "carol has a newer version")], no_uses, no_uses, String[], 0, 0))
+    check_small_part(show_small(t, "carol"), "function high(")
+    check_small_absent(show_small(t, "carol"), "function low(")
+    set_small(t, "alice", "function pair(x::Int)\n    return 1\nend\nfunction pair(x::Int, y::Int)\n    return 2\nend\nfunction use_list(x::Int)\n    return pair((x, 1)...)\nend")
+    merge_small(t, "alice", "carol", ["--only", "use_list", "--with-used"], "")
+    check_small_part(show_small(t, "carol"), "function pair(x::Int, y::Int)")
+    check_small_absent(show_small(t, "carol"), "function pair(x::Int)")
+    end_small_test(t)
+    return true
+end
+
+# A method that comes over a deletion brings its struct with the fields.
+function test_small_merge_replaces_deleted_struct()
+    declares(outside_effect)
+    t = make_options_test()
+    set_small(t, "alice", "struct Row\n    width::Int\nend\nfunction Row(x::Bool)\n    return Row(1)\nend")
+    make_small_branches(t, ["dan"], "alice")
+    ask_small(t, ["delete", "dan", "Row"])
+    check_small_absent(show_small(t, "dan"), "Row")
+    merge_small(t, "alice", "dan", ["--only", "Row(Bool)", "--replace"], "")
+    check_text(show_small(t, "dan"), show_small(t, "alice"))
+    end_small_test(t)
+    return true
+end
+
+# Eve and Fred have the edits of two branches, of which one deleted the function `low`. So their merge starts from two programs, and the name `low` is there in one of
+# them. It comes with its method, and has no conflict of its own.
+function test_small_merge_from_two_programs()
+    declares(outside_effect)
+    t = make_target_test()
+    make_small_branches(t, ["low-1", "low-2", "eve", "fred"], "alice")
+    set_small(t, "low-1", make_small_function("low", "x + 1"))
+    ask_small(t, ["delete", "low-2", "total"])
+    ask_small(t, ["delete", "low-2", "low"])
+    ask_small(t, ["merge", "low-1", "eve"])
+    send_small(t, ["merge", "low-2", "eve", "total", "-"], make_small_function("low", "x + 2"))
+    ask_small(t, ["merge", "low-1", "fred"])
+    ask_small(t, ["merge", "low-2", "fred", "low", "total", "-"])
+    set_small(t, "eve", make_small_function("high", "low(x)"))
+    answer = merge_small(t, "eve", "fred", ["--only", "high", "--with-used"], "")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(answer, make_only_report([SmallResult("high(Int)", "from eve")], no_uses, no_uses, String[], 0, 0))
+    check_text(show_small(t, "fred"), show_small(t, "eve"))
+    end_small_test(t)
+    return true
+end
+
+# The small merge notes the method `far(Int)` and the function `far`, which was equal in both. So both start from a program that has them, and a merge from there says
+# that the source deleted the function. The function and its method are two conflicts, and one text or one deletion answers both.
+function test_small_merge_of_deleted_function_and_method()
+    declares(outside_effect)
+    t = make_options_test()
+    set_small(t, "main", make_small_function("far", "x"))
+    make_small_branches(t, ["far-1", "far-2", "far-3"], "main")
+    set_small(t, "far-1", make_small_function("far", "x + 1"))
+    ask_small(t, ["merge", "far-1", "far-2", "--known"])
+    ask_small(t, ["delete", "far-3", "far"])
+    ask_small(t, ["merge", "far-3", "far-2", "far", "-"])
+    send_small(t, ["merge", "far-1", "far-3", "-"], make_small_function("far", "x + 2"))
+    check_small_absent(show_small(t, "far-2"), "function far(")
+    check_text(list_small_conflicts(ask_small(t, ["merge", "far-2", "far-3", "--only", "far"])), "far, far(Int)")
+    answer = merge_small(t, "far-2", "far-3", ["far", "--only", "far", "-"], "")
+    no_uses::Vector{SmallUse} = SmallUse[]
+    check_small_report(answer, make_only_report([SmallResult("far(Int)", "far-2 deleted it")], no_uses, no_uses, String[], 0, 0))
+    check_small_absent(show_small(t, "far-3"), "function far(")
+    end_small_test(t)
+    return true
+end
+
+# Options that do not fit together get the usage text.
+function test_small_merge_refuses_options()
+    declares(outside_effect)
+    t = make_options_test()
+    check_text(ask_small(t, ["merge", "alice", "bob", "--with-used"]), read_small_usage())
+    check_text(ask_small(t, ["merge", "alice", "bob", "--replace"]), read_small_usage())
+    check_text(ask_small(t, ["merge", "alice", "bob", "--known", "--replace"]), read_small_usage())
+    check_text(ask_small(t, ["merge", "alice", "bob", "--known", "--only", "wrap"]), read_small_usage())
+    check_text(ask_small(t, ["merge", "alice", "bob", "--only", "--replace"]), read_small_usage())
+    end_small_test(t)
+    return true
+end
+
+# A long answer says how many entries it left out, and `--all` leaves out none.
+function test_small_merge_of_long_answer()
+    declares(outside_effect)
+    t = make_options_test()
+    letters = String[]
+    for index in 1:150
+        push!(letters, "x")
+    end
+    long = combine_texts(letters)
+    texts = String[]
+    calls = String[]
+    for index in 1:60
+        name = combine_texts(["name_", long, "_", make_number_text(index)])
+        push!(texts, make_small_function(name, "x"))
+        push!(calls, combine_texts([name, "(x)"]))
+    end
+    set_small(t, "alice", combine_texts([join_texts(texts, "\n"), "\n", make_small_function("wrap", join_texts(calls, " + "))]))
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "wrap", "--replace"])
+    check_parts(answer, ["\"with_used\": 60, \"still_open\": ", "\"changes\"", "\"left_out\": {\"missing\": "])
+    left_start = "\"left_out\": {\"missing\": "
+    left = read_number_field(get_text_part(answer, find_text_place(answer, left_start, 1), ncodeunits(answer)), "missing")
+    if left <= 0 || left >= 60
+        error(combine_texts(["left out: ", make_number_text(left)]))
+    end
+    check_small_count(answer, "\"used_by\"", 60 - left)
+    answer = ask_small(t, ["merge", "alice", "bob", "--only", "wrap", "--all"])
+    check_small_count(answer, "\"used_by\"", 60)
+    check_small_absent(answer, "left_out")
+    end_small_test(t)
+    return true
+end
+
+# Both sides gave a function a new name. Without `--replace`, this is a question, and with it, the name of the source holds.
+function test_small_merge_replaces_name_of_target()
+    declares(outside_effect)
+    t = make_small_test(false)
+    set_small(t, "main", make_small_function("wrap", "x"))
+    make_small_branches(t, ["alice", "bob"], "main")
+    ask_small(t, ["rename", "alice", "wrap", "fold"])
+    ask_small(t, ["rename", "bob", "wrap", "turn"])
+    check_small_part(ask_small(t, ["merge", "alice", "bob", "--only", "fold"]), "\"conflicts\"")
+    merge_small(t, "alice", "bob", ["--only", "fold", "--replace"], "")
+    check_text(show_small(t, "bob"), show_small(t, "alice"))
+    end_small_test(t)
+    return true
+end

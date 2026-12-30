@@ -10,15 +10,25 @@ function find_log_size()::Int
     return size
 end
 
-# Make the log of the store large at once. Edits alone need long for it. Only the keeper brings the log into the database, so this connection must not do it.
+# Make the log of the store large at once. Edits alone need long for it. Only the keeper brings the log into the database, so this connection must not do it. Another process writes
+# the log, because the write needs much of the time of a test.
 function fill_log()
+    process = copy_process()
+    if process == 0
+        write_large_value()
+        end_process(0)
+    end
+    wait_for_process(process)
+    if find_log_size() < LARGE_LOG
+        error("the log is not large")
+    end
+end
+
+function write_large_value()
     database = open_database(STORE_FILE)
     run_commands!(database, "PRAGMA busy_timeout = 20000; PRAGMA wal_autocheckpoint = 0; CREATE TABLE IF NOT EXISTS large_values(bytes BLOB)")
     run_commands!(database, combine_texts(["INSERT INTO large_values VALUES (zeroblob(", make_number_text(LARGE_LOG), "))"]))
     close_database(database)
-    if find_log_size() < LARGE_LOG
-        error("the log is not large")
-    end
 end
 
 function make_count_edit(server::TestServer, count::Int)
@@ -53,16 +63,16 @@ function test_old_reader_beside_edits()
     run_commands!(reader, "BEGIN")
     old_count = read_first_number(reader, "SELECT COUNT(*) FROM changes")
     fill_log()
-    # The keeper finds the large log in this time.
+    # The keeper finds the large log in this time. There are at least two edits, also when a busy machine needs the time for one of them.
     end_time = get_time() + 1500
     count = 0
-    while get_time() < end_time
+    while get_time() < end_time || count < 2
         count = count + 1
         make_count_edit(server, count)
-        wait_some_time(20)
+        wait_some_time(50)
     end
     check_text(make_number_text(read_first_number(reader, "SELECT COUNT(*) FROM changes")), make_number_text(old_count))
-    if find_log_size() < LARGE_LOG || count < 2
+    if find_log_size() < LARGE_LOG
         error(combine_texts(["the log has ", make_number_text(find_log_size()), " bytes after ", make_number_text(count), " edits"]))
     end
     run_commands!(reader, "COMMIT")

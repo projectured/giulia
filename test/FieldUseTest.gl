@@ -1,0 +1,1692 @@
+# The commands for a field that the program finds by its name: what a new name of a field compiles and repeats, what `uses` shows, and which lists of the uses of a lost
+# name an answer has.
+
+# Give an edit to a branch, which can leave errors in the program. The request itself must be a good one.
+function edit_field_branch(server::TestServer, branch::String, command::String, words::Vector{String}, input::String)::String
+    answer = change_branch(server, branch, command, words, input)
+    if !answer.is_good
+        error(combine_texts([command, " ", branch, ": ", answer.text]))
+    end
+    return answer.text
+end
+
+function give_field_text(server::TestServer, branch::String, input::String)::String
+    return edit_field_branch(server, branch, "set", String[], input)
+end
+
+function rename_field(server::TestServer, branch::String, thing::String, name::String)::String
+    return edit_field_branch(server, branch, "rename", [thing, name], "")
+end
+
+function delete_field_thing(server::TestServer, branch::String, name::String)::String
+    return edit_field_branch(server, branch, "delete", [name], "")
+end
+
+# Start the new branch `name` at the program of another one, and give the answer.
+function start_field_branch(server::TestServer, name::String, source::String)::String
+    return ask_good(server, ["branch", name, source], "")
+end
+
+function ask_field_uses(server::TestServer, branch::String, reference::String)::String
+    return ask_good(server, ["uses", branch, reference], "")
+end
+
+# The list behind a name of an answer, with its brackets, or "" when the answer has no such list.
+function get_field_list_text(answer::String, name::String)::String
+    start = combine_texts(["\"", name, "\": ["])
+    first = find_text_place(answer, start, 1)
+    if first == 0
+        return ""
+    end
+    opening = first + ncodeunits(start) - 1
+    depth = 0
+    place = opening
+    is_text = false
+    while place <= ncodeunits(answer)
+        byte = get_byte(answer, place)
+        if is_text
+            if byte == 92
+                place = place + 1
+            elseif byte == 34
+                is_text = false
+            end
+        elseif byte == 34
+            is_text = true
+        elseif byte == 91 || byte == 123
+            depth = depth + 1
+        elseif byte == 93 || byte == 125
+            depth = depth - 1
+            if depth == 0
+                return get_text_part(answer, opening, place)
+            end
+        end
+        place = place + 1
+    end
+    error(combine_texts(["the list has no end in: ", answer]))
+end
+
+# A list of definitions of an answer in a short form. Each name of a field or of a thing has a line with `:`, and each definition below it has a line with its slot,
+# its lines in brackets and, in the answer to a change, the number of its tests.
+function show_field_list(answer::String, name::String)::String
+    text = get_field_list_text(answer, name)
+    shown = String[]
+    definition = ""
+    place = 1
+    while place <= ncodeunits(text)
+        for key in ["{\"field\": \"", "{\"thing\": \"", "{\"name\": \""]
+            if has_text_at(text, place, key)
+                if definition != ""
+                    push!(shown, definition)
+                    definition = ""
+                end
+                push!(shown, combine_texts([read_value_text(text, place + ncodeunits(key)), ":"]))
+            end
+        end
+        if has_text_at(text, place, "{\"slot\": \"")
+            if definition != ""
+                push!(shown, definition)
+            end
+            definition = read_value_text(text, place + ncodeunits("{\"slot\": \""))
+        end
+        if has_text_at(text, place, "\"lines\": [")
+            lines = String[]
+            next = place + ncodeunits("\"lines\": [")
+            while has_text_at(text, next, "\"")
+                line = read_value_text(text, next + 1)
+                push!(lines, line)
+                next = next + ncodeunits(line) + 2
+                if has_text_at(text, next, ", ")
+                    next = next + 2
+                end
+            end
+            definition = combine_texts([definition, " [", join_texts(lines, "; "), "]"])
+            place = next
+        end
+        if has_text_at(text, place, "\"tests\": ")
+            number = read_number_field(get_text_part(text, place, ncodeunits(text)), "tests")
+            definition = combine_texts([definition, " ", make_number_text(number)])
+        end
+        place = place + 1
+    end
+    if definition != ""
+        push!(shown, definition)
+    end
+    return join_texts(shown, "\n")
+end
+
+# The slots of a list of definitions, one in a line.
+function show_field_slots(answer::String, name::String)::String
+    return list_field_values(get_field_list_text(answer, name), "slot")
+end
+
+function check_field_list(answer::String, name::String, expected::Vector{String})::Bool
+    return check_text(show_field_list(answer, name), join_texts(expected, "\n"))
+end
+
+# The tests in an answer that did not pass, in the order of the answer.
+function show_broken_field_tests(answer::String)::String
+    start = "\"test\": \""
+    tests = String[]
+    for place in 1:ncodeunits(answer)
+        if has_text_at(answer, place, start)
+            test = read_value_text(answer, place + ncodeunits(start))
+            if has_text_at(answer, place + ncodeunits(start) + ncodeunits(test), "\", \"outcome\"")
+                push!(tests, test)
+            end
+        end
+    end
+    return join_texts(tests, " ")
+end
+
+# The number of the compiled codes and of the tests that ran.
+function show_field_counts(answer::String)::String
+    return combine_texts([make_number_text(read_number_field(answer, "compiled_count")), " ", make_number_text(read_number_field(answer, "ran_count"))])
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- what a new name repeats
+
+const FIELD_USE_SHAPES = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+        weight::Int
+    end
+    struct Ring <: Shape
+        size::Int
+    end
+    mutable struct Counter
+        total::Int
+        step::Int
+    end
+    function read_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function get_total(counter::Counter)
+        return getfield(counter, :total)
+    end
+    function set_total!(counter::Counter, total::Int)
+        setfield!(counter, :total, total)
+        return isdefined(counter, :total) && hasfield(Counter, :total) && fieldtype(Counter, :total) === Int
+    end
+    function list_names(type::DataType)
+        text = ""
+        for name in fieldnames(type)
+            text = string(text, name, " ")
+        end
+        return text
+    end
+    function has_weight(type::DataType)
+        return hasfield(type, :weight)
+    end
+    function test_box()
+        return read_field(Box(2, 3), :size) === 2
+    end
+    function test_ring()
+        return read_field(Ring(1), :size) === 1
+    end
+    function test_weight()
+        return has_weight(Box) && !has_weight(Ring)
+    end
+    function test_names()
+        return list_names(Ring) == "size "
+    end
+    function test_total()
+        return get_total(Counter(5, 1)) == 5
+    end
+    function test_change()
+        counter = Counter(1, 2)
+        setfield!(counter, Symbol("step"), 7)
+        return counter.step == 7
+    end
+    function test_set()
+        counter = Counter(1, 2)
+        return set_total!(counter, 5) && counter.total == 5
+    end
+    """
+
+# A store with the program of the shapes, whose seven tests all pass.
+function make_field_shape_server()::TestServer
+    server = make_test_server()
+    check_parts(set_main(server, FIELD_USE_SHAPES), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 7,"])
+    return server
+end
+
+# Give a field a new name. The program gets fields by names that are values, so the `rename` runs the tests. It compiles nothing, and `test` then has the same wrong
+# tests as the answer.
+function check_field_rename(server::TestServer, thing::String, name::String, counts::String, broken::String)::Bool
+    answer = rename_field(server, "main", thing, name)
+    check_text(show_field_counts(answer), counts)
+    check_text(show_broken_field_tests(answer), broken)
+    return check_text(show_broken_field_tests(ask_server(server, ["test", "main"])), broken)
+end
+
+# A new name of `Box.size` repeats only the test that reads this field by a name, and the report of the test names the call where the two runs differ, although
+# no code changed. The old name gives the old results without a run.
+function test_new_name_of_field_repeats_its_test()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    check_field_rename(server, "Box.size", "width", "0 1", "test_box()")
+    check_text(read_difference(ask_server(server, ["explain", "main", "test_box()"])), "read_field(Box(2, 3), :size) | null | 2 | a value of Box has no field size")
+    check_field_rename(server, "Box.width", "size", "0 0", "")
+    end_test_server(server)
+    return true
+end
+
+# A new name of a field that `fieldnames` gives repeats the test that makes a text of the names, and the test that reads the field.
+function test_new_name_of_field_that_fieldnames_gives()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    check_field_rename(server, "Ring.size", "width", "0 2", "test_names() test_ring()")
+    check_text(read_difference(ask_server(server, ["explain", "main", "test_names()"])), "list_names(Ring) | result | \"size \" | \"width \"")
+    check_field_rename(server, "Ring.width", "size", "0 0", "")
+    end_test_server(server)
+    return true
+end
+
+# A new name of a field that `setfield!` writes by a name that is a value repeats the test of this write.
+function test_new_name_of_field_that_setfield_writes()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    check_field_rename(server, "Counter.step", "pace", "0 1", "test_change()")
+    check_parts(ask_server(server, ["explain", "main", "test_change()"]), ["\"reason\": \"a value of Counter has no field step\""])
+    check_field_rename(server, "Counter.pace", "step", "0 0", "")
+    end_test_server(server)
+    return true
+end
+
+# A struct that no test looks at runs nothing, and another order of the fields repeats the tests that find a field by its name.
+function test_new_order_of_fields_repeats_tests()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    check_text(show_field_counts(set_main(server, "struct Cube <: Shape\n    size::Int\nend\n")), "0 0")
+    answer = set_main(server, "struct Box <: Shape\n    weight::Int\n    size::Int\nend\n")
+    check_text(show_field_counts(answer), "0 2")
+    check_text(show_broken_field_tests(answer), "test_box()")
+    check_text(show_field_counts(set_main(server, "struct Box <: Shape\n    size::Int\n    weight::Int\nend\n")), "0 0")
+    end_test_server(server)
+    return true
+end
+
+# A test keeps a name that the struct did not have, so a field with this name repeats the test.
+function test_new_field_with_missing_name_repeats_test()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    answer = set_main(server, "struct Ring <: Shape\n    size::Int\n    weight::Int\nend\nfunction test_ring()\n    return read_field(Ring(1, 2), :size) === 1\nend\n")
+    check_text(show_broken_field_tests(answer), "test_names() test_weight()")
+    end_test_server(server)
+    return true
+end
+
+const FIELD_USE_NUMBERS = """
+    struct Box
+        size::Int
+        weight::Int
+    end
+    function get_first(box::Box)
+        return getfield(box, 1)
+    end
+    function read_at(value, number::Int)
+        return getfield(value, number)
+    end
+    function test_first()
+        box = Box(2, 3)
+        return get_first(box) == box.size && isdefined(box, 2) && !isdefined(box, 3)
+    end
+    function test_at()
+        box = Box(2, 3)
+        return read_at(box, 2) === box.weight
+    end
+    """
+
+# A new name of a field changes no use with its number. No list names a text, because a number is no name.
+function test_new_name_of_field_keeps_uses_with_numbers()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, FIELD_USE_NUMBERS), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,"])
+    answer = rename_field(server, "main", "Box.size", "width")
+    check_text(show_field_counts(answer), "0 1")
+    check_text(show_broken_field_tests(answer), "")
+    check_text(get_field_list_text(answer, "open_uses"), "")
+    check_text(get_field_list_text(answer, "texts"), "")
+    check_parts(ask_server(server, ["show", "main", "get_first"]), ["return getfield(box, 1)"])
+    end_test_server(server)
+    return true
+end
+
+# Another order of the fields changes what each number finds, and a shorter struct has an error in each use of a number that it lost.
+function test_new_order_of_fields_changes_uses_with_numbers()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_NUMBERS)
+    rename_field(server, "main", "Box.size", "width")
+    answer = set_main(server, "struct Box\n    weight::Int\n    width::Int\nend\n")
+    check_text(show_broken_field_tests(answer), "test_at() test_first()")
+    answer = set_main(server, "struct Box\n    width::Int\nend\nfunction get_first(box::Box)\n    return getfield(box, 2)\nend\n")
+    check_parts(answer, ["{\"slot\": \"get_first(Box)\", \"line\": 2, \"message\": \"Box has no field 2\"}"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ `uses` of a field
+
+const FIELD_USE_OPEN = """
+    abstract type Item end
+    abstract type Tool end
+    struct Label <: Item
+        size::Int
+        width::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    struct Saw <: Tool
+        size::Int
+    end
+    function get_size(item::Item)
+        requires(item.size > 0)
+        return item.size
+    end
+    function get_tool_size(tool::Tool)
+        return tool.size
+    end
+    function get_symbol_size(value)
+        return getfield(value, :size)
+    end
+    function has_size(type::DataType, tool::Tool)
+        return hasfield(type, :size) && isdefined(tool, :size)
+    end
+    function get_largest(item::Item, others::Vector{Tool})
+        measure = tool::Tool -> tool.size
+        return max(item.size, measure(others[1]))
+    end
+    function get_label_size(label::Label)
+        return label.size
+    end
+    function get_dead_size(count::Int)
+        if count isa Label
+            return count.size
+        end
+        return count
+    end
+    function get_any_size(value::T) where {T}
+        return value.size
+    end
+    function get_unused_size(value::T) where {T<:Tool}
+        return value.size
+    end
+    function add_sizes(value::T, tool::Tool) where {T}
+        return get_any_size(value) + tool.size
+    end
+    function get_wrong_size()
+        return find_nothing().size
+    end
+    function test_sizes()
+        return add_sizes(Label(1, 2), Saw(3)) == 4
+    end
+    """
+
+function make_field_open_server()::TestServer
+    server = make_test_server()
+    set_main(server, FIELD_USE_OPEN)
+    return server
+end
+
+# The definitions whose object can be a `Label`, below the name `name`. A method with type parameters counts for the types that a call gives it.
+function list_field_label_uses(name::String)::Vector{String}
+    return [name, "get_size(Item) [requires(item.size > 0); return item.size]", "get_symbol_size(Any) [return getfield(value, :size)]",
+            "has_size(DataType, Tool) [return hasfield(type, :size) && isdefined(tool, :size)]", "get_largest(Item, Vector{Tool}) [return max(item.size, measure(others[1]))]",
+            "get_any_size(Any) [return value.size]"]
+end
+
+# The uses with a name about whose object the compiler knows nothing: it has an error, or its code never runs.
+function list_field_unbound_uses(name::String)::Vector{String}
+    return [name, "get_dead_size(Int) [return count.size]", "get_wrong_size() [return find_nothing().size]"]
+end
+
+# `uses` of a field has the uses with its number, those whose object only the run knows, and those about whose object the compiler knows nothing.
+function test_uses_of_field_that_only_run_finds()
+    declares(outside_effect)
+    server = make_field_open_server()
+    answer = ask_field_uses(server, "main", "Label.size")
+    check_field_list(answer, "uses", ["Label.size:", "get_label_size(Label) [return label.size]"])
+    check_field_list(answer, "open_uses", list_field_label_uses("Label.size:"))
+    check_field_list(answer, "unbound", list_field_unbound_uses("Label.size:"))
+    end_test_server(server)
+    return true
+end
+
+# The open uses of a field of another struct are those whose object can have its type. Without a call, the limit of a type parameter counts.
+function test_uses_of_field_count_the_types_of_objects()
+    declares(outside_effect)
+    server = make_field_open_server()
+    check_text(show_field_slots(ask_field_uses(server, "main", "Icon.size"), "open_uses"), "get_size(Item)\nget_symbol_size(Any)\nhas_size(DataType, Tool)\nget_largest(Item, Vector{Tool})")
+    answer = ask_field_uses(server, "main", "Saw.size")
+    check_text(show_field_slots(answer, "open_uses"), "get_tool_size(Tool)\nget_symbol_size(Any)\nhas_size(DataType, Tool)\nget_largest(Item, Vector{Tool})\nget_unused_size(Tool)\nadd_sizes(Any, Tool)")
+    check_parts(answer, ["\"measure = (tool::Tool) -> tool.size\""])
+    end_test_server(server)
+    return true
+end
+
+# An abstract type has no field, and its name asks for each struct below it. A field that the program does not have is refused.
+function test_uses_of_field_of_abstract_type()
+    declares(outside_effect)
+    server = make_field_open_server()
+    label = ask_field_uses(server, "main", "Label.size")
+    without_uses = replace_text(label, get_field_list_text(label, "uses"), "[]")
+    check_text(ask_field_uses(server, "main", "Item.size"), replace_text(without_uses, "Label.size", "Item.size"))
+    check_refusal(send_request(server, ["uses", "main", "Label.depth"], ""), "the program has no Label.depth")
+    check_refusal(send_request(server, ["uses", "main", "Nobody.size"], ""), "the program has no Nobody.size")
+    end_test_server(server)
+    return true
+end
+
+# The name of a field from before finds the places that have it still, and the new name finds the uses with the number.
+function test_uses_of_old_name_of_field()
+    declares(outside_effect)
+    server = make_field_open_server()
+    rename_field(server, "main", "Label.size", "height")
+    answer = ask_field_uses(server, "main", "Label.size")
+    check_text(get_field_list_text(answer, "uses"), "[]")
+    check_field_list(answer, "open_uses", list_field_label_uses("Label.size:"))
+    check_field_list(answer, "unbound", list_field_unbound_uses("Label.size:"))
+    answer = ask_field_uses(server, "main", "Label.height")
+    check_field_list(answer, "uses", ["Label.height:", "get_label_size(Label) [return label.height]"])
+    check_text(get_field_list_text(answer, "open_uses"), "")
+    end_test_server(server)
+    return true
+end
+
+# A new content of a definition leaves the list of the open uses, and `--in` and the limit of an answer hold for this list too.
+function test_uses_of_field_after_edit()
+    declares(outside_effect)
+    server = make_field_open_server()
+    rename_field(server, "main", "Label.size", "height")
+    set_main(server, "function get_size(item::Item)\n    return 1\nend")
+    check_text(show_field_slots(ask_field_uses(server, "main", "Icon.size"), "open_uses"), "get_symbol_size(Any)\nhas_size(DataType, Tool)\nget_largest(Item, Vector{Tool})")
+    check_refusal(send_request(server, ["uses", "main", "Icon.size", "--in", "other.gl"], ""), "the program has no group other.gl")
+    end_test_server(server)
+    return true
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the lists of a lost name in an answer
+
+const FIELD_USE_LOST = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    struct Box
+        width::Int
+    end
+    function print_size(item::Item)
+        return string(item.size)
+    end
+    function get_size(item::Item)
+        return item.size
+    end
+    function get_width(box::Box)
+        return box.width
+    end
+    function test_label()
+        return get_size(Label(1)) == 1
+    end
+    function test_both()
+        return get_size(Icon(1)) + get_size(Label(2)) == 3
+    end
+    function test_icon()
+        return get_size(Icon(1)) == 1
+    end
+    """
+
+function make_field_lost_server()::TestServer
+    server = make_test_server()
+    set_main(server, FIELD_USE_LOST)
+    return server
+end
+
+# The open uses of `Label.size`. A test ran `get_size` with a `Label`, so it is the first one.
+function list_field_lost_uses()::Vector{String}
+    return ["Label.size:", "get_size(Item) [return item.size] 2", "print_size(Item) [return string(item.size)] 0"]
+end
+
+# A new name of a field lists the open uses with the number of their tests, and runs the tests that went through them.
+function test_answer_lists_open_uses_of_lost_name()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "open_uses", list_field_lost_uses())
+    check_text(get_field_list_text(answer, "open_uses"), "[{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"get_size(Item)\", \"lines\": [\"return item.size\"], \"tests\": 2}, {\"slot\": \"print_size(Item)\", \"lines\": [\"return string(item.size)\"], \"tests\": 0}]}]")
+    check_parts(answer, ["\"tests\": {\"passed\": 1, ", "\"ran_count\": 2}"])
+    # The old name comes back. No use has the name that goes away, and the results of the tests are there.
+    answer = rename_field(server, "main", "Label.height", "size")
+    check_text(get_field_list_text(answer, "open_uses"), "")
+    check_parts(answer, ["\"tests\": {\"passed\": 3, ", "\"ran_count\": 0}"])
+    end_test_server(server)
+    return true
+end
+
+# A new name that no use looks for runs no test and lists nothing.
+function test_new_name_that_no_use_looks_for()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    for words in [["Box.width", "depth"], ["Label", "Tag"], ["Tag", "Label"], ["get_width", "get_depth"]]
+        answer = rename_field(server, "main", words[1], words[2])
+        check_text(get_field_list_text(answer, "open_uses"), "")
+        if has_text_part(answer, "passed")
+            error(combine_texts(["tests after the new name of ", words[1], ": ", answer]))
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# A text of a struct without the field takes the name too. With `delete`, no value has the struct any more, so there is no list.
+function test_text_without_field_lists_open_uses()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    check_field_list(give_field_text(server, "main", "struct Label <: Item\n    height::Int\nend"), "open_uses", list_field_lost_uses())
+    rename_field(server, "main", "Label.height", "size")
+    check_text(get_field_list_text(delete_field_thing(server, "main", "Label"), "open_uses"), "")
+    end_test_server(server)
+    return true
+end
+
+# A use that no struct answers any more is an error, and it is not in the list.
+function test_use_with_error_is_not_in_list()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    rename_field(server, "main", "Label.size", "height")
+    answer = rename_field(server, "main", "Icon.size", "height")
+    check_text(get_field_list_text(answer, "open_uses"), "")
+    check_parts(answer, ["\"slot\": \"get_size(Item)\", \"line\": 2"])
+    end_test_server(server)
+    return true
+end
+
+# `get_next` calls a function with an error, so its check knows no type, and the answer does not show an error of it. The list has its use.
+function test_use_behind_function_with_error_is_in_list()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    set_main(server, "function make_label(size::Int)\n    return Label(size)\nend\nfunction find_first(size::Int)\n    return make_label(size).size\nend\nfunction get_next(item::Item)\n    first = find_first(1)\n    other = choose_item(item)\n    return other.size + first\nend\nfunction choose_item(item::Item)\n    return item\nend")
+    set_main(server, "function find_first(size::Int)\n    return missing_name\nend")
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_parts(answer, ["\"slot\": \"find_first(Int)\""])
+    check_field_list(answer, "open_uses", ["Label.size:", "get_size(Item) [return item.size] 2", "print_size(Item) [return string(item.size)] 0", "get_next(Item) [return other.size + first] 0"])
+    end_test_server(server)
+    return true
+end
+
+# `count` functions with a use each, and a test of the last one.
+function make_field_many_uses(count::Int)::String
+    functions = String[]
+    for index in 1:count
+        number = make_number_text(index)
+        push!(functions, combine_texts(["function get_size_", number, "(item::Item)\n    return item.size + ", number, "\nend\n"]))
+    end
+    number = make_number_text(count)
+    push!(functions, combine_texts(["function test_last()\n    return get_size_", number, "(Label(1)) == ", make_number_text(count + 1), "\nend"]))
+    return join_texts(functions, "")
+end
+
+# The list has the limit of the answer, and the definitions with a test stay in it.
+function test_list_of_open_uses_has_limit_of_answer()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_LOST)
+    set_main(server, make_field_many_uses(150))
+    answer = rename_field(server, "main", "Label.size", "height")
+    text = get_field_list_text(answer, "open_uses")
+    slots = split_lines(show_field_slots(answer, "open_uses"))
+    check_text(combine_texts([slots[1], " ", slots[2], " ", slots[3]]), "get_size(Item) get_size_150(Item) print_size(Item)")
+    check_parts(text, ["\"slot\": \"get_size(Item)\", \"lines\": [\"return item.size\"], \"tests\": 2}, {\"slot\": \"get_size_150(Item)\", \"lines\": [\"return item.size + 150\"], \"tests\": 1}"])
+    check_parts(answer, [combine_texts(["\"left_out\": {\"open_uses\": ", make_number_text(152 - length(slots)), "}"])])
+    if length(slots) <= 20 || length(slots) >= 150 || ncodeunits(answer) >= 11000
+        error(combine_texts([make_number_text(length(slots)), " entries in ", make_number_text(ncodeunits(answer)), " bytes"]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# A branch with the setting `tests` runs them before it has the program, and the list of a refused edit has their numbers too.
+function test_refused_new_name_has_numbers_of_tests()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    ask_good(server, ["branch-settings", "main", "tests=no-worse"], "")
+    answer = change_branch(server, "main", "rename", ["Label.size", "height"], "")
+    if answer.is_good
+        error(combine_texts(["no refusal but: ", answer.text]))
+    end
+    check_parts(answer.text, ["\"refused\""])
+    check_field_list(answer.text, "open_uses", list_field_lost_uses())
+    end_test_server(server)
+    return true
+end
+
+# The record of a test names a struct with type parameters with its braces, and the test counts too.
+function test_open_use_of_struct_with_type_parameter_counts_tests()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "struct Crate{T}\n    size::T\nend\nstruct Sack\n    size::Int\nend\nfunction get_size(item)\n    return item.size\nend\nfunction test_size()\n    return get_size(Crate(1)) == 1\nend")
+    check_field_list(rename_field(server, "main", "Crate.size", "height"), "open_uses", ["Crate.size:", "get_size(Any) [return item.size] 1"])
+    end_test_server(server)
+    return true
+end
+
+const FIELD_USE_EXACT = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    function get_size(item::T) where {T}
+        return item.size
+    end
+    function has_size(item::T) where {T}
+        return hasfield(T, :size)
+    end
+    function test_get()
+        return get_size(Label(1)) == 1
+    end
+    function test_has()
+        return has_size(Label(1))
+    end
+    function test_icon()
+        return has_size(Icon(1))
+    end
+    """
+
+# The compiler answers `hasfield` in the exact code of a method for `Label`, so the run looks for no name, and the test of this code still counts. The other use is in
+# the warnings.
+function test_use_in_exact_code_counts_its_tests()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_EXACT)
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "open_uses", ["Label.size:", "has_size(Any) [return hasfield(T, :size)] 1"])
+    check_text(show_broken_field_tests(answer), "test_get() test_has()")
+    check_parts(answer, ["\"warnings\": [{\"slot\": \"test_get()\", \"line\": 2, \"message\": \"get_size(T) with T = Label, line 2: Label has no field size, so the run stops there\"}]"])
+    end_test_server(server)
+    return true
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- texts with a lost name
+
+# The text of `join_names` has a value, so its part `size` is no name.
+const FIELD_USE_NAME_TEXTS = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function make_name()
+        return "size"
+    end
+    function join_names(name::String)
+        return "\$(name)size"
+    end
+    function choose_name(is_first::Bool)
+        if is_first
+            return :size
+        end
+        return :sizes
+    end
+    function get_label_size(label::Label)
+        return getfield(label, :size)
+    end
+    function get_symbol_size(item::Item)
+        return getfield(item, :size)
+    end
+    function test_symbol()
+        return choose_name(true) === :size
+    end
+    """
+
+const FIELD_USE_NAME_READER = """
+    function read_value(item::Item, name::Symbol)
+        return getfield(item, name)
+    end
+    function test_read()
+        return read_value(Label(1), Symbol(make_name())) === 1
+    end
+    function test_choice()
+        return read_value(Icon(1), choose_name(true)) === 1
+    end
+    """
+
+const FIELD_USE_NAME_SEARCH = """
+    function has_name(item::Item, name::Symbol)
+        for other in fieldnames(typeof(item))
+            if other === name
+                return true
+            end
+        end
+        return false
+    end
+    function test_search()
+        return has_name(Label(1), :size)
+    end
+    """
+
+function make_field_reader_server()::TestServer
+    server = make_test_server()
+    set_main(server, FIELD_USE_NAME_TEXTS)
+    set_main(server, FIELD_USE_NAME_READER)
+    return server
+end
+
+# Without code that gets a field by a name that is a value, an answer lists no texts.
+function test_no_texts_without_name_that_is_value()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_NAME_TEXTS)
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "open_uses", ["Label.size:", "get_symbol_size(Item) [return getfield(item, :size)] 0"])
+    check_text(get_field_list_text(answer, "texts"), "")
+    end_test_server(server)
+    return true
+end
+
+# The texts and the symbols with the lost name come with their tests, and the test that made the name from a text comes first. A part of a text and another symbol are no names.
+function test_texts_with_lost_name()
+    declares(outside_effect)
+    server = make_field_reader_server()
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "texts", ["Label.size:", "make_name() [return \\\"size\\\"] 1", "choose_name(Bool) [return :size] 0", "test_symbol() [return choose_name(true) === :size] 0"])
+    check_field_list(answer, "open_uses", ["Label.size:", "get_symbol_size(Item) [return getfield(item, :size)] 0"])
+    check_parts(answer, ["\"test\": \"test_read()\", \"outcome\": \"stopped\""])
+    # A name that no text has gives no list, but the tests run, because the code can make each name.
+    answer = rename_field(server, "main", "Label.height", "width")
+    check_text(get_field_list_text(answer, "open_uses"), "")
+    check_text(get_field_list_text(answer, "texts"), "")
+    check_parts(answer, ["\"tests\": {"])
+    end_test_server(server)
+    return true
+end
+
+# A part of a text with values in it is no name, also in a definition that has the name as a text of its own.
+function test_part_of_text_with_values_is_no_name()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "struct Label\n    size::Int\nend\nfunction read_value(item, name::Symbol)\n    return getfield(item, name)\nend")
+    set_main(server, "function pick_name(name::String)\n    part = \"\$(name)size\"\n    if part == name\n        return part\n    end\n    return \"size\"\nend")
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "texts", ["Label.size:", "pick_name(String) [return \\\"size\\\"] 0"])
+    end_test_server(server)
+    return true
+end
+
+# `fieldnames` gives names as values too, and code can compare each one with a text. So a test that read all names of the struct counts.
+function test_texts_count_tests_that_read_all_names()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_NAME_TEXTS)
+    set_main(server, FIELD_USE_NAME_SEARCH)
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "texts", ["Label.size:", "test_search() [return has_name(Label(1), :size)] 1", "make_name() [return \\\"size\\\"] 0", "choose_name(Bool) [return :size] 0",
+                                       "test_symbol() [return choose_name(true) === :size] 0"])
+    end_test_server(server)
+    return true
+end
+
+# Each function that gives names as values, or takes one, is enough for the list of the texts. A function that does not is not.
+function check_field_texts_of_uses(uses::Vector{String}, has_list::Bool)::Bool
+    server = make_test_server()
+    set_main(server, FIELD_USE_NAME_TEXTS)
+    for use in uses
+        check_parts(set_main(server, combine_texts(["function use_name(item, name::Symbol)\n    return ", use, "\nend\n"])), ["\"errors\": []"])
+        answer = rename_field(server, "main", "Label.size", "height")
+        if (get_field_list_text(answer, "texts") != "") != has_list
+            error(combine_texts([use, ": ", answer]))
+        end
+        rename_field(server, "main", "Label.height", "size")
+        delete_field_thing(server, "main", "use_name")
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_property_reads_make_list_of_texts()
+    declares(outside_effect)
+    return check_field_texts_of_uses(["getproperty(item, name)", "setproperty!(item, name, 5)", "hasproperty(item, name)"], true)
+end
+
+function test_propertynames_makes_list_of_texts()
+    declares(outside_effect)
+    return check_field_texts_of_uses(["propertynames(item)"], true)
+end
+
+function test_function_without_names_makes_no_list_of_texts()
+    declares(outside_effect)
+    return check_field_texts_of_uses(["item"], false)
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- a general code
+
+# `read_all` selects `read_size` in the run, which then runs its general code. `read_row` gives the same method an exact code, in which the compiler knows the type.
+const FIELD_USE_GENERAL_STRUCTS = """
+    struct Box
+        size::Int
+    end
+    struct Row
+        size::Int
+    end
+    """
+
+const FIELD_USE_GENERAL_PROGRAM = """
+    function read_size(value::P) where {P}
+        return value.size
+    end
+    function read_all(values::Vector{Any})
+        total = 0
+        for value in values
+            total = total + read_size(value)
+        end
+        return total
+    end
+    function read_box()
+        return read_all(Any[Box(3)])
+    end
+    function read_row()
+        return read_size(Row(3))
+    end
+    """
+
+# With a second method, the call asks for the method in the run too.
+const FIELD_USE_SECOND_READ = "function read_size(value::String)\n    return ncodeunits(value)\nend\n"
+
+const FIELD_USE_BOX_TEST = "function test_box()\n    return read_box() == 3\nend\n"
+
+# A server whose branch `all` has the structs, the two ways to read and, if asked, the second method.
+function make_field_general_server(has_second::Bool)::TestServer
+    server = make_test_server()
+    start_field_branch(server, "all", "main")
+    program = combine_texts([FIELD_USE_GENERAL_STRUCTS, FIELD_USE_GENERAL_PROGRAM])
+    if has_second
+        program = combine_texts([program, FIELD_USE_SECOND_READ])
+    end
+    give_field_text(server, "all", program)
+    return server
+end
+
+# Check that a run of the general code stops at the use, after an answer named it. No test ran the use before, so nothing else says it.
+function check_field_general_stop(server::TestServer, branch::String)::Bool
+    answer = give_field_text(server, branch, FIELD_USE_BOX_TEST)
+    check_text(show_broken_field_tests(answer), "test_box()")
+    return check_parts(answer, ["\"outcome\": \"stopped\"", "Box has no field size"])
+end
+
+function check_field_general_rename(has_second::Bool)::Bool
+    server = make_field_general_server(has_second)
+    check_field_list(ask_field_uses(server, "all", "Box.size"), "open_uses", ["Box.size:", "read_size(Any) [return value.size]"])
+    check_field_list(ask_field_uses(server, "all", "Row.size"), "open_uses", ["Row.size:", "read_size(Any) [return value.size]"])
+    answer = rename_field(server, "all", "Box.size", "width")
+    check_parts(answer, ["\"errors\": []"])
+    check_field_list(answer, "open_uses", ["Box.size:", "read_size(Any) [return value.size] 0"])
+    check_field_general_stop(server, "all")
+    end_test_server(server)
+    return true
+end
+
+function check_field_general_set(has_second::Bool)::Bool
+    server = make_field_general_server(has_second)
+    answer = give_field_text(server, "all", "struct Box\n    width::Int\nend\n")
+    check_parts(answer, ["\"errors\": []"])
+    check_field_list(answer, "open_uses", ["Box.size:", "read_size(Any) [return value.size] 0"])
+    check_field_general_stop(server, "all")
+    end_test_server(server)
+    return true
+end
+
+# The target of the merge wrote the use, and the source took the name away.
+function check_field_general_merge(has_second::Bool)::Bool
+    server = make_test_server()
+    start_field_branch(server, "source", "main")
+    give_field_text(server, "source", FIELD_USE_GENERAL_STRUCTS)
+    start_field_branch(server, "reader", "source")
+    rename_field(server, "source", "Box.size", "width")
+    program = FIELD_USE_GENERAL_PROGRAM
+    if has_second
+        program = combine_texts([program, FIELD_USE_SECOND_READ])
+    end
+    give_field_text(server, "reader", program)
+    answer = merge_field_branch(server, "source", "reader")
+    check_parts(answer, ["\"errors\": []"])
+    check_field_list(answer, "open_uses", ["Box.size:", "read_size(Any) [return value.size] 0"])
+    check_field_general_stop(server, "reader")
+    end_test_server(server)
+    return true
+end
+
+function merge_field_branch(server::TestServer, source::String, target::String)::String
+    return ask_good(server, ["merge", source, target], "")
+end
+
+function test_new_name_lists_use_in_general_code()
+    declares(outside_effect)
+    return check_field_general_rename(false)
+end
+
+function test_new_name_lists_use_in_general_code_of_two_methods()
+    declares(outside_effect)
+    return check_field_general_rename(true)
+end
+
+function test_new_text_lists_use_in_general_code()
+    declares(outside_effect)
+    return check_field_general_set(false)
+end
+
+function test_new_text_lists_use_in_general_code_of_two_methods()
+    declares(outside_effect)
+    return check_field_general_set(true)
+end
+
+function test_merge_lists_use_in_general_code()
+    declares(outside_effect)
+    return check_field_general_merge(false)
+end
+
+function test_merge_lists_use_in_general_code_of_two_methods()
+    declares(outside_effect)
+    return check_field_general_merge(true)
+end
+
+# When each call gives the method an exact code, no run comes to the general code, and only the types of the calls count.
+function test_use_without_general_code_counts_types_of_calls()
+    declares(outside_effect)
+    server = make_field_general_server(false)
+    delete_field_thing(server, "all", "read_box")
+    delete_field_thing(server, "all", "read_all")
+    check_text(show_field_slots(ask_field_uses(server, "all", "Box.size"), "open_uses"), "")
+    check_field_list(ask_field_uses(server, "all", "Row.size"), "open_uses", ["Row.size:", "read_size(Any) [return value.size]"])
+    end_test_server(server)
+    return true
+end
+
+# ----------------------------------------------------------------------------------------------------------- with and without uses that the compiler knows
+
+const FIELD_USE_KNOWN = """
+    abstract type Item end
+    struct Label <: Item
+        width::Int
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function get_size(item::Item)
+        return item.size
+    end
+    function read_size(item::Item)
+        name = :size
+        return getfield(item, name)
+    end
+    function make_label()::Item
+        return Label(1, 2)
+    end
+    function test_get()
+        return get_size(make_label()) == 2
+    end
+    function test_read()
+        return read_size(make_label()) == 2
+    end
+    """
+
+const FIELD_USE_KNOWN_READ = "function get_label_size(label::Label)\n    return label.size\nend\n"
+const FIELD_USE_KNOWN_QUESTION = "function has_size()\n    return hasfield(Label, :size)\nend\n"
+
+# A server whose branch `all` has the program with some uses that the compiler knows.
+function make_field_known_server(uses::String)::TestServer
+    server = make_test_server()
+    start_field_branch(server, "all", "main")
+    give_field_text(server, "all", combine_texts([FIELD_USE_KNOWN, uses]))
+    return server
+end
+
+# The text of `Label` with the given field or none in the place of `size`.
+function make_field_label(field::String)::String
+    return combine_texts(["struct Label <: Item\n    width::Int\n", field, "end\n"])
+end
+
+# Both lists of `Label.size`, with the same number of tests.
+function check_field_both_lists(answer::String, count::String)::Bool
+    check_field_list(answer, "open_uses", ["Label.size:", combine_texts(["get_size(Item) [return item.size] ", count])])
+    return check_field_list(answer, "texts", ["Label.size:", combine_texts(["read_size(Item) [name = :size] ", count])])
+end
+
+function check_field_known_edits(uses::String)::Bool
+    server = make_field_known_server(uses)
+    start_field_branch(server, "lost", "all")
+    start_field_branch(server, "named", "all")
+    # Without the field, `make_label` is an error too, so no test runs.
+    check_field_both_lists(give_field_text(server, "lost", make_field_label("")), "0")
+    check_field_both_lists(give_field_text(server, "named", make_field_label("    height::Int\n")), "1")
+    # The next edit of the struct lost nothing, although the field keeps its name for the known uses.
+    answer = give_field_text(server, "named", make_field_label("    height::Int\n    depth::Int\n"))
+    if has_text_part(answer, "\"field\": \"Label.size\"")
+        error(combine_texts(["a list of Label.size: ", answer]))
+    end
+    check_field_both_lists(rename_field(server, "all", "Label.size", "height"), "1")
+    end_test_server(server)
+    return true
+end
+
+# In a new whole text, no name has the number of the field, so `hasfield(Label, :size)` is an open use too.
+function check_field_known_whole(uses::String, has_question::Bool)::Bool
+    server = make_field_known_server(uses)
+    program = replace_text(FIELD_USE_KNOWN, "    size::Int\nend\nstruct Icon", "    height::Int\nend\nstruct Icon")
+    answer = edit_field_branch(server, "all", "set", ["--whole"], combine_texts(["# group main.gl\n\n", program, uses]))
+    expected = ["Label.size:", "get_size(Item) [return item.size] 1"]
+    if has_question
+        push!(expected, "has_size() [return hasfield(Label, :size)] 0")
+    end
+    check_field_list(answer, "open_uses", expected)
+    check_field_list(answer, "texts", ["Label.size:", "read_size(Item) [name = :size] 1"])
+    end_test_server(server)
+    return true
+end
+
+function check_field_known_merges(uses::String)::Bool
+    server = make_field_known_server(uses)
+    for name in ["lost", "target", "named", "named-target"]
+        start_field_branch(server, name, "all")
+    end
+    give_field_text(server, "lost", make_field_label(""))
+    check_field_both_lists(merge_field_branch(server, "lost", "target"), "0")
+    give_field_text(server, "named", make_field_label("    height::Int\n"))
+    check_field_both_lists(merge_field_branch(server, "named", "named-target"), "1")
+    end_test_server(server)
+    return true
+end
+
+# The source gave the field another name and then took it away. The struct of the target lost the name that it had, and not the other one.
+function check_field_known_gone(uses::String)::Bool
+    server = make_field_known_server(uses)
+    start_field_branch(server, "gone", "all")
+    rename_field(server, "gone", "Label.size", "height")
+    give_field_text(server, "gone", make_field_label(""))
+    start_field_branch(server, "gone-target", "all")
+    give_field_text(server, "gone-target", "struct Box <: Item\n    height::Int\nend\nfunction get_height(item::Item)\n    return item.height\nend")
+    answer = merge_field_branch(server, "gone", "gone-target")
+    check_field_both_lists(answer, "0")
+    if has_text_part(answer, "\"field\": \"Label.height\"")
+        error(combine_texts(["a list of Label.height: ", answer]))
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_lists_without_known_uses()
+    declares(outside_effect)
+    check_field_known_edits("")
+    return check_field_known_whole("", false)
+end
+
+function test_lists_with_known_read()
+    declares(outside_effect)
+    check_field_known_edits(FIELD_USE_KNOWN_READ)
+    return check_field_known_whole(FIELD_USE_KNOWN_READ, false)
+end
+
+function test_lists_with_known_question()
+    declares(outside_effect)
+    check_field_known_edits(FIELD_USE_KNOWN_QUESTION)
+    return check_field_known_whole(FIELD_USE_KNOWN_QUESTION, true)
+end
+
+function test_lists_with_known_read_and_question()
+    declares(outside_effect)
+    uses = combine_texts([FIELD_USE_KNOWN_READ, FIELD_USE_KNOWN_QUESTION])
+    check_field_known_edits(uses)
+    return check_field_known_whole(uses, true)
+end
+
+function test_merge_lists_without_known_uses()
+    declares(outside_effect)
+    return check_field_known_merges("")
+end
+
+function test_merge_lists_with_known_read()
+    declares(outside_effect)
+    return check_field_known_merges(FIELD_USE_KNOWN_READ)
+end
+
+function test_merge_lists_with_known_question()
+    declares(outside_effect)
+    return check_field_known_merges(FIELD_USE_KNOWN_QUESTION)
+end
+
+function test_merge_lists_with_known_read_and_question()
+    declares(outside_effect)
+    return check_field_known_merges(combine_texts([FIELD_USE_KNOWN_READ, FIELD_USE_KNOWN_QUESTION]))
+end
+
+function test_merge_of_gone_field_without_known_uses()
+    declares(outside_effect)
+    return check_field_known_gone("")
+end
+
+function test_merge_of_gone_field_with_known_read()
+    declares(outside_effect)
+    return check_field_known_gone(FIELD_USE_KNOWN_READ)
+end
+
+function test_merge_of_gone_field_with_known_question()
+    declares(outside_effect)
+    return check_field_known_gone(FIELD_USE_KNOWN_QUESTION)
+end
+
+function test_merge_of_gone_field_with_known_read_and_question()
+    declares(outside_effect)
+    return check_field_known_gone(combine_texts([FIELD_USE_KNOWN_READ, FIELD_USE_KNOWN_QUESTION]))
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- a field that is lost one time
+
+const FIELD_USE_ONE_TIME = """
+    struct Label
+        width::Int
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    function get_label_size(label::Label)
+        return label.size
+    end
+    function get_size(item)
+        return item.size
+    end
+    """
+
+function make_field_one_time_label(field::String)::String
+    return combine_texts(["struct Label\n    width::Int\n", field, "end\n"])
+end
+
+# The open uses of `Label.size` when it gets lost, in the one definition with such a use.
+function check_field_one_lost(answer::String)::Bool
+    return check_field_list(answer, "open_uses", ["Label.size:", "get_size(Any) [return item.size] 0"])
+end
+
+function check_field_nothing_lost(answer::String)::Bool
+    return check_text(get_field_list_text(answer, "open_uses"), "")
+end
+
+# A struct loses a field one time, also when a use keeps the name of the field: the field loses its name with its last use, but the struct has not had it since the
+# edit before.
+function test_struct_loses_field_one_time()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_ONE_TIME)
+    check_field_one_lost(give_field_text(server, "main", make_field_one_time_label("")))
+    start_field_branch(server, "alice", "main")
+    start_field_branch(server, "bob", "main")
+    check_field_nothing_lost(give_field_text(server, "alice", "function get_label_size(label::Label)\n    return label.width\nend"))
+    give_field_text(server, "bob", "function get_width(label::Label)\n    return label.width\nend")
+    check_field_nothing_lost(merge_field_branch(server, "alice", "bob"))
+    end_test_server(server)
+    return true
+end
+
+# The field comes back with its number, so the struct can lose it again, with another name and with another text.
+function test_field_that_comes_back_can_be_lost_again()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_ONE_TIME)
+    number = find_numbered_name(ask_good(server, ["show", "main", "Label", "--numbers"], ""), "size")
+    set_main(server, make_field_one_time_label(""))
+    for attempt in 1:2
+        check_field_nothing_lost(set_main(server, make_field_one_time_label(combine_texts(["    ", number, "::Int\n"]))))
+        check_field_one_lost(rename_field(server, "main", "Label.size", "height"))
+        check_field_nothing_lost(rename_field(server, "main", "Label.height", "size"))
+        check_field_one_lost(set_main(server, make_field_one_time_label("")))
+    end
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ a default value and a constant
+
+const FIELD_USE_DEFAULTS = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    const NAME = :size
+    function read_first(item, size = item.size)
+        return size
+    end
+    function read_keyword(item; size = item.size)
+        return size
+    end
+    function read_constant(item)
+        return getfield(item, NAME)
+    end
+    function test_first()
+        return read_first(Label(3)) == 3
+    end
+    function test_keyword()
+        return read_keyword(Label(3)) == 3
+    end
+    function test_constant()
+        return read_constant(Label(3)) == 3
+    end
+    """
+
+# A use in a default value or in a constant has the number of the tests that ran it.
+function test_use_in_default_value_and_constant_counts_tests()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, FIELD_USE_DEFAULTS)
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_field_list(answer, "open_uses", ["Label.size:", "read_first(Any, Any) [function read_first(item, size = item.size)] 1", "read_keyword(Any) [function read_keyword(item; size = item.size)] 1"])
+    check_field_list(answer, "texts", ["Label.size:", "NAME [const NAME = :size] 1"])
+    end_test_server(server)
+    return true
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- the lists of a merge
+
+# A function with an open use of `size`.
+function make_field_size_use(name::String)::String
+    return combine_texts(["function ", name, "(item::Item)\n    return item.size\nend"])
+end
+
+# A server with the program of the lost uses and the branches `alice`, `bob` and `carol`, where `bob` gave `Label.size` another name.
+function make_field_merge_server()::TestServer
+    server = make_field_lost_server()
+    for branch in ["alice", "bob", "carol"]
+        start_field_branch(server, branch, "main")
+    end
+    rename_field(server, "bob", "Label.size", "height")
+    return server
+end
+
+# The slots of the open uses of an answer, one in a line.
+function check_field_slots(answer::String, slots::Vector{String})::Bool
+    return check_text(show_field_slots(answer, "open_uses"), join_texts(slots, "\n"))
+end
+
+# The same in the order of the texts, for definitions of two branches: their long numbers give their order in the program, and each run draws new ones.
+function check_field_sorted_slots(answer::String, slots::Vector{String})::Bool
+    found = split_lines(show_field_slots(answer, "open_uses"))
+    sort_texts!(found)
+    return check_text(join_texts(found, "\n"), join_texts(slots, "\n"))
+end
+
+# The agent of the target saw the other uses with the new name, so the answer has only the definitions that the merge brings.
+function test_merge_lists_uses_that_it_brings()
+    declares(outside_effect)
+    server = make_field_merge_server()
+    give_field_text(server, "alice", combine_texts([make_field_size_use("find_size"), "\n", make_field_size_use("find_more"), "\nfunction test_more()\n    return find_more(Label(1)) == 1\nend"]))
+    check_field_list(merge_field_branch(server, "alice", "bob"), "open_uses", ["Label.size:", "find_more(Item) [return item.size] 1", "find_size(Item) [return item.size] 0"])
+    check_field_nothing_lost(merge_field_branch(server, "alice", "bob"))
+    # A line about a condition can bring a use too, and then the whole definition counts.
+    give_field_text(server, "alice", "function find_more(item::Item)\n    requires(item.size > 0)\n    return item.size\nend")
+    check_field_list(merge_field_branch(server, "alice", "bob"), "open_uses", ["Label.size:", "find_more(Item) [requires(item.size > 0); return item.size] 1"])
+    end_test_server(server)
+    return true
+end
+
+# A merge that brings the new name into a branch with the old one lists all uses.
+function test_merge_of_new_name_lists_all_uses()
+    declares(outside_effect)
+    server = make_field_merge_server()
+    give_field_text(server, "alice", combine_texts([make_field_size_use("find_size"), "\n", make_field_size_use("find_more")]))
+    merge_field_branch(server, "alice", "bob")
+    give_field_text(server, "carol", make_field_size_use("ask_size"))
+    check_field_sorted_slots(merge_field_branch(server, "bob", "carol"), ["ask_size(Item)", "find_more(Item)", "find_size(Item)", "get_size(Item)", "print_size(Item)"])
+    check_field_sorted_slots(merge_field_branch(server, "bob", "alice"), ["find_more(Item)", "find_size(Item)", "get_size(Item)", "print_size(Item)"])
+    end_test_server(server)
+    return true
+end
+
+# A merge that brings the new name of a field and a use of the old one lists each use one time.
+function test_merge_of_new_name_and_use_lists_each_use_one_time()
+    declares(outside_effect)
+    server = make_field_merge_server()
+    give_field_text(server, "bob", make_field_size_use("note_size"))
+    start_field_branch(server, "dora", "main")
+    give_field_text(server, "dora", make_field_size_use("ask_size"))
+    check_field_sorted_slots(merge_field_branch(server, "bob", "dora"), ["ask_size(Item)", "get_size(Item)", "note_size(Item)", "print_size(Item)"])
+    end_test_server(server)
+    return true
+end
+
+# `merge --only` brings one definition, and the answer lists only its uses.
+function test_merge_of_one_definition_lists_its_uses()
+    declares(outside_effect)
+    server = make_field_merge_server()
+    give_field_text(server, "alice", combine_texts([make_field_size_use("find_size"), "\n", make_field_size_use("find_more")]))
+    check_field_slots(ask_good(server, ["merge", "alice", "bob", "--only", "find_size"], ""), ["find_size(Item)"])
+    end_test_server(server)
+    return true
+end
+
+# Give an edit that is based on an older program of the branch, and give the answer.
+function give_field_old_text(server::TestServer, branch::String, number::Int, input::String)::String
+    return ask_good(server, ["set", branch, "--from", make_number_text(number)], input)
+end
+
+# A branch `erin` with the program of the lost uses, whose field `Label.size` got the name `height`. Returns the number of the program before.
+function start_field_old_branch(server::TestServer)::Int
+    number = read_number_field(start_field_branch(server, "erin", "main"), "program")
+    rename_field(server, "erin", "Label.size", "height")
+    return number
+end
+
+# An edit in an older program follows the same rule.
+function test_edit_in_older_program_lists_uses_that_it_brings()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    number = start_field_old_branch(server)
+    check_field_slots(give_field_old_text(server, "erin", number, make_field_size_use("late_size")), ["late_size(Item)"])
+    check_field_nothing_lost(give_field_text(server, "erin", make_field_size_use("next_size")))
+    end_test_server(server)
+    return true
+end
+
+# With code that gets a field by a name that is a value, the texts of an older program count too, and so does a text alone.
+function test_edit_in_older_program_lists_texts_that_it_brings()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    number = start_field_old_branch(server)
+    give_field_text(server, "erin", "function read_value(item::Item, name::Symbol)\n    return getfield(item, name)\nend")
+    answer = give_field_old_text(server, "erin", number, combine_texts([make_field_size_use("other_size"), "\nfunction make_name()\n    return \"size\"\nend"]))
+    check_field_slots(answer, ["other_size(Item)"])
+    check_field_list(answer, "texts", ["Label.size:", "make_name() [return \\\"size\\\"] 0"])
+    answer = give_field_old_text(server, "erin", number, "function make_other_name()\n    return :size\nend")
+    check_field_nothing_lost(answer)
+    check_field_list(answer, "texts", ["Label.size:", "make_other_name() [return :size] 0"])
+    end_test_server(server)
+    return true
+end
+
+# The merge of a branch with a text alone lists this text.
+function test_merge_lists_texts_that_it_brings()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    start_field_old_branch(server)
+    give_field_text(server, "erin", "function read_value(item::Item, name::Symbol)\n    return getfield(item, name)\nend")
+    start_field_branch(server, "frank", "main")
+    give_field_text(server, "frank", "function make_third_name()\n    return :size\nend")
+    answer = merge_field_branch(server, "frank", "erin")
+    check_field_list(answer, "texts", ["Label.size:", "make_third_name() [return :size] 0"])
+    check_field_nothing_lost(answer)
+    end_test_server(server)
+    return true
+end
+
+# Without `size` in both structs, each use is an error and not in the list.
+function test_uses_without_any_struct_are_errors()
+    declares(outside_effect)
+    server = make_field_lost_server()
+    start_field_old_branch(server)
+    number = read_number_field(give_field_text(server, "erin", make_field_size_use("next_size")), "program")
+    give_field_text(server, "erin", make_field_size_use("last_size"))
+    answer = ask_good(server, ["rename", "erin", "--from", make_number_text(number), "Icon.size", "width"], "")
+    check_field_nothing_lost(answer)
+    check_text(get_field_list_text(answer, "texts"), "")
+    check_parts(answer, ["\"slot\": \"last_size(Item)\", \"line\": 2"])
+    end_test_server(server)
+    return true
+end
+
+# A server with a struct `Point` and the branches `alice`, `bob` and `carol`.
+function make_field_point_server()::TestServer
+    server = make_test_server()
+    set_main(server, "struct Point\n    x::Int\nend\nfunction get_x(item)\n    return item.x\nend\nfunction keep(x::Int)\n    return x\nend")
+    for branch in ["alice", "bob", "carol"]
+        start_field_branch(server, branch, "main")
+    end
+    return server
+end
+
+# The answer of an edit without errors, which lists no use.
+function check_field_point_answer(answer::String)::Bool
+    check_parts(answer, ["\"errors\": []"])
+    return check_field_nothing_lost(answer)
+end
+
+# A struct that comes back has the names of its fields, so the answer lists no use of them.
+function test_struct_that_comes_back_lists_no_use()
+    declares(outside_effect)
+    server = make_field_point_server()
+    number = read_number_field(start_field_branch(server, "dora", "main"), "program")
+    delete_field_thing(server, "alice", "Point")
+    give_field_text(server, "bob", "function Point(x::Bool)\n    return Point(1)\nend")
+    start_field_branch(server, "erin", "alice")
+    check_field_point_answer(merge_field_branch(server, "alice", "bob"))
+    check_field_point_answer(give_field_old_text(server, "erin", number, "function Point(x::Bool)\n    return Point(2)\nend"))
+    for branch in ["bob", "erin"]
+        check_parts(ask_server(server, ["show", branch, "Point"]), ["x::Int"])
+    end
+    end_test_server(server)
+    return true
+end
+
+# One side deletes the struct, and the other one gives its field a new name.
+function test_merge_of_deleted_struct_and_new_name_lists_no_use()
+    declares(outside_effect)
+    server = make_field_point_server()
+    start_field_branch(server, "dora", "main")
+    rename_field(server, "carol", "Point.x", "place")
+    delete_field_thing(server, "dora", "Point")
+    check_field_nothing_lost(merge_field_branch(server, "carol", "dora"))
+    check_field_nothing_lost(merge_field_branch(server, "dora", "carol"))
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- two fields with one name
+
+# Check that an answer lists two fields of `Point` with one name. They differ only in their numbers.
+function check_field_same_names(answer::String, name::String)::Bool
+    pair = combine_texts(["\"same_names\": [[\"Point.", name, "ₙ\", \"Point.", name, "ₙ\"]]"])
+    return check_parts(hide_numbers(answer), [pair])
+end
+
+# A server with a struct `Point` and the branches `alice`, `bob`, `carol` and `dora`.
+function make_field_same_name_server()::TestServer
+    server = make_test_server()
+    set_main(server, "struct Point\n    left::Int\n    top::Int\n    depth::Int\nend\nfunction get_top(point)\n    return point.top\nend\n")
+    for branch in ["alice", "bob", "carol", "dora"]
+        start_field_branch(server, branch, "main")
+    end
+    return server
+end
+
+# An answer lists the two fields of a struct that got one name. The next edit gives no field this name, and `uses` has a use that can mean both one time.
+function test_answer_lists_fields_with_one_name()
+    declares(outside_effect)
+    server = make_field_same_name_server()
+    check_field_same_names(rename_field(server, "carol", "Point.left", "top"), "top")
+    answer = rename_field(server, "carol", "Point.depth", "size")
+    if has_text_part(answer, "same_names")
+        error(combine_texts(["a list of names: ", answer]))
+    end
+    answer = ask_field_uses(server, "carol", "Point.top")
+    check_field_list(answer, "open_uses", ["Point.top:", "get_top(Any) [return point.top]"])
+    check_text(hide_numbers(get_field_list_text(answer, "uses")), "[{\"thing\": \"Point.topₙ\", \"definitions\": []}, {\"thing\": \"Point.topₙ\", \"definitions\": []}]")
+    check_text(get_field_list_text(answer, "unbound"), "")
+    end_test_server(server)
+    return true
+end
+
+# A merge that gives two fields one name lists them, as a whole and with `--only`.
+function test_merge_lists_fields_with_one_name()
+    declares(outside_effect)
+    server = make_field_same_name_server()
+    rename_field(server, "alice", "Point.left", "place")
+    rename_field(server, "bob", "Point.top", "place")
+    rename_field(server, "dora", "Point.top", "place")
+    check_field_same_names(ask_good(server, ["merge", "alice", "dora", "--only", "Point"], ""), "place")
+    check_field_same_names(merge_field_branch(server, "alice", "bob"), "place")
+    end_test_server(server)
+    return true
+end
+
+# A struct that loses both fields with one name has one list of uses for this name.
+function test_two_lost_fields_with_one_name_are_listed_one_time()
+    declares(outside_effect)
+    server = make_field_same_name_server()
+    rename_field(server, "alice", "Point.left", "place")
+    rename_field(server, "bob", "Point.top", "place")
+    merge_field_branch(server, "alice", "bob")
+    give_field_text(server, "bob", "function get_place(point)\n    return point.place\nend")
+    answer = give_field_text(server, "bob", "struct Point\n    depth::Int\nend\nstruct Spot\n    place::Int\nend")
+    check_field_list(answer, "open_uses", ["Point.place:", "get_place(Any) [return point.place] 0"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the calls that find a name
+
+const FIELD_USE_SLOTS = """
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    function get_value(slot::Slot{T}) where {T}
+        return getfield(slot, :value)
+    end
+    function set_value!(slot::Slot{T}, value::T) where {T}
+        setfield!(slot, :value, value)
+        return isdefined(slot, :value) && hasfield(Slot{T}, :value) && fieldtype(Slot{T}, :value) === T
+    end
+    function read_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function test_value()
+        slot = Slot("a", 1)
+        return set_value!(slot, "b") && get_value(slot) == "b" && get_value(Slot(3, 1)) == 3
+    end
+    function test_name()
+        return read_field(Slot(4, 1), :value) === 4
+    end
+    """
+
+# A new name of a field of a struct with type parameters changes its uses in the methods with type parameters.
+function test_new_name_of_field_with_type_parameter()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, FIELD_USE_SLOTS), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,"])
+    rename_field(server, "main", "Slot.value", "content")
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, ["\"compiled\": []"])
+    check_text(show_broken_field_tests(answer), "test_name()")
+    check_parts(ask_server(server, ["show", "main", "get_value"]), ["return getfield(slot, :content)"])
+    check_parts(ask_server(server, ["show", "main", "set_value!"]), ["setfield!(slot, :content, value)", "isdefined(slot, :content) && hasfield(Slot{T}, :content) &&", "fieldtype(Slot{T}, :content) === T"])
+    end_test_server(server)
+    return true
+end
+
+# A symbol beside its struct is a use of the field, so it gets the new name and runs nothing. A symbol without a struct names no field.
+function test_new_name_changes_symbols_beside_their_struct()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    rename_field(server, "main", "Counter.total", "sum")
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 7, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []"])
+    check_parts(ask_server(server, ["show", "main", "get_total"]), ["return getfield(counter, :sum)"])
+    check_parts(ask_server(server, ["show", "main", "set_total!"]), ["setfield!(counter, :sum, total)\\n    return isdefined(counter, :sum) && hasfield(Counter, :sum) && fieldtype(Counter, :sum) === Int"])
+    check_parts(ask_field_uses(server, "main", "Counter.sum"), ["getfield(counter, :sum)", "setfield!(counter, :sum, total)", "hasfield(Counter, :sum)", "counter.sum == 5"])
+    rename_field(server, "main", "Box.weight", "mass")
+    check_parts(ask_server(server, ["show", "main", "has_weight"]), ["hasfield(type, :weight)"])
+    if has_text_part(ask_field_uses(server, "main", "Box.mass"), "has_weight")
+        error("has_weight is a use of Box.mass")
+    end
+    end_test_server(server)
+    return true
+end
+
+# A use holds the number of a field that is gone, so `hasfield` has an error too, in place of `false`.
+function test_symbol_of_gone_field_is_an_error()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    rename_field(server, "main", "Counter.total", "sum")
+    answer = set_main(server, "mutable struct Counter\n    step::Int\nend\n")
+    check_text(hide_numbers(show_errors(answer)), join_texts(["get_total(Counter): Counter has no field sumₙ", "set_total!(Counter, Int): Counter has no field sumₙ", "set_total!(Counter, Int): Counter has no field sumₙ",
+                                                             "set_total!(Counter, Int): Counter has no field sumₙ", "set_total!(Counter, Int): Counter has no field sumₙ",
+                                                             "test_change(): Counter has 1 fields, it gets 2 values", "test_set(): Counter has 1 fields, it gets 2 values",
+                                                             "test_total(): Counter has 1 fields, it gets 2 values"], "\n"))
+    check_parts(answer, ["{\"slot\": \"get_total(Counter)\", \"line\": 2, ", "{\"slot\": \"set_total!(Counter, Int)\", \"line\": 3, "])
+    end_test_server(server)
+    return true
+end
+
+# A symbol of a field that the struct never had is `false`, and it gets the number of the field that comes later. The struct then has no
+# `size`, so the tests of this name fail.
+function test_symbol_of_later_field_gets_its_number()
+    declares(outside_effect)
+    server = make_field_shape_server()
+    set_main(server, "function has_depth(ring::Ring)\n    return hasfield(typeof(ring), :depth)\nend\nfunction test_depth()\n    return has_depth(Ring(1))\nend\n")
+    check_text(show_broken_field_tests(ask_server(server, ["test", "main"])), "test_depth()")
+    set_main(server, "struct Ring <: Shape\n    depth::Int\nend\n")
+    check_text(show_broken_field_tests(ask_server(server, ["test", "main"])), "test_names() test_ring()")
+    rename_field(server, "main", "Ring.depth", "height")
+    check_parts(ask_server(server, ["show", "main", "has_depth"]), ["hasfield(typeof(ring), :height)"])
+    end_test_server(server)
+    return true
+end
+
+const FIELD_USE_PROPERTIES = """
+    abstract type Item end
+    mutable struct Label <: Item
+        size::Int
+        text::String
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function change_size!(label::Label, size::Int)
+        setproperty!(label, :size, getproperty(label, :size) + size)
+        return hasproperty(label, :size)
+    end
+    function get_open_size(item::Item)
+        return getproperty(item, :size)
+    end
+    function count_names(item::Item, name::Symbol)
+        count = 0
+        for other in propertynames(item)
+            if other === name
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function has_name(item::Item, name::Symbol)
+        return hasproperty(item, name)
+    end
+    function test_change()
+        label = Label(1, "a")
+        return change_size!(label, 2) && label.size == 3
+    end
+    function test_open()
+        return get_open_size(Label(1, "a")) === 1
+    end
+    function test_count()
+        return count_names(Label(1, "a"), :size) == 1
+    end
+    function test_name()
+        return has_name(Label(1, "a"), Symbol("size"))
+    end
+    function test_icon()
+        return has_name(Icon(1), :size) && count_names(Icon(1), :size) == 1
+    end
+    """
+
+function make_field_property_server()::TestServer
+    server = make_test_server()
+    check_parts(set_main(server, FIELD_USE_PROPERTIES), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 5,"])
+    return server
+end
+
+# `uses` of a field has the calls that find a property by the name of the field.
+function test_uses_has_calls_that_find_property()
+    declares(outside_effect)
+    server = make_field_property_server()
+    answer = ask_field_uses(server, "main", "Label.size")
+    check_parts(answer, ["setproperty!(label, :size, getproperty(label, :size) + size)", "return hasproperty(label, :size)"])
+    check_field_list(answer, "open_uses", ["Label.size:", "get_open_size(Item) [return getproperty(item, :size)]"])
+    end_test_server(server)
+    return true
+end
+
+# A symbol beside its struct has the new name, and the answer lists the open use and the symbols that code compares with a name. The tests that looked for the name run
+# again, and those of the other struct do not.
+function test_new_name_reaches_calls_that_find_property()
+    declares(outside_effect)
+    server = make_field_property_server()
+    answer = rename_field(server, "main", "Label.size", "height")
+    check_parts(ask_server(server, ["show", "main", "change_size!"]), ["setproperty!(label, :height, getproperty(label, :height) + size)\\n    return hasproperty(label, :height)"])
+    check_parts(ask_server(server, ["show", "main", "get_open_size"]), ["return getproperty(item, :size)"])
+    check_field_list(answer, "open_uses", ["Label.size:", "get_open_size(Item) [return getproperty(item, :size)] 1"])
+    check_field_list(answer, "texts", ["Label.size:", "test_count() [return count_names(Label(1, \\\"a\\\"), :size) == 1] 1", "test_name() [return has_name(Label(1, \\\"a\\\"), Symbol(\\\"size\\\"))] 1",
+                                       "test_icon() [return has_name(Icon(1), :size) && count_names(Icon(1), :size) == 1] 0"])
+    check_text(show_broken_field_tests(answer), "test_count() test_name() test_open()")
+    check_parts(ask_server(server, ["test", "main"]), ["\"compiled\": []"])
+    end_test_server(server)
+    return true
+end
+
+# A field that is gone is an error at each symbol that holds its number.
+function test_symbol_of_gone_property_is_an_error()
+    declares(outside_effect)
+    server = make_field_property_server()
+    rename_field(server, "main", "Label.size", "height")
+    answer = set_main(server, "mutable struct Label <: Item\n    text::String\nend\n")
+    check_text(hide_numbers(show_errors(answer)), join_texts(["change_size!(Label, Int): Label has no field heightₙ", "change_size!(Label, Int): Label has no field heightₙ",
+                                                             "change_size!(Label, Int): Label has no field heightₙ", "test_change(): Label has 1 fields, it gets 2 values",
+                                                             "test_count(): Label has 1 fields, it gets 2 values", "test_name(): Label has 1 fields, it gets 2 values",
+                                                             "test_open(): Label has 1 fields, it gets 2 values"], "\n"))
+    end_test_server(server)
+    return true
+end

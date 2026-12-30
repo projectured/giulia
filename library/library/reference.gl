@@ -14,7 +14,7 @@ function Base.getindex(reference::Ref{T}) where {T}
     return reference.x
 end
 
-function Base.setindex!(reference::Ref{T}, value::S) where {T, S}
+function Base.setindex!(reference::Ref{T}, value::S)::Ref{T} where {T, S}
     reference.x = value
     return reference
 end
