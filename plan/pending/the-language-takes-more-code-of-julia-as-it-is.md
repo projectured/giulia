@@ -120,7 +120,7 @@ This plan does not plan these again. It names them, because the converter needs 
 | a list or a set from a rule, `zip`, `pairs`, `@view`, `strip`, `replace`, `unique!` and the other functions of its table (42 definitions) | [plan A](the-language-gets-the-values-of-julia.md), parts 4.2, 4.3, 5.2 and 5.3 |
 | matrices: `Array` and `undef` in the refused list are one struct with a matrix (15 definitions) | plan A, part 4.5 |
 | **regular expressions** (14 definitions). They are no simple form: they need an engine in the library, a value for a pattern, one for a match, and the literal `r"…"` | plan A, part 4.5 |
-| `a ? b : c`, a block as a value, a function without `return` | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 4 steps |
+| `a ? b : c`, a block as a value | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 3 steps. A function without `return` gives no value ([decision 242](../../documentation/design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)). |
 | the same answer for each order of the methods | [the compiler names all](the-compiler-names-all-and-never-picks-one.md) |
 | `stdout` | [the tasks, files and processes](a-program-has-tasks-files-and-processes.md) |
 | the time and the memory of the editor in Giulia and in Julia | the plan "the same JSON editor is measured in Giulia and in Julia" of the editor |
@@ -1010,6 +1010,29 @@ calls of the seeds 1 to 3 had a difference before the repair, and none of 4,085 
 
 **Fault 320 of the same calls is open.** For a value whose type has an open part, as the result of a function with the type `@NamedTuple{a::Any, b::Int}`, the call above takes "other method", and stock Julia takes "own method". `can_named_tuples_meet` in [NamedTuple.gl](../../compiler/NamedTuple.gl) says that such a value fits no
 method with a type parameter in the tuple, so the method is not in the list of the run.
+
+### An edit with a list for the constructor of a type parameter stopped the server
+
+**An edit stopped with "a fault in the server: the index 1 is outside, the number of elements is 0"** (fault 328):
+
+```julia
+struct Crate{T}
+    size::T
+end
+function make_it(::Type{T}, items...) where {T}
+    return Crate{T}(items...)
+end
+```
+
+Stock Julia takes the program, and so does the server that runs in Julia. The own server prepares the code that an answer names. The check of `make_it` alone does not know `T`, so its answer names the type `Crate{T}` with an open place for `T`. The server asked for the description of this type, then for the description of `T`, and
+the layout of `T` does not exist.
+
+No value has such a type, so `compute_description` in [Description.gl](../../compiler/Description.gl) gives an empty code for it now. The code for the exact types of a call names `Crate{Int}`, and that type has its description as before.
+
+`GeneralAnswerServerTest` makes the edit with 7 types of the field and 8 forms of the call in both servers, and it compares the results with stock Julia. Two of the 56 pairs are not in the comparison: `Given{T}(items...)` for a function that takes the type, with a field `Tuple{T,Int}` or `@NamedTuple{size::T}`. They stop with a clear
+text, "the selection of … for a value of the type Any is not in the language yet".
+
+The package JSON has this form in `Object(pairs::Pair{K,V}...) where {K,V}`. Its error stays, because a call without arguments gives no types: "a call can leave K without a type, and this place uses it". [language.md](../../documentation/package/compiler/language.md) names the way out.
 
 ## 8. What the converter no longer needs
 

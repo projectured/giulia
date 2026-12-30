@@ -284,7 +284,8 @@ function has_fault_slot(kind::Int)
 end
 
 # The type of the exception of a kind of fault, or 0 for a fault that is no exception: a limit of the language, and a broken declaration, which is
-# a wrong fact and no end that a program can expect. Neither is that of a computed constant. `is_exception` of `runtime/Machine.c` has the same kinds. An exception of the kind `FAULT_THROWN` has its type in its slot.
+# a wrong fact and no end that a program can expect. Neither is that of a computed constant. `is_exception` of `runtime/Machine.c` has the same kinds, and those that
+# are a `MissingFormError` only in an executable, so no fact of a method names them. An exception of the kind `FAULT_THROWN` has its type in its slot.
 function get_exception_type(kind::Int)
     if kind == FAULT_ERROR || kind == FAULT_C_FUNCTION
         return NAME_ERROR_EXCEPTION

@@ -111,10 +111,19 @@ end
 # Julia finds no winner between such a method and its own one for a `Number`.
 @testset "a method of a program with a value below `Number` beside an open type is an error" begin
     heads = ["Base.isless(value::Money, other::Union{Nothing,Money})" => ("Base.isless", "other", "Union{Nothing,Money}"), "Base.:(+)(value::Money, other)" => ("Base.:(+)", "other", "Any"),
-             "Base.:(==)(value::Money, other::Union{Nothing,Money})" => ("Base.:(==)", "other", "Union{Nothing,Money}")]
+             "Base.:(==)(value::Money, other::Union{Nothing,Money})" => ("Base.:(==)", "other", "Union{Nothing,Money}"),
+             # An argument without a name has its place in the message.
+             "Base.:(+)(value::Money, ::Any)" => ("Base.:(+)", "2", "Any"), "Base.isless(::Money, ::Number)" => ("Base.isless", "2", "Number"), "Base.:(+)(::Any, ::Money)" => ("Base.:(+)", "1", "Any")]
     for (head, (name, argument, type)) in heads
         errors = find_errors(ask_about("struct Money <: Number\n amount::Int\nend\nfunction $head\n return nothing\nend\n"))
         @test "Julia has methods of `$name` for the types below Number, and Money is one, so the argument $argument needs an exact type or an abstract type of the program, it has $type" in last.(errors)
+    end
+end
+
+@testset "a method of `convert` for a struct with type parameters below `Real` can have an argument without a name" begin
+    for argument in ("::Type{Box{T}}", "type::Type{Box{T}}")
+        program = "struct Box{T} <: Real\n    value::T\nend\nfunction Base.convert($argument, box::Box{T}) where {T}\n    return box\nend\nfunction run_box(text::String)\n    return string(convert(Box{Int}, Box(length(text))).value)\nend\n"
+        @test find_differences(compile_program(PART_LIBRARY * program), program, ["run_box" => "abc"]) == []
     end
 end
 

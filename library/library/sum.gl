@@ -7,7 +7,7 @@ function sum₈₂₆₅(items::A; init::Union{Nothing,Number} = nothing)::Any w
     if init !== nothing
         return add_to(identity, items, init)
     elseif length(items) == 0
-        return widen_number(zero(eltype(items)))
+        return find_zero(eltype(items))
     end
     return add_part(identity, items, 1, length(items))
 end
@@ -26,7 +26,7 @@ function sum₈₂₆₅(items::Tuple)::Any
     check_not_empty(length(items))
     total = widen_number(items[1])
     for place in 2:length(items)
-        total = total + widen_number(items[place])
+        total = total + items[place]
     end
     return total
 end
@@ -43,28 +43,52 @@ function sum₈₂₆₅(items::Vector{Float64}; init::Union{Nothing,Number} = n
     return add_floats(items, 1, length(items))
 end
 
-# The number that takes part in a sum.
+# The first number of a tuple or of a loop, and the only one of a list. A small whole number becomes an `Int` or a `UInt64`, and then the sum with each later number has this size too.
 function widen_number₈₂₆₆(number::N) where {N}
     return number
 end
 
-function widen_number₈₂₆₆(number::Bool)::Int
+function widen_number₈₂₆₆(number::Union{Bool,Int16,Int32,Int8})::Int
     return Int(number)
 end
 
-function widen_number₈₂₆₆(number::Int32)::Int
-    return Int(number)
-end
-
-function widen_number₈₂₆₆(number::UInt8)::UInt64
+function widen_number₈₂₆₆(number::Union{UInt16,UInt32,UInt8})::UInt64
     return UInt64(number)
+end
+
+# The sum of no items with the type `T`. The sum of small whole numbers is an `Int` or a `UInt64`.
+function find_zero₉₄₅₂(::Type{T})::Any where {T}
+    if T === Float32
+        return 0.0f0
+    elseif T <: AbstractFloat
+        return 0.0
+    elseif T <: Unsigned
+        return UInt64(0)
+    elseif T <: Number
+        return 0
+    end
+    return zero(T)
+end
+
+# The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.
+function add_numbers₉₄₅₃(a::A, b::B) where {A, B}
+    return a + b
+end
+
+function add_numbers₉₄₅₃(a::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8},
+                         b::Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8})::Int
+    return Int(a) + Int(b)
+end
+
+function add_numbers₉₄₅₃(a::Union{UInt16,UInt32,UInt8}, b::Union{UInt16,UInt32,UInt8})::UInt64
+    return UInt64(a) + UInt64(b)
 end
 
 # Add the results one after the other to a first value.
 function add_to₈₂₆₇(change::F, items::A, init)::Any where {F, A<:AbstractVector}
     total = init
     for item in items
-        total = total + widen_number(change(item))
+        total = add_numbers(total, change(item))
     end
     return total
 end
@@ -75,9 +99,12 @@ function add_part₈₂₆₈(change::F, items::A, first::Int, last::Int)::Any w
         middle = first + (last - first) ÷ 2
         return add_part(change, items, first, middle) + add_part(change, items, middle + 1, last)
     end
-    total = widen_number(change(items[first]))
-    for place in (first + 1):last
-        total = total + widen_number(change(items[place]))
+    if first == last
+        return widen_number(change(items[first]))
+    end
+    total = add_numbers(change(items[first]), change(items[first + 1]))
+    for place in (first + 2):last
+        total = total + change(items[place])
     end
     return total
 end

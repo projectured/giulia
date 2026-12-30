@@ -579,7 +579,7 @@ function make_default_tree(program::Program, slot::Int)
     if length(get_type_parameters(tree)) != count_exact_types(names, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
-    put_exact_types!(names, slot, tree)
+    put_exact_types!(program, slot, tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
     count = length(get_slot_types(names, call))
@@ -937,6 +937,55 @@ function compute_possible_methods(program::Program, call::Int)
     return join_texts(texts, "\n")
 end
 
+# The type of an argument for the widest types of a method (`find_widest_types`). A method with a type parameter in the type of a tuple with names has a limit there, which also stands for the
+# written types with an open part. So `@NamedTuple{a::Any}` gets a limit here too.
+function open_written_tuples(program::Program, type::Int)::Int
+    names = program.names
+    if type == NAME_TUPLE || !is_named_tuple_type(names, type) && !is_union_type(names, type) && !holds_tuples(names, type)
+        return type
+    elseif is_union_type(names, type)
+        members = Int[]
+        for member in get_member_types(names, type)
+            push!(members, open_written_tuples(program, member))
+        end
+        return make_union_type(names, members)
+    end
+    parts = Int[]
+    if is_named_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            push!(parts, open_written_tuples(program, part))
+        end
+        return make_type_of_values(program, get_part_names(names, type), parts)
+    end
+    found = read_tuple_parts(names, type)
+    for part in found.types
+        push!(parts, open_written_tuples(program, part))
+    end
+    if found.repeated != 0
+        push!(parts, make_repeated_part(names, open_written_tuples(program, found.repeated)))
+    end
+    return make_tuple_type(names, parts)
+end
+
+# Whether a value of a type can fit an argument of a method with a type parameter in the type of a tuple with names. A tuple with names has exactly its written type, so the search for the type parameters
+# decides: one of the type `@NamedTuple{a::Real, b::Int}` fits no `x::@NamedTuple{a::Any, b::T}`. For each other type, the open types must meet. `widest` is the type of `find_widest_types`.
+function can_fit_written_tuple(program::Program, type::Int, method::Int, index::Int, widest::Int)
+    names = program.names
+    signature = ask_signature(program, method)
+    for member in get_member_types(names, type)
+        can_fit = false
+        if is_named_tuple_type(names, member) && !has_parts_limit(names, member) && !names_unknown_type(names, member)
+            can_fit = fits_signature(program, [member], MethodSignature([signature.types[index]], signature.parameters), Int[], false)
+        else
+            can_fit = can_meet(program, open_written_tuples(program, member), open_written_tuples(program, widest))
+        end
+        if can_fit
+            return true
+        end
+    end
+    return false
+end
+
 function list_possible_methods(program::Program, call::Int)::Vector{Int}
     names = program.names
     if has_keyword_part(names, call)
@@ -952,12 +1001,15 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
     name = find_function_name(program, call)
     for method in list_reachable_methods(program, name, types)
         method_types = find_widest_types(program, method)
+        written_types = get_method_types(program, method)
         can_fit = length(method_types) == length(types) && fits_called_type(program, name, method)
         for index in 1:length(types)
             if can_fit && has_number(written, index)
-                can_fit = is_subtype(program, types[index], method_types[index])
-            else
-                can_fit = can_fit && can_meet(program, types[index], method_types[index])
+                can_fit = is_subtype(program, types[index], method_types[index]) ||
+                          written_types[index] != method_types[index] && can_fit_written_tuple(program, types[index], method, index, method_types[index]) &&
+                          is_subtype(program, open_written_tuples(program, types[index]), open_written_tuples(program, method_types[index]))
+            elseif can_fit && !can_meet(program, types[index], method_types[index])
+                can_fit = written_types[index] != method_types[index] && can_fit_written_tuple(program, types[index], method, index, method_types[index])
             end
         end
         if can_fit || has_unchecked_type(program, method)
@@ -1301,7 +1353,7 @@ end
 # a method can come back without a value, the call gives none, so the checker refuses each use of its result. An error in the tree of a comparison is an error of
 # the call. A method that never comes back adds nothing, and
 # so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all. The use of a property (`OpenProperty.gl`)
-# and `propertynames` always give `Any`.
+# and `propertynames` always give `Any`, and so does `iterate` for an `items` of the type `Any`.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
@@ -1310,6 +1362,10 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_ANY)
     end
     methods = find_possible_methods(program, call)
+    if length(methods) > 0 && find_function_name(program, call) == NAME_ITERATE && get_selecting_types(names, call)[1] == NAME_ANY
+        # The elements have the type `Any` with each answer of the methods. So a method that goes through the values inside its own value needs no written result type.
+        return get_text(names, find_open_iterate_result(program, methods))
+    end
     joined = find_open_result(program, call)
     tree = find_open_tree(program, call)
     is_language = can_compute_open_call(program, call)
@@ -1365,6 +1421,16 @@ function compute_select_result_type(program::Program, slot::Int)
     return get_text(names, joined)
 end
 
+# The type of `iterate(items)` for an `items` of the type `Any`: `Any`, or `NAME_NOTHING` when one of the methods has no result in its text and can come back.
+function find_open_iterate_result(program::Program, methods::Vector{Int})
+    for method in methods
+        if !never_comes_back(program, method)
+            return NAME_NOTHING
+        end
+    end
+    return NAME_ANY
+end
+
 # Whether a method without a value never comes back to its caller. A method that has a result in its text and gives no value has each result in code
 # that never runs, so each path ends with `error` or never ends. A made method calls its definition.
 function never_comes_back(program::Program, method::Int)::Bool
@@ -1385,6 +1451,8 @@ function stops_run(node::Node)::Bool
             end
         end
         return false
+    elseif node.kind == NODE_LET
+        return stops_run(node.children[2])
     elseif node.kind == NODE_IF
         return stops_run(node.children[2]) && stops_run(node.children[3])
     elseif node.kind == NODE_TRY

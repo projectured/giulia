@@ -214,10 +214,14 @@ function find_tuple_type(program, name, time_limit)
     return type
 end
 
-"Run the executable in a process of its own. The process can need more time than the limit of its processor time, because the machine has other work."
+"""
+Run the executable in a process of its own. The process can need more time than the limit of its processor time, because the machine has other work. A missing form ends the
+process, also when a `catch` waits, because the program could go another way than in stock Julia.
+"""
 function run_executable(name, time_limit)
     errors = IOBuffer()
-    process = run(pipeline(ignorestatus(`$EXECUTABLE_FILE $name`); stdout = devnull, stderr = errors); wait = false)
+    command = addenv(`$EXECUTABLE_FILE $name`, "GIULIA_MISSING_FORM" => "stop")
+    process = run(pipeline(ignorestatus(command); stdout = devnull, stderr = errors); wait = false)
     timer = Timer(_ -> kill(process, Base.SIGKILL), time_limit + 2)
     wait(process)
     is_over = !isopen(timer)
