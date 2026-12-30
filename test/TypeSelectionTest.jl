@@ -342,3 +342,11 @@ end
         @test message in last.(find_errors(ask_about("struct Label\n    size::Int\nend\n" * text)))
     end
 end
+
+# The error of the method stops each usual way to the code of the call. The server asks for this code in a walk over all functions, when a code that the compiler made still has an error of an
+# older program.
+@testset "a call that selects its method in the run has no code for a result type without a layout: $result" for (result, value) in [("Type{Int}", "Int"), ("Val{:plan}", "Val(:plan)"), ("Tuple{Int,Type{Int}}", "(value, Int)")]
+    program = ask_about("function get_kind(value::Int)::$result\n    return $value\nend\nfunction use_kind(item)\n    return get_kind(item)\nend\n")
+    @test "the type $(result == "Val{:plan}" ? result : "Type{Int}") is not in the language yet" in first.(split.(last.(find_errors(program)), ": step"))
+    @test [get_answer(program, kind, "select get_kind(Any)") for kind in (Compiler.ASK_CODE, Compiler.ASK_TRACED_CODE, Compiler.ASK_DIRECT_CODE)] == ["", "", ""]
+end
