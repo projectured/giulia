@@ -1488,6 +1488,62 @@ const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfu
     end
 end
 
+# A struct with a type parameter and own methods for its properties, and a function that reads or writes a property of the open type `Table`.
+const OPEN_TABLE = """
+    mutable struct Table{T}
+        rows::T
+    end
+    """
+
+const TABLE_READS = """
+    function Base.getproperty(table::Table, name::Symbol)
+        return getfield(table, name)
+    end
+    function use_rows(table::Table)
+        return table.rows
+    end
+    function test_rows()
+        return use_rows(Table(1)) == 1
+    end
+    """
+
+const TABLE_WRITES = """
+    function Base.setproperty!(table::Table, name::Symbol, value)
+        return setfield!(table, name, value)
+    end
+    function use_rows(table::Table)
+        table.rows = 2
+        return getfield(table, :rows)
+    end
+    function test_rows()
+        return use_rows(Table(1)) == 2
+    end
+    """
+
+"Check the edits that take `Table` away in one server. `ask` sends a command for the branch `main` and returns the text of the answer."
+function check_missing_table(ask)
+    find_messages(answer) = sort([String(message[1]) for message in eachmatch(r"\"message\": \"([^\"]*)\"", hide_numbers(answer))])
+    set_text(text) = ask("set", "--whole"; input = "# group main.gl\n\n" * text)
+    missing_type = ["there is no function or struct Table", "there is no type Table", "there is no type Table"]
+    for (uses, open_errors) in (TABLE_READS => ["Table has no method"],
+                                TABLE_WRITES => ["Table has no method", "a value of Table can be no struct with a field rows"])
+        edits = [() -> ask("delete", "Table") => fill("Tableₙ was deleted", 3), () -> set_text(uses) => missing_type,
+                 () -> set_text("abstract type Table{T} end\n" * uses) => open_errors]
+        for edit! in edits
+            answer = set_text(OPEN_TABLE * uses)
+            @test isempty(find_messages(answer)) && contains(answer, "\"passed\": 1")
+            answer, messages = edit!()
+            @test (find_messages(answer), contains(answer, "fault in the server")) == (messages, false)
+        end
+    end
+end
+
+@testset "a struct with a type parameter and own methods for its properties can go away" begin
+    # The two rows of a name whose thing goes away and comes back stand in the order of their long numbers, which is another one in each server.
+    with_server(server -> check_missing_table((command, arguments...; input = "") -> ask_server(server, command, "main", arguments...; input).text))
+    with_new_server(send -> check_missing_table((command, arguments...; input = "") -> last(send(command, "main", arguments...; input))), mktempdir())
+end
+
 # A struct type without its type parameters. The tests ask for the fields of `Case`, and no value of a test has a type with this name.
 const OPEN_STRUCT_STORE_PROGRAM = """
     abstract type Shape end
