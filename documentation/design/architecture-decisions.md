@@ -3019,6 +3019,20 @@ end
 - **`area(shape)` gives an `Int`,** because the second method never comes back: each of its paths ends with `error`, a `throw` or a loop without an end. It
   adds nothing to the result type of the call, as in Julia. `never_comes_back` of [Selection.gl](../../compiler/Selection.gl) reads this from the tree.
   When no method that can fit comes back, the call does not either ([decision 330](#330-a-call-that-never-comes-back-can-stand-in-the-place-of-a-value)).
+- **The same holds for a call that fills in a default value,** because this call selects a method again. The owner said on 2026-12-30 "Yes, it's way A", to the question whether the edit refuses the use of `pick(item)` in this program:
+
+  ```julia
+  function pick(value, size = 5)
+      return "b"
+  end
+  function pick(value::String, size::Int)
+      length(value)
+  end
+  ```
+
+  The message is "pick(Any) gives no value; a method that can fit has no `return` with a value", also when the run would never select the second method. A call in a line of its own is right, also with a list, such as `pick(items...)`. A method that only throws is no method without a
+  value ([decision 330](#330-a-call-that-never-comes-back-can-stand-in-the-place-of-a-value)). `find_end_result` of [Keyword.gl](../../compiler/Keyword.gl) reads the end of such a call from the method that it selects, and `drop_list_results!` of
+  [ListCall.gl](../../compiler/ListCall.gl) lets a call with a list run in a line of its own. **Rejected:** a stop of the run when such a method wins. Each call with a list in a line of its own would need a second form of its code, and default values would have a rule of their own.
 - **The entries of a block have one form.** When the methods that can fit do not all give the result of the call, each entry is a `boxed f(M)`, and the code
   of `select` takes the value out of its box, or drops it.
 - **Why:** without the rule, the call gives `nothing` for the first method, and Julia gives the array. So the program has a wrong result and no message.
@@ -3026,7 +3040,7 @@ end
   **Rejected:** a stop when the program runs, for a call by name. The checker knows all methods, so it finds the error before the run.
 - **Cost:** a Julia program needs a `return` in such a method. A new method without a `return` is an error in each function that uses the result of a call
   that it can fit. The message names no method, because the compiler knows only the long numbers, and their order changes from store to store.
-- **Shown by:** "a function that gives no value" of [CheckerTest.gl](../../test/CheckerTest.gl), `run_methods_without_value` of
+- **Shown by:** "a function that gives no value" of [CheckerTest.gl](../../test/CheckerTest.gl), [CallWithoutEndTest.jl](../../test/CallWithoutEndTest.jl) for default values, `run_methods_without_value` of
   [LanguageProgram.gl](../../test/LanguageProgram.gl), and the random programs of the language, whose functions with many methods can have a method that never
   comes back.
 
