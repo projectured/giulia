@@ -338,3 +338,42 @@ end
         @test contains(ask("show", "pass(Any)"), "\"callers\": [\"use(Int)\"]")
     end
 end
+
+# The name of `TwoPart{T,T}` is two times as long as that of `T`. The names of 13 such types have 261,969 bytes together, and with the struct name `TwoParts` 278,338 bytes. The
+# server describes the types of each kept result again at each request, so it keeps no result with more than 262,144 bytes.
+@testset "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" begin
+    make_program(name) = """
+        struct $name{A,B}
+            first::A
+            second::B
+        end
+        function make_two(value::T)::Any where {T}
+            return $name{T,T}(value, value)
+        end
+        function repeat_two(value, count::Int)
+            for step in 1:count
+                value = make_two(value)
+            end
+            return value isa $name
+        end
+        function test_types()
+            return repeat_two(1, 13)
+        end
+        function test_failure()
+            return !repeat_two(1, 13)
+        end
+        function test_number()
+            return length([1, 2]) == 2
+        end
+        """
+    find_ran(answer) = [String(found[1]) for found in eachmatch(r"\"(test_\w+)\(\)\"", split(answer, "\"ran\": ")[end])]
+    for (name, again) in ("TwoPart" => [], "TwoParts" => ["test_failure", "test_types"])
+        with_both_servers() do ask
+            answer = ask("set"; input = make_program(name))
+            @test contains(answer, "\"passed\": 2, ") && contains(answer, "\"ran_count\": 3")
+            answer = ask("test")
+            @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": \"test_failure()\", \"outcome\": \"failed\"")
+            @test (name, find_ran(answer)) == (name, again)
+        end
+    end
+end

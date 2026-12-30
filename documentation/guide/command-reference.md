@@ -423,7 +423,8 @@ stops if it reaches the call with such values:
 
 ## The results that can be old
 
-`giulia test` runs only tests that have no result yet, or whose test ended at a limit of time or memory, with a full stack or in a crash. A result stays valid as long as the code that ran and
+`giulia test` runs only tests that have no result yet, or whose test ended at a limit of time or memory, with a full stack or in a crash. A test whose stack was full runs each time also when it caught the exception and passed.
+So does a test that makes types whose names have more than 256 KB together, such as a `Pair{T,T}` that holds itself again in each of 14 steps. A result stays valid as long as the code that ran and
 [every file that the test read](../package/library/library.md#the-files-of-the-machine-in-a-test) are unchanged.
 
 A test can also use something that the store does not see: the real clock, the random numbers of the system, or a file or program outside of the test, which only a test that declares `outside_effect` can
