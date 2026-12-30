@@ -90,8 +90,8 @@ const HIDDEN_NAMES = """
 @testset "a variable of a `let` or of a `local` hides a thing with its name" begin
     with_both_servers() do ask
         @test contains(ask("set"; input = HIDDEN_NAMES), "\"passed\": 3")
-        @test contains(ask("show", "add_first"), "let first_of = first_of(x), last = first_of + 1")
-        # Where a variable has the new name, the text shows the number of the function.
+        # The text shows the number of a thing when a variable of the definition has its name.
+        @test contains(ask("show", "add_first"), r"let first_of = first_of[₀-₉]+\(x\), last = first_of \+ 1\\n        limit = last\\n.*return x \+ limit[₀-₉]+")
         answer = ask("rename", "grow", "last")
         @test contains(answer, "\"errors\": []") && !contains(answer, "compiled_count")
         @test contains(ask("show", "add_each"), r"x \+= last[₀-₉]+\(first_of\) \+ last\\n")
