@@ -55,6 +55,8 @@ Without this repair, the field `runs_again` has a hole: a passed test that runs 
 - [x] The copy writes into shared memory that it came to the end of its work. Without this, the outcome is `stopped` with the reason above, and `problems` names the test.
 - [x] `fail` of the run process sets a mark of its own, because a C function can end the process with the same status 100.
 - [x] `giulia profile` has the same rule. Its copies read the status the same way, so `exit(0)` gave a profile of a complete run, and `exit(5)` a fault in the server.
+- [x] `giulia explain` runs such a test a second time, and this run ended too: the answer was "a fault in the server", also for a test that a signal such as `SIGKILL` ended. The process that waits for the run now writes
+  a report without a call, and the note of the answer says that the process ended.
 - [x] Tests: the statuses 0, 1, 4, 5, 100 and 255 in both servers with `test` and `explain`; an `exit` of C in a function of `atexit`; and two profiles.
 
-The reason has the kind of fault that `exit` of the language has (`FAULT_FILE`), so no file of the servers changes for it.
+The reason has the kind of fault that `exit` of the language has (`FAULT_FILE`), so the servers change only for the note of `explain`.

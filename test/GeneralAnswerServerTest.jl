@@ -402,7 +402,19 @@ end
             @test !contains(answer, "runs_again")
         end
         @test contains(answers[2], "\"ran\": [") && !contains(split(answers[2], "\"ran\": ")[2], "test_number")
-        @test contains(ask("explain", "test_exit_0()"), "\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status 0\"")
+        # The run for an explanation ends in the same way, so it has no call.
+        get_end(status) = "\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status $status\", \"passed_in\": "
+        for status in statuses
+            @test ask("explain", "test_exit_$status()") == "{\"test\": \"test_exit_$status()\", $(get_end(status))null}\n"
+        end
+        note = "\"first_difference\": null, \"note\": \"the process of the test ended in the run for the explanation too, so the answer names no call; "
+        for (call, ending) in ("(:exit, LIBC), Int32, (Int32,), Int32(100)" => get_end(100), "(:raise, LIBC), Int32, (Int32,), Int32(9)" => "\"outcome\": \"crashed\", \"signal\": 9, \"passed_in\": ")
+            make_test(result) = "function test_last()\n    declares(outside_effect)\n    return $result == Int32(0)\nend\n"
+            ask("set"; input = make_test("Int32(0)"))
+            ask("set"; input = make_test("ccall($call)"))
+            answer = ask("explain", "test_last()")
+            @test contains(answer, ending) && contains(answer, note)
+        end
     end
 end
 

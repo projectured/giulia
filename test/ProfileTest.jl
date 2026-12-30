@@ -368,7 +368,7 @@ const MEMORY_PROGRAM = """
             end
             @testset "a profile names the end of a run whose process a C function ends" begin
                 for status in (0, 100)
-                    code = "function run_c_exit()\n    return ccall((:exit, \"libc.so.6\"), Int32, (Int32,), Int32($status))\nend\n"
+                    code = "const EXIT_LIBC = \"libc.so.6\"\nfunction run_c_exit()\n    return ccall((:exit, EXIT_LIBC), Int32, (Int32,), Int32($status))\nend\n"
                     send("set", "memory"; input = code)
                     end_text = "\"end\": {\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the run with the status $status\"}"
                     @test contains(profile_memory("run_c_exit"), end_text)

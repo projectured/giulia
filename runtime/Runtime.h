@@ -1064,7 +1064,7 @@ extern const ServerPrograms *server_programs, SERVER_PROGRAMS;
 void open_outputs(void);
 void forget_outputs(void);
 extern const char CLEANER_NAME[];               // of the process that deletes the folder of a test, below 16 bytes
-void continue_in_copy(void);                    // this process then only waits for the copy
+void continue_in_copy(void (*finish)(void));    // this process then only waits for the copy, and calls `finish` after its end
 void end_programs_with_process(void);           // the same, and no program lives longer than the copy, as in a test
 void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a write of the program changed the signal for it
 int64_t read_instruction_sets(void);
