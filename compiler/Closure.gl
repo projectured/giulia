@@ -444,7 +444,7 @@ function scan_closures(names::TextTable, tree::Node)
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if length(typed.children) == 2
-            scan_node!(scan, typed.children[2])
+            scan_default_value!(scan, typed.children[2])
         end
         add_scan_variable!(scan, typed.name, 0)
     end
@@ -510,6 +510,14 @@ function open_scan_scope!(scan::ClosureScan, block::Node)
             add_scan_variable!(scan, name, 0)
         end
     end
+end
+
+# The default value of an argument is a scope of its own. A choice such as `size > 1 ? size : 2` assigns a variable there.
+function scan_default_value!(scan::ClosureScan, value::Node)
+    count = length(scan.visible)
+    open_scan_scope!(scan, make_node(NODE_BLOCK, 0, [value]))
+    scan_node!(scan, value)
+    close_scan_scope!(scan, count)
 end
 
 function close_scan_scope!(scan::ClosureScan, visible_count::Int)
@@ -707,7 +715,7 @@ function scan_closure!(scan::ClosureScan, node::Node)
         typed = get_argument(argument)
         if has_default_value(typed)
             # A default value sees the arguments before it.
-            scan_node!(scan, typed.children[2])
+            scan_default_value!(scan, typed.children[2])
         end
         add_scan_variable!(scan, typed.name, 0)
     end
