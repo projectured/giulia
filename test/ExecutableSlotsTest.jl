@@ -969,9 +969,9 @@ const ENDS = """
                 # The constructor with two values is in the file only with a call with two values.
                 one_value, result = count_functions("type-with-one-value", "println(make_item(Wide, 1))")
                 @test result == (0, "Wide(1)\n", "")
-                two_values, result = count_functions("type-with-two-values", "println(make_two(Wide, 1, 2))")
-                @test result == (0, "Wide(65)\n", "")
-                @test two_values >= one_value + 4
+                two_values, result = count_functions("type-with-two-values", "println(make_item(Wide, 1), make_two(Wide, 1, 2))")
+                @test result == (0, "Wide(1)Wide(65)\n", "")
+                @test two_values >= one_value + 5
             end
         end
     end
