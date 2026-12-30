@@ -234,7 +234,7 @@ among the methods as in Julia.
 - **Each place that holds the value has the type `Val`.** The checker refuses `Val{:dark}` as the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`. It also refuses `Val` and `Val{:dark}` as
   values, `typeof` of a `Val`, and an array such as `[Val(:a)]` without a written type, because Julia gives them the type with the value in its braces. Write `Val[Val(:a)]`.
 - **A type parameter can not be the type of a `Val`.** The checker refuses the call `f(Val(:dark))` of `f(x::T) where {T}`, and `Box(Val(:dark))` for a `Box{T}`, because `T` is `Val{:dark}` in Julia. A run stops there when
-  only the run knows the value. In braces, as in `Vector{Val}`, `T` can be `Val`.
+  only the run knows the value. A method whose limit is not above the `Val`, such as `f(x::P) where {P<:Period}`, does not fit, so the call takes another method. In braces, as in `Vector{Val}`, `T` can be `Val`.
 
 ### A number as a part of a type
 
