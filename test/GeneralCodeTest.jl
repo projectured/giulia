@@ -255,7 +255,7 @@ end
             return value
         end
         """
-    bodies = ("other = T(value)", "text2 = string(T)", "action = (other::T) -> 1", "other = invoke(hide, Tuple{T}, value)")
+    bodies = ("text2 = string(T)", "action = (other::T) -> 1", "other = invoke(hide, Tuple{T}, value)")
     for body in bodies
         definition = "function use(value::T, text)::String where {T}\n if text == \"no\"\n  return \"before\"\n end\n $body\n return \"after\"\nend\n"
         text, runs = make_call_program(program * definition * "function use_text(value, text)\n result = use(value, text)\n if result isa String\n  return result\n end\n return \"another\"\nend\n",

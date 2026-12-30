@@ -19,6 +19,11 @@ const TYPE_CALL_SLOT = "calls of types"
 const EACH_TYPE_SLOT = "calls of each type"
 const BRACES_CALL_SLOT = "calls of types in braces"
 
+# The marks for which a block waits, in the order of `LIST_TYPE_MARKS` in the store.
+function list_type_marks(names::TextTable)
+    return [get_number!(names, TYPE_CALL_SLOT), get_number!(names, EACH_TYPE_SLOT), get_number!(names, BRACES_CALL_SLOT)]
+end
+
 function is_type_call_mark(names::TextTable, slot::Int)
     return has_slot_start(names, slot, CALL_MARK_START)
 end
@@ -135,13 +140,18 @@ function compute_type_call_block(program::Program, slot::Int)
     slots = [slot]
     words = String[]
     type = get_inner_slot(names, slot)
-    calls = list_type_calls(program, type)
+    calls = Int[]
+    # No value of a type with an error exists, and the limit of such a type can be no type of the program.
+    is_wrong = !names_unknown_type(names, type) && is_own_type(names, type) && has_type(program, type) && is_wrong_type(program, type)
+    if !is_wrong
+        calls = list_type_calls(program, type)
+    end
     if names_unknown_type(names, type)
         add_counted_calls!(program, calls, type)
     end
     add_calls!(names, calls, slots, words)
     # The block of a type that takes types in braces ends with the slot of the block for such a type, and each other one with a 0.
-    if type > LAST_SIGN && !has_braces(names, type) && takes_type_parts(program, type)
+    if type > LAST_SIGN && !has_braces(names, type) && takes_type_parts(program, type) && !is_wrong
         push!(slots, make_selection_slot(names, FORMS_SLOT_START, type))
         push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     else
@@ -323,8 +333,8 @@ function write_braces_call!(writer::LlvmWriter, node::Node)
     if needs_type_test(writer.checker.program, family)
         write_shown_type_error_test!(writer, BRACES_WORD, value, family.type, NAME_TYPE_TYPE, NAME_UNION_ALL)
     end
-    for mark in [TYPE_CALL_SLOT, EACH_TYPE_SLOT, BRACES_CALL_SLOT]
-        add_slot!(writer.checker, get_number!(writer.checker.program.names, mark))
+    for mark in list_type_marks(writer.checker.program.names)
+        add_slot!(writer.checker, mark)
     end
     found = write_type_answer!(writer, node, TYPE_QUESTION_BRACES, write_side_address!(writer, family, value), parts)
     return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))

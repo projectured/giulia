@@ -602,11 +602,7 @@ end
 function write_named_type!(writer::LlvmWriter, node::Node)
     names = writer.checker.program.names
     address = write_type_value!(writer, node.name)
-    if !names_unknown_type(names, node.name)
-        return address
-    end
-    note_each_type!(writer.checker)
-    if !holds_tuples(names, node.name)
+    if !holds_tuples(names, node.name) || !names_unknown_type(names, node.name)
         return address
     end
     return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
