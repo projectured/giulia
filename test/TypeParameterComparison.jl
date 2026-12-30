@@ -1222,8 +1222,8 @@ function compare_tuple_selections(random, count)
     calls = String[]
     for number in 1:count
         type = ""
-        # The language has no tuple with an open part as a part of a tuple with names yet.
-        while !contains(type, "@NamedTuple") || !contains(type, r"\b[TS]\b") || contains(type, r"@NamedTuple.*\bTuple\{")
+        # The language has no tuple with an open part as a part of a tuple with names yet, and it refuses the limit `<:Union{Nothing,T}`.
+        while !contains(type, "@NamedTuple") || !contains(type, r"\b[TS]\b") || contains(type, r"@NamedTuple.*\bTuple\{|<:Union\{[^{}]*\b[TS]\}")
             type = make_tuple_argument_type(random, 3)
         end
         names = filter(name -> contains(type, Regex("\\b$name\\b")), ["T", "S"])

@@ -178,7 +178,8 @@ function write_form_heads(writer, place, count)
         inner = FormPlace(place.variables, [place.others; names], false)
         kind = rand(writer.random, 1:4)
         sign = rand(writer.random, (" in ", " = "))
-        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "$(write_form_number(writer, inner, 1)) & 3:2:5"
+        # A variable can hold a value of an open type, and a range in a `for` needs an exact one.
+        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "($(write_form_number(writer, inner, 1)) & 3)::Int:2:5"
         push!(heads, "$name$sign$list")
         push!(names, name)
     end
@@ -248,11 +249,12 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
         counter = next_local!(writer)
         push!(lines, "local $counter = 0", "while ($counter += 1;) <= $(rand(random, 1:4))", block(FormPlace(place.variables, [place.others; counter], true)), "end")
     elseif kind == 10
-        # A short function whose block has lines of its own. In an index, no `begin` can stand.
+        # A short function whose block has lines of its own. In an index, no `begin` can stand. The function can change the variable that gets its result, and only the `::Int` gives
+        # this variable a type then. The language needs it in a program with an own `+` for a tuple, and `OpenTupleTest` fails when it does not need it any more.
         argument, new_name = next_local!(writer), next_local!(writer)
         inner = FormPlace([place.variables; new_name], [place.others; argument], false)
         is_let = writer.value_depth > 0 || form_chance(writer, 0.5)
-        push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))")
+        push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))::Int")
     else
         push!(lines, "$name = try", "check_form!(log, $(next_step!(writer)), $(value()))", "catch", value(), "finally", "note_form!(log, $(next_step!(writer)), 0)", "end")
     end

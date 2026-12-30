@@ -342,3 +342,56 @@ end
         @test message in last.(find_errors(ask_about("struct Label\n    size::Int\nend\n" * text)))
     end
 end
+
+# The error of the method stops each usual way to the code of the call. The server asks for this code in a walk over all functions, when a code that the compiler made still has an error of an
+# older program.
+@testset "a call that selects its method in the run has no code for a result type without a layout: $result" for (result, value) in [("Type{Int}", "Int"), ("Val{:plan}", "Val(:plan)"), ("Tuple{Int,Type{Int}}", "(value, Int)")]
+    program = ask_about("function get_kind(value::Int)::$result\n    return $value\nend\nfunction use_kind(item)\n    return get_kind(item)\nend\n")
+    @test "the type $(result == "Val{:plan}" ? result : "Type{Int}") is not in the language yet" in first.(split.(last.(find_errors(program)), ": step"))
+    @test [get_answer(program, kind, "select get_kind(Any)") for kind in (Compiler.ASK_CODE, Compiler.ASK_TRACED_CODE, Compiler.ASK_DIRECT_CODE)] == ["", "", ""]
+end
+
+# Stock Julia prefers `Type{<:Item}` to `Type{<:Union{Item,String}}`, but it does not prefer a union with `Type{<:Item}` as a member for this reason. For some unions, as the one with `DataType`, it takes the
+# other method. The language refuses each such call.
+@testset "a union with `Type{<:Item}` does not win against `Type{<:Union{Item,String}}`" begin
+    get_methods(name, member; more = "") = "function $name(::Union{$member,Type{<:Item}}$more)\n    return \"the union\"\nend\nfunction $name(::Type{<:Union{Item,String}}$more)\n    return \"an item or a text\"\nend\n"
+    methods = string(TYPE_METHODS, get_methods("find_union", "Nothing"), get_methods("find_data", "DataType"), get_methods("find_both", "Nothing"; more = ", count::Int"),
+        "function find_exact(::Union{Nothing,Type{Label}})\n    return \"Label\"\nend\nfunction find_exact(::Type{<:Union{Item,String}})\n    return \"an item or a text\"\nend\n")
+    calls = ["$name($change($value)$more)" for (name, values, more) in [("find_union", ("nothing", "String"), ""), ("find_data", ("Int",), ""), ("find_both", ("nothing", "String"), ", 1"),
+             ("find_exact", ("nothing", "Label", "Tag", "String"), "")] for value in values for change in ("", "hide")]
+    @test find_call_differences(methods, calls) == []
+    for (call, slot, first, second) in [("find_union(Label)", "find_union(Type{Label})", "find_union(Type{<:Union{Item,String}})", "find_union(Union{Nothing,Type{<:Item}})"),
+            ("find_data(Label)", "find_data(Type{Label})", "find_data(Type{<:Union{Item,String}})", "find_data(Union{DataType,Type{<:Item}})"),
+            ("find_data(String)", "find_data(Type{String})", "find_data(Type{<:Union{Item,String}})", "find_data(Union{DataType,Type{<:Item}})"),
+            ("find_both(Tag, 1)", "find_both(Type{Tag}, Int)", "find_both(Type{<:Union{Item,String}}, Int)", "find_both(Union{Nothing,Type{<:Item}}, Int)")]
+        run_call = "function run(text::String)\n    return $call\nend\n"
+        @test last.(find_errors(ask_about(methods * run_call))) == ["the call $slot fits $first and $second, and none of them accepts fewer types; write a method for $slot, or make one of them narrower"]
+        # The method that the error names is the way out, for a call with a known type and for one with a type that only the run knows.
+        own_method = "function $(replace(slot, "(" => "(::", ", " => ", ::"))\n    return \"the own method\"\nend\n"
+        @test find_call_differences(methods * own_method, [call, replace(call, r"\((\w+)" => s"(hide(\1)")]) == []
+    end
+end
+
+# The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
+@testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
+    program = """
+        struct Reader
+            size::Int
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function (reader::Reader)(kind::Type{Int})
+            return "the type Int"
+        end
+        function (reader::Reader)(pair::Tuple{T,T}) where {T}
+            return "a pair"
+        end
+        function (reader::Reader)(value::Any)
+            return "a value"
+        end
+        """
+    text, runs = make_call_program(program, ["hide(Reader(1))(hide($value))" for value in ("Int", "String", "Vector{Int}", "Val(1)", "5", "\"a\"")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end

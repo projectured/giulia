@@ -1011,6 +1011,29 @@ calls of the seeds 1 to 3 had a difference before the repair, and none of 4,085 
 **Fault 320 of the same calls is open.** For a value whose type has an open part, as the result of a function with the type `@NamedTuple{a::Any, b::Int}`, the call above takes "other method", and stock Julia takes "own method". `can_named_tuples_meet` in [NamedTuple.gl](../../compiler/NamedTuple.gl) says that such a value fits no
 method with a type parameter in the tuple, so the method is not in the list of the run.
 
+### An edit with a list for the constructor of a type parameter stopped the server
+
+**An edit stopped with "a fault in the server: the index 1 is outside, the number of elements is 0"** (fault 328):
+
+```julia
+struct Crate{T}
+    size::T
+end
+function make_it(::Type{T}, items...) where {T}
+    return Crate{T}(items...)
+end
+```
+
+Stock Julia takes the program, and so does the server that runs in Julia. The own server prepares the code that an answer names. The check of `make_it` alone does not know `T`, so its answer names the type `Crate{T}` with an open place for `T`. The server asked for the description of this type, then for the description of `T`, and
+the layout of `T` does not exist.
+
+No value has such a type, so `compute_description` in [Description.gl](../../compiler/Description.gl) gives an empty code for it now. The code for the exact types of a call names `Crate{Int}`, and that type has its description as before.
+
+`GeneralAnswerServerTest` makes the edit with 7 types of the field and 8 forms of the call in both servers, and it compares the results with stock Julia. Two of the 56 pairs are not in the comparison: `Given{T}(items...)` for a function that takes the type, with a field `Tuple{T,Int}` or `@NamedTuple{size::T}`. They stop with a clear
+text, "the selection of … for a value of the type Any is not in the language yet".
+
+The package JSON has this form in `Object(pairs::Pair{K,V}...) where {K,V}`. Its error stays, because a call without arguments gives no types: "a call can leave K without a type, and this place uses it". [language.md](../../documentation/package/compiler/language.md) names the way out.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
@@ -1144,6 +1167,10 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     - A function that changes the length of the list gets an `ArgumentError` in the place of the `DimensionMismatch` of Julia, which the library does not have. The random test found this case.
     - `count_processors()` is the `Sys.CPU_THREADS` of Julia, which the converter must write so. It is a function and no constant, because the number differs between two computers. It calls C, so a test needs `declares(outside_effect)` for it, and no kept result holds the number.
     - The nearest type of the results comes from the run, as for a list from a rule. So the known limit of an instance holds here too: it makes no type that no text of the program names.
+  - [x] *Five functions for a server that answers through HTTP* (2026-12-30, branch `semaphore-and-flush`): `Semaphore`, `acquire`, `release`, `flush` for each `IO`, and `bytesavailable` of an `IOBuffer`. They are two of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
+    - `Semaphore` stands on `LockedCondition`, as in Julia on `Threads.Condition`, so a waiting task gets its permit in the order of Julia. The random comparison `tasks` has it as one more kind of statement.
+    - `flush` of an `IOContext` throws an exception. The library can not read the output inside, and a call that does nothing leaves a text for `stdout` in its buffer. A method in the compiler could reach it. That needs a new seed, and no program needs it yet.
+    - The third cause for the library is a range of two bytes, which the next point describes.
   - [x] *A range of two bytes*, such as `UInt8('A'):UInt8('Z')` (2026-12-30, branch `byte-range`). It is one of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
     - `UInt8` has methods of its own beside those of `Int32`. Methods for both types with `where {T<:Union{Int32,UInt8}, R<:AbstractUnitRange{T}}` stop each call whose types only the run knows, because their bodies use `T`.
     - `item in range` compares with the two ends, for `Int32` too. Before, it went through all items.

@@ -58,7 +58,7 @@ all as in Julia. A print of a test does not break the answer of the server, and 
 **The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed
 ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), step 5).
 
-**The tools of an agent.** The queries `uses`, `list`, `compare` and `show`, the edits by text, the results of the tests in the answer of an
+**The tools of an agent.** The queries `uses`, `list`, `compare` and `show`, for a program or for what a definition reaches, the edits by text, the results of the tests in the answer of an
 edit, the instances with their update, and code of an agent that reads and changes the program through the variable `program`
 ([the-tools-of-an-agent-are-functions.md](../../plan/done/the-tools-of-an-agent-are-functions.md)). In 100 runs of ten tasks in a program of 1.65 MB, agents solve each task with the
 tools and with text files. With the tools, they need 42 % of the time and read 21 % more text.

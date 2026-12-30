@@ -28,6 +28,21 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
         @test compare_readers(make_text.(values)) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(make_text.(statements)) == (; accepted = 0, rejected = length(statements), stricter = 0, different = 0)
     end
+    @testset "a struct in the call of a macro has no statement of the loop around it" begin
+        make_text(statement) = "macro m(b)\n return quote\n for x in a, y in c\n $statement\n end\n end\nend"
+        values = ["z = @log(struct Entry\n \$(b...)\n end, 2)", "z += @log(mutable struct Entry\n x::Int = \$b\n \$b\n end)"]
+        statements = ["\$(b...)", "if z\n \$b\n end", "z = @log(begin\n \$b\n end)"]
+        @test compare_readers(make_text.(values)) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(statements)) == (; accepted = 0, rejected = length(statements), stricter = 0, different = 0)
+    end
+    @testset "Julia reads the wrong form of a condition, a declaration or a restriction as a call" begin
+        make_text(statement) = "function f(x)\n $statement\n return x\nend"
+        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f(x))", "declares(writes, x; y = 1)", "declares(writes, f(x); y = 1)", "requires(x, )"]
+        @test compare_readers(make_text.(parts)) == (; accepted = 0, rejected = 0, stricter = length(parts), different = 0)
+        # The reader of the tests refuses these forms too, so the comparison needs no rule for them.
+        others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes, x y)"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
+        @test compare_readers(others) == (; accepted = 0, rejected = length(others), stricter = 0, different = 0)
+    end
     @testset "behind the `for` of a list, `begin` starts a block and `end` is no place" begin
         block, place = "begin\n a\n end", "end"
         make_text(value) = "macro m(x)\n return quote\n y = $value\n end\nend"
@@ -210,6 +225,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(values) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["struct Point{N,T}\n parts::NTuple{N,T}\nend", "struct Line{N}\n first::Tuple{Int,Vararg{Int,N}}\nend", "function f(x::NTuple{N,Int}, y::Tag{N}) where {N<:Any}\n return 1\nend"]).accepted == 3
     @test compare_readers(["struct Point\n parts::NTuple{N,Int}\nend", "function f(x::Vector{3})\n return 1\nend", "function f(x::Tag{:a})\n return 1\nend"]) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    # No type parameter is the count of the parts and also their type. Julia finds this only when it makes the type of a value.
+    @test compare_readers(["struct Point{N,T}\n parts::NTuple{T,T}\n others::Vector{N}\nend"]) == (; accepted = 0, rejected = 0, stricter = 1, different = 0)
+    # A function, a list from a rule and a rule without brackets hold no statement of the loop around them, so the call of a macro in them can hold a call of a macro as a statement.
+    made = "@m(b, begin\n@n 1\nend)"
+    rules = ["g(z -> $made)", "g([$made for z in a])", "g([1 for z in a if $made])", "g($made for z in a)", "g(1 for z in a if $made)", "g(1 for z in a for w in $made)"]
+    @test compare_statements("for x in a, y in b\n $rule\n end" for rule in rules) == (; accepted = length(rules), rejected = 0, stricter = 0, different = 0)
+    @test compare_statements("for x in a, y in b\n $rule\n end" for rule in ("g($made)", "g(z for z in $made)", "g(1 for w in a for z in $made if w)", "g(z for z in $made if z)")).different == 0
     # A symbol can have the name of a keyword or of an operator, and Julia also has `:...`, which the language does not have.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
     @test compare_readers(texts) == (; accepted = 10, rejected = 0, stricter = 2, different = 0)
@@ -246,10 +268,20 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
     @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
     @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
+    # The printer writes a `return` in a closure as `x -> value`, and the tree of Julia has no block for `x -> (value;)`.
+    closures = ["f(a) = x -> begin\n return $value\nend" for value in ("(a = 2x;)", "(a = :(b);)", "(2x;)", "(a = 2x; a)")]
+    @test all(text -> find_printer_fault(text) === nothing, closures)
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
     @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # The language has no definition in parentheses, and no message says it for these three.
+    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)"]
+    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # The statement ends with its `end`, also before a return sign in the line. An operator is no count of the parts of a tuple.
+    behind_end = ["f(a) = begin\n if a\n 1\n end$gap+ 2\nend" for gap in (" ", "\r", " \r  ")]
+    @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    @test compare_readers("f(x::$type) = 1" for type in ("NTuple{//,Int}", "NTuple{+,Int}", "Tuple{Vararg{Int,//}}")) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
     # No program has a macro with the name of one of Julia, and `Threads` exports two of them.
     threads = ["function f(x)\n return @spawn g(x)\nend", "function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
     @test compare_readers(threads) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)

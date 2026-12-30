@@ -1,4 +1,4 @@
-# The library of the tasks: the locks, the condition with a lock, the event and the timers of the group `library/task.gl`, and the channel of the group
+# The library of the tasks: the locks, the condition with a lock, the event, the semaphore and the timers of the group `library/task.gl`, and the channel of the group
 # `library/channel.gl`, give the order, the values and the exceptions of those of Julia. `asyncmap` of the group `library/asyncmap.gl` does so too.
 
 load_helpers("TaskComparison")
@@ -474,6 +474,154 @@ const MAP_PLAY = DESCRIBE_TEXT * """
             end
             push!(steps, describe(largest))
             push!(steps, describe(results[120]))
+        end
+        return join_texts(steps, " ")
+    end
+    """
+
+# The same for permits. `inside` says how many tasks have a permit of a semaphore through a call with a function. A task can keep a permit, and it can give back one that it never took.
+const PERMIT_PLAY = DESCRIBE_TEXT * """
+    mutable struct PermitPlay
+        seed::Int
+        log::Vector{String}
+        tasks::Vector{Task}
+        semaphores::Vector{Semaphore}
+        inside::Vector{Int}
+    end
+
+    function draw!(play::PermitPlay, limit::Int)
+        play.seed = rem(play.seed * 1103515245 + 12345, 2147483648)
+        return rem(div(play.seed, 65536), limit) + 1
+    end
+
+    function note!(play::PermitPlay, name::Int, word::String, value)
+        push!(play.log, combine_texts([make_number_text(name), word, describe(value)]))
+        return
+    end
+
+    function pause!(play::PermitPlay)
+        for index in 1:draw!(play, 12)
+            yield()
+        end
+        return
+    end
+
+    function use_permit!(play::PermitPlay, name::Int, place::Int)
+        return acquire(play.semaphores[place]) do
+            play.inside[place] = play.inside[place] + 1
+            note!(play, name, "in", play.inside[place])
+            try
+                pause!(play)
+                if draw!(play, 6) == 1
+                    throw(NotFound(name))
+                end
+            finally
+                play.inside[place] = play.inside[place] - 1
+            end
+            return name * 10
+        end
+    end
+
+    function act!(play::PermitPlay, name::Int)
+        action = draw!(play, 14)
+        place = draw!(play, length(play.semaphores))
+        if action <= 6
+            note!(play, name, "value", use_permit!(play, name, place))
+        elseif action <= 8
+            note!(play, name, "got", acquire(play.semaphores[place]))
+        elseif action <= 11
+            note!(play, name, "gave", release(play.semaphores[place]))
+        elseif action <= 13
+            pause!(play)
+        else
+            other = play.tasks[draw!(play, length(play.tasks))]
+            if other !== current_task()
+                note!(play, name, "sent", schedule(other, NotFound(name + 100); error = true) === other)
+            end
+        end
+        return
+    end
+
+    function act_all!(play::PermitPlay, name::Int)
+        for index in 1:draw!(play, 10)
+            try
+                act!(play, name)
+            catch exception
+                note!(play, name, "x", exception)
+            end
+        end
+        return name
+    end
+
+    function count_open(play::PermitPlay)
+        count = 0
+        for task in play.tasks
+            if !istaskdone(task)
+                count = count + 1
+            end
+        end
+        return count
+    end
+
+    # How many permits the tasks kept.
+    function count_kept(semaphore::Semaphore)
+        count = 0
+        try
+            while true
+                release(semaphore)
+                count = count + 1
+            end
+        catch exception
+            return count
+        end
+    end
+
+    function run_permits(text::String)
+        seed = 7
+        for index in 1:ncodeunits(text)
+            seed = rem(seed * 131 + Int(codeunit(text, index)), 2147483648)
+        end
+        play = PermitPlay(seed, String[], Task[], [Semaphore(1), Semaphore(2), Semaphore(4)], [0, 0, 0])
+        for index in 1:8
+            push!(play.tasks, @async act_all!(play, index))
+        end
+        round = 0
+        while count_open(play) > 0 && round < 3000
+            round = round + 1
+            yield()
+            if round > 300 && rem(round, 50) == 0
+                for index in 1:length(play.tasks)
+                    task = play.tasks[index]
+                    if !istaskdone(task)
+                        note!(play, index, "stopped", play.inside[rem(index, 3) + 1])
+                        schedule(task, NotFound(200 + index); error = true)
+                    end
+                end
+            end
+        end
+        for index in 1:length(play.tasks)
+            note!(play, index, "end", play.tasks[index].exception)
+        end
+        for place in 1:length(play.semaphores)
+            note!(play, place, "kept", count_kept(play.semaphores[place]))
+        end
+        note!(play, 0, "round", round)
+        return join_texts(play.log, " ")
+    end
+
+    function catch_text(action::Function)::String
+        try
+            return describe(action())
+        catch exception
+            return combine_texts(["thrown ", describe(exception)])
+        end
+    end
+
+    function permit_limits(text::String)
+        steps = String[]
+        for limit in [-1, 0, 1, 9223372036854775807]
+            push!(steps, catch_text(() -> acquire(() -> limit, Semaphore(limit))))
+            push!(steps, catch_text(() -> release(Semaphore(limit))))
         end
         return join_texts(steps, " ")
     end
@@ -1029,10 +1177,11 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
     @testset "the programs use each function that Julia has" begin
         names = unique(String(m.captures[1]) for m in eachmatch(r"^(?:mutable )?(?:function|struct) (?:Base\.)?([\w!]+)"m, TASK_LIBRARY))
         names = filter(name -> isdefined(Base, Symbol(name)) && name != "showerror", names)
-        @test length(names) == 27
-        @test filter(name -> !occursin(Regex("\\b$name(?!\\w)"), LOCK_PLAY * CHANNEL_PLAY * MAP_PLAY * TIMER_TEXT), names) == []
+        @test length(names) == 30
+        @test filter(name -> !occursin(Regex("\\b$name(?!\\w)"), LOCK_PLAY * CHANNEL_PLAY * MAP_PLAY * PERMIT_PLAY * TIMER_TEXT), names) == []
     end
-    @testset "$name have the order of Julia" for (name, text, run) in (("the locks, the conditions and the events", LOCK_PLAY, "run_locks"), ("the channels", CHANNEL_PLAY, "run_channels"), ("the calls of `asyncmap`", MAP_PLAY, "run_maps"))
+    @testset "$name have the order of Julia" for (name, text, run) in (("the locks, the conditions and the events", LOCK_PLAY, "run_locks"), ("the channels", CHANNEL_PLAY, "run_channels"), ("the calls of `asyncmap`", MAP_PLAY, "run_maps"),
+                                                                    ("the permits of a semaphore", PERMIT_PLAY, "run_permits"))
         @test find_library_differences(text, make_play_calls(run, 1:500)) == []
         @test find_library_differences(text, make_play_calls(run, 501:550); copy_limit = 0) == []
         @test find_library_differences(text, make_play_calls(run, 551:600); safety_level = 2) == []
@@ -1046,6 +1195,9 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
         @test length(calls) == 4
         @test find_library_differences(CHANNEL_TEXT, calls) == []
         @test find_library_differences(CHANNEL_TEXT, calls; safety_level = 2) == []
+    end
+    @testset "the limits of a semaphore" begin
+        @test find_library_differences(PERMIT_PLAY, ["permit_limits" => ""]) == []
     end
     @testset "asyncmap with tuples, with a function that has a name, and with a number of tasks" begin
         calls = find_calls(MAP_PLAY, "map_")

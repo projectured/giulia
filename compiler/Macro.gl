@@ -634,6 +634,7 @@ function order_values!(names::TextTable, node::Node)
     if !is_in_order
         rename_values!(names, code, found)
         node.children = values
+        order_kept_values!(names, copy_nodes(values, 2, length(values)))
     end
 end
 
@@ -920,18 +921,46 @@ function print_code_block!(printer::Printer, node::Node, block::Node, indent::In
     outer_indent = printer.indent
     printer.indent = indent
     end_node_line!(printer, node)
-    printer.indent = indent + 4
+    print_code_statements!(printer, block)
+    print_spaces!(printer, indent)
+    print!(printer, "end")
+    printer.indent = outer_indent
+end
+
+function print_code_statements!(printer::Printer, block::Node)
+    printer.indent = printer.indent + 4
     for index in 1:length(block.children)
         statement = block.children[index]
         if index > 1 && (is_long_definition(statement) || is_long_definition(block.children[index - 1]))
             end_line!(printer)
         end
-        print_statement!(printer, statement)
+        if is_long_local_function(printer, statement)
+            print_statement_start!(printer, statement)
+            print_local_function!(printer, statement)
+        else
+            print_statement!(printer, statement)
+        end
     end
     print_note_lines!(printer, block, NOTE_LAST)
-    print_spaces!(printer, indent)
+    printer.indent = printer.indent - 4
+end
+
+function is_long_local_function(printer::Printer, node::Node)
+    return node.kind == NODE_CLOSURE && node.name != 0 && !is_short_closure(printer, node)
+end
+
+# Print a local function that is a statement of a block as `name(x) = begin … end`, with the end of its last line. There, `function name(x) … end` is a definition of the program.
+function print_local_function!(printer::Printer, node::Node)
+    print_mark!(printer, node)
+    print_function_name!(printer, node)
+    print_signature_rest!(printer, node, 8)
+    print!(printer, " = begin")
+    end_line!(printer)
+    print_code_statements!(printer, node.children[3])
+    print_spaces!(printer, printer.indent)
     print!(printer, "end")
-    printer.indent = outer_indent
+    # The reader gives a comment behind the `begin` to the line above the function.
+    end_node_line!(printer, node)
 end
 
 function is_long_definition(node::Node)

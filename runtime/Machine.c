@@ -764,8 +764,13 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
     case FAULT_NO_NUMBER:
-    case FAULT_OVERFLOW: {
+    case FAULT_OVERFLOW:
+    case FAULT_NOT_YET: {
         const Text *text = (const Text *)first;
+        if (!text) {                    // `stop_match` of `runtime/TypeMatch.h` put the reason into `fault_text`
+            set_fault(strlen(fault_text));
+            break;
+        }
         fault.text = text->bytes;
         fault.size = text->count;
         fault.first = 0;
@@ -838,7 +843,6 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
-    case FAULT_NOT_YET:
         if (first) copy_reason((const Text *)first);
         set_fault(strlen(fault_text));
         fault.first = 0;
@@ -932,8 +936,9 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         leave_throws(table, is_missing_form(kind) ? FAULT_STACK : kind, NULL);
         if (is_missing_form(kind) && machine->handler) {
             list_thrown_calls(NULL);
-            write_fault(table, kind, first, second);        // its text stays in `fault_text` for `make_exception`
+            write_fault(table, kind, first, second);
             note_missing_form(&fault, *entry_stack);
+            if (kind != FAULT_NOT_YET) first = 0;           // `make_exception` takes the text of these kinds from `fault_text`
             kind = FAULT_NOT_YET;
         }
         list_thrown_calls(machine->handler);
@@ -2012,7 +2017,11 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_METHOD: return make_method_error(table, types);
     case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
-    case FAULT_NOT_YET: return make_word(table, types[MISSING_FORM_ERROR], copy_message(table, types, fault_text));
+    case FAULT_NOT_YET: {
+        const Text *reason = (const Text *)first;           // or 0, and then the text is in `fault_text`
+        Array bytes = {.elements = reason ? (char *)reason->bytes : fault_text, .count = reason ? reason->count : (int64_t)strlen(fault_text)};
+        return make_word(table, types[MISSING_FORM_ERROR], (int64_t)make_text(table, &bytes, types[TEXT_TYPE]));
+    }
     case FAULT_FIELD: return make_two_words(table, types[FIELD_ERROR], (int64_t)table[first], second);
     case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
     case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);

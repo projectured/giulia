@@ -141,9 +141,14 @@ function write_long_loop(heads, block)
     return foldr((head, inner) -> Expr(:for, head, Meta.isexpr(inner, :for) ? Expr(:block, inner) : inner), heads; init = inner_block)
 end
 
-"Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none."
+"""
+Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none. A struct in the
+call of a macro has fields and constructors, and no statement of the loop. A list from a rule has loops of its own, and a rule without brackets has only the items of its first `for`
+outside of its functions.
+"""
 function has_made_statement(node)
-    node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote, :struct)) && !is_short_method(node) || return false
+    node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote, :struct, :comprehension, :typed_comprehension)) && !is_short_method(node) || return false
+    node.head === :generator && return has_made_statement(Meta.isexpr(node.args[2], :filter) ? node.args[2].args[2] : node.args[2])
     # The parser of Julia puts the test of an `elseif` into a block.
     Meta.isexpr(node, :elseif) && Meta.isexpr(node.args[1], :block) && return any(has_made_statement, [get_parts(node.args[1]); node.args[2:end]])
     ends_with_macro(part) = is_macro_call(part) || Meta.isexpr(part, (:&&, :||)) && ends_with_macro(part.args[2])
@@ -198,6 +203,11 @@ function map_parts(change, expression)
     if head in (:comprehension, :typed_comprehension)
         types = map(change, args[1:end-1])
         return Expr(head, types..., map_rule(change, args[end]))
+    end
+    if head === :do && Meta.isexpr(args[1], :call)
+        # The closure of a `do` block is the first value of its call.
+        called, closure = map(change, (args[1].args[1], args[2]))
+        return Expr(:do, Expr(:call, called, change(Expr(:call, :f, args[1].args[2:end]...)).args[2:end]...), closure)
     end
     place = findfirst(part -> Meta.isexpr(part, :parameters), args)
     place === nothing && return Expr(head, map(change, args)...)
@@ -500,8 +510,10 @@ function describe_closure_block(block)
     statement = only(statements)
     # A `begin` block behind a mark.
     Meta.isexpr(statement, :block) && return describe_closure_block(statement)
-    Meta.isexpr(statement, :return) && statement.args[1] !== nothing && return describe_value(statement.args[1])
-    return describe_last_statement(statement)
+    Meta.isexpr(statement, :return) && statement.args[1] !== nothing || return describe_last_statement(statement)
+    value = only(statement.args)
+    # The tree of Julia has no block for `x -> (value;)`.
+    return Meta.isexpr(value, :block) ? describe_closure_block(value) : describe_value(value)
 end
 
 """
@@ -645,7 +657,7 @@ function describe_tuple_type(parts)
         part === :Vararg && return ["Vararg{Any}"]
         length(part.args) == 2 && return [string("Vararg{", describe_type(part.args[2]), "}")]
         check(length(part.args) == 3 && !any(is_repeated, part.args[2:3]))
-        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", part.args[3], "}")]
+        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", describe_name(part.args[3]), "}")]
         check(part.args[3] isa Int && 0 <= part.args[3] <= 100)
         return fill(describe_type(part.args[2]), part.args[3])
     end

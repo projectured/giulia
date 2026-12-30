@@ -1790,16 +1790,16 @@ function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node
     collect_names!(variables, names, node, ASSIGNED_NAMES)
 end
 
-# Add the names of a part of a function that `wanted` asks for, such as `ASSIGNED_NAMES`.
-function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted::Int)
+# Add the names of a part of a function that `wanted` asks for, such as `ASSIGNED_NAMES`. Return whether the part has a `local` outside the scopes in it.
+function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted::Int)::Bool
     kind = node.kind
+    has_local = false
     if length(node.children) == 0
-        return
+        return false
     elseif wanted != ASSIGNED_NAMES && (kind == NODE_FOR || kind == NODE_WHILE)
-        collect_names!(found, names, node.children[1], wanted)
-        return
+        return collect_names!(found, names, node.children[1], wanted)
     elseif wanted != ASSIGNED_NAMES && kind == NODE_TRY
-        return
+        return false
     elseif wanted != LOCAL_NAMES && (kind == NODE_ASSIGNMENT || kind == NODE_FOR && node.name == 0)
         for place in list_given_places(node)
             if place.kind == NODE_NAME && !is_unused_name(names, place.name)
@@ -1811,8 +1811,7 @@ function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted
     end
     if kind == NODE_LIST_RULE
         # The values of the first loop are computed around the list. The other parts of the list have variables of their own.
-        collect_names!(found, names, node.children[2].children[1], wanted)
-        return
+        return collect_names!(found, names, node.children[2].children[1], wanted)
     elseif kind == NODE_LOCAL
         if wanted != ASSIGNED_NAMES
             collect_local_names!(found, names, node)
@@ -1822,19 +1821,42 @@ function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted
                 collect_names!(found, names, variable.children[2], wanted)
             end
         end
-        return
+        return true
     elseif kind == NODE_CLOSURE || kind == NODE_LET || defines_thing(node)
-        return
+        return false
     end
     is_call = kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL
     for index in 1:length(node.children)
         child = node.children[index]
         if is_call && is_assigned_keyword(child)
-            collect_names!(found, names, child.children[2], wanted)
-        elseif kind != NODE_QUOTE || index > 1
-            # The variables in the code of a `quote` are those of the code that a macro makes.
-            collect_names!(found, names, child, wanted)
+            child = child.children[2]
         end
+        count = length(found)
+        # The variables in the code of a `quote` are those of the code that a macro makes.
+        if (kind != NODE_QUOTE || index > 1) && collect_names!(found, names, child, wanted)
+            if is_scope_part(node, index)
+                remove_local_names!(found, names, child, count)
+            else
+                has_local = true
+            end
+        end
+    end
+    return has_local
+end
+
+# Remove the names of each `local` of a scope from the names that the scope added to the first `count` ones.
+function remove_local_names!(found::Vector{Int}, names::TextTable, scope::Node, count::Int)
+    locals = Int[]
+    collect_names!(locals, names, scope, LOCAL_NAMES)
+    kept = count
+    for place in (count + 1):length(found)
+        if !has_number(locals, found[place])
+            kept = kept + 1
+            found[kept] = found[place]
+        end
+    end
+    while length(found) > kept
+        pop!(found)
     end
 end
 
@@ -2862,11 +2884,16 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         end
     end
     values = Node[]
-    parts = [Node(NODE_SPLAT_TUPLE, 0, values, node.first, node.last, node.line, 0, 0, 0)]
+    # A mark before the call is no part of the tuple, so the tuple starts at its first value.
+    tuple = Node(NODE_SPLAT_TUPLE, 0, values, node.last, node.last, node.line, 0, 0, 0)
+    parts = [tuple]
     for child in node.children
         if child.kind == NODE_KEYWORD
             push!(parts, child)
         else
+            if length(values) == 0
+                tuple.first = child.first
+            end
             push!(values, child)
         end
     end
