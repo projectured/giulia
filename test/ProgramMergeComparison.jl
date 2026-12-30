@@ -66,10 +66,10 @@ function check_other_things(source, target, merged, noted)
 end
 
 """
-Make random edits, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
+Make random edits, some of them in an older program, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
 """
 function compare_program_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects))
+    counts = Dict(name => 0 for name in (:different, :edits, :merged_edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects))
     mktempdir() do folder
         with_new_server(folder; seed = rand(random, 1:1_000_000)) do send
             programs, branches = Dict{Int,StoredProgram}(), Dict{String,Int}()
@@ -90,10 +90,15 @@ function run_random_step!(counts, random, programs, branches, folder, send)
     target, source = first(shuffle(random, sort!(collect(keys(branches)))), 2)
     choice = rand(random)
     if choice < 0.5
-        checked = programs[branches[target]].checked
-        arguments, input = choose_random_edit(random, checked)
-        code, answer = send(arguments[1], target, arguments[2:end]...; input)
+        # An agent can have read an older program of the branch that no `collect` deleted. The store then gets a program with this edit alone too, and the merges below find their starts in a history
+        # with both. The programs that came only for some things are not in the history of an edit.
+        kept = Set(number for (number,) in run_store_query(folder, "SELECT number FROM programs"))
+        history = sort!(collect(intersect(find_graph_ancestors(programs, branches[target], nothing), kept)))
+        from = rand(random) < 0.3 ? rand(random, last(history, 6)) : branches[target]
+        arguments, input = choose_random_edit(random, programs[from].checked)
+        code, answer = send(arguments[1], target, "--from", "$from", arguments[2:end]...; input)
         counts[code == 0 ? :edits : :refused] += 1
+        counts[:merged_edits] += code == 0 && contains(answer, "\"merged\": ")
         code == 0 && take_program!(programs, branches, folder, target, answer)
     elseif choice < 0.55
         counts[:collects] += 1
@@ -121,7 +126,7 @@ end
 "Read the program that a command gave a branch, and return its number."
 function take_program!(programs, branches, folder, branch, answer)
     read_new_programs!(programs, folder)
-    return branches[branch] = parse(Int, match(r"^\{\"program\": (\d+)", answer)[1])
+    return branches[branch] = parse(Int, match(r"^\{\"program\": (?:\d+, \"merged\": \{\"program\": )?(\d+)", answer)[1])
 end
 
 "One to three things that a small merge can name: definitions, functions, structs and groups of the source, and seldom one that only the target has."

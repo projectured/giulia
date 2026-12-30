@@ -86,6 +86,8 @@
 #              gives the same answers
 #   program-merges 200 steps in the server in the language: random edits of all kinds of definitions, small merges and full merges give each part a version that the
 #              rules of `merges` allow; small merges and then a full one give the program of one full merge
+#   agent-texts 100 steps in the server in the language: three agents change their texts in one branch, each edit with the number of the answer that gave the text. A plain model that knows no numbers
+#              says when an edit is a conflict, so no edit makes the edit of another agent go away without a word
 #   git-merges 60 steps in two servers in the language that exchange four branches through git: edits, small merges and full merges give the answers of one
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
 #   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
@@ -166,6 +168,7 @@ const COMPARISONS = Dict(
     "reached-edits" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_edits(random, 60)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
+    "agent-texts" => (; helper = "AgentTextComparison", short = 16, night = 700, least = "conflicts" => 5, compare = random -> compare_agent_texts(random, 100)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),

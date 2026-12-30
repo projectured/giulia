@@ -131,11 +131,11 @@ function test_agents_with_one_git_branch()
         push!(agents, started)
     end
     answers = String[]
-    for program in 2:17
+    for place in 1:16
         push!(answers, "")
     end
     subjects = ["the program of the branch main"]
-    for program in 2:17
+    for place in 1:16
         push!(subjects, "")
     end
     for agent in 1:16
@@ -145,9 +145,10 @@ function test_agents_with_one_git_branch()
         if wait_for_process(started.process) != 0
             error(combine_texts(["the edit of an agent failed: ", answer]))
         end
-        program = read_number_field(answer, "program")
-        answers[program - 1] = answer
-        subjects[program] = combine_texts(["agent ", make_number_text(agent)])
+        # The first edit gives the program 2. Each later one is merged, so the store gets the program of the agent and then the one of the branch.
+        place = div(read_branch_number(answer), 2)
+        answers[place] = answer
+        subjects[place + 1] = combine_texts(["agent ", make_number_text(agent)])
     end
     check_commits_of_answers(server, repository, answers)
     check_text(list_made_subjects(server, repository), join_texts(subjects, "\n"))
