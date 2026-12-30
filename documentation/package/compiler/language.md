@@ -2738,6 +2738,21 @@ end
   Julia gives a macro another tree for each form, so `show` and `save` keep the form of the text, also that of `f(x) = begin … end` with many lines.
 - **A function without a name keeps its form there too:** `x -> value`, `x -> begin … end`, `function (x) … end` and a `do` block are four trees for a macro. `show` writes `x -> return value` in parentheses, because
   Julia reads `x -> return value, other` as the return of a tuple.
+- **Some other forms do not stay as they were written.** `show` and `save` write them in another form with the same meaning, and Julia gives a macro another tree for it. So a macro that looks at the form can do something else in Julia
+  after a `save`. This is a known difference:
+
+  | Written | Printed |
+  | --- | --- |
+  | `@m f(x::Any) = x`, and a field `x::Any` | `@m f(x) = x`, and `x` |
+  | `@m f(a, k = 1)` | `@m f(a; k = 1)` |
+  | `@m (; a = 1)` | `@m (a = 1,)` |
+  | `@m Union{Int,Nothing}` | `@m Union{Nothing,Int}` |
+  | `@m div(x, 2)`, `@m rem(x, 2)` | `@m x ÷ 2`, `@m x % 2` |
+  | `@m (a + 1) + b` | `@m a + 1 + b` |
+  | `@m :(1)` | `@m 1` |
+  | an `else` that holds only an `if` | `elseif` |
+  | `@m @async let … end`, `@m @async g(x) = …` | the same code in `@async begin … end` |
+
 - **A program can read code from a text** with [`parse_code`](../parser/parser.md), which gives the tree of the code as a value.
 
 ## What the compiler says about a text that it rejects

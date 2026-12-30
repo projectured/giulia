@@ -203,6 +203,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 318 | `show` and the list of the callers name an exact code that nothing calls any more | a program from "Giulia type parameters" |
 | 322 | the text of an exception shows a function as its type: `width <: Int` gives `TypeError(:<:, "", Type, typeof(width))`, and Julia gives `TypeError(:<:, "", Type, width)` | a call from "Giulia text and number" |
 | 323 | a default value with a list and a loop, such as `squares = [x * x for x in items]`, takes a hint out of a later error message of the method. The repair is on `compiler-says-what-it-needs`. | a program of 5 lines from "Giulia facts" |
+| 390 | in code for a macro, some forms print in another form with the same meaning, for example `f(x::Any)` as `f(x)` and `f(a, k = 1)` as `f(a; k = 1)`. Julia gives a macro another tree for them. No macro runs in Giulia yet. [The rules of the macros](../package/compiler/language.md#macros) have the list. | 334 of 11,504 random texts with macros |
 | 329 | an own function with the name and the types of a function of the library replaces the one of the library, when the library was there first. So an own `isspace` changes the result of `strip`, without a message. In the other order, both stand beside each other, as [decision 56](../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) says. The owner decided on 2026-12-29 that the library gets no special rule. Step 3 of [the names and versions](../../plan/pending/a-name-belongs-to-a-namespace.md) closes this fault. | `OwnNameOfLibrary.jl` |
 
 **A cost, a test or a tool.**
@@ -225,8 +226,8 @@ A branch can hold a number that `main` does not have yet. So ask the coordinator
 
 | Kind | Next free |
 | --- | --- |
-| fault | 390 |
-| decision | 329 |
+| fault | 391 |
+| decision | 332 |
 | kind of a question | 61 |
 | kind of a node | 73 |
 | entry of the machine | 188 |
