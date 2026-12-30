@@ -10,7 +10,7 @@ digraph plan_map_progress {
   B [label="B · calls and closures\n1 of 6 done", group=B];
   C [label="C · memory, exceptions\n3 of 6 done", group=C];
   A [label="A · values, library\n2 of 6 done", group=A];
-  MX [label="Matrices\n0 of 6 done", group=MX];
+  MX [label="Matrices\n1 of 6 done", group=MX];
   D [label="D · fields by name\n5 of 7 done", group=D];
   J [label="Operations\n6 of 7 done", group=J];
   E [label="E · tasks and files\n3 of 7 done", group=E];
@@ -42,7 +42,7 @@ digraph plan_map_progress {
   CP [label="Check on all\nprocessors\n3 of 5 done", group=CP];
   JT [label="Tests of Julia\nmeasure the language\n2 of 4 done", group=JT];
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
-  SF [label="Simple forms\nof Julia\n1 of 4 done", group=SF];
+  SF [label="Simple forms\nof Julia\n1 of 3 done", group=SF];
   LO [label="Loop over an array\n1 of 4 done", group=LO];
   MJ [label="More code of Julia\nas it is\n3 of 9 done", group=MJ];
   SA [label="The processors share\nthe answers of a check\n3 of 5 done", group=SA];
@@ -56,6 +56,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  MX1 [label="1 · number as a\ntype parameter", group=MX];
   TC2 [label="2 · run asks for\na function", group=TC];
   WT3 [label="3 · comments,\nunknown statements", group=WT];
   WT2 [label="2 · the\nwritten tree", group=WT];
@@ -166,8 +167,12 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  OP4 [label="4 · words in\nthe compiler\n(done on a branch)", group=OP];
+  BC3 [label="3 · list of the\nfunctions stays\n(done on a branch)", group=BC];
+  BC2 [label="2 · texts and\nnames stay\n(done on a branch)", group=BC];
+  NC3 [label="3 · expression\nwith values\n(done on a branch)", group=NC];
+  NV1 [label="1 · probe\n(done on a branch)", group=NV];
   MO2 [label="2 · open arena,\none thread\n(done on a branch)", group=MO];
-  MX1 [label="1 · number as a\ntype parameter\n(done on a branch)", group=MX];
   KA2 [label="2 · the copy\nbecomes the holder\n(done on a branch)", group=KA];
   NC2 [label="2 · program\nfinds its store\n(done on a branch)", group=NC];
   NC1 [label="1 · measurement\n(done on a branch)", group=NC];
@@ -178,15 +183,16 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  NV1 [label="1 · probe\n(in work)", group=NV];
+  GA2 [label="2 · count of the\nplaces, and the\nfirst (in work)", group=GA];
+  TL2 [label="2 · jobs at\nGitHub\n(in work)", group=TL];
+  JT3 [label="3 · run of\neach night\n(in work)", group=JT];
+  NV2 [label="2 · versions\n(in work)", group=NV];
+  MX2 [label="2 · matrix\n(in work)", group=MX];
   TC3 [label="3 · set and\ntest use it\n(in work)", group=TC];
   N5 [label="5 · tests of\nthe server\n(in work)", group=N];
-  BC2 [label="2 · texts and\nnames stay\n(in work)", group=BC];
-  SF3 [label="3 · a block\nwith a value\n(in work)", group=SF];
+  SF3 [label="3 · a block\nwith a value\n(only checks open)", group=SF];
   WT4 [label="4 · the editor\nuses it\n(in work)", group=WT];
-  NC3 [label="3 · expression\nwith values\n(in work)", group=NC];
   PF4 [label="4 · executable,\nserver (in work)", group=PF];
-  OP4 [label="4 · words in\nthe compiler\n(in work)", group=OP];
   A4 [label="4 · texts, print\n3 of 5 parts done", group=A];
   MJ7 [label="7 · places with\ntwo types\n(1 message open)", group=MJ];
   P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
@@ -213,16 +219,13 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   SX3 [label="3 · guard\n(can start now)", group=SX];
   OP1 [label="1 · measurement\n(can start now)", group=OP];
-  JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   O2 [label="2 · identifier\nof a store\n(after the names)", group=O];
-  NV2 [label="2 · versions", group=NV];
   NV3 [label="3 · namespaces\nin the store", group=NV];
   NV4 [label="4 · using, import\nand export", group=NV];
   NV5 [label="5 · names in git", group=NV];
@@ -230,7 +233,6 @@ digraph plan_map_progress {
   NV7 [label="7 · more views", group=NV];
   NV8 [label="8 · proof", group=NV];
   TC4 [label="4 · build and run\nmake the rest", group=TC];
-  BC3 [label="3 · list of the\nfunctions stays", group=BC];
   BC4 [label="4 · copy in\nparts", group=BC];
   KA3 [label="3 · proof", group=KA];
   CP3 [label="3 · divided\ncheck, with\nthreads", group=CP];
@@ -247,7 +249,6 @@ digraph plan_map_progress {
   NC4 [label="4 · functions\nand types", group=NC];
   NC5 [label="5 · small store\nfor another\ncomputer", group=NC];
   NC6 [label="6 · the editor\nuses it", group=NC];
-  MX2 [label="2 · matrix", group=MX];
   MX3 [label="3 · Cartesian\nindex", group=MX];
   MX4 [label="4 · rule with two\nfor, text of\na matrix", group=MX];
   MX5 [label="5 · operators\nwith a dot", group=MX];
@@ -264,10 +265,8 @@ digraph plan_map_progress {
   MJ6 [label="6 · methods that\ncall themselves\n(the probe is done)", group=MJ];
   WH7 [label="7 · open arenas\n(the probe\nis done)", group=WH];
   I2 [label="2 · server with\nnewer data\n(later)", group=I];
-  TL2 [label="2 · jobs at\nGitHub", group=TL];
   TL4 [label="4 · compile\nthem one time", group=TL];
   TL5 [label="5 · proof", group=TL];
-  SF2 [label="2 · goes out of\nthe plan: a block\nneeds `return`", group=SF];
   SF4 [label="4 · const field,\nand the proof", group=SF];
   LO2 [label="2 · four kinds\nof memory", group=LO];
   LO3 [label="3 · one check\nfor a block", group=LO];
@@ -367,7 +366,7 @@ digraph plan_map_progress {
   CP -> CP1 [style=invis]; CP1 -> CP2 -> CP3 -> CP4 -> CP5;
   Y -> Y1 [style=invis]; Y1 -> Y2 -> Y3 -> Y4 -> Y5;
   GA -> GA1 [style=invis]; GA1 -> GA2 -> GA3;
-  SF -> SF1 [style=invis]; SF1 -> SF2 -> SF3 -> SF4;
+  SF -> SF1 [style=invis]; SF1 -> SF3 -> SF4;
   LO -> LO1 [style=invis]; LO1 -> LO2 -> LO3 -> LO4;
   SX -> SX1 [style=invis]; SX1 -> SX2 -> SX3;
   MJ -> MJ1 [style=invis]; MJ1 -> MJ2 -> MJ3 -> MJ4 -> MJ5 -> MJ6 -> MJ7 -> MJ8 -> MJ9;
