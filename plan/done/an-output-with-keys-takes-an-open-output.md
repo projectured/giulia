@@ -31,4 +31,4 @@ Two things are not as in Julia, and [language.md](../../documentation/package/co
 - [x] **Step 1:** the checker, the three functions and the text of the exception.
 - [x] **Step 2:** the tests beside stock Julia, in the run process and in an executable: 22 calls in `test/ShowErrorTest.jl` with an `IOBuffer`, an own output, a union, an output with keys and values that are no output, and the stop for a pair in
   `test/PairTest.jl`. A call that throws gives the first line of `showerror`, because the comparison of two exceptions compares only their types.
-- [ ] **Before the land:** a seed, the exact measures, and a word of the owner for the land.
+- [x] **Before the land:** a seed, the exact measures, and a word of the owner for the land: "I approve all lands and push" (2026-12-30, 17:00). It lands in the branch `joined-language-2`. No row of the exact run is more than 2 % worse than its record.

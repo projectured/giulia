@@ -1,6 +1,6 @@
 # A test with long type names runs again
 
-> **Status (2026-12-30):** the rule is built and tested, and the owner approved it and its land. The field `runs_again`, which names the reason, is built on the branch `tests-that-run-again`. Its land needs a word of the owner.
+> **Status (2026-12-31):** complete. The owner approved the rule and its land, and on 2026-12-30, 18:51, with "Yes", the land with push of the field `runs_again` and of the repair of fault 407 in the branch `joined-language-2`.
 
 ## 1. The words of the owner
 
@@ -20,7 +20,7 @@ A test that puts a `Two{T,T}` into itself 19 times makes type names of 12 MB. Th
 - [x] The guides and decision 344.
 - [x] The near test files: 7 files with 2,748 checks pass. `GeneralAnswerServerTest` uses 23 % of its limit, and 13 % without the new test, because each request describes the types of the kept result.
 - [x] The complete exact run: no row is worse than its record by more than its step, and no record changes. Against the run of `ten-repairs`, the rows with instructions differ by at most 1.8 %, and four of 66 by more than 0.5 %.
-- [ ] The answers of `test` and of an edit name these tests in the field `runs_again` ([section 5](#5-the-field-runs_again)).
+- [x] The answers of `test` and of an edit name these tests in the field `runs_again` ([section 5](#5-the-field-runs_again)).
 - [x] The branch is merged with `main` 41a3651f1 for its land.
 
 ## 4. What stays
@@ -38,7 +38,7 @@ A kept result just under the limit still needs about 0.8 s at each request for t
 - [x] The guides and decision 344.
 - [x] The near test files, together with section 6: `GeneralAnswerServerTest`, `ServerTest`, `NewServerTest`, `ProfileTest`, `ExplanationTest`, `EndTest`, `TestFolderTest`, `LateCodeTest`, `LanguageServerTest`, `DocumentationTest` and
   five of the seven parts of the server tests pass.
-- [ ] The seed and the exact run, together with section 6.
+- [x] The seed and the exact run, together with section 6 and the other repairs of the branch `joined-language-2`: no row is more than 2 % worse than its record. The exact run does not measure the cost of section 5 apart.
 
 Decisions of the assistant:
 
