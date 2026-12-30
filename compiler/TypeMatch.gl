@@ -940,7 +940,7 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     if above == 0
         return false
     end
-    parts = get_type_parts(names, above)
+    parts = get_parts_above(names, above, get_type_family(names, other))
     other_parts = get_type_arguments(names, other)
     if length(parts) < length(other_parts)
         # The type of the method has more types in its braces than its definition takes, which is an error of the method.

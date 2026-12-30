@@ -197,10 +197,12 @@ function find_closure_field(program::Program, type::Int, name::String)
     return ""
 end
 
-# The struct of an open type when each of its values has this struct, such as `Box` for `Box` and `Box{<:Item}`, or 0.
+# The struct of an open type when each of its values has this struct, such as `Box` for `Box` and `Box{<:Item}`, and `Array` for `Matrix` and `Array{Int}`, or 0.
 function find_single_struct(program::Program, type::Int)
     names = program.names
-    if !is_own_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type)
+    if get_type_name(names, type) == NAME_ARRAY
+        return NAME_ARRAY                    # a `Vector` in a place of an open `Array` has no such field, so the run stops there
+    elseif !is_own_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type)
         return 0
     end
     struct_type = get_type_name(names, type)
@@ -333,7 +335,8 @@ function list_open_field_types(program::Program, field::Int, type::Int)
     name = get_text(program.names, field)
     for struct_type in FIRST_DEFINED_TYPE:LAST_DEFINED_TYPE
         for defined_field in get_fields(make_defined_type_tree(program.names, struct_type))
-            if defined_field.name == field && describe_missing_field(struct_type, name) == "" && is_subtype(program, struct_type, type)
+            # The fields of an `Array` need a value that the compiler knows as one, so `value.size` for a `value::Any` keeps the type of the structs of the program.
+            if defined_field.name == field && struct_type != NAME_ARRAY && describe_missing_field(struct_type, name) == "" && is_subtype(program, struct_type, type)
                 add_field_type_of!(types, FoundField(defined_field.children[1].name, field, 0))
             end
         end
@@ -399,7 +402,12 @@ function list_marked_names(program::Program, type::Int)
     elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
         for field in ask_fields(program, type).field_names
             name = ask_shown_name(program, field)
-            if describe_missing_field(type, name) == "" && type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE
+            if get_type_name(names, type) == NAME_ARRAY && name == "items"
+                push!(texts, HIDDEN_FIELD_MARK)
+            elseif get_type_name(names, type) == NAME_ARRAY
+                # Only code that knows the type of the matrix reads its size as a field.
+                push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
+            elseif describe_missing_field(type, name) == "" && type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE
                 push!(texts, combine_texts([OTHER_FIELD_MARK, name]))
             elseif describe_missing_field(type, name) == ""
                 push!(texts, combine_texts([READ_FIELD_MARK, name]))

@@ -3774,7 +3774,8 @@ function is_short_method_start(parser::Parser, first::Int)
         place = first + 1
         if is_sign(tokens[place], NAME_DOT)
             place = find_language_name_end(parser, place + 1)
-        elseif is_sign(tokens[place], NAME_LEFT_BRACE)
+        end
+        if place > first && is_sign(tokens[place], NAME_LEFT_BRACE)
             place = find_place_after_bracket(parser, place)
         end
     elseif is_sign(tokens[first], NAME_LEFT_PARENTHESIS)
@@ -3875,6 +3876,7 @@ function parse_short_method!(parser::Parser)::Node
             form = METHOD_FORM
             is_language_name = get_text(parser.names, start.name) == "Base" && is_adjacent(parser)
             function_name = parse_language_name!(parser)
+            braces = parse_method_braces!(parser, function_name == NAME_ARRAY)
         elseif is_sign(get_token(parser), NAME_LEFT_BRACE)
             form = BRACES_OF_METHOD
             braces = parse_method_braces!(parser, true)
@@ -3959,7 +3961,7 @@ function parse_function!(parser::Parser)::Node
     elseif name.kind == TOKEN_NAME
         function_name = name.name
     end
-    braces = parse_method_braces!(parser, !is_method && function_name != 0)
+    braces = parse_method_braces!(parser, !is_method && function_name != 0 || function_name == NAME_ARRAY)
     if function_name != 0 && braces.kind != NODE_OTHER && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature_and_block!(parser, start)
         if length(children) > 0

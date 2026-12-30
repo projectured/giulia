@@ -578,7 +578,7 @@ function can_name_same_type(program::Program, type::Int, other::Int)
     if above == 0
         return false
     end
-    parts = get_type_parts(names, above)
+    parts = get_parts_above(names, above, get_type_name(names, other))
     other_parts = get_type_parts(names, other)
     for index in 1:length(other_parts)
         if index > length(parts) || !can_be_same_part(program, parts[index], other_parts[index])

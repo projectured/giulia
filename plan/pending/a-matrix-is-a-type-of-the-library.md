@@ -296,6 +296,9 @@ This is a proposal of the assistant of 2026-12-30, from the code of `main` and f
   so `Array` gets it at the same places.
 - *The tree of the struct* comes from the function that makes the trees of `IOBuffer` and of the exceptions, as `Core` of Julia has `Array`. It is `struct Array{T,N} <: AbstractArray{T,N}` with the fields `items::Vector{T}` and `size::NTuple{N,Int}`. A program reads `matrix.size` in Julia too.
 - *The library has the rest,* also `Matrix{T}(undef, m, n)`: a method `Base.Array{T,N}(::UndefInitializer, sizes::Int...)`, as it has methods of `IOBuffer` today.
+- *Only the library makes an array from its fields.* The two methods of `Base.Array` for `undef` use `new{T,N}(items, sizes)`, as an inner method of a struct does. So there is no `Matrix{Int}([1, 2], (1, 2))`, as in Julia, and the count of the elements always fits the sizes.
+  A later read without a check needs this.
+- *A list with two arrays* follows the rule of two vectors: `[ints, texts]` of a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and Giulia refuses it, as it does for two vectors today.
 
 **`undef` is a value,** `UndefInitializer()`, as in Julia. The editor needs this too: `CellVector(undef, 3)` calls a method of `CellVector` with an argument of this type. `Vector{T}(undef, count)` stays the form of the language that it is today.
 

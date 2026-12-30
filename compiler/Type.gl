@@ -378,10 +378,19 @@ function make_defined_type_tree(names::TextTable, name::Int)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
-    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE || name == NAME_NAMED_TUPLE || name == NAME_IO || name == NAME_ABSTRACT_VECTOR || name == NAME_ABSTRACT_MATRIX
+    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE || name == NAME_NAMED_TUPLE || name == NAME_IO || name == NAME_ABSTRACT_VECTOR || name == NAME_ABSTRACT_MATRIX ||
+       name == NAME_MATRIX
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
     elseif name == NAME_ABSTRACT_ARRAY
         return make_node(NODE_ABSTRACT_TYPE, name, [make_node(NODE_TYPE_PARAMETERS, 0, make_family_parameters(names, name))])
+    elseif name == NAME_ARRAY
+        item_type = get_number!(names, "T")
+        dimensions = get_number!(names, "N")
+        fields = [make_node(NODE_SUPERTYPE, make_braces_type(names, NAME_ABSTRACT_ARRAY, [item_type, dimensions]), Node[])]
+        add_field!(fields, names, "items", get_vector_type(names, item_type))
+        add_field!(fields, names, "size", make_tuple_type(names, [make_counted_part(names, NAME_INT, dimensions)]))
+        push!(fields, make_node(NODE_TYPE_PARAMETERS, 0, make_family_parameters(names, name)))
+        return make_node(NODE_STRUCT, name, fields)
     elseif is_language_supertype(name)
         supertype = get_language_supertype(name)
         if supertype == NAME_ANY
@@ -643,7 +652,7 @@ function is_array_type(names::TextTable, type::Int)
     return type == NAME_VECTOR || starts_with(get_text(names, type), "Vector{")
 end
 
-# The type of the arrays of the language below a type, or 0: `Vector{Int}` for itself and for `AbstractVector{Int}`, `Vector` for `AbstractArray`, and none for `AbstractMatrix`.
+# The type of the arrays of the language below a type, or 0: `Vector{Int}` for itself and for `AbstractVector{Int}`, `Vector` for `AbstractArray` and `Array`, and none for `AbstractMatrix`.
 function find_array_type(names::TextTable, type::Int)
     if is_array_type(names, type)
         return type
@@ -651,7 +660,7 @@ function find_array_type(names::TextTable, type::Int)
         return 0
     end
     parts = [make_limit(names, NAME_ANY)]
-    if type != NAME_ABSTRACT_ARRAY
+    if type != NAME_ABSTRACT_ARRAY && type != NAME_ARRAY
         parts = get_type_arguments(names, type)
     end
     if length(parts) == 2 && !is_limit(names, parts[2]) && get_text(names, parts[2]) != "1"
@@ -660,9 +669,21 @@ function find_array_type(names::TextTable, type::Int)
     return make_braces_type(names, NAME_VECTOR, [parts[1]])
 end
 
-# Whether a type is an abstract type of the arrays: `AbstractArray`, `AbstractVector{Int}` or `AbstractMatrix`.
+# Whether a type stands above arrays of more than one kind: `AbstractArray`, `AbstractVector{Int}`, `AbstractMatrix`, and `Array{Int}`, which has each number of dimensions.
 function is_abstract_array_type(names::TextTable, type::Int)
-    return type == NAME_ABSTRACT_ARRAY || has_braces(names, type) && get_type_family(names, type) == NAME_ABSTRACT_ARRAY
+    if type == NAME_ABSTRACT_ARRAY || type == NAME_ARRAY
+        return true
+    elseif !has_braces(names, type)
+        return false
+    end
+    family = get_type_family(names, type)
+    return family == NAME_ABSTRACT_ARRAY || family == NAME_ARRAY && has_open_dimensions(names, type)
+end
+
+# Whether an `Array{T}` in braces leaves the number of its dimensions open.
+function has_open_dimensions(names::TextTable, type::Int)
+    parts = get_type_arguments(names, type)
+    return length(parts) < 2 || is_limit(names, parts[2])
 end
 
 # The type that each element of an array has: `Int` for `Vector{Int}`, `Item` for `Vector{<:Item}`, and `Any` for `Vector`.
@@ -725,7 +746,7 @@ end
 # `Ptr{UInt8}`, is one name, and so is a type that only the compiler makes, such as `Shared {Int}`. Its text has a space before the brace, so no type of
 # a program has the same text. `AbstractVector` has the braces of `AbstractArray{<:Any,1}`.
 function has_braces(names::TextTable, type::Int)
-    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX
+    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX || type == NAME_MATRIX
         return true
     end
     text = get_text(names, type)
@@ -734,18 +755,13 @@ end
 
 # Whether a name of the language takes types or values in braces, and stands without braces for each type with this name, such as each `Vector{T}`.
 function is_family_name(name::Int)
-    return name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL || is_abstract_array_name(name)
+    return name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL || name >= NAME_ABSTRACT_ARRAY && name <= NAME_MATRIX
 end
 
-# Whether a name is `AbstractArray`, `AbstractVector` or `AbstractMatrix`.
-function is_abstract_array_name(name::Int)
-    return name >= NAME_ABSTRACT_ARRAY && name <= NAME_ABSTRACT_MATRIX
-end
-
-# The type parameters of such a name: `T` and `N` of `AbstractArray`, and one for each other name. The limit of each one is `Any`.
+# The type parameters of such a name: `T` and `N` of `AbstractArray` and of `Array`, and one for each other name. The limit of each one is `Any`.
 function make_family_parameters(names::TextTable, name::Int)
     parameters = [make_node(NODE_TYPED_NAME, get_number!(names, "T"), [make_node(NODE_NAME, NAME_ANY, Node[])])]
-    if name == NAME_ABSTRACT_ARRAY
+    if name == NAME_ABSTRACT_ARRAY || name == NAME_ARRAY
         push!(parameters, make_node(NODE_TYPED_NAME, get_number!(names, "N"), [make_node(NODE_NAME, NAME_ANY, Node[])]))
     end
     return parameters
@@ -806,11 +822,13 @@ function make_abstract_vector_type(names::TextTable, element_type::Int)
     return make_braces_type(names, NAME_ABSTRACT_VECTOR, [element_type])
 end
 
-# The name before the braces of a type: `Box` of `Box{Int}`, and `AbstractArray` of `AbstractVector{Int}`.
+# The name before the braces of a type: `Box` of `Box{Int}`, `AbstractArray` of `AbstractVector{Int}`, and `Array` of `Matrix{Int}`. A `Vector{Int}` keeps its name.
 function get_type_family(names::TextTable, type::Int)
     family = get_written_family(names, type)
     if family == NAME_ABSTRACT_VECTOR || family == NAME_ABSTRACT_MATRIX
         return NAME_ABSTRACT_ARRAY
+    elseif family == NAME_MATRIX
+        return NAME_ARRAY
     end
     return family
 end
@@ -819,19 +837,27 @@ end
 function get_type_arguments(names::TextTable, type::Int)
     parts = get_written_arguments(names, type)
     family = get_written_family(names, type)
-    if family == NAME_ABSTRACT_VECTOR || family == NAME_ABSTRACT_MATRIX
+    if family == NAME_ABSTRACT_VECTOR || family == NAME_ABSTRACT_MATRIX || family == NAME_MATRIX
         if length(parts) == 0
             push!(parts, make_limit(names, NAME_ANY))
         end
-        push!(parts, get_number!(names, make_number_text(family - NAME_ABSTRACT_ARRAY)))
+        push!(parts, get_number!(names, make_number_text(get_dimension_count(family))))
     end
     return parts
 end
 
-# The name and the parts of a type as its text has them. `AbstractVector{Int}` is the text of `AbstractArray{Int,1}`, and `AbstractMatrix{Int}` that of `AbstractArray{Int,2}`, as
-# Julia prints them. Only the print of a type reads the text. Each other function takes these types by `get_type_family` and `get_type_arguments`.
+# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix` or `Matrix` says.
+function get_dimension_count(name::Int)
+    if name == NAME_ABSTRACT_VECTOR
+        return 1
+    end
+    return 2
+end
+
+# The name and the parts of a type as its text has them. `AbstractVector{Int}` is the text of `AbstractArray{Int,1}`, `AbstractMatrix{Int}` that of `AbstractArray{Int,2}`, and
+# `Matrix{Int}` that of `Array{Int,2}`, as Julia prints them. Only the print of a type reads the text. Each other function takes these types by `get_type_family` and `get_type_arguments`.
 function get_written_family(names::TextTable, type::Int)
-    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX
+    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX || type == NAME_MATRIX
         return type
     end
     text = get_text(names, type)
@@ -839,7 +865,7 @@ function get_written_family(names::TextTable, type::Int)
 end
 
 function get_written_arguments(names::TextTable, type::Int)
-    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX
+    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX || type == NAME_MATRIX
         return Int[]
     end
     text = get_text(names, type)
@@ -870,6 +896,21 @@ function split_type_list(names::TextTable, text::String, first::Int)
     return parts
 end
 
+# The name for an array with a number of dimensions, or 0 when it has none: `AbstractMatrix` for `AbstractArray` and 2, and `Vector` for `Array` and 1.
+function get_dimension_name(names::TextTable, family::Int, dimensions::Int)
+    text = get_text(names, dimensions)
+    if text == "1" && family == NAME_ARRAY
+        return NAME_VECTOR
+    elseif text == "1"
+        return NAME_ABSTRACT_VECTOR
+    elseif text == "2" && family == NAME_ARRAY
+        return NAME_MATRIX
+    elseif text == "2"
+        return NAME_ABSTRACT_MATRIX
+    end
+    return 0
+end
+
 # The type with a family and with what stands in its braces. `Pair{Int,<:Any}` accepts the same values as `Pair{Int}`, so it is this type. `AbstractArray{Int,1}` has the text
 # `AbstractVector{Int}`.
 function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})::Int
@@ -877,8 +918,8 @@ function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})
         return make_union_type(names, arguments)
     elseif family == NAME_TUPLE
         return make_tuple_type(names, arguments)
-    elseif family == NAME_ABSTRACT_ARRAY && length(arguments) == 2 && (get_text(names, arguments[2]) == "1" || get_text(names, arguments[2]) == "2")
-        return make_braces_type(names, NAME_ABSTRACT_ARRAY + get_byte(get_text(names, arguments[2]), 1) - 48, [arguments[1]])
+    elseif (family == NAME_ABSTRACT_ARRAY || family == NAME_ARRAY) && length(arguments) == 2 && get_dimension_name(names, family, arguments[2]) != 0
+        return make_braces_type(names, get_dimension_name(names, family, arguments[2]), [arguments[1]])
     elseif length(arguments) == 2 && get_text(names, family) == REPEATED_PART_NAME
         return make_counted_part(names, arguments[1], arguments[2])
     end
