@@ -189,13 +189,14 @@ function test_shown_forms_of_functions_change_nothing()
     declares(outside_effect)
     server = make_macro_server()
     set_main(server, FUNCTIONS_FOR_MACRO)
+    written = show_branch(server, "main")
     shown = show_numbered_branch(server, "main")
     ask_server(server, ["branch", "old", "main"])
     set_main(server, shown)
     compared = ask_server(server, ["compare", "main", "old"])
     last = show_numbered_branch(server, "main")
     end_test_server(server)
-    return check_text(last, shown) && check_parts(shown, [FUNCTIONS_FOR_MACRO]) && check_parts(compared, ["\"changes\": []"])
+    return check_text(last, shown) && check_parts(written, [FUNCTIONS_FOR_MACRO]) && check_parts(compared, ["\"changes\": []"])
 end
 
 # The text of a new branch with the program of `into`, after a merge of the branch `from` into it.
