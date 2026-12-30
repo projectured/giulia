@@ -345,12 +345,6 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
     # Two methods can differ in the types of the parts of a tuple, and only the run knows the type of a part.
     contains(reason, r"^the selection of .+ for a value of the type (Named)?Tuple\{.+\} is not in the language yet: a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs\.md gives it$") && return true
-    found = match(r"^the call of a value of the type (.+) would select its method by the types in a tuple, which is not in the language yet$", reason)
-    if found !== nothing
-        # The struct has two methods or more, and one of them has a tuple with or without names.
-        places = [fieldtypes(Base.unwrap_unionall(match.method.sig))[2:end] for match in Base._methods_by_ftype(Tuple{get_type(found[1]),Vararg{Any}}, -1, Base.get_world_counter())]
-        return any(types -> any(type -> typeintersect(type, Union{Tuple,NamedTuple}) !== Union{} && type !== Any, types) && count(other -> length(other) == length(types), places) > 1, places)
-    end
     found = match(r"^Giulia has no `([^`]+)` of `([^`]+)`(?: and `([^`]+)`)?( with \d+ values?)? yet, and Julia has one$", reason)
     found === nothing && return false
     function_value = get_type(found[1] == "Symbol" ? "Symbol" : "Base.:($(found[1]))")
