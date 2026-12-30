@@ -855,13 +855,13 @@ function is_written_own_type(names::TextTable, type::Node, parameters::Vector{No
                 return is_written_own_type(names, parameter.children[1], parameters, accepted)
             end
         end
-        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
+        return has_own_values(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     elseif is_type_of_name(type)
         return has_number(accepted, NAME_FUNCTION_TYPE)
     elseif type.kind != NODE_PARAMETERS
         return false
     elseif type.name != NAME_UNION
-        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
+        return has_own_values(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     end
     for member in type.children
         if !is_written_own_type(names, member, parameters, accepted)
@@ -887,6 +887,16 @@ function is_own_type(names::TextTable, type::Int)::Bool
         return true
     end
     return !is_address_type(names, type) && !is_vector_type(names, type) && (!has_braces(names, type) || is_own_type(names, get_type_family(names, type)))
+end
+
+# Whether each value of a type in a signature is a struct. An `AbstractMatrix` has only structs below it, because the one array of the language is `Vector`.
+function has_own_values(names::TextTable, type::Int)
+    if is_own_type(names, type)
+        return true
+    elseif get_type_name(names, type) != NAME_ABSTRACT_ARRAY || has_open_dimensions(names, type)
+        return false
+    end
+    return get_text(names, get_type_arguments(names, type)[2]) != "1"
 end
 
 # Whether an operator takes a number of values. With one value, a comparison is a call of a method of the program, such as the `==(x)` that gives a test.
@@ -997,7 +1007,7 @@ function add_written_types!(types::Vector{Int}, names::TextTable, type::Node, pa
         add_exact_types!(types, names, NAME_ANY)
     elseif type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1 && type.children[1].kind == NODE_NAME && is_basic_type(type.children[1].name)
         push!(types, get_vector_type(names, type.children[1].name))
-    elseif !is_own_type(names, type.name) && get_type_name(names, type.name) != NAME_FUNCTION_TYPE
+    elseif !has_own_values(names, type.name) && get_type_name(names, type.name) != NAME_FUNCTION_TYPE
         add_exact_types!(types, names, type.name)
     end
 end

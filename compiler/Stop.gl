@@ -427,8 +427,11 @@ end
 
 # Whether a type in braces can be that of a struct.
 function is_struct_name(names::TextTable, type::Int)
-    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && !is_family_name(get_type_family(names, type)) &&
-           describe_unchecked_type(names, type) == ""
+    if !has_braces(names, type) || is_union_type(names, type) || holds_tuples(names, type) || is_address_type(names, type)
+        return false
+    end
+    family = get_type_family(names, type)
+    return (family == NAME_ARRAY || !is_family_name(family)) && describe_unchecked_type(names, type) == ""
 end
 
 function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place::String)
