@@ -908,9 +908,13 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
             if supertype == 0
                 supertype = NAME_ABSTRACT_ARRAY
             end
+            shown_name = make_number_text(index)     # an argument such as `::Any` has no name
+            if get_argument(argument).name != 0
+                shown_name = get_text(names, get_argument(argument).name)
+            end
             add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "` for the types below ",
                 get_text(names, supertype), ", and ", get_text(names, below), " is one, so the argument ",
-                get_text(names, get_argument(argument).name), " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
+                shown_name, " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
         end
     end
 end
