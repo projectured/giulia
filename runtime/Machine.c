@@ -135,6 +135,7 @@ static struct {
     char **table;                       // that of the code which gives the values to `throw_refused_call`
     bool has_called;                    // whether the first value that the code gives is the called one
     const int64_t *range_types;         // the types of the language when the call is `first:last`, where the values say what Julia does, or NULL
+    bool has_pairs;                     // whether each two values behind the first one are a pair in Julia: a key of an `IOContext` and its value
 } refused_call;
 
 // The call of a function with `...` that is a value, with a count of values that has no entry of its own: the entry for each other count, and the count.
@@ -152,6 +153,7 @@ static void note_refused_call(int64_t type, int64_t count) {
     refused_call.type = type;
     refused_call.count = count;
     refused_call.range_types = NULL;
+    refused_call.has_pairs = false;
 }
 
 // Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
@@ -615,7 +617,15 @@ static bool needs_keywords(void) { return method_text.size > 0 && method_text.by
 // Ends such a text with the types of the values of the refused call. Each other text stays as it is.
 static RARE void finish_method_text(char **table) {
     if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
-    for (int64_t index = 0; index < refused_call.count; index++) add_value_argument(table, refused_call.values[index]);
+    int64_t single_count = refused_call.has_pairs ? 1 : refused_call.count;
+    for (int64_t index = 0; index < single_count; index++) add_value_argument(table, refused_call.values[index]);
+    for (int64_t index = single_count; index < refused_call.count; index += 2) {
+        add_method_text(&method_text, ", ::Pair{");
+        add_value_type(table, refused_call.values[index]);
+        add_method_text(&method_text, ", ");
+        add_value_type(table, refused_call.values[index + 1]);
+        add_method_text(&method_text, "}");
+    }
     add_method_text(&method_text, ")");
 }
 
@@ -2871,6 +2881,13 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
     refuse_values(table, 0, count - 1, values + 1);
 }
 
+// Whether each value of the call of a block has the type `Any` there, as in `nameof(Any)`. Such a call stands in a text of the language, and Julia names the types of its values.
+static RARE bool has_open_values(const char *call) {
+    call = strchr(call, '(') + 1;
+    while (strncmp(call, "Any, ", 5) == 0) call += 5;
+    return strncmp(call, "Any)", 4) == 0;
+}
+
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     if (kind == CALL_WITH_KEYWORDS || kind == REFUSED_KEYWORDS) {
@@ -2886,8 +2903,12 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
     if (kind == REFUSED_TEXT) start_refused_text(called);
     if (kind == REFUSED_SELECTION) {
+        const char *call = (const char *)table[first] + ((const int64_t *)table[first])[2];
         write_selection_reason(table, first, NULL, 0, -1, -1);
-        return take_refused_selection(table, first, count);
+        if (has_open_values(call)) start_refused_text(first);
+        char *thrower = take_refused_selection(table, first, count);
+        refused_call.has_pairs = count > 2 && strncmp(call, "IOContext(", 10) == 0;
+        return thrower;
     }
     if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, count == 1);
     if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, first, (const Tuple *)called, (const Tuple *)count, false);

@@ -5153,29 +5153,40 @@ function find_shown_error_type!(checker::FunctionChecker, node::Node)
 end
 
 # `IOContext(io, key => value, …)` becomes one call of `%add_key` for each pair, `IOContext(io, context)` a call of `%take_keys`, and `IOContext(io)` one of
-# `%make_output`.
+# `%make_output`. When only the run knows whether a value is an `IO`, the call goes to a function that tests it.
 function find_context_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     count = length(node.children)
     needed = "`IOContext` needs an `IO` first, as in `IOContext(io, :limit => true)`, "
     type = find_value_type!(checker, node.children[1])
     is_good = type != 0 && check_output!(checker, node.children[1], type, needed)
+    is_output = is_good && is_subtype(checker.program, type, NAME_IO)
     if count == 2 && !is_pair(node.children[2])
         other = find_value_type!(checker, node.children[2])
         if !is_good || other == 0 || !check_output!(checker, node.children[2], other, "the keys of an `IOContext` are pairs, as in `:limit => true`, or those of another `IO`, ")
             return 0
         end
-        node.name = get_number!(names, "%take_keys")
+        if is_output && is_subtype(checker.program, other, NAME_IO)
+            node.name = get_number!(names, "%take_keys")
+        else
+            node.name = get_number!(names, "%take_open_keys")
+        end
         return find_helper_type!(checker, node, [type, other])
     end
     value = node.children[1]
+    values = [value]
+    types = [type]
     for index in 2:count
         pair = node.children[index].children
         key_type = find_value_type!(checker, pair[1])
         check_found_type!(checker, pair[1], key_type, NAME_SYMBOL, "a key of an `IOContext`")
         value_type = find_value_type!(checker, pair[2])
         is_good = is_good && key_type == NAME_SYMBOL && value_type != 0
-        if is_good
+        push!(values, pair[1])
+        push!(values, pair[2])
+        push!(types, key_type)
+        push!(types, value_type)
+        if is_good && is_output
             value = make_inner_node(node, NODE_CALL, get_number!(names, "%add_key"), [value, pair[1], pair[2]])
             value.type = find_helper_type!(checker, value, [type, NAME_SYMBOL, value_type])
             type = value.type
@@ -5183,9 +5194,16 @@ function find_context_type!(checker::FunctionChecker, node::Node)
     end
     if !is_good
         return 0
-    elseif count == 1
+    elseif count == 1 && is_output
         node.name = get_number!(names, "%make_output")
         return find_helper_type!(checker, node, [type])
+    elseif count == 1
+        node.name = get_number!(names, "%make_open_output")
+        return find_helper_type!(checker, node, [type])
+    elseif !is_output
+        node.name = get_number!(names, ADD_OPEN_KEYS)
+        node.children = values
+        return find_helper_type!(checker, node, types)
     end
     node.name = value.name
     node.children = value.children
@@ -5384,10 +5402,15 @@ function find_shown_type!(checker::FunctionChecker, node::Node, types::Vector{In
     return NAME_STRING
 end
 
-# The type of a call of a function of the print, such as `%enter(io, x, known)`, which has one definition.
+# The type of a call of a function of the print, such as `%enter(io, x, known)`, which has one definition. Only `ADD_OPEN_KEYS` has a method for each count of the values.
 function find_helper_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
-    slot = find_helper_slot(program.names, node.name)
+    slot = 0
+    if get_text(program.names, node.name) == ADD_OPEN_KEYS
+        slot = get_open_keys_slot!(program.names, length(types))
+    else
+        slot = find_helper_slot(program.names, node.name)
+    end
     if has_number(types, 0)
         return 0
     elseif slot == 0 || !fits_types(program, types, get_slot_types(program.names, slot))

@@ -400,6 +400,28 @@ const PRINT_FUNCTIONS = """
         return make_context(output, output, Symbol("%none"), nothing, Any)
     end
 
+    function make_open_output(io::Any)::IOContext
+        if io isa IO
+            return make_output(io)
+        end
+        throw(refuse_IOContext(io))
+    end
+
+    function take_open_keys(io::Any, context::Any)::IOContext
+        if io isa IO
+            if context isa IO
+                return take_keys(io, context)
+            elseif is_pair_name(string(type_name(context)))
+                stop_at_missing_form("the keys of an `IOContext` need the sign `=>` in its brackets, as in `IOContext(io, :limit => true)`, and this pair is a value")
+            end
+        end
+        throw(refuse_IOContext(io, context))
+    end
+
+    function is_pair_name(name::String)::Bool
+        return ncodeunits(name) > 5 && has_bytes(name, 1, "Pair{", 1, 5)
+    end
+
     function add_key(io::IO, key::Symbol, value::Any)::IOContext
         output = io
         known = Any
@@ -1443,6 +1465,37 @@ function add_show_lines!(body::PrintBody, program::Program, type::Int)
     else
         add_struct_lines!(body, program, type)
     end
+end
+
+# The function that makes an `IOContext` with new keys when only the run knows whether the first value is an `IO`. It has a method for each count of the pairs.
+const ADD_OPEN_KEYS = "%add_open_keys"
+
+# The slot of this function for a call with `count` values: the output, and then each key and its value.
+function get_open_keys_slot!(names::TextTable, count::Int)
+    types = [NAME_ANY]
+    while length(types) < count
+        push!(types, NAME_SYMBOL)
+        push!(types, NAME_ANY)
+    end
+    return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, get_number!(names, ADD_OPEN_KEYS), types))
+end
+
+# The tree of this function. The caller computes each value of the call before the test of the first one, as Julia does.
+function make_open_keys_tree(program::Program, name::Int, count::Int)
+    arguments = ["io::Any"]
+    values = ["io"]
+    output = "io"
+    for index in 1:div(count - 1, 2)
+        number = make_number_text(index)
+        push!(arguments, combine_texts(["key", number, "::Symbol, value", number, "::Any"]))
+        push!(values, combine_texts(["key", number, ", value", number]))
+        output = combine_texts(["add_key(", output, ", ", values[length(values)], ")"])
+    end
+    tree = read_source(program, combine_texts(["function compute(", join_texts(arguments, ", "), ")::IOContext\nif io isa IO\nreturn ", output, "\nend\nthrow(refuse_IOContext(",
+        join_texts(values, ", "), "))\nend"]))
+    tree.name = name
+    name_machine_calls!(program.names, tree)
+    return tree
 end
 
 # A test for each member of a union, so that each call has a value of an exact type.
