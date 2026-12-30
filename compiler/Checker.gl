@@ -5,6 +5,8 @@
 # number from 0 on, the start of the scope with this number.
 const NO_BOX = -1
 const GIVEN_BOX = -2
+# The entry in `whole_reads` of a variable that had no type when a closure took its box: only the closure gives it a value, or its other values stand in code that never runs.
+const WITHOUT_TYPE = -1
 
 # The entry in `written_types` of a variable that starts with a value, such as an argument or the variable of a `for`: it has no place for `name::Type = value`.
 const HAS_FIRST_VALUE = -1
@@ -26,7 +28,7 @@ mutable struct FunctionChecker
     known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables with a name start with
     named_variables::Vector{Int}             # the place of each variable with a name. Each pass makes the same ones in the same order, also for code that never runs. The
                                              # others belong to a value or to a loop, and a pass that finds that the code runs makes more of them.
-    whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or 0
+    whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or `WITHOUT_TYPE`, or 0
     box_scopes::Vector{Int}                  # who makes the box of each variable: `NO_BOX`, `GIVEN_BOX`, or the number of its scope, which is `base_scope` for
                                              # the function
     layout_names::Vector{Int}                # the structs that the function already asked for
@@ -751,7 +753,7 @@ function check_passes!(first::FunctionChecker)
     check_tree_once!(checker)
     shared_count = 0
     before = String[]
-    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before)
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before) || open_empty_boxes!(checker)
         shared_count = length(checker.shared_names)
         before = list_closure_texts(checker)
         last = checker
@@ -776,11 +778,23 @@ end
 # Whether the whole type of a variable grew after the check read it.
 function has_grown_type(checker::FunctionChecker)
     for index in 1:length(checker.whole_reads)
-        if checker.whole_reads[index] != 0 && checker.whole_reads[index] != checker.variable_types[index]
+        if checker.whole_reads[index] != 0 && checker.whole_reads[index] != checker.variable_types[index] && checker.variable_types[index] != 0
             return true
         end
     end
     return false
+end
+
+# Give each box that gets no value in code that can run the type `Any`, when the check found no error. Return whether there is one. The box of a closure belongs to the code around it.
+function open_empty_boxes!(checker::FunctionChecker)::Bool
+    is_changed = false
+    for index in 1:length(checker.whole_reads)
+        if checker.whole_reads[index] == WITHOUT_TYPE && checker.variable_types[index] == 0 && checker.box_scopes[index] != GIVEN_BOX && length(checker.error_nodes) == 0
+            checker.variable_types[index] = NAME_ANY
+            is_changed = true
+        end
+    end
+    return is_changed
 end
 
 function check_tree_once!(checker::FunctionChecker)
