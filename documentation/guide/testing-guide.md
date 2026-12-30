@@ -116,7 +116,7 @@ another worktree.
 ### The files that only GitHub runs
 
 Twenty-one files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line. The same holds
-for the files of the folder `test/adversarial`, which are many and small.
+for the files of the folder `test/adversarial`, whose cases are many and small.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there. A new file in
 `test/adversarial` needs no change of this list.
 
@@ -301,6 +301,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `OwnMethodForms.jl` | the forms of a program that reach an own method through a method of the language, and the comparison of each one with stock Julia after each edit of the own method |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler, and the rows of its store |
+| `CaseServer.jl`, `CaseComparison.jl` | one server for many small cases of a file, where each case has the branches of its commands for itself, and the comparison of a case with stock Julia |
 | `ParserMerge.jl` | a new store whose branch `main` takes the parser from the branch `giulia-parser` |
 | `NewStoreUse.jl` | some servers in the language, each with a store of its own, that share a git repository |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |

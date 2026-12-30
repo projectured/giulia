@@ -1,5 +1,7 @@
 # A chain of edits of a program with macros, as a person makes them. After each step, the text that `show` gives makes the same program in a new server: the same
 # text, the same errors and the same count of the blocked functions. At the end, the files of git and a merge give the same program again.
+#
+# Each part starts servers of its own, because a new server says what the state after an edit must be.
 
 load_helpers("InstanceUse", "NamedProgram", "NewServerUse", "NewStoreUse")
 
